@@ -27,129 +27,68 @@ use crate::shell::{
 };
 use crate::workspace::{CloseTab, NewTab, Workspace};
 
-#[path = "tests_a11y.rs"]
 mod a11y_tree;
-#[path = "tests_archive_password.rs"]
 mod archive_password;
-#[path = "tests_click_parity.rs"]
 mod click_parity;
-#[path = "tests_column_view.rs"]
 mod column_view;
-#[path = "tests_compress.rs"]
 mod compress;
-#[path = "tests_dividers.rs"]
 mod dividers;
-#[path = "tests_drag_threshold.rs"]
 mod drag_threshold;
-#[path = "tests_external.rs"]
 mod external_programs;
-#[path = "tests_extract_queue.rs"]
 mod extract_queue;
-#[path = "tests_favorites.rs"]
 mod favorites;
-#[path = "tests_folder_views.rs"]
 mod folder_views;
-#[path = "tests_idle.rs"]
 mod idle;
-#[path = "tests_api.rs"]
 mod integration_api;
-#[path = "tests_lazy_submenus.rs"]
 mod lazy_submenus;
-#[path = "tests_list_inset.rs"]
 mod list_inset;
 #[cfg(windows)]
-#[path = "tests_live_preview_save.rs"]
 mod live_preview_save;
 #[cfg(windows)]
-#[path = "tests_live_recycle.rs"]
 mod live_recycle;
-#[path = "tests_menu_customize.rs"]
 mod menu_customize;
-#[path = "tests_menu_parts.rs"]
 mod menu_parts;
-#[path = "tests_motion.rs"]
 mod motion;
-#[path = "tests_ops_panel.rs"]
 mod ops_panel;
-#[path = "tests_place_names.rs"]
 mod place_names;
-#[path = "tests_popup_menus.rs"]
 mod popup_menus;
-#[path = "tests_preview_info.rs"]
 mod preview_info;
-#[path = "tests_preview_media.rs"]
 mod preview_media;
-#[path = "tests_preview_resave.rs"]
 mod preview_resave;
-#[path = "tests_preview_shelf.rs"]
 mod preview_shelf;
-#[path = "tests_preview_text.rs"]
 mod preview_text;
-#[path = "tests_properties_card.rs"]
 mod properties_card;
-#[path = "tests_properties.rs"]
 mod properties_window;
-#[path = "tests_quick_look.rs"]
 mod quick_look;
-#[path = "tests_quiet_toasts.rs"]
 mod quiet_toasts;
-#[path = "tests_quiet_update.rs"]
 mod quiet_update;
-#[path = "tests_remote.rs"]
 mod remote;
-#[path = "tests_scale.rs"]
 mod scale;
-#[path = "tests_search_select.rs"]
 mod search_select;
-#[path = "tests_settings_search.rs"]
 mod settings_search;
-#[path = "tests_sidebar_keys.rs"]
 mod sidebar_keys;
-#[path = "tests_sidebar_sections.rs"]
 mod sidebar_sections;
-#[path = "tests_sidebar_tree.rs"]
 mod sidebar_tree;
-#[path = "tests_similar_results.rs"]
 mod similar_results;
-#[path = "tests_small_behaviors.rs"]
 mod small_behaviors;
-#[path = "tests_sort_options.rs"]
 mod sort_options;
-#[path = "tests_stuck_drag.rs"]
 mod stuck_drag;
-#[path = "tests_tab_drag.rs"]
 mod tab_drag;
-#[path = "tests_tab_strip.rs"]
 mod tab_strip;
-#[path = "tests_tabs.rs"]
 mod tabs;
-#[path = "tests_columns.rs"]
 mod tests_columns;
-#[path = "tests_commands.rs"]
 mod tests_commands;
-#[path = "tests_home_favorites.rs"]
 mod tests_home_favorites;
-#[path = "tests_home_keys.rs"]
 mod tests_home_keys;
-#[path = "tests_onboarding.rs"]
 mod tests_onboarding;
-#[path = "tests_quick_access.rs"]
 mod tests_quick_access;
-#[path = "tests_text_input_menu.rs"]
 mod text_input_menu;
-#[path = "tests_toast_layout.rs"]
 mod toast_layout;
-#[path = "tests_too_big_for_bin.rs"]
 mod too_big_for_bin;
-#[path = "tests_top_bar.rs"]
 mod top_bar;
-#[path = "tests_views.rs"]
 mod views;
-#[path = "tests_virtual_drop.rs"]
 mod virtual_drop;
-#[path = "tests_whats_new.rs"]
 mod whats_new;
-#[path = "tests_windows.rs"]
 mod windows;
 
 type OpHook = Box<dyn Fn(&FileOp) + Send + Sync>;
@@ -5975,13 +5914,8 @@ fn ui_code_uses_theme_tokens() {
         "p_", "m_",
     ];
     let mut problems = Vec::new();
-    for entry in std::fs::read_dir(&dir).unwrap() {
-        let path = entry.unwrap().path();
-        let name = path.file_name().unwrap().to_string_lossy().into_owned();
-        let is_rust = path
-            .extension()
-            .is_some_and(|e| e.eq_ignore_ascii_case("rs"));
-        if !is_rust || name == "theme.rs" || name == "tests.rs" {
+    for (name, path) in rust_sources(&dir) {
+        if name == "theme.rs" || name == "tests.rs" {
             continue;
         }
         let source = std::fs::read_to_string(&path).unwrap();
@@ -6148,13 +6082,8 @@ fn ui_text_comes_from_locales() {
 
     for krate in ["app", "core"] {
         let dir = crates.join(krate);
-        for entry in std::fs::read_dir(dir.join("src")).unwrap() {
-            let path = entry.unwrap().path();
-            let name = path.file_name().unwrap().to_string_lossy().into_owned();
-            let is_rust = path
-                .extension()
-                .is_some_and(|e| e.eq_ignore_ascii_case("rs"));
-            if !is_rust || name == "tests.rs" {
+        for (name, path) in rust_sources(&dir.join("src")) {
+            if name == "tests.rs" {
                 continue;
             }
             let source = std::fs::read_to_string(&path).unwrap();
@@ -6251,6 +6180,33 @@ fn ui_text_comes_from_locales() {
         incomplete.is_empty(),
         "keys missing a language: {incomplete:?}"
     );
+}
+
+/// Every `.rs` file under `dir`, subfolders included, with its path relative to `dir`
+/// (`/`-separated, so `tests.rs` is only the one at the top), sorted.
+fn rust_sources(dir: &std::path::Path) -> Vec<(String, PathBuf)> {
+    let mut found = Vec::new();
+    let mut folders = vec![dir.to_path_buf()];
+    while let Some(folder) = folders.pop() {
+        for entry in std::fs::read_dir(&folder).unwrap() {
+            let path = entry.unwrap().path();
+            if path.is_dir() {
+                folders.push(path);
+            } else if path
+                .extension()
+                .is_some_and(|e| e.eq_ignore_ascii_case("rs"))
+            {
+                let name = path
+                    .strip_prefix(dir)
+                    .unwrap()
+                    .to_string_lossy()
+                    .replace('\\', "/");
+                found.push((name, path));
+            }
+        }
+    }
+    found.sort();
+    found
 }
 
 /// Reads `locales/*.yml` (_version 2): under each `key:`, one line per language.

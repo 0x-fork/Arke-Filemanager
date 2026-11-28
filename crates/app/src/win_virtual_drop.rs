@@ -57,7 +57,6 @@ use crate::shell::{OpProgress, ShellError};
 /// the pieces contents in memory are written in.
 pub(crate) const CHUNK: usize = 1 << 20;
 
-#[path = "win_virtual_drop_reader.rs"]
 mod reader;
 
 use reader::{Answer, Ask, Link, Opened};
@@ -925,5 +924,4 @@ impl Drop for ComThread {
 }
 
 #[cfg(test)]
-#[path = "win_virtual_drop_tests.rs"]
 pub(crate) mod tests;

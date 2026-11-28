@@ -26,75 +26,43 @@ use gpui::{
     UniformListScrollHandle, Window, actions, prelude::*, px,
 };
 
-#[path = "explorer_menu.rs"]
 mod menu;
 #[cfg(test)]
 pub(crate) use menu::{
     ContextMenu as ContextMenuForTest, MenuCommand, MenuEntry as MenuEntryForTest,
 };
-#[path = "explorer_checks.rs"]
 mod checks;
-#[path = "explorer_cloud.rs"]
 mod cloud;
-#[path = "explorer_columns.rs"]
 mod columns;
-#[path = "explorer_compare.rs"]
 mod compare;
-#[path = "explorer_confirm.rs"]
 mod confirm;
-#[path = "explorer_details.rs"]
 mod details;
-#[path = "explorer_dnd.rs"]
 mod dnd;
-#[path = "explorer_filters.rs"]
 mod filters;
-#[path = "explorer_fold.rs"]
 mod fold;
-#[path = "explorer_folder_view.rs"]
 mod folder_view;
-#[path = "explorer_groups.rs"]
 pub(crate) mod groups;
-#[path = "explorer_icons.rs"]
 mod icons;
-#[path = "explorer_layout.rs"]
 mod layout;
-#[path = "explorer_localized.rs"]
 mod localized_names;
-#[path = "explorer_markdown.rs"]
 mod markdown_view;
-#[path = "explorer_marquee.rs"]
 mod marquee;
-#[path = "explorer_opcenter.rs"]
 mod op_view;
-#[path = "explorer_ops.rs"]
 pub(crate) mod ops;
-#[path = "explorer_path.rs"]
 mod path_bar;
-#[path = "explorer_preview.rs"]
 mod preview;
-#[path = "explorer_scope.rs"]
 pub(crate) mod scope;
-#[path = "explorer_search_select.rs"]
 pub(crate) mod search_select;
-#[path = "explorer_shelf.rs"]
 mod shelf_ops;
-#[path = "explorer_similar.rs"]
 pub(crate) mod similar;
-#[path = "explorer_sizes.rs"]
 mod sizes;
-#[path = "explorer_sortopts.rs"]
 mod sortopts;
-#[path = "explorer_toolbar.rs"]
 mod toolbar;
-#[path = "explorer_topbar.rs"]
 mod top_bar;
-#[path = "explorer_tree.rs"]
 mod tree;
 #[cfg(test)]
 pub(crate) use sizes::FolderSize;
-#[path = "explorer_view.rs"]
 mod view;
-#[path = "explorer_viewopts.rs"]
 mod viewopts;
 
 pub(crate) use dnd::{
@@ -402,19 +370,19 @@ pub(crate) enum AppEvent {
         /// Every folder, hidden ones included; consumers apply the hidden rules.
         folders: Vec<Entry>,
     },
-    /// Listing or change for a folder expanded in the Details view tree (`explorer_tree.rs`).
+    /// Listing or change for a folder expanded in the Details view tree (`explorer/tree.rs`).
     Tree {
         node: u64,
         rel: Arc<str>,
         event: IoEvent,
     },
-    /// Cloud sync states of a folder's items (`explorer_cloud.rs`).
+    /// Cloud sync states of a folder's items (`explorer/cloud.rs`).
     CloudScan {
         dir: PathBuf,
         version: u64,
         scan: crate::shell::CloudScan,
     },
-    /// The shell hints that the items of this folder changed (`explorer_cloud.rs`).
+    /// The shell hints that the items of this folder changed (`explorer/cloud.rs`).
     CloudFolderHint(PathBuf),
     /// Listing the folder shown as `generation` (at `version`) again finished; `changed`: items
     /// came or went.
@@ -436,7 +404,7 @@ pub(crate) enum AppEvent {
     ShellMenu(menu::ShellMenuEvent),
 }
 
-/// A text box of this pane the keyboard is in (F6, `workspace_sidebar_keys.rs`).
+/// A text box of this pane the keyboard is in (F6, `workspace/sidebar_keys.rs`).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum TypingIn {
     PathBar,
@@ -781,7 +749,7 @@ pub(crate) struct Explorer {
     /// opens or history steps to one, cleared once a folder is opened.
     page: Option<NavPage>,
     /// Back and forward button states set by the workspace when they follow the timeline
-    /// across tabs (`workspace_nav.rs`); `None`: this pane's own history.
+    /// across tabs (`workspace/nav.rs`); `None`: this pane's own history.
     pub(crate) global_nav: Option<(bool, bool)>,
     /// The pane is in a pinned tab, which keeps its folder: going anywhere else opens a new tab
     /// instead ([`ExplorerEvent::LockedNav`]), and its own back and forward are off. Set by the
@@ -790,7 +758,7 @@ pub(crate) struct Explorer {
     pub(crate) sort: SortSpec,
     /// Last seen default sort and view. Tabs still on the old defaults follow when settings change.
     seen_defaults: (SortSpec, ViewMode),
-    /// Per-folder view memory as this tab sees it (`explorer_folder_view.rs`).
+    /// Per-folder view memory as this tab sees it (`explorer/folder_view.rs`).
     folder_view: folder_view::State,
     /// Show extensions; show thumbnails in grid (settings).
     pub(crate) show_extensions: bool,
@@ -815,7 +783,7 @@ pub(crate) struct Explorer {
     link_targets: details::LinkTargets,
     /// Alt-drop with the menu still open: files to drop and destination.
     pub(crate) pending_drop: Option<(Vec<PathBuf>, PathBuf)>,
-    /// Right button down on an item, not yet a drag (see `explorer_dnd.rs`).
+    /// Right button down on an item, not yet a drag (see `explorer/dnd.rs`).
     pub(crate) right_press: Option<dnd::RightPress>,
     /// Group details view by sort column (settings), plus the computed sections.
     pub(crate) group_rows: bool,
@@ -952,18 +920,18 @@ pub(crate) struct Explorer {
     search_scroll: UniformListScrollHandle,
     typeahead: TypeAhead,
     pub(crate) view_mode: ViewMode,
-    /// Icon size of the Icons view (`explorer_icons.rs`), remembered per folder with the view.
+    /// Icon size of the Icons view (`explorer/icons.rs`), remembered per folder with the view.
     pub(crate) icon_size: IconSize,
     /// The grid's column count is about to change (new icon size or view): scroll the cursor back
     /// into view once the new count is known.
     recenter_grid: bool,
     /// Ctrl+wheel movement not yet worth a whole step (touchpads send small amounts).
     zoom_accum: f32,
-    /// The view options flyout is open (`explorer_viewopts.rs`).
+    /// The view options flyout is open (`explorer/viewopts.rs`).
     view_options_open: bool,
     /// The view options flyout was just closed and is fading out.
     pub(crate) closing_view_options: Option<crate::motion::Leaving<()>>,
-    /// The sort flyout is open (`explorer_sortopts.rs`).
+    /// The sort flyout is open (`explorer/sortopts.rs`).
     sort_options_open: bool,
     /// The sort flyout was just closed and is fading out.
     pub(crate) closing_sort_options: Option<crate::motion::Leaving<()>>,
@@ -971,7 +939,7 @@ pub(crate) struct Explorer {
     icon_slider_drag: std::rc::Rc<std::cell::Cell<bool>>,
     /// Display scale at the last render, for thumbnail decode sizes.
     ui_scale: f32,
-    /// Details view tree: expanded folders and their listings (`explorer_tree.rs`).
+    /// Details view tree: expanded folders and their listings (`explorer/tree.rs`).
     tree: tree::Tree,
     /// Current grid column count, computed from the width during render.
     pub(crate) grid_cols: usize,
@@ -1082,7 +1050,7 @@ pub(crate) struct Explorer {
     pdf_cache: preview::PdfCache,
     /// Window size and scale factor at the last render (PDF pages render in device pixels).
     screen: (gpui::Size<Pixels>, f32),
-    /// Cloud sync states of the current folder (`explorer_cloud.rs`).
+    /// Cloud sync states of the current folder (`explorer/cloud.rs`).
     pub(crate) cloud: cloud::CloudStates,
     /// Pane width at the last render; decides whether columns and the filter box collapse.
     pane_width: Pixels,
@@ -2755,7 +2723,7 @@ impl Explorer {
     /// Resorts on the background executor if the list order doesn't match the chosen sort
     /// (100k items take tens of ms, too slow for the UI thread).
     ///
-    /// Sorting by size uses the background-computed folder sizes (`explorer_sizes.rs`). Resort when
+    /// Sorting by size uses the background-computed folder sizes (`explorer/sizes.rs`). Resort when
     /// sizes change or when the list changes, since listings from the service carry no folder
     /// sizes.
     pub(super) fn ensure_sorted(&mut self, cx: &mut Context<Self>) {
@@ -3105,7 +3073,7 @@ impl Explorer {
             return;
         };
         let key = (root.clone(), self.show_hidden);
-        // Names as typed first; similar ones once asked for (#396, `explorer_similar.rs`).
+        // Names as typed first; similar ones once asked for (#396, `explorer/similar.rs`).
         let query = self.search_query();
         if self.search_root.as_ref() == Some(&key) {
             self.search.set_parsed(query);

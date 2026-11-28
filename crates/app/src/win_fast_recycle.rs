@@ -1205,7 +1205,7 @@ pub(crate) static BIN_QUERIES: std::sync::atomic::AtomicUsize =
 #[cfg(test)]
 pub(crate) static TAKEN: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
 
-/// Temp sandboxes and bin lookups for the live tests here and in `tests_live_recycle.rs`.
+/// Temp sandboxes and bin lookups for the live tests here and in `tests/live_recycle.rs`.
 #[cfg(test)]
 pub(crate) mod test_support {
     use std::fs;

@@ -32,53 +32,29 @@ use crate::settings::{NewTabAction, SettingsStore, TabLayout};
 use crate::splitter::{DragEnd, Splitter};
 use crate::theme::{self, UiFont as _};
 
-#[path = "workspace_backup.rs"]
 mod backup;
-#[path = "workspace_home.rs"]
 mod home_page;
-#[path = "workspace_menuprefs.rs"]
 pub(crate) mod menuprefs;
-#[path = "workspace_nav.rs"]
 mod nav;
-#[path = "workspace_pages.rs"]
 mod pages;
-#[path = "workspace_pindrop.rs"]
 pub(crate) mod pindrop;
-#[path = "workspace_placename.rs"]
 mod place_rename;
-#[path = "workspace_rail.rs"]
 mod rail;
-#[path = "workspace_recycle.rs"]
 mod recycle_page;
-#[path = "workspace_report.rs"]
 mod report_page;
-#[path = "workspace_saved.rs"]
 mod saved;
-#[path = "workspace_settings.rs"]
 mod settings_panel;
-#[path = "workspace_shelf.rs"]
 mod shelf_view;
-#[path = "workspace_shortcuts.rs"]
 mod shortcuts;
-#[path = "workspace_sidebar.rs"]
 mod sidebar;
-#[path = "workspace_sidebar_keys.rs"]
 pub(crate) mod sidebar_keys;
-#[path = "workspace_tabdrag.rs"]
 mod tabdrag;
-#[path = "workspace_tabghost.rs"]
 mod tabghost;
-#[path = "workspace_tabmove.rs"]
 mod tabmove;
-#[path = "workspace_tabstrip.rs"]
 mod tabstrip;
-#[path = "workspace_uninstall.rs"]
 mod uninstall_page;
-#[path = "workspace_update.rs"]
 pub(crate) mod update_page;
-#[path = "workspace_welcome.rs"]
 mod welcome;
-#[path = "workspace_whats_new.rs"]
 pub(crate) mod whats_new_page;
 use settings_panel::CloseSettings;
 pub(crate) use settings_panel::{OpenSettings, flyout_switch};
@@ -117,7 +93,7 @@ actions!(
         OpenWorkspaces,
         /// Collapses the sidebar to a column of icons, or expands it (Ctrl+B, #91).
         ToggleSidebar,
-        /// The setup guide (`workspace_welcome.rs`), again from its first step.
+        /// The setup guide (`workspace/welcome.rs`), again from its first step.
         OpenSetupGuide
     ]
 );
@@ -2784,7 +2760,7 @@ impl Workspace {
                 Source::Place,
             );
         }
-        // Saved workspaces last: they show once their name is typed (workspace_saved.rs).
+        // Saved workspaces last: they show once their name is typed (workspace/saved.rs).
         let saved: Vec<String> = crate::saved_workspaces::WorkspaceStore::global(cx)
             .read(cx)
             .workspaces()

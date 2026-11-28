@@ -31,7 +31,7 @@ const EXPLORER_PAGES: &[&str] = &[
     "WhatsNewPage",
 ];
 const LIST: &[&str] = &["FileList"];
-/// Where Tab walks the window's stops (`workspace_sidebar_keys.rs`).
+/// Where Tab walks the window's stops (`workspace/sidebar_keys.rs`).
 const TAB_STOPS: &[&str] = &[
     "FileList",
     "Sidebar",

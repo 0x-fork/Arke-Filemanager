@@ -325,7 +325,7 @@ scaled!(filter_value_max_w, 180.);
 // Narrowest filter menu in the search panel.
 scaled!(filter_menu_w, 208.);
 // The Name column's automatic width, until the user sizes it: what the other columns leave in
-// the pane, but at least `col_name()` and at most `col_name_max()` (see `explorer_layout.rs`).
+// the pane, but at least `col_name()` and at most `col_name_max()` (see `explorer/layout.rs`).
 scaled!(col_name, 240.);
 scaled!(col_name_max, 480.);
 scaled!(col_modified, 140.);
@@ -386,7 +386,7 @@ pub(crate) const TILE_LARGEST: Tile = Tile {
 scaled!(tree_indent, 18.);
 scaled!(tree_chevron, 16.);
 // Quick Look card: the largest it grows on big screens, and the smallest gap it keeps to the
-// window edges (it otherwise takes a share of the window, see `explorer_preview.rs`).
+// window edges (it otherwise takes a share of the window, see `explorer/preview.rs`).
 scaled!(ql_max_w, 1280.);
 scaled!(ql_max_h, 960.);
 scaled!(ql_margin, 24.);

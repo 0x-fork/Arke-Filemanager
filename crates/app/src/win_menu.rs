@@ -65,7 +65,6 @@ use crate::win_fileops::wide;
 use crate::win_menu_parts::{HandlerKind, MenuHandler};
 
 /// Registry and packaged-app commands read on their own (#278).
-#[path = "win_menu_single.rs"]
 mod one;
 
 const CMIC_MASK_UNICODE: u32 = 0x0000_4000;

@@ -124,7 +124,7 @@ impl HeldButtons {
                         return;
                     }
                     // A right-button drag replays its press as a left one while the right button
-                    // is the one down (`explorer_dnd.rs`); the right release ends it.
+                    // is the one down (`explorer/dnd.rs`); the right release ends it.
                     if e.button == MouseButton::Left
                         && cx.has_global::<crate::explorer::RightDrag>()
                     {

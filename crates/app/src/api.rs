@@ -598,7 +598,7 @@ pub(crate) enum Location {
     Other,
 }
 
-/// A page over a pane (`workspace_pages.rs`).
+/// A page over a pane (`workspace/pages.rs`).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum Page {
     Home,

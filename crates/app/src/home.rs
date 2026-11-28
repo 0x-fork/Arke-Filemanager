@@ -57,7 +57,7 @@ actions!(
     ]
 );
 
-/// The page's key context. Tab and Shift+Tab there are the window's (`workspace_sidebar_keys.rs`).
+/// The page's key context. Tab and Shift+Tab there are the window's (`workspace/sidebar_keys.rs`).
 const CONTEXT: &str = "HomePage";
 
 /// The keys of the cards.

@@ -727,7 +727,7 @@ pub(crate) struct Settings {
     pub(crate) decimal_sizes: bool,
     /// Notification area icon while running in the background.
     pub(crate) tray_icon: bool,
-    /// Arke context menu entries turned off (keys from `workspace_menuprefs.rs`).
+    /// Arke context menu entries turned off (keys from `workspace/menuprefs.rs`).
     pub(crate) menu_hidden: Vec<String>,
     /// Arke context menu entries in the order dragged to in Settings › Context menu (keys from
     /// `menu_order::DEFAULT`), empty for the built-in order. Unknown keys are ignored and missing
@@ -787,7 +787,7 @@ pub(crate) struct Settings {
     pub(crate) start_menu: bool,
     /// The first-run card offering the Start menu shortcut was answered or dismissed.
     pub(crate) start_menu_offered: bool,
-    /// The setup guide (`workspace_welcome.rs`) was finished or skipped, so a first run doesn't
+    /// The setup guide (`workspace/welcome.rs`) was finished or skipped, so a first run doesn't
     /// show it again; it still opens from Settings › About and the command palette.
     pub(crate) onboarding_done: bool,
     /// What's new has shown, once, the entry offering the setup guide to someone who updated.
