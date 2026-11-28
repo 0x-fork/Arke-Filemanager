@@ -2,6 +2,7 @@
 resolver = "3"
 members = [
     "crates/core",
+    "crates/formats",
     "crates/app",
     "crates/indexd",
     "crates/remote",
@@ -23,6 +24,7 @@ publish = false
 
 [workspace.dependencies]
 arke-core = { path = "crates/core" }
+arke-formats = { path = "crates/formats" }
 arke-indexd = { path = "crates/indexd" }
 arke-remote = { path = "crates/remote" }
 arke-ui = { path = "crates/ui" }

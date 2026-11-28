@@ -91,13 +91,15 @@ pub(crate) mod alloc_peak {
         (out, (peak - base).max(0).cast_unsigned())
     }
 }
+// File formats live in arke-formats; they keep their paths here (`arke_core::office`, ...).
+pub use arke_formats::{exif, highlight, markdown, office, text, text_lines};
+
 pub mod archive;
 pub mod collate;
 pub mod compare;
 pub mod content;
 pub mod dirsize;
 pub mod entry;
-pub mod exif;
 pub mod failure;
 #[cfg(any(test, feature = "test-support"))]
 pub mod fake;
@@ -108,7 +110,6 @@ pub mod format;
 pub mod frecency;
 pub mod fs;
 pub mod gzip;
-pub mod highlight;
 pub mod history;
 pub mod index;
 pub mod index_query;
@@ -116,10 +117,8 @@ pub mod index_service;
 pub mod journal;
 pub mod link;
 pub mod loader;
-pub mod markdown;
 pub mod model;
 pub mod net;
-pub mod office;
 pub mod path;
 pub mod pdf_text;
 pub mod rank;
@@ -130,8 +129,6 @@ pub mod selection;
 pub mod service;
 pub mod sort;
 pub mod takeover;
-pub mod text;
-pub mod text_lines;
 pub mod thumb_cache;
 pub mod thumbs;
 pub mod time;

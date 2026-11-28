@@ -365,7 +365,7 @@ mod tests {
             .encode_image(&DynamicImage::ImageRgba8(img).to_rgb8())
             .unwrap();
         // Insert APP1 (Exif) after SOI: orientation 6 = rotate 90 clockwise, plus camera info.
-        let mut exif = crate::exif::tests::sample();
+        let mut exif = crate::exif::fixtures::sample();
         let tiff = exif.split_off(6);
         let mut tiff = with_orientation(&tiff, 6);
         let mut app1 = b"Exif\0\0".to_vec();

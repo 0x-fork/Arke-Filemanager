@@ -233,13 +233,16 @@ fn trim_float(v: f64) -> String {
     s
 }
 
-#[cfg(test)]
-pub(crate) mod tests {
-    use super::*;
+/// Test fixtures: EXIF blocks built in code, so no binary files are kept for them.
+#[cfg(any(test, feature = "test-support"))]
+pub mod fixtures {
+    use super::{
+        DATE_TAKEN, EXIF_IFD, EXPOSURE_TIME, F_NUMBER, FOCAL_35MM, ISO, LENS_MODEL, MAKE, MODEL,
+    };
 
     /// Builds a minimal big-endian EXIF: IFD0 with make, model and the Exif IFD pointer;
     /// the Exif IFD with date, exposure etc.
-    pub(crate) fn sample() -> Vec<u8> {
+    pub fn sample() -> Vec<u8> {
         struct W(Vec<u8>);
         impl W {
             fn u16(&mut self, v: u16) {
@@ -307,6 +310,12 @@ pub(crate) mod tests {
         out.extend(w.0);
         out
     }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::fixtures::sample;
+    use super::*;
 
     #[test]
     fn reads_the_fields_we_show() {

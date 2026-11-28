@@ -367,6 +367,7 @@ cargo lint                     # clippy，和 CI 一样严格
 | 路径 | |
 | --- | --- |
 | `crates/core` | 和平台无关的部分：列目录、排序、筛选、搜索、索引 |
+| `crates/formats` | 预览和内容搜索用到的文件格式：Office、Markdown、EXIF、文本编码、语法高亮 |
 | `crates/app` | GPUI 界面和 Windows 集成 |
 | `crates/ui` | 设计系统和 GPUI 控件：主题、图标、动画、文本框、弹出窗口 |
 | `crates/indexd` | 可选的后台服务（主文件表和 USN 更改日志） |

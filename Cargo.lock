@@ -332,6 +332,7 @@ name = "arke-core"
 version = "0.10.3"
 dependencies = [
  "aho-corasick",
+ "arke-formats",
  "crc32fast",
  "flate2",
  "flume",
@@ -347,8 +348,6 @@ dependencies = [
  "nucleo",
  "parking_lot 0.13.0",
  "percent-encoding",
- "pulldown-cmark",
- "quick-xml 0.42.0",
  "rayon-core",
  "rust-i18n",
  "ruzstd",
@@ -359,6 +358,18 @@ dependencies = [
  "tempfile",
  "thiserror 2.0.21",
  "windows 0.62.2",
+ "zip",
+]
+
+[[package]]
+name = "arke-formats"
+version = "0.10.3"
+dependencies = [
+ "jiff",
+ "log",
+ "pulldown-cmark",
+ "quick-xml 0.42.0",
+ "thiserror 2.0.21",
  "zip",
 ]
 

@@ -6089,7 +6089,7 @@ fn ui_text_comes_from_locales() {
     let mut used: BTreeSet<String> = BTreeSet::new();
     let mut defined: BTreeMap<String, BTreeSet<String>> = BTreeMap::new();
 
-    for krate in ["app", "core", "ui"] {
+    for krate in ["app", "core", "formats", "ui"] {
         let dir = crates.join(krate);
         for (name, path) in rust_sources(&dir.join("src")) {
             if name == "tests.rs" {

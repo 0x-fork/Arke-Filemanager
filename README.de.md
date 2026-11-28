@@ -474,6 +474,7 @@ cargo lint                     # clippy, as strict as CI
 | Pfad | |
 | --- | --- |
 | `crates/core` | Plattformunabhängiges Modell: Auflisten, Sortieren, Filtern, Suche, Index |
+| `crates/formats` | Dateiformate für Vorschau und Inhaltssuche: Office, Markdown, EXIF, Textkodierungen, Syntaxhervorhebung |
 | `crates/app` | Die GPUI-App und die Windows-Integration |
 | `crates/ui` | Das Designsystem und die GPUI-Bedienelemente: Theme, Symbole, Animationen, Texteingabe, Popups |
 | `crates/indexd` | Der optionale Hintergrunddienst (MFT und USN-Journal) |
