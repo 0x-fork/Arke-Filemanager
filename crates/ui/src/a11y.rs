@@ -36,14 +36,14 @@ thread_local! {
 
 /// Records whether `window` is building an accessibility tree this frame. Call first thing in the
 /// root view's render; the views it contains render afterwards in the same frame.
-pub(crate) fn sync(window: &Window) {
+pub fn sync(window: &Window) {
     ACTIVE.set(window.is_a11y_active());
     SCOPE_LABEL.set(None);
     SCOPE_DESC.set(None);
 }
 
 /// Whether a screen reader or another UIA client is attached (as of this frame).
-pub(crate) fn active() -> bool {
+pub fn active() -> bool {
     ACTIVE.get()
 }
 
@@ -54,7 +54,7 @@ pub(crate) fn set_active_for_test(on: bool) {
 
 /// Accessible name of a file list row: the name, then type, size and date when known, the way
 /// Explorer reads its Details view.
-pub(crate) fn item_label<S: AsRef<str>>(name: &str, details: &[S]) -> String {
+pub fn item_label<S: AsRef<str>>(name: &str, details: &[S]) -> String {
     let mut label = name.to_owned();
     for part in details
         .iter()
@@ -69,13 +69,13 @@ pub(crate) fn item_label<S: AsRef<str>>(name: &str, details: &[S]) -> String {
 
 /// Invisible element that makes `label` the name of the unnamed controls drawn after it, up to
 /// [`end_label_scope`]. Settings rows put it before their title and control.
-pub(crate) fn label_scope(label: SharedString) -> impl IntoElement {
+pub fn label_scope(label: SharedString) -> impl IntoElement {
     described_scope(label, None)
 }
 
 /// [`label_scope`] with the row's second line, which screen readers read as the control's
 /// description after its name and state (#322).
-pub(crate) fn described_scope(label: SharedString, desc: Option<SharedString>) -> impl IntoElement {
+pub fn described_scope(label: SharedString, desc: Option<SharedString>) -> impl IntoElement {
     canvas(
         move |_, _, _| {
             if active() {
@@ -90,7 +90,7 @@ pub(crate) fn described_scope(label: SharedString, desc: Option<SharedString>) -
 }
 
 /// Ends a [`label_scope`].
-pub(crate) fn end_label_scope() -> impl IntoElement {
+pub fn end_label_scope() -> impl IntoElement {
     canvas(
         |_, _, _| {
             SCOPE_LABEL.set(None);
@@ -117,7 +117,7 @@ fn name_from_scope(node: &mut Node) {
 }
 
 /// Accessibility builders for stateful elements (anything with an `id`).
-pub(crate) trait A11yExt: StatefulInteractiveElement + Sized {
+pub trait A11yExt: StatefulInteractiveElement + Sized {
     /// Role and name. The name is only stored while a client is attached.
     #[must_use]
     fn a11y(self, role: Role, label: impl Into<SharedString>) -> Self {
@@ -424,7 +424,7 @@ pub(crate) trait A11yExt: StatefulInteractiveElement + Sized {
 impl<E: StatefulInteractiveElement> A11yExt for E {}
 
 /// Off or on as AccessKit's toggle state.
-pub(crate) const fn toggled(on: bool) -> Toggled {
+pub const fn toggled(on: bool) -> Toggled {
     if on { Toggled::True } else { Toggled::False }
 }
 

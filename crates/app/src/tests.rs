@@ -2199,6 +2199,7 @@ fn setup_workspace_services(
     // The locale is process-wide. Tests run in English, the default, so expected text built
     // with t!() before this call still matches.
     rust_i18n::set_locale("en");
+    crate::text_input::set_edit_labels(crate::edit_label);
     cx.executor().allow_parking();
     cx.update(|cx| {
         crate::commands::init(&crate::settings::SettingsStore::global(cx), cx);
@@ -5894,11 +5895,22 @@ fn extract_zip_from_context_menu(cx: &mut TestAppContext) {
     );
 }
 
-/// Design system check: outside `theme.rs`, no literal colors or ad hoc radii, shadows, font
-/// sizes or Tailwind-style spacing shortcuts. Everything goes through `theme` tokens.
+/// Design system check: outside `theme.rs` (arke-ui), no literal colors or ad hoc radii, shadows,
+/// font sizes or Tailwind-style spacing shortcuts, in the app or the widgets. Everything goes
+/// through `theme` tokens.
 #[test]
 fn ui_code_uses_theme_tokens() {
-    let dir = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("src");
+    let crates = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("..");
+    let sources = rust_sources(&crates.join("app").join("src"))
+        .into_iter()
+        .filter(|(name, _)| name != "tests.rs")
+        .map(|(name, path)| (format!("app/{name}"), path))
+        .chain(
+            rust_sources(&crates.join("ui").join("src"))
+                .into_iter()
+                .filter(|(name, _)| name != "theme.rs")
+                .map(|(name, path)| (format!("ui/{name}"), path)),
+        );
     let forbidden = [
         ("rgb(0x", "literal color: use a theme semantic color"),
         ("rgba(0x", "literal color: use a theme semantic color"),
@@ -5914,10 +5926,7 @@ fn ui_code_uses_theme_tokens() {
         "p_", "m_",
     ];
     let mut problems = Vec::new();
-    for (name, path) in rust_sources(&dir) {
-        if name == "theme.rs" || name == "tests.rs" {
-            continue;
-        }
+    for (name, path) in sources {
         let source = std::fs::read_to_string(&path).unwrap();
         for (no, line) in source.lines().enumerate() {
             for (pattern, why) in forbidden {
@@ -6080,7 +6089,7 @@ fn ui_text_comes_from_locales() {
     let mut used: BTreeSet<String> = BTreeSet::new();
     let mut defined: BTreeMap<String, BTreeSet<String>> = BTreeMap::new();
 
-    for krate in ["app", "core"] {
+    for krate in ["app", "core", "ui"] {
         let dir = crates.join(krate);
         for (name, path) in rust_sources(&dir.join("src")) {
             if name == "tests.rs" {
@@ -6147,7 +6156,10 @@ fn ui_text_comes_from_locales() {
                 counted_key_next = code.trim_end().ends_with("tn!(");
             }
         }
-        read_locale_keys(&dir.join("locales"), &mut defined);
+        // arke-ui has no strings of its own: the app hands it the few it shows.
+        if dir.join("locales").is_dir() {
+            read_locale_keys(&dir.join("locales"), &mut defined);
+        }
     }
     assert!(
         hardcoded.is_empty(),

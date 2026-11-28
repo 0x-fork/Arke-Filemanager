@@ -50,15 +50,20 @@ const START_W: f32 = 640.;
 
 /// A rectangle in physical screen pixels (right and bottom exclusive).
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
-pub(crate) struct ScreenRect {
-    pub(crate) left: i32,
-    pub(crate) top: i32,
-    pub(crate) right: i32,
-    pub(crate) bottom: i32,
+pub struct ScreenRect {
+    /// Left edge.
+    pub left: i32,
+    /// Top edge.
+    pub top: i32,
+    /// Right edge (exclusive).
+    pub right: i32,
+    /// Bottom edge (exclusive).
+    pub bottom: i32,
 }
 
 impl ScreenRect {
-    pub(crate) const fn new(left: i32, top: i32, width: i32, height: i32) -> Self {
+    /// The rectangle at `(left, top)` of `width` by `height`.
+    pub const fn new(left: i32, top: i32, width: i32, height: i32) -> Self {
         Self {
             left,
             top,
@@ -67,11 +72,13 @@ impl ScreenRect {
         }
     }
 
-    pub(crate) const fn width(self) -> i32 {
+    /// Its width.
+    pub const fn width(self) -> i32 {
         self.right - self.left
     }
 
-    pub(crate) const fn height(self) -> i32 {
+    /// Its height.
+    pub const fn height(self) -> i32 {
         self.bottom - self.top
     }
 
@@ -89,10 +96,13 @@ impl ScreenRect {
 
 /// A monitor: its whole area, its work area (without the taskbar and docked bars) and its scale.
 #[derive(Clone, Copy, Debug, PartialEq)]
-pub(crate) struct Monitor {
-    pub(crate) bounds: ScreenRect,
-    pub(crate) work: ScreenRect,
-    pub(crate) scale: f32,
+pub struct Monitor {
+    /// The whole monitor.
+    pub bounds: ScreenRect,
+    /// The part popups may use: without the taskbar and docked bars.
+    pub work: ScreenRect,
+    /// Its DPI scale (1.0 at 96 DPI).
+    pub scale: f32,
 }
 
 /// The monitor `(x, y)` is on, or the nearest one when it is on none.
@@ -188,21 +198,26 @@ pub(crate) fn place_below(
 }
 
 /// Where a popup goes.
-pub(crate) enum Anchor {
+pub enum Anchor {
     /// Its top-left corner at a point (a right-click), in physical screen pixels.
     At(i32, i32),
     /// Beside a row of another popup (a submenu). `row` says where the row is in that popup's
     /// window (logical pixels); `pad` is this panel's padding above its first row, so the first
     /// row lines up with it.
     Beside {
+        /// The popup the row is in.
         parent: Weak<PopupState>,
+        /// Where the row is now, in the parent's window.
         row: Rc<dyn Fn() -> Option<Bounds<Pixels>>>,
+        /// This panel's padding above its first row.
         pad: Pixels,
     },
     /// Under a control (a dropdown), in physical screen pixels; right edges line up with
     /// `align_right`.
     Below {
+        /// The control, in physical screen pixels.
         control: ScreenRect,
+        /// Line up the right edges instead of the left ones.
         align_right: bool,
     },
 }
@@ -210,11 +225,11 @@ pub(crate) enum Anchor {
 /// The popups of one menu (a level and its submenus). Each redraws when another moves, since a
 /// submenu sits beside its parent and a parent row's chevron points where its submenu opened.
 #[derive(Clone, Default)]
-pub(crate) struct Group(Rc<RefCell<Vec<AnyWindowHandle>>>);
+pub struct Group(Rc<RefCell<Vec<AnyWindowHandle>>>);
 
 impl Group {
     /// Redraws every popup of the group, after the current update.
-    pub(crate) fn refresh(&self, cx: &mut App) {
+    pub fn refresh(&self, cx: &mut App) {
         let windows = self.0.borrow().clone();
         cx.defer(move |cx| {
             for window in windows {
@@ -226,12 +241,12 @@ impl Group {
 
 /// What a popup draws: its panel, given the tallest it may be. `None` once the menu (or this
 /// level of it) is gone, and the popup closes.
-pub(crate) type Content = Rc<dyn Fn(Pixels, &mut Window, &mut App) -> Option<AnyElement>>;
+pub type Content = Rc<dyn Fn(Pixels, &mut Window, &mut App) -> Option<AnyElement>>;
 /// Closes the menu, for a press beside the panel (on its shadow), which counts as outside it.
-pub(crate) type Dismiss = Rc<dyn Fn(&mut App)>;
+pub type Dismiss = Rc<dyn Fn(&mut App)>;
 
 /// An open popup: where it is and which way it opened.
-pub(crate) struct PopupState {
+pub struct PopupState {
     anchor: Anchor,
     /// The monitor it is on: where it opened, or where a moved popup is now.
     monitor: Cell<Monitor>,
@@ -251,9 +266,11 @@ pub(crate) struct PopupState {
 /// Where a moved popup goes (physical screen pixels): its top-left corner at `at`, or, where it
 /// doesn't fit, its far corner at `flip` (the other side of the pointer, so it never covers it).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub(crate) struct Moved {
-    pub(crate) at: (i32, i32),
-    pub(crate) flip: (i32, i32),
+pub struct Moved {
+    /// Where its top-left corner goes where it fits.
+    pub at: (i32, i32),
+    /// Where its far corner goes where it doesn't.
+    pub flip: (i32, i32),
 }
 
 /// A panel of `size` placed at `moved`, kept inside `work`.
@@ -276,7 +293,7 @@ fn place_moved(moved: Moved, size: (i32, i32), work: ScreenRect) -> ScreenRect {
 impl PopupState {
     /// Moves a popup opened at a point to `at` (physical screen pixels) on its next frame, which
     /// is asked for here.
-    pub(crate) fn move_to(&self, to: Moved, cx: &mut App) {
+    pub fn move_to(&self, to: Moved, cx: &mut App) {
         if self.moved_to.get() == Some(to) {
             return;
         }
@@ -321,23 +338,24 @@ impl PopupState {
     }
 
     /// Whether it opened to the left of its parent level.
-    pub(crate) const fn opens_left(&self) -> bool {
+    pub const fn opens_left(&self) -> bool {
         self.left.get()
     }
 
-    pub(crate) const fn window(&self) -> Option<AnyWindowHandle> {
+    /// The popup's window, once it is open.
+    pub const fn window(&self) -> Option<AnyWindowHandle> {
         self.window.get()
     }
 
     /// The panel's place on the screen (physical pixels), once placed.
-    #[cfg(test)]
-    pub(crate) const fn placed(&self) -> Option<ScreenRect> {
+    #[cfg(any(test, feature = "test-support"))]
+    pub const fn placed(&self) -> Option<ScreenRect> {
         self.placed.get()
     }
 
     /// Tests: where the panel as last drawn is on the screen (physical pixels): its window's place
     /// plus its place in the window.
-    #[cfg(test)]
+    #[cfg(any(test, feature = "test-support"))]
     pub(crate) fn drawn_on_screen(&self) -> Option<ScreenRect> {
         let (frame, panel) = (self.frame.get()?, self.panel.get()?);
         let scale = self.monitor.get().scale;
@@ -441,7 +459,7 @@ fn phys(logical: f32, scale: f32) -> i32 {
 /// popup draws its content at once, and the content reads its owner's state. `reads_owner`: the
 /// content reads the state of views in `owner` (`Single::ensure`, the context menu), rather than
 /// something handed to it. `None` when the window could not be made.
-pub(crate) fn open(
+pub fn open(
     owner: AnyWindowHandle,
     anchor: Anchor,
     group: &Group,
@@ -540,7 +558,7 @@ pub(crate) fn open(
 /// The window of a menu with a single level (tab, sidebar and history menus, a text box's edit
 /// menu, the dropdowns that are menus), kept in the owner's state next to the menu. A new menu gets
 /// a new one; the window of the one before closes itself.
-pub(crate) struct Single {
+pub struct Single {
     serial: u64,
     owner: Option<AnyWindowHandle>,
     state: Option<Rc<PopupState>>,
@@ -549,8 +567,15 @@ pub(crate) struct Single {
     watch: Vec<gpui::Subscription>,
 }
 
+impl Default for Single {
+    fn default() -> Self {
+        Self::new()
+    }
+}
+
 impl Single {
-    pub(crate) fn new() -> Self {
+    /// A window slot for a new menu; the menu's window opens when it is first drawn.
+    pub fn new() -> Self {
         use std::sync::atomic::{AtomicU64, Ordering};
         static NEXT: AtomicU64 = AtomicU64::new(1);
         Self {
@@ -564,24 +589,24 @@ impl Single {
     }
 
     /// The popup's window, once open.
-    pub(crate) fn window(&self) -> Option<AnyWindowHandle> {
+    pub fn window(&self) -> Option<AnyWindowHandle> {
         self.state.as_ref()?.window()
     }
 
     /// Tests: where the popup's panel was placed on the screen (physical pixels), once placed.
-    #[cfg(test)]
-    pub(crate) fn placed(&self) -> Option<ScreenRect> {
+    #[cfg(any(test, feature = "test-support"))]
+    pub fn placed(&self) -> Option<ScreenRect> {
         self.state.as_ref()?.placed()
     }
 
     /// Tests: where the popup's panel as last drawn is on the screen.
-    #[cfg(test)]
-    pub(crate) fn drawn_on_screen(&self) -> Option<ScreenRect> {
+    #[cfg(any(test, feature = "test-support"))]
+    pub fn drawn_on_screen(&self) -> Option<ScreenRect> {
         self.state.as_ref()?.drawn_on_screen()
     }
 
     /// The window the menu belongs to, where its rows run (`listener_in`).
-    pub(crate) const fn owner(&self) -> Option<AnyWindowHandle> {
+    pub const fn owner(&self) -> Option<AnyWindowHandle> {
         self.owner
     }
 
@@ -589,7 +614,7 @@ impl Single {
     /// `anchor`. `slot` finds this again in the owner; `content` draws the panel (given the tallest
     /// it may be) and runs in the popup; `close` closes the menu, and also runs when `window` stops
     /// being the active window or moves, as a Windows menu closes then.
-    pub(crate) fn ensure<T: 'static>(
+    pub fn ensure<T: 'static>(
         &mut self,
         anchor: impl FnOnce() -> Anchor,
         slot: fn(&mut T) -> Option<&mut Self>,
@@ -616,7 +641,7 @@ impl Single {
 
     /// [`Self::ensure`] for a panel built elsewhere and handed over in `content`, which doesn't
     /// read the owner (a settings dropdown's list, built while the page draws).
-    pub(crate) fn ensure_handed<T: 'static>(
+    pub fn ensure_handed<T: 'static>(
         &mut self,
         anchor: impl FnOnce() -> Anchor,
         slot: fn(&mut T) -> Option<&mut Self>,
@@ -629,7 +654,7 @@ impl Single {
     }
 
     /// This menu's number, different for every menu.
-    pub(crate) const fn serial(&self) -> u64 {
+    pub const fn serial(&self) -> u64 {
         self.serial
     }
 
@@ -690,7 +715,7 @@ impl Single {
 /// Runs `close` when `window` stops being the active window (a click in another program, on the
 /// taskbar, Alt+Tab) or moves or changes size, as a Windows menu closes then. Keep the
 /// subscriptions while the menu is open.
-pub(crate) fn close_with_window<T: 'static>(
+pub fn close_with_window<T: 'static>(
     window: &mut Window,
     cx: &mut Context<T>,
     close: fn(&mut T, &mut Window, &mut Context<T>),
@@ -712,7 +737,7 @@ pub(crate) fn close_with_window<T: 'static>(
 }
 
 /// A popup's root view: its panel, with room around it for the shadow.
-pub(crate) struct PopupView {
+pub struct PopupView {
     state: Rc<PopupState>,
     content: Content,
     dismiss: Dismiss,
@@ -777,7 +802,7 @@ impl Render for PopupView {
 }
 
 /// `position` in `window` (logical pixels) on the screen, in physical pixels.
-pub(crate) fn to_screen(window: &Window, position: Point<Pixels>) -> (i32, i32) {
+pub fn to_screen(window: &Window, position: Point<Pixels>) -> (i32, i32) {
     let origin = window.bounds().origin;
     let scale = window.scale_factor();
     (
@@ -787,7 +812,7 @@ pub(crate) fn to_screen(window: &Window, position: Point<Pixels>) -> (i32, i32) 
 }
 
 /// `bounds` in `window` (logical pixels) on the screen, in physical pixels.
-pub(crate) fn rect_to_screen(window: &Window, bounds: Bounds<Pixels>) -> ScreenRect {
+pub fn rect_to_screen(window: &Window, bounds: Bounds<Pixels>) -> ScreenRect {
     let (left, top) = to_screen(window, bounds.origin);
     let (right, bottom) = to_screen(window, bounds.bottom_right());
     ScreenRect {
@@ -799,7 +824,7 @@ pub(crate) fn rect_to_screen(window: &Window, bounds: Bounds<Pixels>) -> ScreenR
 }
 
 /// Lets the mouse through popup `window` (a menu fading out): presses reach Arke's window below.
-pub(crate) fn pass_mouse_through(window: &Window) {
+pub fn pass_mouse_through(window: &Window) {
     if let Some(hwnd) = hwnd_of(window) {
         crate::win_popup::pass_mouse_through(hwnd);
     }
@@ -808,7 +833,7 @@ pub(crate) fn pass_mouse_through(window: &Window) {
 /// Like `cx.listener`, but `f` runs in window `main`, the one the popup belongs to, not in the
 /// popup the event arrived in: commands focus, open dialogs and place things there. Does nothing
 /// without a `main` window.
-pub(crate) fn listener_in<T: 'static, E: ?Sized + 'static>(
+pub fn listener_in<T: 'static, E: ?Sized + 'static>(
     main: Option<AnyWindowHandle>,
     cx: &Context<T>,
     f: impl Fn(&mut T, &E, &mut Window, &mut Context<T>) + 'static,
@@ -832,12 +857,12 @@ fn hwnd_of(window: &Window) -> Option<isize> {
     }
 }
 
-#[cfg(not(test))]
+#[cfg(not(any(test, feature = "test-support")))]
 fn monitors() -> Vec<Monitor> {
     crate::win_popup::monitors()
 }
 
-#[cfg(test)]
+#[cfg(any(test, feature = "test-support"))]
 thread_local! {
     static TEST_MONITORS: RefCell<Vec<Monitor>> = RefCell::new(vec![Monitor {
         bounds: ScreenRect::new(0, 0, 1920, 1080),
@@ -847,19 +872,19 @@ thread_local! {
 }
 
 /// Tests: the monitors popups are placed on (one 1920x1080 monitor unless set).
-#[cfg(test)]
-pub(crate) fn set_test_monitors(monitors: Vec<Monitor>) {
+#[cfg(any(test, feature = "test-support"))]
+pub fn set_test_monitors(monitors: Vec<Monitor>) {
     TEST_MONITORS.with_borrow_mut(|m| *m = monitors);
 }
 
-#[cfg(test)]
+#[cfg(any(test, feature = "test-support"))]
 fn monitors() -> Vec<Monitor> {
     TEST_MONITORS.with_borrow(Clone::clone)
 }
 
 /// Tests: the popup windows open now, oldest first.
-#[cfg(test)]
-pub(crate) fn open_popups(cx: &App) -> Vec<gpui::WindowHandle<PopupView>> {
+#[cfg(any(test, feature = "test-support"))]
+pub fn open_popups(cx: &App) -> Vec<gpui::WindowHandle<PopupView>> {
     cx.windows()
         .into_iter()
         .filter_map(|w| w.downcast::<PopupView>())

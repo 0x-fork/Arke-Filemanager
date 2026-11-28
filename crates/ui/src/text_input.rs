@@ -12,6 +12,7 @@
 //! candidate window.
 
 use std::ops::Range;
+use std::sync::OnceLock;
 
 use gpui::{
     AnimationExt as _, AnyElement, App, Bounds, ClickEvent, ClipboardItem, Context, CursorStyle,
@@ -21,7 +22,6 @@ use gpui::{
     TextRun, UTF16Selection, UnderlineStyle, Window, actions, anchored, deferred, div, fill, point,
     prelude::*, px, relative, size, svg,
 };
-use rust_i18n::t;
 use unicode_segmentation::UnicodeSegmentation;
 
 use crate::a11y::A11yExt as _;
@@ -31,38 +31,65 @@ use crate::theme::{self, UiFont as _};
 actions!(
     text_input,
     [
+        /// Undoes the last edit.
         Undo,
+        /// Deletes the selection, or the character before the caret.
         Backspace,
+        /// Deletes the selection, or the character after the caret.
         Delete,
+        /// Moves the caret one character left.
         Left,
+        /// Moves the caret one character right.
         Right,
+        /// Extends the selection one character left.
         SelectLeft,
+        /// Extends the selection one character right.
         SelectRight,
+        /// Moves the caret to the start of the word.
         WordLeft,
+        /// Moves the caret to the end of the word.
         WordRight,
+        /// Extends the selection to the start of the word.
         SelectWordLeft,
+        /// Extends the selection to the end of the word.
         SelectWordRight,
+        /// Deletes back to the start of the word.
         DeleteWordLeft,
+        /// Deletes up to the end of the word.
         DeleteWordRight,
+        /// Extends the selection to the start of the text.
         SelectHome,
+        /// Extends the selection to the end of the text.
         SelectEnd,
+        /// Selects all the text.
         SelectAll,
+        /// Moves the caret to the start of the text.
         Home,
+        /// Moves the caret to the end of the text.
         End,
+        /// Pastes over the selection.
         Paste,
+        /// Cuts the selection.
         Cut,
+        /// Copies the selection.
         Copy,
+        /// Enter: reports [`InputEvent::Confirm`].
         Confirm,
+        /// Escape: reports [`InputEvent::Cancel`].
         Cancel,
+        /// Opens the edit menu (the menu key, Shift+F10).
         OpenMenu,
+        /// Moves up the open edit menu.
         MenuUp,
+        /// Moves down the open edit menu.
         MenuDown,
     ]
 );
 
 const CONTEXT: &str = "TextInput";
 
-pub(crate) fn bind_keys(cx: &mut App) {
+/// Binds the text box's keys (in its `TextInput` key context).
+pub fn bind_keys(cx: &mut App) {
     let ctx = Some(CONTEXT);
     cx.bind_keys([
         KeyBinding::new("backspace", Backspace, ctx),
@@ -101,8 +128,11 @@ pub(crate) fn bind_keys(cx: &mut App) {
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub(crate) enum InputEvent {
+/// What a text input reports to its owner.
+pub enum InputEvent {
+    /// Enter was pressed.
     Confirm,
+    /// Escape was pressed.
     Cancel,
     /// Content changed (typing, delete, paste, IME composition). Not fired by `set_text`.
     Changed,
@@ -112,7 +142,9 @@ pub(crate) enum InputEvent {
     clippy::struct_excessive_bools,
     reason = "independent facts about one field: masked, being selected, a tab stop"
 )]
-pub(crate) struct TextInput {
+/// A one-line text box: typing, selection, undo, IME composition, an edit menu on right-click
+/// and an optional masked (password) mode.
+pub struct TextInput {
     focus_handle: FocusHandle,
     content: SharedString,
     placeholder: SharedString,
@@ -174,13 +206,46 @@ const MENU_ROWS: [EditCommand; 6] = [
 ];
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub(crate) enum EditCommand {
+/// A row of the edit menu.
+pub enum EditCommand {
+    /// Undo the last edit.
     Undo,
+    /// Cut the selection.
     Cut,
+    /// Copy the selection.
     Copy,
+    /// Paste over the selection.
     Paste,
+    /// Delete the selection.
     Delete,
+    /// Select all the text.
     SelectAll,
+}
+
+/// The text of the edit menu's rows, in the user's language. The app hands in its own menu's words
+/// ([`set_edit_labels`]) so both menus read the same; until it does, they are in English.
+static EDIT_LABELS: OnceLock<fn(EditCommand) -> SharedString> = OnceLock::new();
+
+/// Sets the text of the edit menu's rows. The first call wins: it is made once, at startup (and
+/// with the same function by each test).
+pub fn set_edit_labels(label: fn(EditCommand) -> SharedString) {
+    // Already set means set to the same words; nothing to do.
+    let _ = EDIT_LABELS.set(label);
+}
+
+fn edit_label(command: EditCommand) -> SharedString {
+    if let Some(label) = EDIT_LABELS.get() {
+        return label(command);
+    }
+    match command {
+        EditCommand::Undo => "Undo",
+        EditCommand::Cut => "Cut",
+        EditCommand::Copy => "Copy",
+        EditCommand::Paste => "Paste",
+        EditCommand::Delete => "Delete",
+        EditCommand::SelectAll => "Select all",
+    }
+    .into()
 }
 
 /// Glyph drawn for each character in a password field
@@ -192,14 +257,15 @@ impl TextInput {
     /// A field Tab stops at, on a page that moves through its controls with Tab (Settings, #322;
     /// see `keynav.rs`).
     #[must_use]
-    pub(crate) fn key_stop(mut self) -> Self {
+    pub fn key_stop(mut self) -> Self {
         // A tracked handle is a tab stop by its own setting, not the element's.
         self.focus_handle = self.focus_handle.tab_index(0).tab_stop(true);
         self.key_stop = true;
         self
     }
 
-    pub(crate) fn new(placeholder: impl Into<SharedString>, cx: &mut Context<Self>) -> Self {
+    /// An empty text box showing `placeholder`.
+    pub fn new(placeholder: impl Into<SharedString>, cx: &mut Context<Self>) -> Self {
         Self {
             focus_handle: cx.focus_handle(),
             content: SharedString::default(),
@@ -223,7 +289,7 @@ impl TextInput {
 
     /// Make this a password field: content drawn as dots, copy and cut do nothing (passwords stay
     /// off the clipboard).
-    pub(crate) fn set_masked(&mut self, masked: bool, cx: &mut Context<Self>) {
+    pub fn set_masked(&mut self, masked: bool, cx: &mut Context<Self>) {
         self.masked = masked;
         cx.notify();
     }
@@ -253,25 +319,27 @@ impl TextInput {
             .map_or(self.content.len(), |(at, _)| at)
     }
 
-    pub(crate) fn text(&self) -> &str {
+    /// The text, including an uncommitted IME composition (see [`Self::committed_text`]).
+    pub fn text(&self) -> &str {
         &self.content
     }
 
     /// Whether the right-click edit menu is open.
-    pub(crate) const fn menu_open(&self) -> bool {
+    pub const fn menu_open(&self) -> bool {
         self.menu.is_some()
     }
 
     /// Text without the uncommitted IME composition. Live filtering uses this so phonetic symbols
     /// aren't matched.
-    pub(crate) fn committed_text(&self) -> String {
+    pub fn committed_text(&self) -> String {
         match &self.marked_range {
             Some(r) => format!("{}{}", &self.content[..r.start], &self.content[r.end..]),
             None => self.content.to_string(),
         }
     }
 
-    pub(crate) fn set_text(&mut self, text: impl Into<SharedString>, cx: &mut Context<Self>) {
+    /// Replaces the text and puts the caret at its end. Reports no [`InputEvent::Changed`].
+    pub fn set_text(&mut self, text: impl Into<SharedString>, cx: &mut Context<Self>) {
         self.content = text.into();
         self.selected_range = self.content.len()..self.content.len();
         self.selection_reversed = false;
@@ -286,7 +354,7 @@ impl TextInput {
     /// Replaces the whole text on the user's behalf (Tab completing a typed path, a search filter
     /// written into the box): one Undo step takes it back to what was there. Like `set_text`, it
     /// fires no `Changed` and puts the caret at the end.
-    pub(crate) fn replace_text(&mut self, text: impl Into<SharedString>, cx: &mut Context<Self>) {
+    pub fn replace_text(&mut self, text: impl Into<SharedString>, cx: &mut Context<Self>) {
         let text = text.into();
         if text == self.content && self.marked_range.is_none() {
             self.selected_range = text.len()..text.len();
@@ -305,24 +373,25 @@ impl TextInput {
     }
 
     /// Tests: the selected text.
-    #[cfg(test)]
-    pub(crate) fn selected_text_for_test(&self) -> String {
+    #[cfg(any(test, feature = "test-support"))]
+    pub fn selected_text_for_test(&self) -> String {
         self.content[self.selected_range.clone()].to_string()
     }
 
     /// Tests: where the text was last drawn.
-    #[cfg(test)]
-    pub(crate) const fn bounds_for_test(&self) -> Option<Bounds<Pixels>> {
+    #[cfg(any(test, feature = "test-support"))]
+    pub const fn bounds_for_test(&self) -> Option<Bounds<Pixels>> {
         self.last_bounds
     }
 
     /// Tests: the text shown while the input is empty.
-    #[cfg(test)]
-    pub(crate) fn placeholder_for_test(&self) -> String {
+    #[cfg(any(test, feature = "test-support"))]
+    pub fn placeholder_for_test(&self) -> String {
         self.placeholder.to_string()
     }
 
-    pub(crate) fn set_placeholder(
+    /// Replaces the text shown while the box is empty.
+    pub fn set_placeholder(
         &mut self,
         placeholder: impl Into<SharedString>,
         cx: &mut Context<Self>,
@@ -332,7 +401,7 @@ impl TextInput {
     }
 
     /// Select a byte range (clamped to character boundaries).
-    pub(crate) fn select_range(&mut self, range: Range<usize>, cx: &mut Context<Self>) {
+    pub fn select_range(&mut self, range: Range<usize>, cx: &mut Context<Self>) {
         let end = range.end.min(self.content.len());
         let start = range.start.min(end);
         if self.content.is_char_boundary(start) && self.content.is_char_boundary(end) {
@@ -342,7 +411,8 @@ impl TextInput {
         }
     }
 
-    pub(crate) fn select_all_text(&mut self, cx: &mut Context<Self>) {
+    /// Selects all the text.
+    pub fn select_all_text(&mut self, cx: &mut Context<Self>) {
         self.selected_range = 0..self.content.len();
         self.selection_reversed = false;
         cx.notify();
@@ -655,7 +725,7 @@ impl TextInput {
     /// Opens the edit menu at `position` (window coordinates), focusing the box. For a box drawn
     /// as plain text until it is used (the search box holding a query), which places the caret
     /// itself first.
-    pub(crate) fn open_menu_at(
+    pub fn open_menu_at(
         &mut self,
         position: Point<Pixels>,
         window: &mut Window,
@@ -1377,10 +1447,10 @@ impl TextInput {
     }
 }
 
-#[cfg(test)]
+#[cfg(any(test, feature = "test-support"))]
 impl TextInput {
     /// Each row of the open edit menu and whether it can be used; `None` while closed.
-    pub(crate) fn menu_rows(&self) -> Option<Vec<(EditCommand, bool)>> {
+    pub fn menu_rows(&self) -> Option<Vec<(EditCommand, bool)>> {
         self.menu.as_ref()?;
         Some(
             MENU_ROWS
@@ -1391,22 +1461,23 @@ impl TextInput {
     }
 
     /// The row of the open edit menu chosen with the keyboard.
-    pub(crate) fn menu_choice(&self) -> Option<EditCommand> {
+    pub fn menu_choice(&self) -> Option<EditCommand> {
         self.menu.as_ref()?.highlighted.map(|ix| MENU_ROWS[ix])
     }
 
     /// How many steps Undo can take back.
-    pub(crate) const fn undo_steps(&self) -> usize {
+    pub const fn undo_steps(&self) -> usize {
         self.undo.len()
     }
 
-    pub(crate) fn selection(&self) -> Range<usize> {
+    /// The selected byte range (empty: the caret).
+    pub fn selection(&self) -> Range<usize> {
         self.selected_range.clone()
     }
 
     /// Window position of the left edge of the character at byte `offset`, as drawn last, in the
     /// middle of the line.
-    pub(crate) fn point_at(&self, offset: usize) -> Option<Point<Pixels>> {
+    pub fn point_at(&self, offset: usize) -> Option<Point<Pixels>> {
         let (bounds, line) = (self.last_bounds?, self.last_layout.as_ref()?);
         Some(point(
             bounds.left() + line.x_for_index(self.display_offset(offset)) - self.scroll_x,
@@ -1485,32 +1556,37 @@ impl TextInput {
         let rows = [
             (
                 EditCommand::Undo,
-                t!("menu.undo"),
+                edit_label(EditCommand::Undo),
                 "Ctrl+Z",
                 Some(Icon::Undo),
             ),
-            (EditCommand::Cut, t!("menu.cut"), "Ctrl+X", Some(Icon::Cut)),
+            (
+                EditCommand::Cut,
+                edit_label(EditCommand::Cut),
+                "Ctrl+X",
+                Some(Icon::Cut),
+            ),
             (
                 EditCommand::Copy,
-                t!("menu.copy"),
+                edit_label(EditCommand::Copy),
                 "Ctrl+C",
                 Some(Icon::Copy),
             ),
             (
                 EditCommand::Paste,
-                t!("menu.paste"),
+                edit_label(EditCommand::Paste),
                 "Ctrl+V",
                 Some(Icon::Paste),
             ),
             (
                 EditCommand::Delete,
-                t!("menu.delete"),
+                edit_label(EditCommand::Delete),
                 "Del",
                 Some(Icon::Trash),
             ),
             (
                 EditCommand::SelectAll,
-                t!("menu.select_all"),
+                edit_label(EditCommand::SelectAll),
                 "Ctrl+A",
                 None,
             ),
@@ -1532,7 +1608,6 @@ impl TextInput {
         for (ix, (command, label, shortcut, glyph)) in rows.into_iter().enumerate() {
             let enabled = self.can(command);
             let highlighted = chosen == Some(ix);
-            let label: SharedString = label.into_owned().into();
             if ix == 1 || ix == 5 {
                 panel = panel.child(
                     div()
@@ -1839,7 +1914,7 @@ fn is_word(grapheme: &str) -> bool {
 
 /// The word at `offset` in `text` (the one ending there at its end), or the run of separators
 /// there, for a double-click.
-pub(crate) fn word_at(text: &str, offset: usize) -> Range<usize> {
+pub fn word_at(text: &str, offset: usize) -> Range<usize> {
     let graphemes: Vec<(usize, &str)> = text.grapheme_indices(true).collect();
     let Some(ix) = graphemes
         .iter()
@@ -1871,7 +1946,7 @@ pub(crate) fn word_at(text: &str, offset: usize) -> Range<usize> {
 }
 
 /// Start of the word before `offset` in `text`: separators and spaces right before it are skipped.
-pub(crate) fn previous_word(text: &str, offset: usize) -> usize {
+pub fn previous_word(text: &str, offset: usize) -> usize {
     let mut seen_word = false;
     let mut at = 0;
     for (start, g) in text.grapheme_indices(true).rev() {
@@ -1890,7 +1965,7 @@ pub(crate) fn previous_word(text: &str, offset: usize) -> usize {
 
 /// Start of the word after `offset` in `text` (the end when there is none), as Ctrl+Right in a
 /// Windows edit box.
-pub(crate) fn next_word(text: &str, offset: usize) -> usize {
+pub fn next_word(text: &str, offset: usize) -> usize {
     let mut passed_separator = false;
     for (start, g) in text.grapheme_indices(true) {
         if start < offset {

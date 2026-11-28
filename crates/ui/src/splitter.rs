@@ -37,11 +37,11 @@ const LOG: &str = "arke::splitter";
 
 /// The end of a drag, passed to [`Splitter::on_end`].
 #[derive(Clone, Copy, Debug)]
-pub(crate) struct DragEnd;
+pub struct DragEnd;
 
 /// How the line shows that it can be taken, and that it is being dragged.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
-pub(crate) enum Look {
+pub enum Look {
     /// In the accent: faint under the pointer, full while dragged.
     #[default]
     Accent,
@@ -55,7 +55,7 @@ type Handler<E> = Rc<dyn Fn(&E, &mut Window, &mut App)>;
 /// A divider that is dragged: see the module docs. Built with the owner's callbacks
 /// (`cx.listener(..)`), then [`Splitter::render`]ed from the hit area and the line the owner
 /// lays out.
-pub(crate) struct Splitter {
+pub struct Splitter {
     id: ElementId,
     cursor: CursorStyle,
     look: Look,
@@ -70,7 +70,7 @@ pub(crate) struct Splitter {
 impl Splitter {
     /// A divider with this element id, showing `cursor` (column or row resize) over its hit area
     /// and all over the window while dragged.
-    pub(crate) fn new(id: impl Into<ElementId>, cursor: CursorStyle) -> Self {
+    pub fn new(id: impl Into<ElementId>, cursor: CursorStyle) -> Self {
         Self {
             id: id.into(),
             cursor,
@@ -86,7 +86,7 @@ impl Splitter {
 
     /// How the line looks under the pointer and while dragged ([`Look::Accent`] if not set).
     #[must_use]
-    pub(crate) const fn look(mut self, look: Look) -> Self {
+    pub const fn look(mut self, look: Look) -> Self {
         self.look = look;
         self
     }
@@ -94,7 +94,7 @@ impl Splitter {
     /// Whether the hover and drag colors have round ends, like a line drawn with
     /// `rounded(R_FULL)`.
     #[must_use]
-    pub(crate) const fn round(mut self, round: bool) -> Self {
+    pub const fn round(mut self, round: bool) -> Self {
         self.round = round;
         self
     }
@@ -102,7 +102,7 @@ impl Splitter {
     /// Whether the owner has a drag of this divider under way (started by [`Self::on_start`],
     /// not yet ended by [`Self::on_end`]). Only then does the handle listen to the whole window.
     #[must_use]
-    pub(crate) const fn dragging(mut self, dragging: bool) -> Self {
+    pub const fn dragging(mut self, dragging: bool) -> Self {
         self.dragging = dragging;
         self
     }
@@ -110,7 +110,7 @@ impl Splitter {
     /// A press that starts a drag (not the second press of a double-click). The owner notes where
     /// it starts and that it is dragging.
     #[must_use]
-    pub(crate) fn on_start(
+    pub fn on_start(
         mut self,
         f: impl Fn(&MouseDownEvent, &mut Window, &mut App) + 'static,
     ) -> Self {
@@ -121,7 +121,7 @@ impl Splitter {
     /// The second press of a double-click (2nd, 4th... as Windows counts them): reset or fit. It
     /// starts no drag.
     #[must_use]
-    pub(crate) fn on_double_click(
+    pub fn on_double_click(
         mut self,
         f: impl Fn(&MouseDownEvent, &mut Window, &mut App) + 'static,
     ) -> Self {
@@ -131,10 +131,7 @@ impl Splitter {
 
     /// The pointer moved during the drag, with the button still down.
     #[must_use]
-    pub(crate) fn on_drag(
-        mut self,
-        f: impl Fn(&MouseMoveEvent, &mut Window, &mut App) + 'static,
-    ) -> Self {
+    pub fn on_drag(mut self, f: impl Fn(&MouseMoveEvent, &mut Window, &mut App) + 'static) -> Self {
         self.on_drag = Some(Rc::new(f));
         self
     }
@@ -144,7 +141,7 @@ impl Splitter {
     /// the handle could listen to the window): the owner ends its drag if it has one and ignores
     /// it otherwise.
     #[must_use]
-    pub(crate) fn on_end(mut self, f: impl Fn(&DragEnd, &mut Window, &mut App) + 'static) -> Self {
+    pub fn on_end(mut self, f: impl Fn(&DragEnd, &mut Window, &mut App) + 'static) -> Self {
         self.on_end = Some(Rc::new(f));
         self
     }
@@ -152,7 +149,7 @@ impl Splitter {
     /// The divider: `hit`, the area that takes the pointer (laid out by the owner), around
     /// `line`, what is drawn (with its color at rest, if it has one). The line takes the hover and
     /// drag colors of the [`Look`], painted over it.
-    pub(crate) fn render(self, hit: Div, line: Div) -> Stateful<Div> {
+    pub fn render(self, hit: Div, line: Div) -> Stateful<Div> {
         let Self {
             id,
             cursor,
@@ -176,7 +173,7 @@ impl Splitter {
             hover,
             active,
             round,
-            #[cfg(test)]
+            #[cfg(any(test, feature = "test-support"))]
             name: id.to_string(),
         }));
         let released = on_end.clone();
@@ -189,7 +186,7 @@ impl Splitter {
             .when(!dragging, |d| d.hover(|s| s.text_color(HOVERED)))
             .on_mouse_down(MouseButton::Left, move |e, window, cx| {
                 cx.stop_propagation();
-                let double = crate::press_guard::is_double_click(e.click_count);
+                let double = crate::press::is_double_click(e.click_count);
                 log::debug!(
                     target: LOG,
                     "{down_id}: press ({} clicks): {}",
@@ -234,7 +231,7 @@ struct LineColor {
     active: Option<Rgba>,
     round: bool,
     /// Tests: the divider's element id, under which the painted color is noted.
-    #[cfg(test)]
+    #[cfg(any(test, feature = "test-support"))]
     name: String,
 }
 
@@ -253,7 +250,7 @@ fn line_color(look: LineColor) -> impl IntoElement {
             } else {
                 None
             };
-            #[cfg(test)]
+            #[cfg(any(test, feature = "test-support"))]
             PAINTED.with_borrow_mut(|painted| {
                 painted.insert(look.name.clone(), color);
             });
@@ -327,7 +324,7 @@ fn drag_listeners(
     .size_0()
 }
 
-#[cfg(test)]
+#[cfg(any(test, feature = "test-support"))]
 thread_local! {
     /// Tests: the color each divider's line was last painted with (`None`: its color at rest).
     static PAINTED: std::cell::RefCell<std::collections::HashMap<String, Option<Rgba>>> =
@@ -336,18 +333,14 @@ thread_local! {
 
 /// Tests: the color the divider with element id `id` last painted over its line: `Some(None)`
 /// for none (its color at rest), `None` if it hasn't been painted.
-#[cfg(test)]
-#[expect(
-    clippy::option_option,
-    reason = "tests tell \"not drawn\" apart from \"drawn with no color\""
-)]
-pub(crate) fn painted_for_test(id: &str) -> Option<Option<Rgba>> {
+#[cfg(any(test, feature = "test-support"))]
+pub fn painted_for_test(id: &str) -> Option<Option<Rgba>> {
     PAINTED.with_borrow(|painted| painted.get(id).copied())
 }
 
 /// The color [`painted_for_test`] gives while the pointer is over a divider of `look`.
-#[cfg(test)]
-pub(crate) fn hover_color_for_test(look: Look) -> Rgba {
+#[cfg(any(test, feature = "test-support"))]
+pub fn hover_color_for_test(look: Look) -> Rgba {
     match look {
         Look::Accent => theme::signal_line(),
         Look::Subtle => theme::text_subtle(),

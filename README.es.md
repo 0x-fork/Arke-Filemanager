@@ -436,6 +436,7 @@ cargo lint                     # clippy, as strict as CI
 | --- | --- |
 | `crates/core` | Modelo independiente de la plataforma: listado, ordenación, filtrado, búsqueda, índice |
 | `crates/app` | La aplicación GPUI y la integración con Windows |
+| `crates/ui` | El sistema de diseño y los controles GPUI: tema, iconos, animaciones, campo de texto, ventanas emergentes |
 | `crates/indexd` | El servicio opcional en segundo plano (MFT y diario USN) |
 | `tools/xtask` | Herramientas de publicación: changesets, versionado, empaquetado, publicación |
 

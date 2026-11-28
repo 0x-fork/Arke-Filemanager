@@ -22,7 +22,7 @@ use crate::assets::Icon;
 // --- Type ---
 
 /// Default UI font.
-pub(crate) const DEFAULT_UI_FONT: &str = "Segoe UI Variable Text";
+pub const DEFAULT_UI_FONT: &str = "Segoe UI Variable Text";
 
 /// User-selected UI font (`None` if unchanged).
 static FONT: parking_lot::RwLock<Option<gpui::SharedString>> = parking_lot::RwLock::new(None);
@@ -35,7 +35,7 @@ pub(crate) fn ui_font() -> gpui::SharedString {
 }
 
 /// Sets the UI font (empty string means default). Returns whether it changed.
-pub(crate) fn set_font(name: &str) -> bool {
+pub fn set_font(name: &str) -> bool {
     let wanted =
         (!name.trim().is_empty()).then(|| gpui::SharedString::from(name.trim().to_owned()));
     let mut font = FONT.write();
@@ -50,7 +50,8 @@ pub(crate) fn set_font(name: &str) -> bool {
 
 /// Sets the UI font on an element; children inherit it. Characters it lacks fall back to
 /// DirectWrite's choice for the UI language (see `win::text_locale`).
-pub(crate) trait UiFont: gpui::Styled + Sized {
+pub trait UiFont: gpui::Styled + Sized {
+    /// The UI font for this element and its children.
     #[must_use]
     fn ui_font(mut self) -> Self {
         self.text_style().font_family = Some(ui_font());
@@ -62,7 +63,7 @@ impl<T: gpui::Styled> UiFont for T {}
 
 /// The UI font at `weight`, for measuring text before layout (the breadcrumbs decide what to
 /// collapse from it).
-pub(crate) fn ui_font_at(weight: FontWeight) -> gpui::Font {
+pub fn ui_font_at(weight: FontWeight) -> gpui::Font {
     gpui::Font {
         family: ui_font(),
         features: gpui::FontFeatures::default(),
@@ -76,12 +77,13 @@ pub(crate) fn ui_font_at(weight: FontWeight) -> gpui::Font {
 static BACKDROP: parking_lot::RwLock<Option<(std::path::PathBuf, f32)>> =
     parking_lot::RwLock::new(None);
 
-pub(crate) fn backdrop() -> Option<(std::path::PathBuf, f32)> {
+/// The background image under the list and its opacity (0-1), if one is set.
+pub fn backdrop() -> Option<(std::path::PathBuf, f32)> {
     BACKDROP.read().clone()
 }
 
 /// Sets the background image (`None` for none). Returns whether it changed.
-pub(crate) fn set_backdrop(image: Option<(std::path::PathBuf, f32)>) -> bool {
+pub fn set_backdrop(image: Option<(std::path::PathBuf, f32)>) -> bool {
     let mut backdrop = BACKDROP.write();
     if *backdrop == image {
         return false;
@@ -91,17 +93,19 @@ pub(crate) fn set_backdrop(image: Option<(std::path::PathBuf, f32)>) -> bool {
     LOOK.fetch_add(1, Ordering::Relaxed);
     true
 }
-pub(crate) const FW_STRONG: FontWeight = FontWeight::SEMIBOLD;
+/// The weight of emphasized text: headings, the selected item's name.
+pub const FW_STRONG: FontWeight = FontWeight::SEMIBOLD;
 
 // --- Interface scale ---
 
 /// Interface scale in percent (80..=150), applied on top of the Windows DPI scale.
 static SCALE_PCT: AtomicU32 = AtomicU32::new(100);
 
-pub(crate) const SCALES: [u32; 6] = [80, 90, 100, 110, 125, 150];
+/// The interface scales Settings offers, in percent.
+pub const SCALES: [u32; 6] = [80, 90, 100, 110, 125, 150];
 
 /// Sets the interface scale (percent). Returns whether it changed; every window repaints.
-pub(crate) fn set_scale(pct: u32) -> bool {
+pub fn set_scale(pct: u32) -> bool {
     let pct = pct.clamp(SCALES[0], SCALES[SCALES.len() - 1]);
     if SCALE_PCT.swap(pct, Ordering::Relaxed) == pct {
         return false;
@@ -110,19 +114,21 @@ pub(crate) fn set_scale(pct: u32) -> bool {
     true
 }
 
-pub(crate) fn scale_pct() -> u32 {
+/// The interface scale, in percent.
+pub fn scale_pct() -> u32 {
     SCALE_PCT.load(Ordering::Relaxed)
 }
 
 /// A size in logical pixels at 100%, multiplied by the interface scale.
-pub(crate) fn scaled_px(base: f32) -> Pixels {
+pub fn scaled_px(base: f32) -> Pixels {
     px(base * scale_pct() as f32 / 100.)
 }
 
 macro_rules! scaled {
     ($name:ident, $base:expr) => {
+        #[doc = concat!(stringify!($base), " px at 100%, at the current scale.")]
         #[inline]
-        pub(crate) fn $name() -> Pixels {
+        pub fn $name() -> Pixels {
             scaled_px($base)
         }
     };
@@ -167,13 +173,13 @@ scaled!(h_row_comfortable, 40.);
 
 /// Sidebar rows (folders, places, tabs, the Shelf, Home and Settings): compact rows in compact
 /// density (#438), the standard height otherwise. Section headings keep [`h_row`].
-pub(crate) fn h_row_side() -> Pixels {
+pub fn h_row_side() -> Pixels {
     by_room(24., 32., 32.)
 }
 
 /// The strip between two sidebar sections, a hairline across its middle: a little more room
 /// between the groups as the density opens up.
-pub(crate) fn side_rule_h() -> Pixels {
+pub fn side_rule_h() -> Pixels {
     by_room(5., 9., 13.)
 }
 // Controls: buttons, inputs.
@@ -197,7 +203,7 @@ pub(crate) const SIDEBAR_MAX: f32 = 420.;
 static SIDEBAR_BASE: AtomicU32 = AtomicU32::new(0);
 
 /// Sets the dragged sidebar width (at 100%); 0 is the default. Returns whether it changed.
-pub(crate) fn set_sidebar_base(base: f32) -> bool {
+pub fn set_sidebar_base(base: f32) -> bool {
     let bits = if base <= 0. {
         0
     } else {
@@ -211,12 +217,12 @@ pub(crate) fn set_sidebar_base(base: f32) -> bool {
 }
 
 /// The dragged sidebar width at 100% (0 when it is the default).
-pub(crate) fn sidebar_base() -> f32 {
+pub fn sidebar_base() -> f32 {
     f32::from_bits(SIDEBAR_BASE.load(Ordering::Relaxed))
 }
 
 /// Full sidebar width, including the left margin.
-pub(crate) fn sidebar_full_width() -> Pixels {
+pub fn sidebar_full_width() -> Pixels {
     let bits = SIDEBAR_BASE.load(Ordering::Relaxed);
     scaled_px(if bits == 0 {
         SIDEBAR_W_BASE
@@ -233,10 +239,22 @@ scaled!(rail_w, 52.);
 /// the density setting.
 static ROOM: AtomicU32 = AtomicU32::new(1);
 
+/// How tightly rows and the frame are packed (Settings › Appearance › Density).
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum Density {
+    /// Shorter rows, less room around the paper.
+    Compact,
+    /// The default.
+    #[default]
+    Standard,
+    /// Taller rows, more room around the paper.
+    Comfortable,
+}
+
 /// Sets the room around the paper from the density setting. Returns whether it changed; windows
 /// must repaint if so.
-pub(crate) fn set_density(density: crate::settings::Density) -> bool {
-    use crate::settings::Density;
+pub fn set_density(density: Density) -> bool {
     let room = match density {
         Density::Compact => 0,
         Density::Standard => 1,
@@ -261,13 +279,13 @@ fn by_room(compact: f32, standard: f32, comfortable: f32) -> Pixels {
 /// Space between the paper and the window's right and bottom edges, between the two papers of a
 /// split tab and before its shared preview. About what Edge leaves around its page; the same
 /// when maximized or snapped, as in Edge.
-pub(crate) fn paper_gap() -> Pixels {
+pub fn paper_gap() -> Pixels {
     by_room(2., 4., 8.)
 }
 
 /// The paper's corner radius. It shrinks with [`paper_gap`] so the paper's corner keeps close to
 /// the window's own (8 px) corner; a large radius in a thin gap looks loose.
-pub(crate) fn r_paper() -> Pixels {
+pub fn r_paper() -> Pixels {
     by_room(6., 8., 12.)
 }
 
@@ -276,7 +294,7 @@ pub(crate) fn r_paper() -> Pixels {
 /// Space between the paper's left edge (the sidebar or the split divider) and the list's rows,
 /// their highlight and the column header: about File Explorer's (15 px at standard spacing), so a
 /// marquee started beside the sidebar starts in empty space rather than on a file.
-pub(crate) fn list_inset() -> Pixels {
+pub fn list_inset() -> Pixels {
     by_room(12., 16., 20.)
 }
 
@@ -284,20 +302,20 @@ pub(crate) fn list_inset() -> Pixels {
 /// row at its top and bottom, so neighbouring highlighted rows show a gap, as in File Explorer
 /// (2 px there). The whole row is still the pointer target. A compact row (21 px) keeps 1 px: 2 px
 /// would leave a 17 px highlight, shorter than the name's line.
-pub(crate) fn row_wash_inset() -> Pixels {
+pub fn row_wash_inset() -> Pixels {
     by_room(1., 2., 2.)
 }
 
 /// Corner radius of a list row's highlight. A compact row's highlight (19 px) takes a smaller one
 /// so its sides keep some straight edge, as a standard row's do.
-pub(crate) fn r_row() -> Pixels {
+pub fn r_row() -> Pixels {
     by_room(6., 8., 8.)
 }
 
 static SIDEBAR_COLLAPSED: AtomicBool = AtomicBool::new(false);
 
 /// Collapses or expands the sidebar. Returns whether it changed; windows must repaint if so.
-pub(crate) fn set_sidebar_collapsed(collapsed: bool) -> bool {
+pub fn set_sidebar_collapsed(collapsed: bool) -> bool {
     let changed = SIDEBAR_COLLAPSED.swap(collapsed, Ordering::Relaxed) != collapsed;
     if changed {
         LOOK.fetch_add(1, Ordering::Relaxed);
@@ -305,12 +323,13 @@ pub(crate) fn set_sidebar_collapsed(collapsed: bool) -> bool {
     changed
 }
 
-pub(crate) fn sidebar_collapsed() -> bool {
+/// Whether the sidebar is collapsed to its rail.
+pub fn sidebar_collapsed() -> bool {
     SIDEBAR_COLLAPSED.load(Ordering::Relaxed)
 }
 
 /// The sidebar's width now: full, or the column of icons.
-pub(crate) fn sidebar_width() -> Pixels {
+pub fn sidebar_width() -> Pixels {
     if sidebar_collapsed() {
         rail_w()
     } else {
@@ -338,45 +357,49 @@ scaled!(col_location, 260.);
 /// One icon size of the grid: cell size, the area a thumbnail fills, and the kind icon drawn when
 /// there is no thumbnail.
 #[derive(Clone, Copy, Debug, PartialEq)]
-pub(crate) struct Tile {
-    pub(crate) w: Pixels,
-    pub(crate) h: Pixels,
-    pub(crate) image: Pixels,
-    pub(crate) icon: Pixels,
+pub struct Tile {
+    /// Cell width.
+    pub w: Pixels,
+    /// Cell height.
+    pub h: Pixels,
+    /// The square a thumbnail fills.
+    pub image: Pixels,
+    /// The kind icon's size.
+    pub icon: Pixels,
 }
 
 // Height is the image area plus two lines of 12 px file name plus padding (52); both lines must
 // fit. Width leaves the name 28 px more than the image, with a floor so short names still fit.
 /// Small icons.
-pub(crate) const TILE_SMALL: Tile = Tile {
+pub const TILE_SMALL: Tile = Tile {
     w: px(84.),
     h: px(100.),
     image: px(48.),
     icon: px(40.),
 };
 /// Medium icons.
-pub(crate) const TILE_MEDIUM: Tile = Tile {
+pub const TILE_MEDIUM: Tile = Tile {
     w: px(96.),
     h: px(116.),
     image: px(64.),
     icon: px(48.),
 };
 /// Large icons (the default).
-pub(crate) const TILE_LARGE: Tile = Tile {
+pub const TILE_LARGE: Tile = Tile {
     w: px(116.),
     h: px(140.),
     image: px(88.),
     icon: px(64.),
 };
 /// Extra large icons.
-pub(crate) const TILE_XL: Tile = Tile {
+pub const TILE_XL: Tile = Tile {
     w: px(220.),
     h: px(244.),
     image: px(192.),
     icon: px(128.),
 };
 /// The largest icons, past extra large (slider or Ctrl+wheel only).
-pub(crate) const TILE_LARGEST: Tile = Tile {
+pub const TILE_LARGEST: Tile = Tile {
     w: px(284.),
     h: px(308.),
     image: px(256.),
@@ -409,11 +432,11 @@ scaled!(r_8, 8.);
 // Cards, menus, dialogs.
 scaled!(r_12, 12.);
 /// Pills, progress bars.
-pub(crate) const R_FULL: Pixels = px(999.);
+pub const R_FULL: Pixels = px(999.);
 /// Line height (relative to the font size) for text in a box shorter than the default line
 /// (1.618): the rename box in a compact row. Still above the UI fonts' ascent plus descent
 /// (about 1.33 for Segoe UI and the CJK fallbacks), so nothing is cut off.
-pub(crate) const LH_TIGHT: f32 = 1.35;
+pub const LH_TIGHT: f32 = 1.35;
 
 // --- Raw layer ---
 
@@ -571,12 +594,12 @@ static MICA: AtomicBool = AtomicBool::new(false);
 static LOOK: AtomicU32 = AtomicU32::new(0);
 
 /// Another display preference changed (list columns, date format, ...); all windows must repaint.
-pub(crate) fn touch() {
+pub fn touch() {
     LOOK.fetch_add(1, Ordering::Relaxed);
 }
 
 /// Current look version (mode, accent).
-pub(crate) fn look() -> u32 {
+pub fn look() -> u32 {
     LOOK.load(Ordering::Relaxed)
 }
 
@@ -602,7 +625,7 @@ const ACCENT_CONTRAST: f32 = 4.5;
 const ACCENT_DARK_MAX_L: f32 = 0.75;
 
 /// Settings page swatches (besides Arke orange). Names are locale key suffixes.
-pub(crate) const ACCENT_PRESETS: [(&str, u32); 9] = [
+pub const ACCENT_PRESETS: [(&str, u32); 9] = [
     ("blue", 0x0078d4),
     ("indigo", 0x5b5fc7),
     ("purple", 0x8e4ec6),
@@ -615,12 +638,12 @@ pub(crate) const ACCENT_PRESETS: [(&str, u32); 9] = [
 ];
 
 /// Color of one hue strip cell (`hue` is the OKLCH angle).
-pub(crate) fn accent_from_hue(hue: f32) -> u32 {
+pub fn accent_from_hue(hue: f32) -> u32 {
     pack(in_gamut(0.62, 0.16, hue))
 }
 
 /// Sets the accent (`None` restores Arke orange). Returns whether it changed; windows must repaint if so.
-pub(crate) fn set_accent(color: Option<u32>) -> bool {
+pub fn set_accent(color: Option<u32>) -> bool {
     let values = match color {
         None => [NO_ACCENT; 4],
         Some(rgb) => {
@@ -651,15 +674,15 @@ pub(crate) fn set_accent(color: Option<u32>) -> bool {
 }
 
 /// Default accent (Arke orange) as it appears in the light theme, for the settings swatches and hex input.
-pub(crate) const ARKE_ACCENT: u32 = 0x00c2_410c;
+pub const ARKE_ACCENT: u32 = 0x00c2_410c;
 
 /// Signal color actually used for `color` in the current theme. Swatches use it so they match the result.
-pub(crate) fn accent_preview(color: u32) -> Rgba {
+pub fn accent_preview(color: u32) -> Rgba {
     accent_for(hex(color & 0x00ff_ffff), p()).0
 }
 
 /// Default accent (Arke orange) in the current theme.
-pub(crate) fn accent_default() -> Rgba {
+pub fn accent_default() -> Rgba {
     p().signal
 }
 
@@ -756,25 +779,28 @@ fn contrast(fg: Rgba, bg: Rgba) -> f32 {
 /// Whether Mica is available (Windows 11 and not disabled by environment variable). Set once at startup.
 static MICA_AVAILABLE: AtomicBool = AtomicBool::new(false);
 
-pub(crate) fn set_mica_available(on: bool) {
+/// Records whether Mica is available (once, at startup); it is then on.
+pub fn set_mica_available(on: bool) {
     MICA_AVAILABLE.store(on, Ordering::Relaxed);
     MICA.store(on, Ordering::Relaxed);
 }
 
-pub(crate) fn mica_available() -> bool {
+/// Whether Mica is available (Windows 11, not turned off by environment variable).
+pub fn mica_available() -> bool {
     MICA_AVAILABLE.load(Ordering::Relaxed)
 }
 
 /// Mica window background (Windows 11): the frame becomes translucent and shows the material.
 /// Off when the user picks Solid; cannot turn on where unavailable.
-pub(crate) fn set_mica(on: bool) {
+pub fn set_mica(on: bool) {
     let on = on && mica_available();
     if MICA.swap(on, Ordering::Relaxed) != on {
         LOOK.fetch_add(1, Ordering::Relaxed);
     }
 }
 
-pub(crate) fn mica() -> bool {
+/// Whether the Mica background is on.
+pub fn mica() -> bool {
     MICA.load(Ordering::Relaxed)
 }
 
@@ -798,7 +824,7 @@ const PAPER_TINT_CHROMA: f32 = 0.016;
 const MICA_PAPER_LIGHT: u32 = 0x00ff_ffff;
 
 /// Tints the frame with the hue of `color` (`None` is neutral gray). Returns whether it changed.
-pub(crate) fn set_tint(color: Option<u32>) -> bool {
+pub fn set_tint(color: Option<u32>) -> bool {
     let values = match color {
         None => [NO_ACCENT; 2],
         Some(rgb) => {
@@ -836,7 +862,7 @@ pub(crate) fn set_tint(color: Option<u32>) -> bool {
 }
 
 /// Paper tinted with `color` in the current theme, for the settings preview.
-pub(crate) fn paper_preview(color: Option<u32>) -> Rgba {
+pub fn paper_preview(color: Option<u32>) -> Rgba {
     let surface = p().surface;
     color.map_or(surface, |rgb| {
         tint_like(hex(rgb & 0x00ff_ffff), surface, PAPER_TINT_CHROMA)
@@ -844,7 +870,7 @@ pub(crate) fn paper_preview(color: Option<u32>) -> Rgba {
 }
 
 /// Frame tinted with `color` in the current theme, for the settings preview (`None` is neutral gray).
-pub(crate) fn tint_preview(color: Option<u32>) -> Rgba {
+pub fn tint_preview(color: Option<u32>) -> Rgba {
     let palette = p();
     color.map_or(palette.ground, |rgb| {
         tint_for(hex(rgb & 0x00ff_ffff), palette)
@@ -853,20 +879,23 @@ pub(crate) fn tint_preview(color: Option<u32>) -> Rgba {
 
 /// A mini window drawn in the light or dark theme whatever the current one is, for the Theme
 /// preview tiles in Settings. Follows the chosen accent and background tint.
-pub(crate) struct ModePreview {
-    pub(crate) frame: Rgba,
-    pub(crate) paper: Rgba,
+pub struct ModePreview {
+    /// The window frame around the paper.
+    pub frame: Rgba,
+    /// The paper the list is on.
+    pub paper: Rgba,
     /// Text lines and the selected row's label.
-    pub(crate) ink: Rgba,
+    pub ink: Rgba,
     /// Secondary lines and the sidebar.
-    pub(crate) ink_faint: Rgba,
-    pub(crate) accent: Rgba,
+    pub ink_faint: Rgba,
+    /// The selected row and the accent marks.
+    pub accent: Rgba,
 }
 
 /// Colors for a theme tile: light, or dark in the near-black or `gray` shade. The stored tint and
 /// accent are worked out for the shade in use, so the other dark tile shows its plain palette
 /// with the accent.
-pub(crate) fn mode_preview(dark: bool, gray: bool) -> ModePreview {
+pub fn mode_preview(dark: bool, gray: bool) -> ModePreview {
     let palette = match (dark, gray) {
         (false, _) => &LIGHT,
         (true, false) => &DARK,
@@ -918,19 +947,20 @@ fn tinted() -> bool {
 }
 
 /// Switches theme to follow the system light/dark mode. Windows must repaint afterwards.
-pub(crate) fn set_dark(dark: bool) {
+pub fn set_dark(dark: bool) {
     if IS_DARK.swap(dark, Ordering::Relaxed) != dark {
         LOOK.fetch_add(1, Ordering::Relaxed);
     }
 }
 
-pub(crate) fn is_dark() -> bool {
+/// Whether the dark theme is showing.
+pub fn is_dark() -> bool {
     IS_DARK.load(Ordering::Relaxed)
 }
 
 /// Picks the dark theme's shade: gray (Arke 0.4's) or near-black. Returns whether it changed;
 /// set it before the accent and tint, which are worked out against the palette.
-pub(crate) fn set_dark_gray(gray: bool) -> bool {
+pub fn set_dark_gray(gray: bool) -> bool {
     let changed = DARK_GRAY.swap(gray, Ordering::Relaxed) != gray;
     if changed {
         LOOK.fetch_add(1, Ordering::Relaxed);
@@ -963,7 +993,7 @@ const fn alpha(c: Rgba, a: f32) -> Rgba {
 }
 
 /// Interpolates between two colors including alpha, for animation frames.
-pub(crate) fn blend(from: Rgba, to: Rgba, t: f32) -> Rgba {
+pub fn blend(from: Rgba, to: Rgba, t: f32) -> Rgba {
     let t = t.clamp(0., 1.);
     Rgba {
         r: from.r + (to.r - from.r) * t,
@@ -986,7 +1016,7 @@ fn mix(base: Rgba, other: Rgba, t: f32) -> Rgba {
 
 /// Frame the sidebar and top bar are drawn on. Nearly transparent under Mica, with a slight scrim
 /// so text stays readable on bright wallpapers.
-pub(crate) fn frame() -> Rgba {
+pub fn frame() -> Rgba {
     let base = mix(ground(), signal(), p().frame_tint);
     if !mica() {
         return base;
@@ -1006,12 +1036,12 @@ pub(crate) fn frame() -> Rgba {
 
 /// The frame's color without Mica's transparency, for what is drawn over the content (the
 /// collapsed sidebar opened on hover), which must hide what is under it.
-pub(crate) fn frame_solid() -> Rgba {
+pub fn frame_solid() -> Rgba {
     mix(ground(), signal(), p().frame_tint)
 }
 
 /// Paper (list, preview): a translucent layer over the material under Mica (like WinUI's Layer), solid surface otherwise.
-pub(crate) fn paper() -> Rgba {
+pub fn paper() -> Rgba {
     if !mica() {
         return surface();
     }
@@ -1027,7 +1057,7 @@ pub(crate) fn paper() -> Rgba {
 
 /// Selected items in navigation-style lists (sidebar, recycle bin rows, settings pages): a
 /// neutral wash strong enough to read at a glance on its own.
-pub(crate) fn selection() -> Rgba {
+pub fn selection() -> Rgba {
     alpha(
         p().ink,
         if is_dark() {
@@ -1041,7 +1071,7 @@ pub(crate) fn selection() -> Rgba {
 /// Selected rows in the file list and keyboard-driven pickers: the accent wash while the list
 /// has keyboard focus (like Files and File Explorer), a neutral one once focus moves elsewhere,
 /// so the active pane stands out in split view.
-pub(crate) fn list_selection(focused: bool) -> Rgba {
+pub fn list_selection(focused: bool) -> Rgba {
     if focused {
         signal_wash()
     } else {
@@ -1052,7 +1082,7 @@ pub(crate) fn list_selection(focused: bool) -> Rgba {
 /// Settings cards: on the paper, slightly lighter (like Windows 11 Settings cards). Border uses `line()`.
 /// The page a text, Markdown or document preview sits on in the preview pane: a card with a hairline
 /// edge, so it reads as a sheet rather than a hole in the pane.
-pub(crate) fn preview_sheet<E: gpui::Styled>(element: E) -> E {
+pub fn preview_sheet<E: gpui::Styled>(element: E) -> E {
     element
         .rounded(r_8())
         .border_1()
@@ -1060,7 +1090,8 @@ pub(crate) fn preview_sheet<E: gpui::Styled>(element: E) -> E {
         .bg(card())
 }
 
-pub(crate) fn card() -> Rgba {
+/// The fill of a card (a group of settings, a panel) on the paper.
+pub fn card() -> Rgba {
     if is_dark() {
         alpha(hex(0xffffff), 0.045)
     } else {
@@ -1068,56 +1099,58 @@ pub(crate) fn card() -> Rgba {
     }
 }
 /// Paper: file list, preview.
-pub(crate) fn surface() -> Rgba {
+pub fn surface() -> Rgba {
     paper_tint(0).unwrap_or_else(|| p().surface)
 }
 /// Overlays: menus, tooltips, dialogs.
-pub(crate) fn overlay() -> Rgba {
+pub fn overlay() -> Rgba {
     p().overlay
 }
 /// Dialog backdrop.
-pub(crate) fn veil() -> Rgba {
+pub fn veil() -> Rgba {
     alpha(p().veil, 0.32)
 }
 /// Lighter backdrop for transient overlays (Ctrl+T): dims the window enough to focus the panel
 /// without hiding where you are.
-pub(crate) fn scrim() -> Rgba {
+pub fn scrim() -> Rgba {
     alpha(p().veil, 0.20)
 }
 /// Quick Look backdrop: darker than the dialog veil, so the window recedes and the media in front
 /// reads like a photo viewer.
-pub(crate) fn scrim_strong() -> Rgba {
+pub fn scrim_strong() -> Rgba {
     alpha(p().veil, if is_dark() { 0.55 } else { 0.40 })
 }
 /// Quick Look's stage behind images and PDF pages: the frame color, a step below the card, so
 /// media edges stay visible without a border.
-pub(crate) fn stage() -> Rgba {
+pub fn stage() -> Rgba {
     p().ground
 }
-pub(crate) fn clear() -> Rgba {
+/// Transparent, in the ink's color (so fades between it and the ink stay that color).
+pub fn clear() -> Rgba {
     alpha(p().ink, 0.)
 }
 
 // --- Semantic: text ---
 
-pub(crate) fn text() -> Rgba {
+/// Body text.
+pub fn text() -> Rgba {
     p().ink
 }
 /// The dark theme's text color, whatever theme is showing (for icons made once, drawn only on dark).
-pub(crate) fn dark_text() -> Rgba {
+pub fn dark_text() -> Rgba {
     dark_palette().ink
 }
 /// Secondary (>= 7:1): dates, types, sizes.
-pub(crate) fn text_muted() -> Rgba {
+pub fn text_muted() -> Rgba {
     alpha(p().ink, p().a_muted)
 }
 /// Tertiary (>= 4.5:1): column headers, section labels, shortcut hints.
-pub(crate) fn text_subtle() -> Rgba {
+pub fn text_subtle() -> Rgba {
     alpha(p().ink, p().a_subtle)
 }
 /// Tertiary text on floating surfaces (Quick Look's details line and key hints): the dark
 /// overlay is lighter than the paper, so the subtle ink is lifted a little to keep 4.5:1.
-pub(crate) fn text_subtle_raised() -> Rgba {
+pub fn text_subtle_raised() -> Rgba {
     alpha(p().ink, subtle_raised(p()))
 }
 const fn subtle_raised(p: &Palette) -> f32 {
@@ -1125,7 +1158,8 @@ const fn subtle_raised(p: &Palette) -> f32 {
 }
 /// Extra ink for subtle text on overlays.
 const RAISED_LIFT: f32 = 0.05;
-pub(crate) fn text_disabled() -> Rgba {
+/// Text of a control that can't be used now.
+pub fn text_disabled() -> Rgba {
     alpha(p().ink, p().a_disabled)
 }
 pub(crate) fn placeholder() -> Hsla {
@@ -1134,29 +1168,31 @@ pub(crate) fn placeholder() -> Hsla {
 
 // --- Semantic: lines and fills ---
 
-pub(crate) fn line() -> Rgba {
+/// Hairlines: dividers and borders.
+pub fn line() -> Rgba {
     alpha(p().ink, p().a_line)
 }
-pub(crate) fn line_strong() -> Rgba {
+/// Lines that must be seen: a text box's border, a focused control's edge.
+pub fn line_strong() -> Rgba {
     alpha(p().ink, p().a_line_strong)
 }
 /// Hover, input background.
-pub(crate) fn wash() -> Rgba {
+pub fn wash() -> Rgba {
     alpha(p().ink, p().a_wash)
 }
 /// Pressed, active toggles, unfocused selection.
-pub(crate) fn wash_strong() -> Rgba {
+pub fn wash_strong() -> Rgba {
     alpha(p().ink, p().a_wash_strong)
 }
 
 // --- Semantic: signal ---
 
 /// Accent (Arke orange by default): selection, focus, primary buttons, progress.
-pub(crate) fn signal() -> Rgba {
+pub fn signal() -> Rgba {
     accent(0).unwrap_or_else(|| p().signal)
 }
 /// Selected row.
-pub(crate) fn signal_wash() -> Rgba {
+pub fn signal_wash() -> Rgba {
     let value = ACCENT_WASH[usize::from(is_dark())].load(Ordering::Relaxed);
     let strength = if value == NO_ACCENT {
         p().a_signal_wash
@@ -1166,7 +1202,7 @@ pub(crate) fn signal_wash() -> Rgba {
     alpha(signal(), strength)
 }
 /// Keyboard cursor and focus rings.
-pub(crate) fn signal_line() -> Rgba {
+pub fn signal_line() -> Rgba {
     alpha(signal(), 0.55)
 }
 /// Text selection.
@@ -1174,35 +1210,35 @@ pub(crate) fn text_selection() -> Rgba {
     alpha(signal(), 0.28)
 }
 /// Text on the signal color.
-pub(crate) fn on_signal() -> Rgba {
+pub fn on_signal() -> Rgba {
     accent(1).unwrap_or_else(|| p().on_signal)
 }
 /// Only for destructive actions and errors, always paired with an icon.
-pub(crate) fn danger() -> Rgba {
+pub fn danger() -> Rgba {
     p().danger
 }
 /// Error InfoBar fill; text on it stays `text()` (>= 10:1), only the icon uses `danger()`.
-pub(crate) fn danger_surface() -> Rgba {
+pub fn danger_surface() -> Rgba {
     p().danger_surface
 }
 /// Cloud file available on this device (status icon, always paired with an icon).
-pub(crate) fn synced() -> Rgba {
+pub fn synced() -> Rgba {
     p().synced
 }
-// Folder compare badge for an item only one side has; always a text label, never color alone.
-pub(crate) fn diff_unique() -> Rgba {
+/// Folder compare badge for an item only one side has; always a text label, never color alone.
+pub fn diff_unique() -> Rgba {
     p().diff_unique
 }
 /// Folder compare badge for an item that differs between the sides (newer, older, different).
-pub(crate) fn diff_changed() -> Rgba {
+pub fn diff_changed() -> Rgba {
     p().diff_changed
 }
 /// Fill behind a folder compare badge, from its text color.
-pub(crate) const fn diff_wash(color: Rgba) -> Rgba {
+pub const fn diff_wash(color: Rgba) -> Rgba {
     alpha(color, 0.12)
 }
 /// Cloud file waiting for or in the middle of a transfer (status icon, paired with its tooltip).
-pub(crate) fn syncing() -> Rgba {
+pub fn syncing() -> Rgba {
     text_muted()
 }
 
@@ -1257,7 +1293,7 @@ fn light_edge(opacity: f32, sigma: f32) -> BoxShadow {
 }
 
 /// Cards: a single hairline border.
-pub(crate) fn elev_1() -> Vec<BoxShadow> {
+pub fn elev_1() -> Vec<BoxShadow> {
     vec![hairline(line())]
 }
 /// Raised paper (the list sheet, Home, Settings).
@@ -1266,7 +1302,7 @@ pub(crate) fn elev_1() -> Vec<BoxShadow> {
 /// dark theme the paper gets a near-black outline plus a faint inner line, except under Mica:
 /// drop shadows are painted as full rectangles under the element, and Mica paper is
 /// translucent, so a dark outline there would darken the whole sheet.
-pub(crate) fn elev_2() -> Vec<BoxShadow> {
+pub fn elev_2() -> Vec<BoxShadow> {
     let drop = drop_shadow(
         alpha(p().veil, if is_dark() { 0.35 } else { 0.10 }),
         8.,
@@ -1281,7 +1317,7 @@ pub(crate) fn elev_2() -> Vec<BoxShadow> {
 /// Tooltips: lighter than menus. No dark outline (on a small label it reads as a black ring), a
 /// faint edge and a short, soft shadow, so the tip floats without weighing on what it explains.
 /// The light theme's edge is the lightest of the floating ones (12%, sigma 1.5).
-pub(crate) fn elev_tooltip() -> Vec<BoxShadow> {
+pub fn elev_tooltip() -> Vec<BoxShadow> {
     let drop = drop_shadow(alpha(p().veil, if is_dark() { 0.22 } else { 0.08 }), 2., 8.);
     if is_dark() {
         vec![inner_hairline(alpha(p().ink, 0.08)), drop]
@@ -1301,7 +1337,7 @@ pub(crate) fn elev_tooltip() -> Vec<BoxShadow> {
 /// shadows also fill the area under the element, which shows through the translucent slide card,
 /// so the layers there add up to about the old drop's darkness in the dark theme (36%); the light
 /// drop is a little lighter than before (was 10%) so the card darkens by only about 2% more.
-pub(crate) fn elev_float() -> Vec<BoxShadow> {
+pub fn elev_float() -> Vec<BoxShadow> {
     if is_dark() {
         vec![
             drop_shadow(alpha(p().veil, 0.22), 1., 2.),
@@ -1318,7 +1354,7 @@ pub(crate) fn elev_float() -> Vec<BoxShadow> {
 /// Menus (context menus, dropdowns): a tighter shadow than other floating surfaces, close to the
 /// system's own menus (#275). The light theme's edge is a [`light_edge`] (16%, sigma 1.5), between
 /// a tooltip's and a dialog's.
-pub(crate) fn elev_menu() -> Vec<BoxShadow> {
+pub fn elev_menu() -> Vec<BoxShadow> {
     let drop = drop_shadow(
         alpha(p().veil, if is_dark() { 0.35 } else { 0.12 }),
         3.,
@@ -1347,7 +1383,7 @@ pub(crate) fn elev_menu() -> Vec<BoxShadow> {
 /// (16%, 3 px down, sigma 8), so it stays at two layers. Its edge pixel is now about 13% darker
 /// than the paper at the sides and 11% at the top, fading by 3 to 4% a pixel, where the hairline
 /// was 17% next to a 7% shadow.
-pub(crate) fn elev_3() -> Vec<BoxShadow> {
+pub fn elev_3() -> Vec<BoxShadow> {
     if is_dark() {
         vec![
             drop_shadow(alpha(p().veil, 0.35), 1., 3.),
@@ -1367,7 +1403,7 @@ pub(crate) fn elev_3() -> Vec<BoxShadow> {
 /// The groove the segments sit in. It is recessed (darker than its background) so the selected
 /// segment reads as a raised pill; the dark theme darkens instead of lightening, because the
 /// thumb there is the overlay gray.
-pub(crate) fn segment_track() -> Rgba {
+pub fn segment_track() -> Rgba {
     if is_dark() {
         alpha(hex(0x000000), 0.22)
     } else {
@@ -1375,11 +1411,11 @@ pub(crate) fn segment_track() -> Rgba {
     }
 }
 /// The selected segment: white in the light theme, the overlay gray in the dark one.
-pub(crate) fn segment_thumb() -> Rgba {
+pub fn segment_thumb() -> Rgba {
     p().overlay
 }
 /// The selected segment's lift: a hairline and a 1 px soft shadow.
-pub(crate) fn elev_thumb() -> Vec<BoxShadow> {
+pub fn elev_thumb() -> Vec<BoxShadow> {
     vec![
         hairline(line()),
         drop_shadow(alpha(p().veil, if is_dark() { 0.3 } else { 0.08 }), 1., 2.),
@@ -1389,7 +1425,7 @@ pub(crate) fn elev_thumb() -> Vec<BoxShadow> {
 // --- File icons ---
 
 /// Two-tone folder colors (same in both themes).
-pub(crate) fn folder_colors() -> (Rgba, Rgba) {
+pub fn folder_colors() -> (Rgba, Rgba) {
     static C: OnceLock<(Rgba, Rgba)> = OnceLock::new();
     *C.get_or_init(|| (oklch(0.74, 0.14, 75.), oklch(0.85, 0.14, 87.)))
 }
@@ -1397,7 +1433,7 @@ pub(crate) fn folder_colors() -> (Rgba, Rgba) {
 /// Large folder art (grid, preview), same in both themes: the back panel a little deeper than the
 /// small icon's so the front flap stands off it, the paper peeking out between them, and the lit
 /// top edge of the front flap.
-pub(crate) fn folder_depth_colors() -> (Rgba, Rgba, Rgba) {
+pub fn folder_depth_colors() -> (Rgba, Rgba, Rgba) {
     static C: OnceLock<(Rgba, Rgba, Rgba)> = OnceLock::new();
     *C.get_or_init(|| {
         (
@@ -1412,7 +1448,7 @@ pub(crate) fn folder_depth_colors() -> (Rgba, Rgba, Rgba) {
 /// and on Home, or `None` for icons drawn in the text color. Same rule as the file types: this
 /// theme's fixed lightness and chroma with one hue per place, so no place shouts; devices are a
 /// muted steel. The fill is the line color, translucent, so it follows the surface under it.
-pub(crate) fn place_tint(icon: Icon) -> Option<(Rgba, Rgba)> {
+pub fn place_tint(icon: Icon) -> Option<(Rgba, Rgba)> {
     place_tint_in(icon, p(), is_dark())
 }
 
@@ -1435,12 +1471,12 @@ fn place_tint_in(icon: Icon, palette: &Palette, dark: bool) -> Option<(Rgba, Rgb
 }
 
 /// Page fill and outline (same in both themes: white paper).
-pub(crate) const fn page_colors() -> (Rgba, Rgba) {
+pub const fn page_colors() -> (Rgba, Rgba) {
     (hex(0xfdfdfd), hex(0xa3a8b0))
 }
 
 /// Paper for small icons (16 px in the list). The glyph is too small to read, so the page is tinted with the type color instead.
-pub(crate) fn small_page_colors(glyph: Rgba) -> (Rgba, Rgba) {
+pub fn small_page_colors(glyph: Rgba) -> (Rgba, Rgba) {
     let (fill, line) = page_colors();
     (mix(fill, glyph, 0.22), mix(line, glyph, 0.45))
 }
@@ -1455,7 +1491,7 @@ const PAPER_NEUTRAL: Rgba = hex(0x6f6f6f);
 /// The glyph sits on the paper, which is white in both themes ([`page_colors`]), so its colors
 /// don't follow the theme: the dark theme's light text and lighter type colors would wash out on
 /// white (a text file's lines disappeared entirely).
-pub(crate) fn file_glyph(kind: FileKind) -> Option<(Icon, Rgba)> {
+pub fn file_glyph(kind: FileKind) -> Option<(Icon, Rgba)> {
     let hue = |h: f32| oklch(LIGHT.kind_l, LIGHT.kind_c, h);
     let neutral = PAPER_NEUTRAL;
     Some(match kind {
@@ -1478,7 +1514,7 @@ pub(crate) fn file_glyph(kind: FileKind) -> Option<(Icon, Rgba)> {
 }
 
 /// Code colors in the preview: same lightness and chroma as file types, different hues; comments use subtle text.
-pub(crate) fn code_color(token: arke_core::highlight::Token) -> Rgba {
+pub fn code_color(token: arke_core::highlight::Token) -> Rgba {
     use arke_core::highlight::Token;
     let hue = |h: f32| oklch(p().kind_l, p().kind_c, h);
     match token {

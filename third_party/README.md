@@ -83,7 +83,7 @@ Zed's Windows platform crate (Apache-2.0), unchanged except for:
   `anchor` point of `anchor_rect` plus `offset`, extending toward `gravity`, sized from
   `window_bounds` at that monitor's scale, so it gets that monitor's DPI from the start.
   `constraint_adjustment` and `grab` are not applied: Arke places its menus itself against the
-  monitor's work area and moves them with `SetWindowPos` (`crates/app/src/popup.rs`). A popup is
+  monitor's work area and moves them with `SetWindowPos` (`crates/ui/src/popup.rs`). A popup is
   never activated: `WM_MOUSEACTIVATE` answers `MA_NOACTIVATE`, and `activate` only shows it, so
   focus and the keyboard stay in the parent. It is all client area to hit testing, or
   `HTTRANSPARENT` after `set_popup_mouse_passthrough` (a closed menu fading out lets presses
@@ -200,7 +200,7 @@ Zed's GPUI (Apache-2.0), unchanged except for:
 - `src/elements/div.rs` `InteractiveElement::on_focused_bounds` (`Interactivity::focused_bounds_listener`,
   called in `Interactivity::prepaint`): a listener given the element's bounds each time it is
   prepainted while it has the focus. Arke's Settings scroll the control Tab moved to into view with
-  it (`crates/app/src/keynav.rs`); upstream has no way to learn where an implicitly focusable element
+  it (`crates/ui/src/keynav.rs`); upstream has no way to learn where an implicitly focusable element
   is. (#322)
 - `src/elements/div.rs` `a11y_click_listeners` and the accessibility block of `Interactivity::paint`:
   an assistive technology's Click on an element with click listeners runs them, as Enter on the
@@ -216,7 +216,7 @@ Zed's GPUI (Apache-2.0), unchanged except for:
   `aria-owns`. Arke's sidebar draws its folder tree as a flat list of rows, so every row was a
   sibling of the others under the tree, and NVDA, which counts a tree item's level from the tree
   items above it rather than reading its level, read every folder as "level 1". Each row now goes
-  under its parent folder's row (`crates/app/src/a11y.rs` `a11y_tree_row`), with no change to
+  under its parent folder's row (`crates/ui/src/a11y.rs` `a11y_tree_row`), with no change to
   layout. (#322)
 - `src/platform.rs` `PlatformTextSystem::set_locale` (default: unsupported, returns `false`) and
   `src/text_system.rs` `TextSystem::set_locale`: the app sets the locale text is laid out in, which
@@ -238,7 +238,7 @@ The test platform, which only builds with the `test-support` feature:
   `simulate_a11y_action`, which run until parked.
 
 With them, tests read what a screen reader is given through `Window::debug_a11y_tree_json`
-(`crates/app/src/tests_a11y.rs`, #322).
+(`crates/app/src/tests/a11y_tree.rs`, #322).
 
 The `examples`, `tests` and `benches` folders and their
 `Cargo.toml` entries are left out. Offered upstream; drop this copy once a gpui-pre has it.

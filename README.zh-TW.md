@@ -368,6 +368,7 @@ cargo lint                     # clippy，和 CI 一樣嚴格
 | --- | --- |
 | `crates/core` | 和平台無關的部分：列目錄、排序、篩選、搜尋、索引 |
 | `crates/app` | GPUI 介面與 Windows 整合 |
+| `crates/ui` | 設計系統與 GPUI 元件：主題、圖示、動畫、文字輸入框、彈出視窗 |
 | `crates/indexd` | 選用的背景服務（主檔案表與 USN 變更記錄） |
 | `tools/xtask` | 發版工具：changeset、升版、打包、發佈 |
 

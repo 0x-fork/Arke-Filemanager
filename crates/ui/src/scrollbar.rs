@@ -39,18 +39,16 @@ const GROW_SECS: f32 = crate::motion::FAST.as_secs_f32();
 /// the resting thumb is then drawn as wide as the hovered one.
 static ALWAYS_SHOWN: AtomicBool = AtomicBool::new(false);
 
-/// Re-read the Windows scrollbar setting. Called at startup and whenever a window is activated,
-/// like the animation setting (see `motion::sync_app`). Tests keep the default.
-pub(crate) fn refresh_system_setting() {
-    if !cfg!(test) {
-        ALWAYS_SHOWN.store(crate::win::always_show_scrollbars(), Ordering::Relaxed);
-    }
+/// Records the Windows scrollbar setting (see [`always_shown`]), which the app reads at startup and
+/// whenever a window is activated, like the animation setting.
+pub fn set_system_setting(always_shown: bool) {
+    ALWAYS_SHOWN.store(always_shown, Ordering::Relaxed);
 }
 
 /// Whether the setting makes scrollbars permanent: Windows 10 (build under 22000) has no dynamic
 /// scrollbars; Windows 11 hides them unless `DynamicScrollbars` (HKCU\Control
 /// Panel\Accessibility) is 0. An unreadable value means the default, dynamic.
-pub(crate) const fn always_shown(build: Option<u32>, dynamic_scrollbars: Option<u32>) -> bool {
+pub const fn always_shown(build: Option<u32>, dynamic_scrollbars: Option<u32>) -> bool {
     matches!(build, Some(b) if b < 22000) || matches!(dynamic_scrollbars, Some(0))
 }
 
@@ -61,7 +59,7 @@ const fn target_grow(active: bool, always_shown: bool) -> f32 {
 
 /// Scrollbar state across frames, kept in the view that owns the list.
 #[derive(Default)]
-pub(crate) struct ScrollbarState {
+pub struct ScrollbarState {
     /// While dragging: cursor offset from the thumb top at press
     drag: Cell<Option<Pixels>>,
     /// Current width: 0 thin, 1 fully widened
@@ -97,7 +95,8 @@ impl ScrollbarState {
     }
 }
 
-pub(crate) type ScrollbarDrag = Rc<ScrollbarState>;
+/// A scrollbar's state, shared between its owner and the element that draws it.
+pub type ScrollbarDrag = Rc<ScrollbarState>;
 
 /// Thumb start and length along `axis` in the track, and the scroll range; `None` when no
 /// scrolling is needed.
@@ -140,7 +139,7 @@ fn scroll_to(
 
 /// Scrollbar overlaid on the right of a list. Place it in a `relative()` container after the list;
 /// its edge can be moved (`right`) to sit in a gutter beside the rows.
-pub(crate) fn scrollbar(handle: ScrollHandle, drag: ScrollbarDrag) -> gpui::Canvas<Bounds<Pixels>> {
+pub fn scrollbar(handle: ScrollHandle, drag: ScrollbarDrag) -> gpui::Canvas<Bounds<Pixels>> {
     bar(handle, drag, Axis::Vertical)
         .absolute()
         .top_0()
@@ -152,7 +151,7 @@ pub(crate) fn scrollbar(handle: ScrollHandle, drag: ScrollbarDrag) -> gpui::Canv
 /// Sideways scrollbar along the bottom of a list whose rows are wider than it (Details columns),
 /// stopping short of the vertical scrollbar's corner. Place it in a `relative()` container after
 /// the list.
-pub(crate) fn hscrollbar(handle: ScrollHandle, drag: ScrollbarDrag) -> impl IntoElement {
+pub fn hscrollbar(handle: ScrollHandle, drag: ScrollbarDrag) -> impl IntoElement {
     bar(handle, drag, Axis::Horizontal)
         .absolute()
         .left_0()
@@ -166,7 +165,7 @@ pub(crate) fn hscrollbar(handle: ScrollHandle, drag: ScrollbarDrag) -> impl Into
 /// GPUI hands a wheel event to every scroll area under the pointer, so the page would move along
 /// with the inner area. Here the wheel stops at the inner area while it still moves, and reaches the
 /// page only once the inner area is at its end, like a browser. `inner` must track `handle`.
-pub(crate) fn nested(inner: Stateful<Div>, handle: &ScrollHandle, drag: ScrollbarDrag) -> Div {
+pub fn nested(inner: Stateful<Div>, handle: &ScrollHandle, drag: ScrollbarDrag) -> Div {
     // The inner offset before this event, recorded in the capture phase, which runs before any
     // scroll area applies the event.
     let before = Rc::new(Cell::new(px(0.)));

@@ -29,7 +29,8 @@ thread_local! {
 /// Room kept between a revealed control and the edge of the view.
 const MARGIN: f32 = 24.;
 
-pub(crate) trait KeyStop: StatefulInteractiveElement + Sized {
+/// Makes a control a keyboard stop of the page (see the module docs).
+pub trait KeyStop: StatefulInteractiveElement + Sized {
     /// A control Tab stops at: Space and Enter press it, and a ring shows it has the keyboard.
     #[must_use]
     fn key_stop(self) -> Self {
@@ -51,7 +52,7 @@ impl<E: StatefulInteractiveElement> KeyStop for E {}
 /// draws it. The text color, not the accent, so it shows on what the accent fills (a switch that
 /// is on, the picked tile). Inside, drawn over the control, so it moves nothing; a shadow outside
 /// would show through the translucent fill of dropdowns and selected rows and tint them whole.
-pub(crate) fn ring() -> Vec<BoxShadow> {
+pub fn ring() -> Vec<BoxShadow> {
     vec![BoxShadow {
         color: theme::text().into(),
         offset: point(px(0.), px(0.)),
@@ -62,31 +63,31 @@ pub(crate) fn ring() -> Vec<BoxShadow> {
 }
 
 /// The page whose controls are being drawn scrolls with `scroll`; `None` once it is gone.
-pub(crate) fn set_view(scroll: Option<ScrollHandle>) {
+pub fn set_view(scroll: Option<ScrollHandle>) {
     VIEW.with_borrow_mut(|view| *view = scroll);
 }
 
 /// Moves the focus to the next control (wrapping around), and brings it into view.
-pub(crate) fn next(window: &mut Window, cx: &mut App) {
+pub fn next(window: &mut Window, cx: &mut App) {
     REVEAL.set(true);
     window.focus_next(cx);
     window.refresh();
 }
 
 /// Moves the focus to the previous control (wrapping around), and brings it into view.
-pub(crate) fn prev(window: &mut Window, cx: &mut App) {
+pub fn prev(window: &mut Window, cx: &mut App) {
     REVEAL.set(true);
     window.focus_prev(cx);
     window.refresh();
 }
 
 /// [`next`] kept inside `scope` (a dialog over the page): the controls outside it are passed over.
-pub(crate) fn next_within(scope: &FocusHandle, window: &mut Window, cx: &mut App) {
+pub fn next_within(scope: &FocusHandle, window: &mut Window, cx: &mut App) {
     step_within(scope, true, window, cx);
 }
 
 /// [`prev`] kept inside `scope`.
-pub(crate) fn prev_within(scope: &FocusHandle, window: &mut Window, cx: &mut App) {
+pub fn prev_within(scope: &FocusHandle, window: &mut Window, cx: &mut App) {
     step_within(scope, false, window, cx);
 }
 
@@ -121,7 +122,7 @@ fn reveal(bounds: Bounds<Pixels>, window: &mut Window, _: &mut App) {
 
 /// Scrolls the page being drawn just enough to show `bounds` (also a row a Settings search went
 /// to, #400). Call while the page is drawn (prepaint).
-pub(crate) fn show(bounds: Bounds<Pixels>, window: &mut Window) {
+pub fn show(bounds: Bounds<Pixels>, window: &mut Window) {
     let Some(scroll) = VIEW.with_borrow(Clone::clone) else {
         return;
     };
@@ -141,7 +142,7 @@ pub(crate) fn show(bounds: Bounds<Pixels>, window: &mut Window) {
 
 /// How far to move the content (positive: down) so `item` is inside `view`, `margin` from its
 /// edges where there is room; 0 when it already is.
-pub(crate) fn shift_to_show(item: Bounds<Pixels>, view: Bounds<Pixels>, margin: Pixels) -> Pixels {
+pub fn shift_to_show(item: Bounds<Pixels>, view: Bounds<Pixels>, margin: Pixels) -> Pixels {
     let margin = margin.min((view.size.height - item.size.height).max(px(0.)) / 2.);
     if item.top() < view.top() + margin {
         view.top() + margin - item.top()

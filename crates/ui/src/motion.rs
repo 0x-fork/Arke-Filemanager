@@ -33,8 +33,10 @@
 //! [`leave`]), for [`EXIT`], then a timer drops it. Choosing something (a menu command, a dialog
 //! button) closes instantly; only dismissing (Escape, clicking outside, the toggle button) fades.
 //!
-//! Reduced motion: [`sync_app`] mirrors Windows "Animation effects" into `App::set_reduce_motion`,
-//! so every `with_animation` draws its final state at once, and no ghosts are made.
+//! Reduced motion: the app reads Windows "Animation effects" and hands it to
+//! [`set_system_setting`] (at startup and whenever a window is activated), and mirrors it into
+//! `App::set_reduce_motion`, so every `with_animation` draws its final state at once, and no ghosts
+//! are made.
 
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::time::{Duration, Instant};
@@ -51,65 +53,55 @@ pub(crate) const MENU: Duration = Duration::from_millis(80);
 /// A surface entering or moving.
 pub(crate) const BASE: Duration = Duration::from_millis(180);
 /// A dismissed surface leaving.
-pub(crate) const EXIT: Duration = Duration::from_millis(120);
+pub const EXIT: Duration = Duration::from_millis(120);
 /// A one-off highlight fading out.
-pub(crate) const FLASH: Duration = Duration::from_millis(1600);
+pub const FLASH: Duration = Duration::from_millis(1600);
 
 /// Entrance offset for flyouts dropping from their button.
-pub(crate) const NUDGE: f32 = 4.;
+pub const NUDGE: f32 = 4.;
 /// Entrance offset for menus, the palette and dialogs.
-pub(crate) const SLIDE: f32 = 8.;
+pub const SLIDE: f32 = 8.;
 /// Entrance offset for large surfaces (Quick Look card, preview pane).
-pub(crate) const SLIDE_LG: f32 = 12.;
+pub const SLIDE_LG: f32 = 12.;
 
 static ENABLED: AtomicBool = AtomicBool::new(true);
 
-/// Re-read the Windows animation setting (at startup, before the app exists).
-pub(crate) fn refresh_system_setting() {
-    ENABLED.store(crate::win::animations_enabled(), Ordering::Relaxed);
+/// Records the Windows animation setting ("Animation effects"), read by the app.
+pub fn set_system_setting(on: bool) {
+    ENABLED.store(on, Ordering::Relaxed);
 }
 
-/// Re-read the Windows animation setting and apply it to GPUI, so every `with_animation` (including
-/// ones that don't check [`enabled`]) skips to its end state when animations are off. Called at
-/// startup and whenever a window is activated.
-pub(crate) fn sync_app(cx: &mut App) {
-    refresh_system_setting();
-    // The scrollbar setting rides along: same moments, no polling.
-    crate::scrollbar::refresh_system_setting();
-    cx.set_reduce_motion(!enabled());
-}
-
-#[cfg(test)]
+#[cfg(any(test, feature = "test-support"))]
 thread_local! {
     static FORCED: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
 }
 
 /// Tests: animate anyway (to check exit ghosts and other timing logic).
-#[cfg(test)]
-pub(crate) fn force_for_test(on: bool) {
+#[cfg(any(test, feature = "test-support"))]
+pub fn force_for_test(on: bool) {
     FORCED.set(on);
 }
 
 /// Whether to animate now. Never in tests (unless forced), so frames are deterministic.
-pub(crate) fn enabled() -> bool {
-    #[cfg(test)]
+pub fn enabled() -> bool {
+    #[cfg(any(test, feature = "test-support"))]
     {
         FORCED.get()
     }
-    #[cfg(not(test))]
+    #[cfg(not(any(test, feature = "test-support")))]
     {
         ENABLED.load(Ordering::Relaxed)
     }
 }
 
 /// Decelerating curve for entering: quick start, soft landing (quintic).
-pub(crate) fn ease_out(t: f32) -> f32 {
+pub fn ease_out(t: f32) -> f32 {
     1. - (1. - t).powi(5)
 }
 
 /// Decelerating curve for a panel sliding by its own width (cubic). Over a couple of hundred pixels
 /// [`ease_out`] covers two thirds of the way in the first two frames, which reads as a jump.
-pub(crate) fn ease_out_soft(t: f32) -> f32 {
+pub fn ease_out_soft(t: f32) -> f32 {
     1. - (1. - t).powi(3)
 }
 
@@ -117,7 +109,7 @@ pub(crate) fn ease_out_soft(t: f32) -> f32 {
 /// a hair short and settles, as a soft thing that is pushed into a new shape (a dragged favorite
 /// changing between a tile and a row). 0 at the start, 1 at the end; between, it may leave
 /// [0, 1], so use it only for sizes and places, never for opacity.
-pub(crate) fn spring(t: f32) -> f32 {
+pub fn spring(t: f32) -> f32 {
     const ZETA: f32 = 0.55;
     const OMEGA: f32 = 11.;
     if t >= 1. {
@@ -134,28 +126,28 @@ pub(crate) fn ease_in(t: f32) -> f32 {
 }
 
 /// Surfaces entering or moving ([`BASE`], eased out).
-pub(crate) fn enter() -> Animation {
+pub fn enter() -> Animation {
     Animation::new(BASE).with_easing(ease_out)
 }
 
 /// A panel sliding in by its own width, the sidebar ([`BASE`], eased with [`ease_out_soft`]).
-pub(crate) fn drawer() -> Animation {
+pub fn drawer() -> Animation {
     Animation::new(BASE).with_easing(ease_out_soft)
 }
 
 /// A context menu appearing ([`MENU`], eased out: most of the fade lands on the first frame, so
 /// it reads as instant without popping). Draw it with [`fade_in`].
-pub(crate) fn menu_enter() -> Animation {
+pub fn menu_enter() -> Animation {
     Animation::new(MENU).with_easing(ease_out)
 }
 
 /// A control changing state in place ([`FAST`], eased out).
-pub(crate) fn fast() -> Animation {
+pub fn fast() -> Animation {
     Animation::new(FAST).with_easing(ease_out)
 }
 
 /// A dismissed surface leaving ([`EXIT`], linear progress: [`slide_out`] eases the motion in).
-pub(crate) fn exit() -> Animation {
+pub fn exit() -> Animation {
     Animation::new(EXIT)
 }
 
@@ -164,7 +156,7 @@ pub(crate) fn exit() -> Animation {
 /// The offset is set with `left` and `top`: on an element placed with `right` or `bottom` (a corner
 /// card) it would pin the element to the top left instead, so animate a child of the placed box
 /// ([`corner_card`]).
-pub(crate) fn slide_in<E: Styled>(el: E, t: f32, dx: f32, dy: f32) -> E {
+pub fn slide_in<E: Styled>(el: E, t: f32, dx: f32, dy: f32) -> E {
     if !enabled() {
         return el;
     }
@@ -174,7 +166,7 @@ pub(crate) fn slide_in<E: Styled>(el: E, t: f32, dx: f32, dy: f32) -> E {
 }
 
 /// Element at progress `t` (0 to 1): fades in where it is.
-pub(crate) fn fade_in<E: Styled>(el: E, t: f32) -> E {
+pub fn fade_in<E: Styled>(el: E, t: f32) -> E {
     if !enabled() {
         return el;
     }
@@ -183,7 +175,7 @@ pub(crate) fn fade_in<E: Styled>(el: E, t: f32) -> E {
 
 /// A card in the window's bottom right corner (the first-run card, the update notice), 360 px wide.
 /// The box is placed here; the card inside it may slide in, since its offsets move it within the box.
-pub(crate) fn corner_card(card: impl IntoElement) -> AnyElement {
+pub fn corner_card(card: impl IntoElement) -> AnyElement {
     gpui::div()
         .absolute()
         .bottom(crate::theme::s_16())
@@ -195,7 +187,7 @@ pub(crate) fn corner_card(card: impl IntoElement) -> AnyElement {
 
 /// Element at progress `t` (0 to 1, linear): fades out while sliding (eased in) toward offset
 /// (`dx`, `dy`).
-pub(crate) fn slide_out<E: Styled>(el: E, t: f32, dx: f32, dy: f32) -> E {
+pub fn slide_out<E: Styled>(el: E, t: f32, dx: f32, dy: f32) -> E {
     if !enabled() {
         return el;
     }
@@ -207,7 +199,7 @@ pub(crate) fn slide_out<E: Styled>(el: E, t: f32, dx: f32, dy: f32) -> E {
 
 /// Fade `el` in on appearance (sliding from the offset). Replays when `id` changes or the element is
 /// mounted again, so only use it for surfaces that appear because the user opened them.
-pub(crate) fn appear<E>(el: E, id: impl Into<ElementId>, dx: f32, dy: f32) -> AnyElement
+pub fn appear<E>(el: E, id: impl Into<ElementId>, dx: f32, dy: f32) -> AnyElement
 where
     E: Styled + IntoElement + 'static,
 {
@@ -219,7 +211,7 @@ where
 }
 
 /// A dismissed surface fading out toward (`dx`, `dy`), drawn [`inert`].
-pub(crate) fn leave<E>(el: E, id: impl Into<ElementId>, dx: f32, dy: f32) -> AnyElement
+pub fn leave<E>(el: E, id: impl Into<ElementId>, dx: f32, dy: f32) -> AnyElement
 where
     E: Styled + IntoElement + 'static,
 {
@@ -229,7 +221,7 @@ where
 /// `el` under a transparent cover that takes the pointer, so a ghost's rows and buttons don't
 /// highlight or run anything while it fades. GPUI has no way to switch hit testing off for a
 /// subtree, and a ghost is drawn by the same code as the live surface, handlers included.
-pub(crate) fn inert(el: impl IntoElement) -> AnyElement {
+pub fn inert(el: impl IntoElement) -> AnyElement {
     div()
         .relative()
         .child(el)
@@ -252,14 +244,14 @@ pub(crate) fn inert(el: impl IntoElement) -> AnyElement {
 /// wrapping it in an animation for a while: taking the wrapper away mounts everything inside anew,
 /// and a press made before that frame would lose its release.
 #[derive(Clone, Copy, Debug, Default)]
-pub(crate) struct Cue {
+pub struct Cue {
     serial: u64,
     at: Option<Instant>,
 }
 
 impl Cue {
     /// The user started the transition now (no-op when animations are off).
-    pub(crate) fn fire(&mut self) {
+    pub fn fire(&mut self) {
         if enabled() {
             self.serial += 1;
             self.at = Some(Instant::now());
@@ -268,18 +260,18 @@ impl Cue {
 
     /// Tests: play the transition from now (`true`) or have it over (`false`), without firing
     /// again.
-    #[cfg(test)]
-    pub(crate) fn set_playing_for_test(&mut self, playing: bool) {
+    #[cfg(any(test, feature = "test-support"))]
+    pub fn set_playing_for_test(&mut self, playing: bool) {
         self.at = playing.then(Instant::now);
     }
 
     /// Changes each time the cue fires: an animation id that replays per transition.
-    pub(crate) const fn serial(&self) -> u64 {
+    pub const fn serial(&self) -> u64 {
         self.serial
     }
 
     /// Whether the transition is still playing at `now`.
-    pub(crate) fn live_at(&self, now: Instant) -> bool {
+    pub fn live_at(&self, now: Instant) -> bool {
         self.at
             .is_some_and(|at| now.saturating_duration_since(at) < BASE + Duration::from_millis(60))
     }
@@ -288,7 +280,7 @@ impl Cue {
     /// styled in place: the element tree is the same while it plays and afterwards, so nothing in
     /// it is mounted anew when it ends. Asks `window` for the next frame while it plays (call it
     /// while rendering the view that owns the cue) and for none afterwards.
-    pub(crate) fn slide<E: Styled>(
+    pub fn slide<E: Styled>(
         &self,
         el: E,
         window: &Window,
@@ -306,7 +298,7 @@ impl Cue {
 
     /// [`Cue::progress_at`] now, for drawing code that has no `Window`: while it is `Some`, the
     /// view that owns the cue has to ask for the next frame itself.
-    pub(crate) fn progress(&self) -> Option<f32> {
+    pub fn progress(&self) -> Option<f32> {
         self.progress_at(Instant::now())
     }
 
@@ -322,7 +314,7 @@ impl Cue {
 /// progress `t` of a cue: each fades in as it drops from [`NUDGE`] above, eased out. The box each
 /// row is put in has no id, so nothing inside it is mounted anew when the rows are drawn without
 /// it again: a click on a row during the transition still lands.
-pub(crate) fn drop_in(rows: Vec<AnyElement>, t: f32) -> impl Iterator<Item = AnyElement> {
+pub fn drop_in(rows: Vec<AnyElement>, t: f32) -> impl Iterator<Item = AnyElement> {
     let t = ease_out(t);
     rows.into_iter()
         .map(move |row| slide_in(div().child(row), t, 0., -NUDGE).into_any_element())
@@ -332,15 +324,16 @@ static NEXT_LEAVING: AtomicU64 = AtomicU64::new(1);
 
 /// A surface that was dismissed and is fading out: what it needs to draw itself once more. The
 /// owner keeps it in an `Option<Leaving<T>>` next to the real state and draws it with [`leave`].
-pub(crate) struct Leaving<T> {
-    pub(crate) value: T,
+pub struct Leaving<T> {
+    /// What the surface showed when it was dismissed.
+    pub value: T,
     serial: u64,
 }
 
 impl<T: 'static> Leaving<T> {
     /// Start fading `value` out: stores the ghost in `slot(view)` and drops it after [`EXIT`]. Does
     /// nothing (the surface just vanishes) when animations are off.
-    pub(crate) fn start<V: 'static>(
+    pub fn start<V: 'static>(
         view: &mut V,
         value: T,
         slot: fn(&mut V) -> &mut Option<Self>,
@@ -369,7 +362,7 @@ impl<T: 'static> Leaving<T> {
     }
 
     /// Animation id for this ghost, so the next ghost of the same surface replays the exit.
-    pub(crate) fn id(&self, name: &'static str) -> ElementId {
+    pub fn id(&self, name: &'static str) -> ElementId {
         ElementId::NamedInteger(name.into(), self.serial)
     }
 }
@@ -377,36 +370,38 @@ impl<T: 'static> Leaving<T> {
 /// Fraction of a [`BASE`] slide (eased out) still ahead `elapsed` after it started: 1 at the start,
 /// 0 once done. A slide that is retargeted mid-way adds `offset * remaining` to its new offset, so
 /// the element continues from where it is drawn instead of jumping.
-pub(crate) fn remaining(elapsed: Duration) -> f32 {
+pub fn remaining(elapsed: Duration) -> f32 {
     let t = (elapsed.as_secs_f32() / BASE.as_secs_f32()).clamp(0., 1.);
     1. - ease_out(t)
 }
 
 /// A slide in progress: its starting offset and when it started.
 #[derive(Clone, Copy, Debug)]
-pub(crate) struct Slide<T> {
-    pub(crate) from: T,
-    pub(crate) started: Instant,
+pub struct Slide<T> {
+    /// The offset it starts from (and eases back to zero from).
+    pub from: T,
+    /// When it started.
+    pub started: Instant,
 }
 
 impl<T> Slide<T> {
     /// Whether it is still moving at `now` (with a frame of slack). A finished slide must not be
     /// drawn with its animation again: an element mounted anew would replay it from the start.
-    pub(crate) fn live(&self, now: Instant) -> bool {
+    pub fn live(&self, now: Instant) -> bool {
         now.saturating_duration_since(self.started) < BASE + Duration::from_millis(60)
     }
 }
 
 impl Slide<f32> {
     /// Offset still to cover at `now`.
-    pub(crate) fn left(&self, now: Instant) -> f32 {
+    pub fn left(&self, now: Instant) -> f32 {
         self.from * remaining(now.saturating_duration_since(self.started))
     }
 }
 
 impl Slide<(f32, f32)> {
     /// Offset still to cover at `now`.
-    pub(crate) fn left(&self, now: Instant) -> (f32, f32) {
+    pub fn left(&self, now: Instant) -> (f32, f32) {
         let r = remaining(now.saturating_duration_since(self.started));
         (self.from.0 * r, self.from.1 * r)
     }
@@ -420,7 +415,7 @@ impl Slide<(f32, f32)> {
 ///
 /// Off until [`Flip::start`] (and once [`Flip::stop`]ped, after its slides end): then rows are
 /// drawn as they are, with nothing noted.
-pub(crate) struct Flip<K> {
+pub struct Flip<K> {
     state: std::cell::RefCell<FlipState<K>>,
 }
 
@@ -448,7 +443,7 @@ impl<K> Default for Flip<K> {
 
 impl<K: Eq + std::hash::Hash + Clone + 'static> Flip<K> {
     /// A drag starts: rows note where they are drawn.
-    pub(crate) fn start(&self) {
+    pub fn start(&self) {
         let mut st = self.state.borrow_mut();
         st.on = true;
         st.drawn.clear();
@@ -457,12 +452,12 @@ impl<K: Eq + std::hash::Hash + Clone + 'static> Flip<K> {
     }
 
     /// The drag ended: slides still running finish, nothing new is noted.
-    pub(crate) fn stop(&self) {
+    pub fn stop(&self) {
         self.state.borrow_mut().on = false;
     }
 
     /// The list is about to change: the rows that move slide from where they are drawn now.
-    pub(crate) fn moved(&self) {
+    pub fn moved(&self) {
         if !enabled() {
             return;
         }
@@ -474,7 +469,7 @@ impl<K: Eq + std::hash::Hash + Clone + 'static> Flip<K> {
 
     /// Called once a frame, before the rows are built: the positions taken by [`Self::moved`]
     /// are used by the frame after it only, and finished slides go.
-    pub(crate) fn frame(&self) {
+    pub fn frame(&self) {
         let mut st = self.state.borrow_mut();
         match &mut st.before {
             Some((_, seen)) if *seen => st.before = None,
@@ -489,13 +484,13 @@ impl<K: Eq + std::hash::Hash + Clone + 'static> Flip<K> {
     }
 
     /// Whether rows are drawn through [`Self::row`] now: during a drag and while slides run.
-    pub(crate) fn wanted(&self) -> bool {
+    pub fn wanted(&self) -> bool {
         let st = self.state.borrow();
         st.on || st.before.is_some() || !st.slides.is_empty()
     }
 
     /// `child`, the row known as `key`, drawn where it slides (or as it is when not [`Self::wanted`]).
-    pub(crate) fn row(self: &std::rc::Rc<Self>, key: K, child: AnyElement) -> AnyElement {
+    pub fn row(self: &std::rc::Rc<Self>, key: K, child: AnyElement) -> AnyElement {
         if !self.wanted() {
             return child;
         }
@@ -539,8 +534,9 @@ impl<K: Eq + std::hash::Hash + Clone + 'static> Flip<K> {
         dy
     }
 
-    #[cfg(test)]
-    pub(crate) fn sliding_from(&self, key: &K) -> Option<f32> {
+    /// Tests: where the row `key` is sliding from, if it is sliding.
+    #[cfg(any(test, feature = "test-support"))]
+    pub fn sliding_from(&self, key: &K) -> Option<f32> {
         let now = Instant::now();
         self.state
             .borrow()

@@ -413,6 +413,23 @@ pub(crate) fn windows_version() -> Option<(u32, u32, u32)> {
         .then_some((info.dwMajorVersion, info.dwMinorVersion, info.dwBuildNumber))
 }
 
+/// Re-reads the Windows settings the widgets follow: "Animation effects" and "Always show
+/// scrollbars". Tests keep the scrollbars' default (dynamic).
+pub(crate) fn refresh_ui_settings() {
+    crate::motion::set_system_setting(animations_enabled());
+    if !cfg!(test) {
+        crate::scrollbar::set_system_setting(always_show_scrollbars());
+    }
+}
+
+/// [`refresh_ui_settings`], and the animation setting applied to GPUI, so every `with_animation`
+/// (including ones that don't check `motion::enabled`) skips to its end state when animations are
+/// off. Called at startup and whenever a window is activated.
+pub(crate) fn sync_ui_settings(cx: &mut gpui::App) {
+    refresh_ui_settings();
+    cx.set_reduce_motion(!crate::motion::enabled());
+}
+
 /// Whether scrollbars stay fully drawn: Windows 10, or "Always show scrollbars" on Windows 11
 /// (`DynamicScrollbars` = 0). Reads one registry value; fine on the UI thread.
 pub(crate) fn always_show_scrollbars() -> bool {

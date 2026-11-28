@@ -16,11 +16,11 @@ const TRACK_H: f32 = 4.;
 const KNOB: f32 = 18.;
 
 /// Called with the new position, 0 (left) to 1 (right), on press and while dragging.
-pub(crate) type OnSlide = Rc<dyn Fn(f32, &mut Window, &mut App)>;
+pub type OnSlide = Rc<dyn Fn(f32, &mut Window, &mut App)>;
 
 /// Slider at `fraction` (0 to 1). `dragging` lives with the owner so a drag survives redraws.
 /// Height is fixed; the caller sets the width.
-pub(crate) fn slider(
+pub fn slider(
     fraction: f32,
     dragging: Rc<Cell<bool>>,
     on_slide: OnSlide,

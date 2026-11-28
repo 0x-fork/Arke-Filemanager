@@ -845,7 +845,7 @@ impl Workspace {
                 return;
             }
             crate::session::activated(window.window_handle(), cx);
-            crate::motion::sync_app(cx);
+            crate::win::sync_ui_settings(cx);
             // "Follow Windows" accent: the system color may have just changed.
             this.sync_look(window, cx);
             this.recycle_refresh(cx);

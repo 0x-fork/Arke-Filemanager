@@ -45,7 +45,9 @@
 #[macro_use]
 mod plural;
 
-mod a11y;
+// The design system and widgets live in arke-ui; they keep their paths here (`crate::theme`).
+use arke_ui::{a11y, keynav, motion, popup, scrollbar, slider, splitter, text_input, theme};
+
 mod api;
 mod archive_password;
 mod assets;
@@ -68,14 +70,12 @@ mod frame_probe;
 mod global_search;
 mod home;
 mod instance;
-mod keynav;
 mod legacy_tools;
 mod localized;
 mod media;
 mod media_budget;
 mod menu_order;
 mod menu_pin_looks;
-mod motion;
 mod net_dialog;
 mod onboarding;
 mod op_center;
@@ -83,7 +83,6 @@ mod op_queue;
 mod palette;
 mod paths;
 mod place_names;
-mod popup;
 mod prefs;
 mod press_guard;
 mod properties;
@@ -93,18 +92,13 @@ mod redirection_guard;
 mod remote_shell;
 mod resident;
 mod saved_workspaces;
-mod scrollbar;
 mod search_history;
 mod session;
 mod settings;
 mod shelf;
 mod shell;
 mod shell_host;
-mod slider;
-mod splitter;
 mod spring;
-mod text_input;
-mod theme;
 mod thumb_host;
 mod tray;
 mod uninstall;
@@ -139,7 +133,6 @@ mod win_openinfolder;
 mod win_packaged;
 mod win_pdf;
 mod win_picker;
-mod win_popup;
 mod win_power;
 mod win_purge;
 mod win_recycle;
@@ -315,6 +308,22 @@ impl Args {
     }
 }
 
+/// The text input's edit menu in the words of Arke's own menus (`menu.*`).
+pub(crate) fn edit_label(command: text_input::EditCommand) -> gpui::SharedString {
+    use rust_i18n::t;
+    use text_input::EditCommand;
+    match command {
+        EditCommand::Undo => t!("menu.undo"),
+        EditCommand::Cut => t!("menu.cut"),
+        EditCommand::Copy => t!("menu.copy"),
+        EditCommand::Paste => t!("menu.paste"),
+        EditCommand::Delete => t!("menu.delete"),
+        EditCommand::SelectAll => t!("menu.select_all"),
+    }
+    .into_owned()
+    .into()
+}
+
 fn unix_ms_now() -> u64 {
     SystemTime::now()
         .duration_since(UNIX_EPOCH)
@@ -333,6 +342,7 @@ fn instant_from_unix_ms(launched_unix_ms: u64) -> Instant {
 const INDEXD_ARG: &str = "--indexd";
 
 fn main() -> std::process::ExitCode {
+    text_input::set_edit_labels(edit_label);
     let args = text_args();
     if args.get(1).map(String::as_str) == Some(INDEXD_ARG) {
         return arke_indexd::cli::run(args[2..].to_vec(), Some(INDEXD_ARG));
@@ -437,8 +447,7 @@ fn app_main(mut args: Args) {
     }
     let launched_unix_ms = unix_ms_now();
     crashlog::init();
-    motion::refresh_system_setting();
-    scrollbar::refresh_system_setting();
+    win::refresh_ui_settings();
     rust_i18n::set_locale(&win::ui_locale());
     theme::set_mica_available(use_mica());
     // From here any filesystem call on this thread trips a debug assertion.
@@ -586,7 +595,7 @@ fn app_main(mut args: Args) {
     };
     app.run(move |cx: &mut App| {
         start_type_names(cx);
-        motion::sync_app(cx);
+        win::sync_ui_settings(cx);
         frame_probe::init();
         // Settings load in the background; benchmarks neither read nor write, so test folders don't
         // land in Recent.

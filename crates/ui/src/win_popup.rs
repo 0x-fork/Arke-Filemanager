@@ -14,7 +14,7 @@ use windows::core::BOOL;
 use crate::popup::{Monitor, ScreenRect};
 
 #[cfg_attr(
-    test,
+    any(test, feature = "test-support"),
     expect(dead_code, reason = "tests place menus on monitors of their own")
 )]
 const fn screen_rect(rect: RECT) -> ScreenRect {
@@ -28,7 +28,7 @@ const fn screen_rect(rect: RECT) -> ScreenRect {
 
 /// Every monitor with its work area (the screen minus the taskbar and docked bars) and scale.
 #[cfg_attr(
-    test,
+    any(test, feature = "test-support"),
     expect(dead_code, reason = "tests place menus on monitors of their own")
 )]
 pub(crate) fn monitors() -> Vec<Monitor> {

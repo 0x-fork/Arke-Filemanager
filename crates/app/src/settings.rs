@@ -491,14 +491,8 @@ impl Language {
     }
 }
 
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(rename_all = "snake_case")]
-pub(crate) enum Density {
-    Compact,
-    #[default]
-    Standard,
-    Comfortable,
-}
+// The density setting is the theme's: it sets row heights and the room around the paper.
+pub(crate) use arke_ui::theme::Density;
 
 /// How long reading a drive's whole file table through the index service took (Properties).
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
