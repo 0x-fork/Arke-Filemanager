@@ -578,7 +578,7 @@ fn ole_date(days: f64) -> Option<SystemTime> {
 }
 
 /// The calendar date and time an OLE date stands for.
-#[allow(
+#[expect(
     clippy::cast_possible_truncation,
     clippy::cast_sign_loss,
     reason = "days and seconds are checked to be positive and in range"

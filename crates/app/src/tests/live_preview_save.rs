@@ -13,7 +13,7 @@ use super::*;
 /// A folder under %TEMP%; removed when dropped.
 struct Folder(
     PathBuf,
-    #[allow(dead_code, reason = "held for its Drop, which deletes the folder")] tempfile::TempDir,
+    #[expect(dead_code, reason = "held for its Drop, which deletes the folder")] tempfile::TempDir,
 );
 
 impl Folder {
@@ -83,7 +83,7 @@ fn replace_file(file: &Path, text: &str) {
     .expect("ReplaceFileW");
 }
 
-#[allow(
+#[expect(
     clippy::print_stderr,
     reason = "a live test run by hand reports what it did"
 )]
@@ -133,40 +133,24 @@ fn save_and_check(tag: &str, save: fn(&Path, &str), cx: &mut TestAppContext) {
 
 #[gpui::test]
 #[ignore = "real disk and watcher (a temp folder of its own)"]
-#[allow(
-    clippy::print_stderr,
-    reason = "a live test run by hand reports what it did"
-)]
 fn written_in_place(cx: &mut TestAppContext) {
     save_and_check("in-place", in_place, cx);
 }
 
 #[gpui::test]
 #[ignore = "real disk and watcher (a temp folder of its own)"]
-#[allow(
-    clippy::print_stderr,
-    reason = "a live test run by hand reports what it did"
-)]
 fn temp_file_renamed_over_it(cx: &mut TestAppContext) {
     save_and_check("temp-rename", temp_then_rename, cx);
 }
 
 #[gpui::test]
 #[ignore = "real disk and watcher (a temp folder of its own)"]
-#[allow(
-    clippy::print_stderr,
-    reason = "a live test run by hand reports what it did"
-)]
 fn word_rename_dance(cx: &mut TestAppContext) {
     save_and_check("word", word_dance, cx);
 }
 
 #[gpui::test]
 #[ignore = "real disk and watcher (a temp folder of its own)"]
-#[allow(
-    clippy::print_stderr,
-    reason = "a live test run by hand reports what it did"
-)]
 fn replace_file_w(cx: &mut TestAppContext) {
     save_and_check("replacefile", replace_file, cx);
 }

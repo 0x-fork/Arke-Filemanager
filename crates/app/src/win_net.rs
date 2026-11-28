@@ -200,7 +200,7 @@ fn server_shares(server: &str) -> std::io::Result<Vec<Share>> {
             ));
         }
         if !buf.is_null() {
-            #[allow(
+            #[expect(
                 clippy::cast_ptr_alignment,
                 reason = "NetApiBufferAllocate memory is aligned for any record type"
             )]

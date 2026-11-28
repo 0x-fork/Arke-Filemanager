@@ -217,7 +217,7 @@ impl Workspace {
     }
 
     /// The confirmation over the settings page, or `None` when closed.
-    #[allow(
+    #[expect(
         clippy::too_many_lines,
         reason = "The dialog reads top to bottom: title, list, option, notes, buttons"
     )]

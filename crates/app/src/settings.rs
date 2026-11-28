@@ -528,7 +528,7 @@ impl TableTime {
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(default)]
-#[allow(
+#[expect(
     clippy::struct_excessive_bools,
     reason = "one bool per on/off setting in settings.json"
 )]
@@ -805,7 +805,7 @@ pub(crate) struct Settings {
 }
 
 impl Default for Settings {
-    #[allow(clippy::too_many_lines, reason = "one line per setting")]
+    #[expect(clippy::too_many_lines, reason = "one line per setting")]
     fn default() -> Self {
         Self {
             pinned: Vec::new(),

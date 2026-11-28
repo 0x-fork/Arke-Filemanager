@@ -503,7 +503,7 @@ struct TableBuild {
     cell: Option<String>,
 }
 
-#[allow(
+#[expect(
     clippy::struct_excessive_bools,
     reason = "The flags track where the reader is (inside pPr, rPr, numPr, w:t) and the run's toggles"
 )]
@@ -1130,7 +1130,7 @@ struct RawCell {
 }
 
 /// Cells of a sheet part in the first [`SHEET_ROWS`] × [`SHEET_COLS`].
-#[allow(clippy::too_many_lines, reason = "one pass over the sheet XML")]
+#[expect(clippy::too_many_lines, reason = "one pass over the sheet XML")]
 fn parse_sheet(part: &Part, sheet: &mut Sheet) -> Result<Vec<RawCell>, OfficeError> {
     struct Pending {
         row: u32,
@@ -1332,7 +1332,7 @@ struct SheetRef {
 
 /// Reads a workbook's sheet names and the cells of visible sheet `index` (the first if out of
 /// range).
-#[allow(
+#[expect(
     clippy::too_many_lines,
     reason = "One pass: sheet list, the sheet's cells, then only the styles and shared strings it uses"
 )]
@@ -1887,7 +1887,7 @@ fn flush_line<T>(line: &mut String, found: &mut dyn FnMut(&str) -> Option<T>) ->
 
 /// Builds small Office packages for tests (no binary fixtures in the repository).
 #[cfg(any(test, feature = "test-support"))]
-#[allow(
+#[expect(
     clippy::expect_used,
     reason = "test fixtures: a broken fixture should stop the test"
 )]

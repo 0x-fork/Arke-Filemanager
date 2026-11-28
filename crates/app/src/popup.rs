@@ -633,10 +633,6 @@ impl Single {
         self.serial
     }
 
-    #[allow(
-        clippy::too_many_arguments,
-        reason = "the parts of `ensure`, passed on"
-    )]
     fn open_once<T: 'static>(
         &mut self,
         anchor: impl FnOnce() -> Anchor,

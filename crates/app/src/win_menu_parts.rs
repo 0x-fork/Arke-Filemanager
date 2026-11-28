@@ -518,7 +518,7 @@ mod tests {
 /// extensions into the test process. Prints the whole menu's time next to each extension's alone
 /// and all of them at once.
 #[cfg(test)]
-#[allow(clippy::print_stdout, reason = "a report printed for a run by hand")]
+#[expect(clippy::print_stdout, reason = "a report printed for a run by hand")]
 mod timing {
     use std::time::Instant;
 
@@ -646,7 +646,7 @@ mod timing {
 /// By hand: `cargo test -p arke-app menu_thread_leftovers -- --ignored --nocapture`. Reads menus
 /// many times in this process and reports the threads left behind, by the module they started in.
 #[cfg(test)]
-#[allow(clippy::print_stdout, reason = "a report printed for a run by hand")]
+#[expect(clippy::print_stdout, reason = "a report printed for a run by hand")]
 mod leftovers {
     use std::collections::{BTreeMap, HashSet};
     use std::ffi::c_void;

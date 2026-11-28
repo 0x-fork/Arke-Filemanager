@@ -78,14 +78,18 @@ impl Drop for Pidl {
     }
 }
 
-#[allow(
+#[expect(
     clippy::inline_always,
     clippy::ref_as_ptr,
-    clippy::wildcard_imports,
     clippy::cast_possible_wrap,
-    clippy::unused_self,
-    clippy::unnecessary_wraps,
     reason = "The macro-generated code and the shell's COM signatures trip several pedantic lints"
+)]
+#[cfg_attr(
+    not(test),
+    expect(
+        clippy::wildcard_imports,
+        reason = "the COM objects use most of the file's imports (test builds don't lint this)"
+    )
 )]
 mod com {
     use super::*;
@@ -514,10 +518,6 @@ pub(crate) fn start(
 }
 
 /// Runs the message loop; returns what the caller selected.
-#[allow(
-    clippy::too_many_lines,
-    reason = "the message loop and its cases read best in one place"
-)]
 fn run(folder: &std::path::Path) -> Vec<PathBuf> {
     // SAFETY: first COM call on this thread; paired with CoUninitialize below when it succeeds.
     let com = unsafe { CoInitializeEx(None, COINIT_APARTMENTTHREADED | COINIT_DISABLE_OLE1DDE) };

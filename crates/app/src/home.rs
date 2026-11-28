@@ -736,7 +736,7 @@ impl HomePage {
     }
 
     /// Recent files: icon, name over a short folder, how long ago, and a reveal button on hover.
-    #[allow(
+    #[expect(
         clippy::too_many_lines,
         reason = "Row layout kept together for easy comparison"
     )]
@@ -1510,7 +1510,7 @@ impl HomePage {
 }
 
 impl Render for HomePage {
-    #[allow(
+    #[expect(
         clippy::too_many_lines,
         reason = "Sections in reading order: title, quick access, drives, network, recent"
     )]

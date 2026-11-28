@@ -151,16 +151,19 @@ pub(crate) fn background_site(folder: &Path) -> Option<IServiceProvider> {
     Some(com::Site { view }.into())
 }
 
-#[allow(
+#[expect(
     clippy::inline_always,
     clippy::ref_as_ptr,
-    clippy::wildcard_imports,
-    clippy::unused_self,
-    clippy::unnecessary_wraps,
     clippy::cast_possible_wrap,
     clippy::cast_possible_truncation,
-    clippy::cast_sign_loss,
     reason = "The macro-generated code and the shell's COM signatures trip several pedantic lints"
+)]
+#[cfg_attr(
+    not(test),
+    expect(
+        clippy::wildcard_imports,
+        reason = "the COM objects use most of the file's imports (test builds don't lint this)"
+    )
 )]
 mod com {
     use super::*;

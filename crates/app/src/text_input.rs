@@ -108,7 +108,7 @@ pub(crate) enum InputEvent {
     Changed,
 }
 
-#[allow(
+#[expect(
     clippy::struct_excessive_bools,
     reason = "independent facts about one field: masked, being selected, a tab stop"
 )]
@@ -1477,7 +1477,7 @@ impl TextInput {
     }
 
     /// The rows of the edit menu.
-    #[allow(
+    #[expect(
         clippy::too_many_lines,
         reason = "one table of rows and the one way each is drawn; split up they'd scatter"
     )]

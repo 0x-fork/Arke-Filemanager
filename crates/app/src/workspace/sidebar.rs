@@ -404,7 +404,7 @@ fn remove_badge() -> AnyElement {
 }
 
 impl Render for PinPreview {
-    #[allow(
+    #[expect(
         clippy::too_many_lines,
         reason = "one card in two shapes, a tile and a row, and the change between them"
     )]
@@ -1476,7 +1476,7 @@ impl Workspace {
 
     /// Pins section: draggable tiles, the "Favorites" header, and the list below: favorites whose
     /// name doesn't fit on a tile (#174), then the pinned folders.
-    #[allow(
+    #[expect(
         clippy::too_many_lines,
         reason = "the tiles, the heading and the list, each with its drops, read top to bottom"
     )]
@@ -1817,7 +1817,7 @@ impl Workspace {
     /// (disconnect, eject, format, cleanup, search, forget) | Terminal, File Explorer, copy path,
     /// properties.
     /// Built when the menu opens, not each time the row is drawn.
-    #[allow(clippy::too_many_lines, reason = "the groups of rows, top to bottom")]
+    #[expect(clippy::too_many_lines, reason = "the groups of rows, top to bottom")]
     pub(super) fn folder_menu(
         &self,
         path: &Path,
@@ -2344,7 +2344,7 @@ impl Workspace {
         scroll.set_offset(gpui::point(scroll.offset().x, px(view_top - top)));
     }
 
-    #[allow(
+    #[expect(
         clippy::too_many_lines,
         reason = "the places, then the tabs with their heading, read top to bottom"
     )]
@@ -2818,8 +2818,7 @@ impl Workspace {
             .tooltip_below(tip)
     }
 
-    #[allow(
-        clippy::too_many_arguments,
+    #[expect(
         clippy::too_many_lines,
         reason = "a tile needs its place, label, icon and state, drawn top to bottom"
     )]
@@ -3006,7 +3005,7 @@ impl Workspace {
 
     /// An expandable folder; renders subfolders recursively when open. `favorite`: the row is a
     /// favorite's (in the list under the tiles), so its menu and "Rename" are the favorite's.
-    #[allow(
+    #[expect(
         clippy::too_many_arguments,
         clippy::too_many_lines,
         reason = "a tree row needs its place, depth and state, and draws its children"
@@ -3868,7 +3867,7 @@ impl Workspace {
         }
     }
 
-    #[allow(clippy::too_many_lines, reason = "One arm per sidebar action")]
+    #[expect(clippy::too_many_lines, reason = "One arm per sidebar action")]
     pub(super) fn run_sidebar_action(
         &mut self,
         action: SidebarAction,
@@ -4268,7 +4267,7 @@ impl Workspace {
 
     /// The tab, sidebar or history menu's panel, drawn in its own window. It looks like the file
     /// list's menu: an icon on each row, the key on the right, lines between groups of rows.
-    #[allow(
+    #[expect(
         clippy::too_many_lines,
         reason = "one row builder, shared by every sidebar menu"
     )]
@@ -4639,7 +4638,7 @@ impl Workspace {
     }
 
     /// One tab. `horizontal` uses the top tab strip style (wider, joined to the paper at the bottom).
-    #[allow(
+    #[expect(
         clippy::too_many_lines,
         reason = "one tab's look, drag and menu together"
     )]

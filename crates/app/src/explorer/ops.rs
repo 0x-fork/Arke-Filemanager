@@ -1918,7 +1918,7 @@ impl Explorer {
         cx.notify();
     }
 
-    #[allow(
+    #[expect(
         clippy::too_many_lines,
         reason = "one place that settles every finished operation, outcome by outcome"
     )]

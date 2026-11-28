@@ -32,7 +32,7 @@
 // Tests may unwrap and panic.
 #![cfg_attr(
     test,
-    allow(
+    expect(
         clippy::unwrap_used,
         clippy::expect_used,
         clippy::unwrap_in_result,
@@ -184,7 +184,7 @@ enum BenchArg {
     List,
 }
 
-#[allow(
+#[expect(
     clippy::struct_excessive_bools,
     reason = "One bool per command line flag"
 )]
@@ -420,7 +420,7 @@ fn main() -> std::process::ExitCode {
     std::process::ExitCode::SUCCESS
 }
 
-#[allow(
+#[expect(
     clippy::too_many_lines,
     reason = "Startup order (args, handoff to the resident process, window, settings-driven pieces) reads best top to bottom in one place"
 )]

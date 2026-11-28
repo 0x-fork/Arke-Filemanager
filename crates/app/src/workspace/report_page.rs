@@ -436,7 +436,7 @@ impl Workspace {
     }
 }
 
-#[allow(
+#[expect(
     clippy::too_many_lines,
     reason = "The card reads top to bottom: what is sent, the options, the exact text, the actions"
 )]

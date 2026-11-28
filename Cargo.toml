@@ -80,7 +80,7 @@ jiff = { version = "0.2", default-features = false, features = ["std"] }
 percent-encoding = "2"
 env_logger = "0.11"
 unicode-segmentation = "1"
-# Locks without poisoning (project rule: no std::sync::Mutex/RwLock/Condvar)
+# Locks without poisoning (no std::sync::Mutex/RwLock/Condvar: `disallowed-types` in clippy.toml)
 parking_lot = "0.13"
 # Typed errors for library and platform code (domain layers); tools use anyhow
 thiserror = "2"
@@ -152,7 +152,9 @@ unwrap_used = "warn"
 expect_used = "warn"
 unwrap_in_result = "warn"             # a function that returns Result passes errors on
 map_err_ignore = "warn"               # `map_err(|_| ..)` loses why it failed
-allow_attributes_without_reason = "warn" # every #[allow] says why
+allow_attributes_without_reason = "warn" # every #[expect] says why
+# `#[expect]`, not `#[allow]`: an exception the code no longer needs is reported, not kept
+allow_attributes = "warn"
 panic = "warn"
 mutex_atomic = "warn"
 mutex_integer = "warn"

@@ -103,7 +103,7 @@ pub struct Run {
 
 /// Inline style of a run.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
-#[allow(
+#[expect(
     clippy::struct_excessive_bools,
     reason = "independent inline styles that combine (bold italic code, ...)"
 )]

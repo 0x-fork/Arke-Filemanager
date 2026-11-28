@@ -58,7 +58,7 @@ fn settle(
 }
 
 #[gpui::test]
-#[allow(
+#[expect(
     clippy::print_stderr,
     reason = "a live test run by hand reports what it did"
 )]

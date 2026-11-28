@@ -376,7 +376,7 @@ impl RemoteItems {
 
     /// The listing, made from the server on the first call (one caller lists, the others wait
     /// for it). Background thread.
-    #[allow(
+    #[expect(
         clippy::significant_drop_tightening,
         reason = "held while listing, so the other callers wait for this one instead of listing too"
     )]

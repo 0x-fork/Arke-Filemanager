@@ -2003,7 +2003,7 @@ pub(crate) fn move_window(
     if logical_width <= 0. {
         return;
     }
-    #[allow(
+    #[expect(
         clippy::cast_precision_loss,
         clippy::cast_possible_truncation,
         reason = "screen coordinates, far inside f32 and i32"

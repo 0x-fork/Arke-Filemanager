@@ -133,7 +133,7 @@ impl Default for Fit {
 
 /// Everything [`fit`] needs about the pane and the visible columns.
 #[derive(Clone, Copy, Debug)]
-#[allow(
+#[expect(
     clippy::struct_excessive_bools,
     reason = "a flat snapshot of independent view flags, read once by `fit`"
 )]

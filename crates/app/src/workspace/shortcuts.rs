@@ -251,7 +251,7 @@ pub(super) fn section(
     vec![bar, list]
 }
 
-#[allow(
+#[expect(
     clippy::too_many_lines,
     reason = "one settings row: name, note, key, and the buttons that go with it"
 )]

@@ -46,7 +46,7 @@ pub(crate) enum Why {
 /// The decision, from whether the mitigation is on (`enforced`), whether this copy was started by
 /// a relaunch (`relaunched`), whether the settings say a policy turns it on (`by_policy`) and
 /// whether there is a desktop shell (`shell`).
-#[allow(
+#[expect(
     clippy::fn_params_excessive_bools,
     reason = "four yes/no facts; a struct of four bools trips the struct lint instead"
 )]

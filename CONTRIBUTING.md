@@ -31,8 +31,10 @@ tests and `cargo deny`. Run the same checks locally with `typos` and `cargo shea
 (`cargo install typos-cli cargo-shear --locked`).
 
 Lints are set once in the workspace `Cargo.toml` (`clippy::pedantic` on, with a short list of
-documented exceptions) and thresholds in `clippy.toml`. `todo!`, `dbg!`, `println!` and unsafe
-blocks without a `// SAFETY:` comment fail the build. Comments explain why, not what.
+documented exceptions) and the rest of clippy's configuration in `clippy.toml` (std's locks are
+disallowed in favor of `parking_lot`). `todo!`, `dbg!`, `println!` and unsafe blocks without a
+`// SAFETY:` comment fail the build. A lint exception in code is `#[expect(..., reason = "...")]`,
+not `#[allow]`, so one the code no longer needs is reported. Comments explain why, not what.
 
 Commit messages follow [Conventional Commits](https://www.conventionalcommits.org):
 `feat(search): add size filter`, `fix(dnd): keep selection after drop`. Keep the subject under

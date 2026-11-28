@@ -57,7 +57,7 @@ pub(crate) struct Command {
     /// Default keys, the first one is shown.
     keys: &'static [&'static str],
     /// Keys bound only in the list, left as they are when `keys` change.
-    #[cfg_attr(not(test), allow(dead_code, reason = "only the list test reads it"))]
+    #[cfg_attr(not(test), expect(dead_code, reason = "only the list test reads it"))]
     also: &'static [&'static str],
     /// Changes files (paste, delete, new folder, undo...): never run through the integration API
     /// (`api.rs`), which only lists and runs the others. Mark new commands that change files too.

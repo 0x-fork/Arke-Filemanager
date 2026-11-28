@@ -898,7 +898,7 @@ mod tests {
         ));
     }
 
-    #[allow(
+    #[expect(
         clippy::unnecessary_wraps,
         reason = "compared with what the parser gives, an Option"
     )]

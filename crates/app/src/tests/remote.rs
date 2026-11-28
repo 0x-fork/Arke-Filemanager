@@ -423,7 +423,7 @@ impl Portable for CountingPhone {
 /// without reading a byte from the phone or staging anything (#529); pasting it in Arke copies
 /// the originals straight from the phone, with progress in bytes.
 #[test]
-#[allow(
+#[expect(
     clippy::too_many_lines,
     reason = "one copy followed from the clipboard to the pasted tree"
 )]

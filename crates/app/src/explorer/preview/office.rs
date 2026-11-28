@@ -553,7 +553,7 @@ pub(super) fn sheet_grid(
 
 /// [`sheet_grid`]; `zoom` is Quick Look's text scale (`None` in the pane). Rows and columns grow
 /// with the text.
-#[allow(
+#[expect(
     clippy::too_many_lines,
     reason = "Header, gutter and cells share the same scroll math; split up they'd pass it all around"
 )]

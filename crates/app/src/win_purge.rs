@@ -476,7 +476,7 @@ fn remove_writable(
     match remove(path) {
         Err(e) if e.kind() == io::ErrorKind::PermissionDenied && readonly => {
             let mut perms = fs::symlink_metadata(path)?.permissions();
-            #[allow(
+            #[expect(
                 clippy::permissions_set_readonly_false,
                 reason = "Windows: clears the read-only attribute so the file can be deleted"
             )]
@@ -495,7 +495,7 @@ mod tests {
 
     struct Sandbox(
         PathBuf,
-        #[allow(dead_code, reason = "held for its Drop, which deletes the folder")]
+        #[expect(dead_code, reason = "held for its Drop, which deletes the folder")]
         tempfile::TempDir,
     );
 
@@ -523,7 +523,7 @@ mod tests {
     /// `cargo test -p arke-app --bin arke purge_timing -- --ignored --nocapture`.
     #[test]
     #[ignore = "benchmark: writes 20,000 files to %TEMP%"]
-    #[allow(
+    #[expect(
         clippy::print_stderr,
         reason = "a benchmark run by hand prints its timings"
     )]

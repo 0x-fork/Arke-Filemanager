@@ -229,7 +229,7 @@ fn mask_start_menu() {
         },
     };
     let inputs = [key(KEYBD_EVENT_FLAGS::default()), key(KEYEVENTF_KEYUP)];
-    #[allow(
+    #[expect(
         clippy::cast_possible_wrap,
         reason = "size_of::<INPUT>() is a few dozen bytes"
     )]
@@ -274,7 +274,7 @@ mod tests {
             press(VK_E, true),
             press(VK_LWIN, true),
         ];
-        #[allow(
+        #[expect(
             clippy::cast_possible_wrap,
             reason = "size_of::<INPUT>() is a few dozen bytes"
         )]

@@ -277,10 +277,6 @@ impl Explorer {
         });
     }
 
-    #[allow(
-        clippy::too_many_arguments,
-        reason = "what the menu lists, where it opens and how it was opened"
-    )]
     fn open_path_popup(
         &mut self,
         items: Option<Vec<PopupItem>>,
@@ -701,7 +697,7 @@ impl Explorer {
     /// The whole path shows whenever it fits; only when it doesn't do levels collapse into "…",
     /// from the middle outwards (see [`super::layout::collapse_crumbs`]), keeping the drive and
     /// the current folder.
-    #[allow(
+    #[expect(
         clippy::type_complexity,
         reason = "crumbs with their collapsed levels, taken apart right at the call"
     )]

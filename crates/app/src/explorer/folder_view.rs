@@ -58,7 +58,7 @@ pub(super) enum DefaultsPolicy {
 }
 
 /// A tab's state for the per-folder memory.
-#[allow(
+#[expect(
     clippy::struct_excessive_bools,
     reason = "independent facts about where the current view came from"
 )]

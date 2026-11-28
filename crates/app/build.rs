@@ -10,7 +10,7 @@
 //! - Icon and file version info (`arke.rc` template). The icon is generated from SVG by
 //!   `cargo run -p genicon`.
 
-#![allow(
+#![expect(
     clippy::panic,
     reason = "A failing build script should panic; cargo shows the message and stops"
 )]

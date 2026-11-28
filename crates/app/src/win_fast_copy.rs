@@ -1323,7 +1323,7 @@ mod tests {
     /// is ever touched.
     struct Scratch(
         PathBuf,
-        #[allow(dead_code, reason = "held for its Drop, which deletes the folder")]
+        #[expect(dead_code, reason = "held for its Drop, which deletes the folder")]
         tempfile::TempDir,
     );
 
@@ -1660,7 +1660,7 @@ mod tests {
     /// `cargo test -p arke-app --bin arke fast_copy_timing -- --ignored --nocapture`.
     #[test]
     #[ignore = "benchmark: writes 20,000 files to %TEMP%"]
-    #[allow(
+    #[expect(
         clippy::print_stderr,
         reason = "a benchmark run by hand prints its timings"
     )]

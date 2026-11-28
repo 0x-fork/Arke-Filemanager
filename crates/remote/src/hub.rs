@@ -232,7 +232,7 @@ impl Remotes {
         Arc::clone(self.conns.lock().entry(url.origin()).or_default())
     }
 
-    #[allow(
+    #[expect(
         clippy::significant_drop_tightening,
         reason = "The slot stays locked while connecting, so concurrent requests share one connection"
     )]

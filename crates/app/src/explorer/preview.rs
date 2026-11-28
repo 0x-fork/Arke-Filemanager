@@ -365,7 +365,7 @@ impl PdfKey {
 
 impl PdfCache {
     /// A page rendered for this file and a box close to `key`'s (see [`close_enough`]).
-    #[allow(
+    #[expect(
         clippy::unused_self,
         reason = "a tab's handle: the pages are shared by all tabs"
     )]
@@ -385,7 +385,7 @@ impl PdfCache {
         })
     }
 
-    #[allow(
+    #[expect(
         clippy::unused_self,
         reason = "a tab's handle: the pages are shared by all tabs"
     )]
@@ -2447,7 +2447,7 @@ impl Explorer {
 
     /// What the side preview shows in `pane` (from [`Self::preview_frame`]): the item, a
     /// summary of a multiple selection, or a note that nothing is selected.
-    #[allow(
+    #[expect(
         clippy::too_many_lines,
         reason = "Layouts for each kind (no selection, archive, folder, other) are kept together for easy comparison"
     )]
@@ -4060,7 +4060,7 @@ impl Explorer {
     /// Quick Look body: images fill the stage and zoom with the wheel, toggle actual size on click
     /// and pan by drag; PDF pages sit on the stage with a page control; text reads like an editor;
     /// items without a preview get a large icon and an Open button.
-    #[allow(
+    #[expect(
         clippy::too_many_lines,
         reason = "The image's mouse handling is one chain; the other kinds return early above it"
     )]

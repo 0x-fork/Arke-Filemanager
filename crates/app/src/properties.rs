@@ -2308,7 +2308,7 @@ fn category_name(category: Category) -> String {
 
 impl Properties {
     /// The picture or icon, the name, what is worth knowing about the item and the quick actions.
-    #[allow(
+    #[expect(
         clippy::too_many_lines,
         reason = "one layout: picture, name and summary"
     )]
@@ -2833,7 +2833,7 @@ impl Properties {
         card(Icon::Settings, t!("props.attributes").into_owned(), rows)
     }
 
-    #[allow(
+    #[expect(
         clippy::too_many_lines,
         reason = "one card: bar, legend and folder rows"
     )]
@@ -3097,7 +3097,7 @@ impl Properties {
 }
 
 impl Render for Properties {
-    #[allow(
+    #[expect(
         clippy::too_many_lines,
         reason = "one layout: hero, the two columns of cards, footer"
     )]

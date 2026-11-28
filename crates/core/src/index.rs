@@ -1051,10 +1051,6 @@ impl Index {
     /// Like [`Index::build`], but each root is first offered to `list` (the background service
     /// reads the MFT and lists a whole drive in seconds). Roots it can't list (no service, not
     /// NTFS, failure midway) are walked.
-    #[allow(
-        clippy::too_many_arguments,
-        reason = "one entry point for every build input"
-    )]
     pub fn build_listed(
         fs: &dyn Fs,
         roots: &[PathBuf],
@@ -1093,10 +1089,6 @@ impl Index {
     /// changed in place, and changed attributes. Folders reused are counted in
     /// [`BuildProgress::reused`]. Folders in `relist` (changes were seen there) are listed again
     /// whatever their time; a folder that can't be listed keeps what `old` had below it.
-    #[allow(
-        clippy::too_many_arguments,
-        reason = "the build's inputs plus the old index"
-    )]
     pub fn refresh(
         fs: &dyn Fs,
         old: &Self,
@@ -1120,7 +1112,7 @@ impl Index {
         )
     }
 
-    #[allow(
+    #[expect(
         clippy::too_many_arguments,
         clippy::too_many_lines,
         reason = "one entry point for every build input; the walk reads best in one place"
@@ -1341,7 +1333,7 @@ impl Index {
     /// a walk leaves them. Folders below that the index doesn't enter are listed in
     /// [`IndexedTree::unindexed`]. `None` when the index doesn't have `dir`'s contents (not under
     /// a root, a folder it doesn't enter, gone since the build) or when cancelled.
-    #[allow(
+    #[expect(
         clippy::too_many_lines,
         reason = "one pass over the index, then the changes it lacks"
     )]
@@ -1939,7 +1931,7 @@ impl Index {
     /// The result keeps the walk time plus one second: it stays as stale as the walk for volumes
     /// that miss changes while Arke is closed, yet sorts after the index it came from, so the
     /// newer file is loaded and old checkpoints don't apply to it.
-    #[allow(
+    #[expect(
         clippy::too_many_lines,
         reason = "one pass over the index, then one over the adds"
     )]
@@ -6499,7 +6491,7 @@ mod tests {
     /// --nocapture folder_size_speed`). Builds a tree under `%TEMP%` and removes it afterwards.
     #[test]
     #[ignore = "benchmark; run manually"]
-    #[allow(
+    #[expect(
         clippy::print_stdout,
         reason = "a benchmark run by hand prints its timings"
     )]
@@ -6662,7 +6654,7 @@ mod tests {
     /// of 20 runs with a checksum of the hits (equal checksums: equal results).
     #[test]
     #[ignore = "benchmark; run manually"]
-    #[allow(
+    #[expect(
         clippy::print_stdout,
         reason = "a benchmark run by hand prints its numbers"
     )]
@@ -6747,7 +6739,7 @@ mod tests {
     /// index_speed`).
     #[test]
     #[ignore = "benchmark; run manually"]
-    #[allow(
+    #[expect(
         clippy::print_stdout,
         reason = "a benchmark run by hand prints its timings"
     )]
@@ -6885,7 +6877,7 @@ mod tests {
     /// (`cargo test --release -p arke-core -- --ignored --nocapture children_of_speed`).
     #[test]
     #[ignore = "benchmark; run manually"]
-    #[allow(
+    #[expect(
         clippy::print_stdout,
         reason = "a benchmark run by hand prints its timings"
     )]
@@ -6931,7 +6923,7 @@ mod tests {
     /// fills up (`cargo test --release -p arke-core -- --ignored --nocapture merge_speed`).
     #[test]
     #[ignore = "benchmark; run manually"]
-    #[allow(
+    #[expect(
         clippy::print_stdout,
         reason = "a benchmark run by hand prints its timings"
     )]
@@ -7000,7 +6992,7 @@ mod tests {
     /// arke-core -- --ignored --nocapture typing_burst_speed`).
     #[test]
     #[ignore = "benchmark; run manually"]
-    #[allow(
+    #[expect(
         clippy::print_stdout,
         reason = "a benchmark run by hand prints its timings"
     )]
@@ -7061,7 +7053,7 @@ mod tests {
     /// visit history (`cargo test --release -p arke-core -- --ignored --nocapture rank_speed`).
     #[test]
     #[ignore = "benchmark; run manually"]
-    #[allow(
+    #[expect(
         clippy::print_stdout,
         reason = "a benchmark run by hand prints its timings"
     )]
@@ -7165,7 +7157,7 @@ mod tests {
     /// --ignored --nocapture real_drive_index`
     #[test]
     #[ignore = "benchmark; run manually (walks the whole local drive)"]
-    #[allow(
+    #[expect(
         clippy::print_stdout,
         reason = "a benchmark run by hand prints its timings"
     )]

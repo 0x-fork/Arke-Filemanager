@@ -239,7 +239,7 @@ mod tests {
     /// A sandbox folder under %TEMP%, removed on drop.
     struct Sandbox(
         PathBuf,
-        #[allow(dead_code, reason = "held for its Drop, which deletes the folder")]
+        #[expect(dead_code, reason = "held for its Drop, which deletes the folder")]
         tempfile::TempDir,
     );
 

@@ -63,7 +63,7 @@ pub(super) fn update_card(
     )
 }
 
-#[allow(
+#[expect(
     clippy::too_many_lines,
     reason = "One arm per update state, kept in order so they are easy to compare"
 )]

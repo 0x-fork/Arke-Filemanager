@@ -391,7 +391,7 @@ enum Startup {
     AroundAsked,
 }
 
-#[allow(
+#[expect(
     clippy::struct_excessive_bools,
     reason = "UI flags are independent (resizing, dragging, shelf open, ...) and don't fit a state machine"
 )]
@@ -793,7 +793,7 @@ const fn is_dark(appearance: WindowAppearance) -> bool {
 }
 
 impl Workspace {
-    #[allow(
+    #[expect(
         clippy::too_many_lines,
         reason = "one initializer per field of the window's state"
     )]
@@ -3199,7 +3199,7 @@ impl Workspace {
 }
 
 impl Render for Workspace {
-    #[allow(
+    #[expect(
         clippy::too_many_lines,
         reason = "the window's element tree reads top to bottom"
     )]

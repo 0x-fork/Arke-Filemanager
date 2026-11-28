@@ -17,10 +17,6 @@ fn item(id: u32, label: &str) -> ShellMenuEntry {
 }
 
 /// Labels at `level` of the open menu, and how many submenus are open.
-#[allow(
-    clippy::redundant_closure_for_method_calls,
-    reason = "ContextMenu lives in a private explorer submodule"
-)]
 fn level(view: &Entity<Explorer>, cx: &mut VisualTestContext, at: usize) -> (usize, Vec<String>) {
     view.update(cx, |v, _| {
         v.context_menu

@@ -323,7 +323,7 @@ pub(super) fn set(cx: &mut App, f: impl FnOnce(&mut Settings)) {
 }
 
 impl Workspace {
-    #[allow(
+    #[expect(
         clippy::too_many_lines,
         reason = "the page's whole state is made here, field by field"
     )]
@@ -1070,7 +1070,7 @@ impl Workspace {
     }
 
     /// Settings page for the content area, or `None` when closed.
-    #[allow(
+    #[expect(
         clippy::too_many_lines,
         reason = "The whole page layout (categories, content, scrollbar) is kept together so the structure is visible"
     )]
@@ -1344,7 +1344,7 @@ impl Workspace {
     }
 
     /// Each category (name, icon) and its cards.
-    #[allow(
+    #[expect(
         clippy::too_many_lines,
         reason = "each category and its cards, in the order shown"
     )]
@@ -2612,7 +2612,7 @@ pub(super) fn choice<T: Copy + PartialEq + 'static>(
 
 /// [`choice`] where picking runs `pick` (not necessarily a setting), and `fonts` optionally gives
 /// each option's label its own font.
-#[allow(
+#[expect(
     clippy::too_many_lines,
     reason = "Button, list and outside layer are parts of one control; splitting them makes it harder to read"
 )]
@@ -2882,10 +2882,6 @@ pub(super) fn choice_with<T: Copy + PartialEq + 'static>(
 
 /// Expandable card. The whole header (icon, name, description, current value, chevron) is clickable;
 /// options appear below when expanded.
-#[allow(
-    clippy::too_many_arguments,
-    reason = "an expander takes its title, state and body parts"
-)]
 pub(super) fn expander(
     id: &'static str,
     icon: Icon,
@@ -3689,7 +3685,7 @@ fn background_summary(s: &Settings, page: &SettingsPage) -> AnyElement {
 /// Background image: thumbnail of the chosen file with Browse and Clear (or paste a path and
 /// press Enter), then opacity with a live preview of the file list paper. Can also be set from an
 /// image's context menu.
-#[allow(
+#[expect(
     clippy::too_many_lines,
     reason = "The card's two parts (choosing the image, then how strongly it shows) are kept together"
 )]

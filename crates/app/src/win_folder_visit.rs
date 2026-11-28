@@ -347,10 +347,6 @@ impl ParentWatch {
 
 /// Posts [`WM_PARENT_ENTRY`] to the visit's message window, unless the visit ended. On the
 /// watcher's thread, which mustn't wait: PostMessageW doesn't.
-#[allow(
-    clippy::significant_drop_tightening,
-    reason = "held while posting: the visit clears the window under it before destroying it"
-)]
 fn post_parent_entry(window: &Mutex<Option<isize>>) {
     let window = window.lock();
     if let Some(hwnd) = *window {
@@ -841,14 +837,17 @@ fn pidl_path(pidl: *const ITEMIDLIST) -> Option<PathBuf> {
     }
 }
 
-#[allow(
+#[expect(
     clippy::inline_always,
     clippy::ref_as_ptr,
-    clippy::wildcard_imports,
-    clippy::cast_possible_wrap,
-    clippy::unused_self,
-    clippy::unnecessary_wraps,
     reason = "The macro-generated code and the shell's COM signatures trip several pedantic lints"
+)]
+#[cfg_attr(
+    not(test),
+    expect(
+        clippy::wildcard_imports,
+        reason = "the COM objects use most of the file's imports (test builds don't lint this)"
+    )
 )]
 mod com {
     use super::*;
@@ -2591,10 +2590,9 @@ mod tests {
     /// The events one listener got.
     type Seen = Rc<RefCell<Vec<Fired>>>;
 
-    #[allow(
+    #[expect(
         clippy::inline_always,
         clippy::ref_as_ptr,
-        clippy::wildcard_imports,
         reason = "The macro-generated code of #[implement] trips them, as in `mod com`"
     )]
     mod recorder {

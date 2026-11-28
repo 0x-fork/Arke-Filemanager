@@ -311,7 +311,7 @@ fn decorate(entries: &mut [MenuEntry]) {
     }
 }
 
-#[allow(
+#[expect(
     clippy::struct_excessive_bools,
     reason = "Each bool is an independent row style (enabled, checked, bold, danger); an enum would read worse"
 )]
@@ -847,7 +847,7 @@ struct LevelPopup {
     state: Rc<crate::popup::PopupState>,
 }
 
-#[allow(
+#[expect(
     clippy::struct_excessive_bools,
     reason = "independent facts about one open menu"
 )]
@@ -1923,7 +1923,7 @@ impl Explorer {
         }
     }
 
-    #[allow(
+    #[expect(
         clippy::too_many_lines,
         reason = "One section per menu kind (background, single, multi), listed top to bottom as on screen"
     )]
@@ -2537,7 +2537,7 @@ impl Explorer {
 
     // ───────────────────────── Running commands ─────────────────────────
 
-    #[allow(
+    #[expect(
         clippy::too_many_lines,
         reason = "One arm per command; splitting it up would scatter them"
     )]
@@ -3854,10 +3854,6 @@ impl Explorer {
     }
 
     /// The next level to open a window for: its menu, path, owner window, place and group.
-    #[allow(
-        clippy::type_complexity,
-        reason = "read once, right where it is taken apart"
-    )]
     fn next_menu_popup(
         &self,
     ) -> Option<(
@@ -4158,8 +4154,7 @@ impl Explorer {
             )
     }
 
-    #[allow(
-        clippy::too_many_arguments,
+    #[expect(
         clippy::too_many_lines,
         reason = "a row needs its menu, position, entry and highlight state, and draws its parts \
                   in order"
@@ -4310,7 +4305,7 @@ const fn footer_start(entries: &[MenuEntry]) -> usize {
 }
 
 /// What a row draws (separators have none).
-#[allow(
+#[expect(
     clippy::struct_excessive_bools,
     reason = "independent parts a row may draw"
 )]

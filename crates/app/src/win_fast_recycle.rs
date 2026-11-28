@@ -1217,7 +1217,7 @@ pub(crate) mod test_support {
     pub(crate) struct Sandbox(
         pub(crate) PathBuf,
         Vec<crate::shell::RecycledItem>,
-        #[allow(dead_code, reason = "held for its Drop, which deletes the folder")]
+        #[expect(dead_code, reason = "held for its Drop, which deletes the folder")]
         tempfile::TempDir,
     );
 
@@ -1657,7 +1657,7 @@ mod tests {
     /// A folder under %TEMP% for tests that only write and list their own files; removed after.
     struct Scratch(
         PathBuf,
-        #[allow(dead_code, reason = "held for its Drop, which deletes the folder")]
+        #[expect(dead_code, reason = "held for its Drop, which deletes the folder")]
         tempfile::TempDir,
     );
 
@@ -2049,7 +2049,7 @@ mod tests {
     /// does too, and when it leaves one it leaves no record behind.
     #[test]
     #[ignore = "uses the real Recycle Bin (only this test's own temp items, purged at the end)"]
-    #[allow(
+    #[expect(
         clippy::print_stderr,
         reason = "a live test run by hand reports what it saw"
     )]
@@ -2215,7 +2215,7 @@ mod tests {
     /// can too, and then it comes back.
     #[test]
     #[ignore = "uses the real Recycle Bin (only this test's own temp items, purged at the end)"]
-    #[allow(
+    #[expect(
         clippy::print_stderr,
         reason = "a live test run by hand reports what it saw"
     )]
@@ -2332,7 +2332,7 @@ mod tests {
     /// `cargo test -p arke-app --bin arke fast_recycle_timing -- --ignored --nocapture`.
     #[test]
     #[ignore = "benchmark: writes 20,000 files to %TEMP% and uses the Recycle Bin"]
-    #[allow(
+    #[expect(
         clippy::print_stderr,
         reason = "a benchmark run by hand prints its timings"
     )]
@@ -2422,7 +2422,7 @@ mod tests {
     /// `cargo test -p arke-app --bin arke loose_files_timing -- --ignored --nocapture`.
     #[test]
     #[ignore = "benchmark: writes 20,000 files to %TEMP% and uses the Recycle Bin"]
-    #[allow(
+    #[expect(
         clippy::print_stderr,
         reason = "a benchmark run by hand prints its timings"
     )]
@@ -2449,7 +2449,7 @@ mod tests {
     /// engine is slower). Run alone, like `loose_files_timing`: it turns fast recycle off.
     #[test]
     #[ignore = "benchmark: uses the real Recycle Bin (only this test's own temp items, purged at the end)"]
-    #[allow(
+    #[expect(
         clippy::print_stderr,
         reason = "a benchmark run by hand prints its timings"
     )]

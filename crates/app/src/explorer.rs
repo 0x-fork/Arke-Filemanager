@@ -508,7 +508,7 @@ pub(crate) enum ExplorerEvent {
 }
 
 /// Where this `Explorer` sits in its tab. Set by `Workspace` before every render.
-#[allow(
+#[expect(
     clippy::struct_excessive_bools,
     reason = "independent facts about where the pane sits in its tab"
 )]
@@ -732,7 +732,7 @@ impl RowFold {
 /// pane row.
 type FoldLogged = (f32, f32, f32, f32, fold::RowLayout);
 
-#[allow(
+#[expect(
     clippy::struct_excessive_bools,
     reason = "UI flags are independent (editing path, loading, show hidden, ...) and don't fit a state machine"
 )]
@@ -1155,7 +1155,7 @@ pub(crate) const HISTORY_MENU_MAX: usize = 15;
 const LOCKED_PROBE_WAIT: Duration = Duration::from_millis(500);
 
 impl Explorer {
-    #[allow(
+    #[expect(
         clippy::too_many_lines,
         reason = "Many fields, each needing an initial value; splitting this up would read worse"
     )]
@@ -2152,7 +2152,7 @@ impl Explorer {
 
     // ───────────────────────── Background events ─────────────────────────
 
-    #[allow(clippy::too_many_lines, reason = "one short arm per background event")]
+    #[expect(clippy::too_many_lines, reason = "one short arm per background event")]
     fn handle_event(&mut self, event: AppEvent, cx: &mut Context<Self>) {
         match event {
             AppEvent::Places(places) => {

@@ -134,7 +134,7 @@ impl Workspace {
     }
 
     /// The Shelf row and, when open, its items and actions.
-    #[allow(
+    #[expect(
         clippy::too_many_lines,
         reason = "The row is one element chain (look, drop target, drag source, menu); split up it reads worse"
     )]
@@ -326,7 +326,7 @@ impl Workspace {
         cx.notify();
     }
 
-    #[allow(
+    #[expect(
         clippy::too_many_lines,
         reason = "One row's look, drag, menu and remove button, kept together like the tree rows"
     )]

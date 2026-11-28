@@ -469,7 +469,7 @@ mod tests {
     #[cfg(windows)]
     #[test]
     #[ignore = "benchmark: decodes a folder of photos of your own"]
-    #[allow(
+    #[expect(
         clippy::print_stderr,
         reason = "a benchmark run by hand prints its numbers"
     )]

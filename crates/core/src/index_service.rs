@@ -403,7 +403,7 @@ fn refines(prev: &str, next: &str) -> bool {
 impl IndexService {
     /// Starts the service (cache loading, watching and rebuilding all happen in the background).
     /// Calls `on_change` on a background thread when status changes.
-    #[allow(clippy::too_many_lines, reason = "the startup steps, in order")]
+    #[expect(clippy::too_many_lines, reason = "the startup steps, in order")]
     pub fn start(
         fs: Arc<dyn Fs>,
         opts: IndexOptions,
@@ -1847,7 +1847,7 @@ impl Shared {
 
     /// Walks all roots, swaps in and saves the result. Deferred while resources are tight (the
     /// current index keeps serving).
-    #[allow(clippy::too_many_lines, reason = "the build's steps, in order")]
+    #[expect(clippy::too_many_lines, reason = "the build's steps, in order")]
     fn build(self: &Arc<Self>, reason: Rebuild) {
         if !(self.opts.can_build)() {
             *self.deferred_reason.lock() = Some(reason);

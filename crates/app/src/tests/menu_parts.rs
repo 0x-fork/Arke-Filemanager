@@ -823,7 +823,7 @@ fn right_press() -> gpui::MouseDownEvent {
 /// before anything has been looked up for it, a registry command's (as "Run as administrator")
 /// as well as an extension's: the menu doesn't grow a row a moment later.
 #[gpui::test]
-#[allow(
+#[expect(
     clippy::redundant_closure_for_method_calls,
     reason = "ContextMenu lives in a private explorer submodule, so its methods can't be named by path"
 )]
@@ -881,7 +881,7 @@ fn seen_rows_are_in_the_menu_as_it_opens(cx: &mut TestAppContext) {
 /// while it is held: what came back by the time it is let go is in the menu as it shows. A press
 /// that goes away without a menu (a drag, a release elsewhere) lets go of what was read for it.
 #[gpui::test]
-#[allow(
+#[expect(
     clippy::redundant_closure_for_method_calls,
     reason = "ContextMenu lives in a private explorer submodule, so its methods can't be named by path"
 )]
@@ -1157,7 +1157,7 @@ fn pin_to_start_stays_out_of_more_options(cx: &mut TestAppContext) {
 /// "More options" says once what its pins do: the line is there until the submenu has been open,
 /// then it doesn't come back.
 #[gpui::test]
-#[allow(
+#[expect(
     clippy::redundant_closure_for_method_calls,
     reason = "ContextMenu lives in a private explorer submodule, so its methods can't be named by path"
 )]

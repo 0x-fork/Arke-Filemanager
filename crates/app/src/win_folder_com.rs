@@ -20,7 +20,7 @@
 //! check fails the verbs keep running the command (`folder_handler::verbs_without_com` decides
 //! what they get instead). Only the class goes in before the check; the verbs are written after
 //! it, straight in the mode it found (#540).
-#![allow(
+#![expect(
     clippy::inline_always,
     clippy::ref_as_ptr,
     reason = "The code `windows::core::implement` generates trips these pedantic lints"

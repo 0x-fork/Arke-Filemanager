@@ -651,7 +651,7 @@ mod spare {
     }
 
     /// A request came in: normal priority and memory again.
-    #[allow(
+    #[expect(
         clippy::significant_drop_tightening,
         reason = "held across the change, so a cap never lands after the host has taken over"
     )]
@@ -679,7 +679,7 @@ mod spare {
     }
 
     /// Hands memory back on a thread of its own, per [`AFTER`], while still idle.
-    #[allow(
+    #[expect(
         clippy::significant_drop_tightening,
         reason = "held across the change, so a cap never lands after the host has taken over"
     )]

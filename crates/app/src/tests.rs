@@ -4819,7 +4819,7 @@ fn sorting_by_size_reorders_once_when_sizes_are_done(cx: &mut TestAppContext) {
     });
 }
 
-#[allow(
+#[expect(
     clippy::too_many_lines,
     reason = "One scenario end to end: sizes arrive in the background while the sort is applied"
 )]
@@ -5645,7 +5645,7 @@ fn right_click(view: &Entity<Explorer>, cx: &mut VisualTestContext, row: Option<
     cx.run_until_parked();
 }
 
-#[allow(
+#[expect(
     clippy::redundant_closure_for_method_calls,
     reason = "ContextMenu lives in a private explorer submodule, so `labels` can't be named by path"
 )]
@@ -5661,7 +5661,7 @@ fn run_command(view: &Entity<Explorer>, cx: &mut VisualTestContext, command: Men
 }
 
 #[gpui::test]
-#[allow(
+#[expect(
     clippy::too_many_lines,
     clippy::redundant_closure_for_method_calls,
     reason = "one scenario end to end; menu labels come through a closure over a private type"
@@ -6063,7 +6063,7 @@ fn split_panes_copy_to_the_other_side_and_switch_with_tab(cx: &mut TestAppContex
 ///    Developer-facing text (comments, logs, assertions, panic messages) and tests are exempt.
 /// 2. Every locale key used in code exists in the yml for every language.
 #[test]
-#[allow(clippy::too_many_lines, reason = "checks every locale key in one pass")]
+#[expect(clippy::too_many_lines, reason = "checks every locale key in one pass")]
 fn ui_text_comes_from_locales() {
     use std::collections::{BTreeMap, BTreeSet};
     let crates = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("..");

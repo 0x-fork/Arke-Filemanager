@@ -433,7 +433,7 @@ pub(crate) mod tests {
     /// The host process in tests: the test binary started by [`host_command`] runs only this.
     #[test]
     #[ignore = "started by the thumbnail host tests as their host process"]
-    #[allow(
+    #[expect(
         clippy::print_stdout,
         reason = "ends the harness's line so replies start on their own"
     )]

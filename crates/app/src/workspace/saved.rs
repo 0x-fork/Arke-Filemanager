@@ -791,7 +791,7 @@ fn row_button(
 }
 
 impl Render for WorkspacesPanel {
-    #[allow(
+    #[expect(
         clippy::too_many_lines,
         reason = "the panel's element tree reads top to bottom"
     )]

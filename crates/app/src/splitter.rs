@@ -337,7 +337,7 @@ thread_local! {
 /// Tests: the color the divider with element id `id` last painted over its line: `Some(None)`
 /// for none (its color at rest), `None` if it hasn't been painted.
 #[cfg(test)]
-#[allow(
+#[expect(
     clippy::option_option,
     reason = "tests tell \"not drawn\" apart from \"drawn with no color\""
 )]

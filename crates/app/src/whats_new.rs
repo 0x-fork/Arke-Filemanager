@@ -10,7 +10,7 @@
 //! builds (they come daily) or dev builds, and not when Settings › About turns it off. The page
 //! is in `workspace/whats_new_page.rs`.
 
-#[allow(
+#[expect(
     dead_code,
     reason = "the half that writes changesets and changelogs is for xtask"
 )]
