@@ -882,9 +882,9 @@ impl Shell for WinShell {
             log::warn!("could not open {}: {e:?}", path.display());
             // Access denied usually means antivirus or policy blocks launching other programs.
             if e.code() == windows::Win32::Foundation::E_ACCESSDENIED {
-                ShellError::OpenBlocked(e)
+                ShellError::OpenBlocked(e.into())
             } else {
-                ShellError::Windows(e)
+                ShellError::Os(e.into())
             }
         })
     }
@@ -1687,9 +1687,10 @@ impl Shell for WinShell {
                         );
                         (
                             name,
-                            windows::Win32::Foundation::ERROR_MOD_NOT_FOUND
-                                .to_hresult()
-                                .into(),
+                            windows::core::Error::from(
+                                windows::Win32::Foundation::ERROR_MOD_NOT_FOUND.to_hresult(),
+                            )
+                            .into(),
                         )
                     })
                     .collect(),
@@ -1734,7 +1735,7 @@ impl Shell for WinShell {
                     || path.display().to_string(),
                     |n| n.to_string_lossy().into_owned(),
                 );
-                failed.push((name, e));
+                failed.push((name, e.into()));
             }
         }
         if failed.is_empty() {

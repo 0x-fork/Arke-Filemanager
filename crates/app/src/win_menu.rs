@@ -675,7 +675,7 @@ fn parse_pidls(paths: &[PathBuf]) -> Result<Pidls, ShellError> {
         unsafe { SHParseDisplayName(PCWSTR(w.as_ptr()), None, &raw mut pidl, 0, None) }.map_err(
             |source| ShellError::Path {
                 path: path.clone(),
-                source,
+                source: source.into(),
             },
         )?;
         pidls.0.push(pidl);

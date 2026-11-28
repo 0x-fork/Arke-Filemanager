@@ -10,28 +10,67 @@ use std::time::SystemTime;
 use arke_core::failure::FailReason;
 use rust_i18n::t;
 
-/// Errors from [`Shell`] and its Windows implementation (`win*.rs`). Display is the localized,
+/// An error the operating system reported: its code (on Windows, the HRESULT) and its text in
+/// the user's language. Keeps [`ShellError`] free of any one platform's error type.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub(crate) struct OsError {
+    code: i32,
+    message: String,
+}
+
+impl OsError {
+    /// The system's text for it, as given (it may be empty).
+    pub(crate) fn message(&self) -> &str {
+        &self.message
+    }
+}
+
+/// The system's text, or the code in hex when there is none.
+impl std::fmt::Display for OsError {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        let message = self.message.trim();
+        if message.is_empty() {
+            write!(f, "{:#010x}", self.code)
+        } else {
+            f.write_str(message)
+        }
+    }
+}
+
+impl std::error::Error for OsError {}
+
+#[cfg(windows)]
+impl From<windows::core::Error> for OsError {
+    fn from(e: windows::core::Error) -> Self {
+        Self {
+            code: e.code().0,
+            message: e.message(),
+        }
+    }
+}
+
+/// Errors from [`Shell`] and its platform implementations (`win*.rs`). Display is the localized,
 /// user-facing text; callers put it in notices and banners as is.
 #[derive(Debug, thiserror::Error)]
 pub(crate) enum ShellError {
-    /// A Windows API call failed; shows the system message for its HRESULT.
-    #[error("{}", crate::win_fileops::message(.0))]
-    Windows(#[from] windows::core::Error),
+    /// A system call failed; shows the system's text for it.
+    #[error("{0}")]
+    Os(#[from] OsError),
     /// A file system or process call failed.
     #[error("{0}")]
     Io(#[from] std::io::Error),
     /// A path could not be turned into a shell item.
-    #[error("{}", t!("error.path", path = .path.display(), error = crate::win_fileops::message(.source)))]
+    #[error("{}", t!("error.path", path = .path.display(), error = .source))]
     Path {
         /// The path that failed.
         path: PathBuf,
         /// Why the shell rejected it.
         #[source]
-        source: windows::core::Error,
+        source: OsError,
     },
     /// Launching was denied, usually by antivirus or policy blocking other programs.
     #[error("{}", t!("error.open_blocked", error = .0.message()))]
-    OpenBlocked(#[source] windows::core::Error),
+    OpenBlocked(#[source] OsError),
     /// Not available on this shell (default trait implementations).
     #[error("{}", t!("undo.unsupported"))]
     Unsupported,
@@ -58,7 +97,7 @@ pub(crate) enum ShellError {
     #[error("{}", cloud_failures(.failed))]
     CloudPin {
         /// Item names and why they failed, in order.
-        failed: Vec<(String, windows::core::Error)>,
+        failed: Vec<(String, OsError)>,
     },
     /// A Recycle Bin item to put back or purge is no longer where it was recorded.
     #[error("{}", t!("undo.missing", name = .name))]
@@ -285,7 +324,14 @@ fn verify_failures(failed: &[String]) -> String {
 }
 
 /// "name: reason" per failed item, one per line.
-fn cloud_failures(failed: &[(String, windows::core::Error)]) -> String {
+#[cfg(windows)]
+impl From<windows::core::Error> for ShellError {
+    fn from(e: windows::core::Error) -> Self {
+        Self::Os(e.into())
+    }
+}
+
+fn cloud_failures(failed: &[(String, OsError)]) -> String {
     failed
         .iter()
         .map(|(name, e)| format!("{name}: {}", e.message()))

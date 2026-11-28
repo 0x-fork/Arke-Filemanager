@@ -124,7 +124,7 @@ fn shell_item(path: &Path) -> Result<IShellItem, ShellError> {
     unsafe { SHCreateItemFromParsingName(PCWSTR(w.as_ptr()), None) }.map_err(|source| {
         ShellError::Path {
             path: path.to_path_buf(),
-            source,
+            source: source.into(),
         }
     })
 }
