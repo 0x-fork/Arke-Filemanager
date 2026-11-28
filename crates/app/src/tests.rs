@@ -22,6 +22,7 @@ use crate::explorer::{
     Services, StartClock,
 };
 use crate::media::{MediaKey, MediaKind};
+use crate::shell::WindowRef;
 use crate::shell::{
     ClipboardFiles, FileOp, KnownFolder, OpOutcome, Place, PlaceKind, Shell, ShellError,
 };
@@ -326,7 +327,7 @@ impl Shell for FakeShell {
     fn file_op_tracked(
         &self,
         op: &FileOp,
-        owner: Option<isize>,
+        owner: Option<WindowRef>,
         progress: &Arc<crate::shell::OpProgress>,
     ) -> (Result<OpOutcome, ShellError>, Option<crate::shell::Undo>) {
         let out = self.file_op_undoable(op, owner);
@@ -340,7 +341,7 @@ impl Shell for FakeShell {
         out
     }
 
-    fn file_op(&self, op: &FileOp, _owner: Option<isize>) -> Result<OpOutcome, ShellError> {
+    fn file_op(&self, op: &FileOp, _owner: Option<WindowRef>) -> Result<OpOutcome, ShellError> {
         assert!(
             !arke_core::fs::is_ui_thread(),
             "file_op called on the UI thread"
@@ -355,7 +356,7 @@ impl Shell for FakeShell {
     fn file_op_undoable(
         &self,
         op: &FileOp,
-        owner: Option<isize>,
+        owner: Option<WindowRef>,
     ) -> (Result<OpOutcome, ShellError>, Option<crate::shell::Undo>) {
         use crate::shell::{PutBack, Undo};
         let put_back = |paths: &[PathBuf], now: &dyn Fn(&Path) -> String| {
@@ -504,7 +505,7 @@ impl Shell for FakeShell {
         })
     }
 
-    fn covered_at_cursor(&self, _owner: Option<isize>) -> bool {
+    fn covered_at_cursor(&self, _owner: Option<WindowRef>) -> bool {
         self.covered.load(Ordering::Relaxed)
     }
 
@@ -530,7 +531,7 @@ impl Shell for FakeShell {
     fn undo(
         &self,
         undo: &crate::shell::Undo,
-        _owner: Option<isize>,
+        _owner: Option<WindowRef>,
     ) -> Result<OpOutcome, ShellError> {
         assert!(
             !arke_core::fs::is_ui_thread(),
@@ -551,7 +552,7 @@ impl Shell for FakeShell {
     fn recycle_restore(
         &self,
         items: &[crate::shell::RecycledItem],
-        _owner: Option<isize>,
+        _owner: Option<WindowRef>,
     ) -> Result<OpOutcome, ShellError> {
         assert!(
             !arke_core::fs::is_ui_thread(),
@@ -805,7 +806,7 @@ impl Shell for FakeShell {
         session: u64,
         id: u32,
         _client_point: (i32, i32),
-        _owner: Option<isize>,
+        _owner: Option<WindowRef>,
     ) -> Result<(), ShellError> {
         assert!(
             !arke_core::fs::is_ui_thread(),
@@ -1011,7 +1012,7 @@ impl Shell for FakeShell {
         Ok(())
     }
 
-    fn choose_app(&self, path: &Path, _owner: Option<isize>) -> Result<(), ShellError> {
+    fn choose_app(&self, path: &Path, _owner: Option<WindowRef>) -> Result<(), ShellError> {
         assert!(
             !arke_core::fs::is_ui_thread(),
             "choose_app called on the UI thread"
@@ -1073,7 +1074,7 @@ impl Shell for FakeShell {
         })
     }
 
-    fn show_properties(&self, paths: &[PathBuf], _: Option<isize>) -> Result<(), ShellError> {
+    fn show_properties(&self, paths: &[PathBuf], _: Option<WindowRef>) -> Result<(), ShellError> {
         self.native_properties.lock().push(paths.to_vec());
         Ok(())
     }
@@ -1159,7 +1160,7 @@ impl Shell for FakeShell {
     fn pick_file(
         &self,
         request: &crate::shell::PickRequest,
-        _owner: Option<isize>,
+        _owner: Option<WindowRef>,
     ) -> Result<Option<PathBuf>, ShellError> {
         assert!(
             !arke_core::fs::is_ui_thread(),

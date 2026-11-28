@@ -32,6 +32,7 @@ use windows::Win32::UI::Shell::{
 use windows::Win32::UI::WindowsAndMessaging::SW_SHOWNORMAL;
 use windows::core::{GUID, Interface, PCWSTR};
 
+use crate::shell::WindowRef;
 use crate::shell::{
     ClipboardFiles, CloudPin, FileOp, KnownFolder, OpOutcome, Place, PlaceKind, Shell, ShellError,
 };
@@ -383,9 +384,10 @@ pub(crate) fn system_accent() -> Option<u32> {
 
 /// Sets a dark or light window frame (title bar, Mica). Needed when the app theme differs from
 /// the system's, otherwise Mica keeps the system color and looks washed out. Per window only.
-pub(crate) fn set_dark_frame(hwnd: isize, dark: bool) {
+pub(crate) fn set_dark_frame(window: WindowRef, dark: bool) {
     use windows::Win32::Foundation::HWND;
     use windows::Win32::Graphics::Dwm::{DWMWA_USE_IMMERSIVE_DARK_MODE, DwmSetWindowAttribute};
+    let hwnd = window.raw();
     let value = windows::core::BOOL::from(dark);
     // SAFETY: hwnd is Arke's own live window; value is valid and correctly sized for the call.
     let _ = unsafe {
@@ -927,7 +929,7 @@ impl Shell for WinShell {
         }
     }
 
-    fn file_op(&self, op: &FileOp, owner: Option<isize>) -> Result<OpOutcome, ShellError> {
+    fn file_op(&self, op: &FileOp, owner: Option<WindowRef>) -> Result<OpOutcome, ShellError> {
         debug_assert!(
             !arke_core::fs::is_ui_thread(),
             "file_op must not run on the UI thread"
@@ -938,7 +940,7 @@ impl Shell for WinShell {
     fn file_op_undoable(
         &self,
         op: &FileOp,
-        owner: Option<isize>,
+        owner: Option<WindowRef>,
     ) -> (Result<OpOutcome, ShellError>, Option<crate::shell::Undo>) {
         debug_assert!(
             !arke_core::fs::is_ui_thread(),
@@ -969,7 +971,7 @@ impl Shell for WinShell {
     fn file_op_tracked(
         &self,
         op: &FileOp,
-        owner: Option<isize>,
+        owner: Option<WindowRef>,
         progress: &std::sync::Arc<crate::shell::OpProgress>,
     ) -> (Result<OpOutcome, ShellError>, Option<crate::shell::Undo>) {
         debug_assert!(
@@ -1017,14 +1019,14 @@ impl Shell for WinShell {
         })
     }
 
-    fn covered_at_cursor(&self, owner: Option<isize>) -> bool {
+    fn covered_at_cursor(&self, owner: Option<WindowRef>) -> bool {
         owner.is_some_and(|h| {
-            win_fileops::other_window_at_cursor(windows::Win32::Foundation::HWND(h as *mut _))
+            win_fileops::other_window_at_cursor(windows::Win32::Foundation::HWND(h.raw() as *mut _))
         })
     }
 
-    fn window_at_cursor(&self) -> Option<(isize, (i32, i32))> {
-        win_fileops::window_at_cursor()
+    fn window_at_cursor(&self) -> Option<(WindowRef, (i32, i32))> {
+        win_fileops::window_at_cursor().map(|(hwnd, at)| (WindowRef::from_raw(hwnd), at))
     }
     fn drag_image(
         &self,
@@ -1045,7 +1047,7 @@ impl Shell for WinShell {
     fn undo(
         &self,
         undo: &crate::shell::Undo,
-        owner: Option<isize>,
+        owner: Option<WindowRef>,
     ) -> Result<OpOutcome, ShellError> {
         debug_assert!(
             !arke_core::fs::is_ui_thread(),
@@ -1057,7 +1059,7 @@ impl Shell for WinShell {
     fn undo_tracked(
         &self,
         undo: &crate::shell::Undo,
-        owner: Option<isize>,
+        owner: Option<WindowRef>,
         progress: &std::sync::Arc<crate::shell::OpProgress>,
     ) -> Result<OpOutcome, ShellError> {
         debug_assert!(
@@ -1075,7 +1077,7 @@ impl Shell for WinShell {
     fn recycle_restore(
         &self,
         items: &[crate::shell::RecycledItem],
-        owner: Option<isize>,
+        owner: Option<WindowRef>,
     ) -> Result<OpOutcome, ShellError> {
         debug_assert!(!arke_core::fs::is_ui_thread());
         let back = items
@@ -1209,7 +1211,7 @@ impl Shell for WinShell {
         session: u64,
         id: u32,
         client_point: (i32, i32),
-        owner: Option<isize>,
+        owner: Option<WindowRef>,
     ) -> Result<(), ShellError> {
         debug_assert!(!arke_core::fs::is_ui_thread());
         crate::shell_host::invoke(session, id, client_point, owner)
@@ -1346,7 +1348,7 @@ impl Shell for WinShell {
         crate::win_eject::is_ejectable(root)
     }
 
-    fn format_drive(&self, root: &Path, owner: Option<isize>) -> Result<(), ShellError> {
+    fn format_drive(&self, root: &Path, owner: Option<WindowRef>) -> Result<(), ShellError> {
         use windows::Win32::UI::Shell::{SHFMT_ID_DEFAULT, SHFMT_OPT_NONE, SHFormatDrive};
         debug_assert!(!arke_core::fs::is_ui_thread());
         // The drive number: 0 for A:, 2 for C:.
@@ -1357,7 +1359,7 @@ impl Shell for WinShell {
             .filter(char::is_ascii_alphabetic)
             .ok_or(ShellError::Unsupported)?;
         let drive = u32::from(letter.to_ascii_uppercase()) - u32::from('A');
-        let owner = windows::Win32::Foundation::HWND(owner.unwrap_or_default() as *mut _);
+        let owner = windows::Win32::Foundation::HWND(owner.map_or(0, WindowRef::raw) as *mut _);
         // SAFETY: shows Windows' modal Format dialog for the drive; owner is Arke's window or null.
         let code = unsafe { SHFormatDrive(owner, drive, SHFMT_ID_DEFAULT, SHFMT_OPT_NONE) };
         format_drive_result(code)
@@ -1385,12 +1387,12 @@ impl Shell for WinShell {
         Ok(crate::win_eject::eject_drive(root)?)
     }
 
-    fn choose_app(&self, path: &Path, owner: Option<isize>) -> Result<(), ShellError> {
+    fn choose_app(&self, path: &Path, owner: Option<WindowRef>) -> Result<(), ShellError> {
         debug_assert!(
             !arke_core::fs::is_ui_thread(),
             "choose_app must not run on the UI thread"
         );
-        let owner = owner.map(|h| windows::Win32::Foundation::HWND(h as *mut _));
+        let owner = owner.map(|h| windows::Win32::Foundation::HWND(h.raw() as *mut _));
         // SAFETY: initializes STA on this dedicated background thread; ShellExecuteEx needs COM.
         let com =
             unsafe { CoInitializeEx(None, COINIT_APARTMENTTHREADED | COINIT_DISABLE_OLE1DDE) };
@@ -1793,18 +1795,18 @@ impl Shell for WinShell {
         Ok(crate::win_net::disconnect(drive)?)
     }
 
-    fn map_drive_dialog(&self, owner: Option<isize>) -> Result<bool, ShellError> {
+    fn map_drive_dialog(&self, owner: Option<WindowRef>) -> Result<bool, ShellError> {
         Ok(crate::win_net::drive_dialog(owner, true)?)
     }
 
-    fn disconnect_drive_dialog(&self, owner: Option<isize>) -> Result<bool, ShellError> {
+    fn disconnect_drive_dialog(&self, owner: Option<WindowRef>) -> Result<bool, ShellError> {
         Ok(crate::win_net::drive_dialog(owner, false)?)
     }
 
     fn pick_file(
         &self,
         request: &crate::shell::PickRequest,
-        owner: Option<isize>,
+        owner: Option<WindowRef>,
     ) -> Result<Option<PathBuf>, ShellError> {
         crate::win_picker::pick(request, owner)
     }
@@ -1940,9 +1942,10 @@ fn local_time(time: SystemTime) -> Option<SYSTEMTIME> {
 
 /// Restores the window (GPUI only exposes maximize). `ShowWindowAsync` doesn't wait, so it's
 /// fine on the UI thread.
-pub(crate) fn restore_window(hwnd: isize) {
+pub(crate) fn restore_window(window: WindowRef) {
     use windows::Win32::Foundation::HWND;
     use windows::Win32::UI::WindowsAndMessaging::{SW_RESTORE, ShowWindowAsync};
+    let hwnd = window.raw();
     // SAFETY: hwnd is Arke's own live window.
     let _ = unsafe { ShowWindowAsync(HWND(hwnd as *mut _), SW_RESTORE) };
 }
@@ -1975,7 +1978,8 @@ pub(crate) fn open_in_explorer(target: &str) -> bool {
 /// foreground (and `also`, e.g. the File Explorer window just replaced), which makes
 /// `SetForegroundWindow` allowed. It runs on its own thread because activating the window sends
 /// messages to it, which must not happen while the UI thread is busy inside GPUI.
-pub(crate) fn bring_to_front(hwnd: isize, also: Option<u32>) {
+pub(crate) fn bring_to_front(window: WindowRef, also: Option<u32>) {
+    let hwnd = window.raw();
     let spawned = std::thread::Builder::new()
         .name("to-front".into())
         .spawn(move || {
@@ -1991,7 +1995,7 @@ pub(crate) fn bring_to_front(hwnd: isize, also: Option<u32>) {
 /// windows on the monitor `monitor` (whose bounds in those pixels are `screen`). Neither activates
 /// it nor changes which window is in front.
 pub(crate) fn move_window(
-    hwnd: isize,
+    window: WindowRef,
     monitor: u64,
     screen: gpui::Bounds<gpui::Pixels>,
     bounds: gpui::Bounds<gpui::Pixels>,
@@ -2001,6 +2005,7 @@ pub(crate) fn move_window(
     use windows::Win32::UI::WindowsAndMessaging::{
         GetClientRect, GetWindowRect, SWP_NOACTIVATE, SWP_NOZORDER, SetWindowPos,
     };
+    let hwnd = window.raw();
     let hwnd = HWND(hwnd as *mut _);
     let mut info = MONITORINFO {
         cbSize: u32::try_from(std::mem::size_of::<MONITORINFO>()).unwrap_or_default(),

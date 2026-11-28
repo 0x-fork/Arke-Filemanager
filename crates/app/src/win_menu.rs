@@ -60,6 +60,7 @@ use windows::Win32::UI::WindowsAndMessaging::{
 };
 use windows::core::{Interface, PCSTR, PCWSTR, PSTR, PWSTR, w};
 
+use crate::shell::WindowRef;
 use crate::shell::{ShellError, ShellMenu, ShellMenuEntry, tidy_separators};
 use crate::win_fileops::wide;
 use crate::win_menu_parts::{HandlerKind, MenuHandler};
@@ -97,7 +98,7 @@ enum Request {
         id: u32,
         /// Physical pixels in the Arke window's client area.
         client_point: (i32, i32),
-        owner: Option<isize>,
+        owner: Option<WindowRef>,
         done: flume::Sender<Result<(), ShellError>>,
     },
     Release(u64),
@@ -388,7 +389,7 @@ pub(crate) fn invoke(
     session: u64,
     id: u32,
     client_point: (i32, i32),
-    owner: Option<isize>,
+    owner: Option<WindowRef>,
 ) -> Result<(), ShellError> {
     let part = take_part(session);
     let thread = match &part {
@@ -1363,9 +1364,9 @@ fn invoke_in(
     session: &Session,
     id: u32,
     client_point: (i32, i32),
-    owner: Option<isize>,
+    owner: Option<WindowRef>,
 ) -> Result<(), ShellError> {
-    let owner = owner.map_or(session.owner, |h| HWND(h as *mut _));
+    let owner = owner.map_or(session.owner, |h| HWND(h.raw() as *mut _));
     let mut pt = POINT {
         x: client_point.0,
         y: client_point.1,

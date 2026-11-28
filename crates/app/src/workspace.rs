@@ -29,6 +29,7 @@ use crate::explorer::{Explorer, ExplorerEvent, PaneInfo, Services, StartClock, k
 use crate::net_dialog::{NetDialog, NetDialogEvent, NetDialogKind};
 use crate::palette::{Candidate, Command, LocationPalette, PaletteEvent, Source, Target};
 use crate::settings::{NewTabAction, SettingsStore, TabLayout};
+use crate::shell::WindowRef;
 use crate::splitter::{DragEnd, Splitter};
 use crate::theme::{self, UiFont as _};
 
@@ -2268,7 +2269,7 @@ impl Workspace {
     /// Keeps the integration API's picture of this window fresh (`api.rs`). Runs every frame; only
     /// what each pane shows is compared, and selections are listed again only when it changed.
     fn publish_api_state(&self, window: &Window, cx: &App) {
-        let hwnd = Explorer::owner_from(window).unwrap_or(0);
+        let hwnd = Explorer::owner_from(window).map_or(0, WindowRef::raw);
         crate::api::publish(
             window.window_handle().window_id().as_u64(),
             hwnd,

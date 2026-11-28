@@ -113,6 +113,7 @@ use windows::Win32::UI::WindowsAndMessaging::{
 use windows::core::{BSTR, GUID, HRESULT, IUnknown, Interface, PCWSTR, PWSTR, Ref, implement};
 
 use crate::shell::FolderVisit;
+use crate::shell::WindowRef;
 use crate::win_openinfolder::Pidl;
 
 /// `SHDocVw`'s type library (`IWebBrowser2` and its events), for late-bound callers.
@@ -578,7 +579,7 @@ pub(crate) fn visit(slot: u64, visit: Option<FolderVisit>) {
     let Some(visit) = visit else {
         return;
     };
-    let Some(window) = visit.window.filter(|&w| w != 0) else {
+    let Some(window) = visit.window.map(WindowRef::raw).filter(|&w| w != 0) else {
         return;
     };
     // In the list before the thread starts, so leaving right away ends it too.

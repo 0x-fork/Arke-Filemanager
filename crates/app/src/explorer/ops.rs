@@ -18,6 +18,7 @@ use gpui::{
 };
 
 use super::{AppEvent, Explorer, spawn_thread};
+use crate::shell::WindowRef;
 use crate::shell::{ClipboardFiles, FileOp, OpOutcome, OpProgress, ShellError, Undo};
 use crate::text_input::{InputEvent, TextInput};
 
@@ -340,7 +341,7 @@ impl Announce {
 #[derive(Clone)]
 pub(crate) struct JobEnv {
     shell: Arc<dyn crate::shell::Shell>,
-    owner: Option<isize>,
+    owner: Option<WindowRef>,
     /// Jobs on the same drive run one after another (setting).
     serialize: bool,
     /// Read copies back and compare them with their sources (setting).
@@ -731,12 +732,8 @@ impl Explorer {
         }
     }
 
-    pub(crate) fn owner_from(window: &Window) -> Option<isize> {
-        use raw_window_handle::{HasWindowHandle, RawWindowHandle};
-        match HasWindowHandle::window_handle(window).ok()?.as_raw() {
-            RawWindowHandle::Win32(h) => Some(h.hwnd.get()),
-            _ => None,
-        }
+    pub(crate) fn owner_from(window: &Window) -> Option<WindowRef> {
+        WindowRef::of(window)
     }
 
     /// Full paths of the selection (only visible items while filtering), with their names. In

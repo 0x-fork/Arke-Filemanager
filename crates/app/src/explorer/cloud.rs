@@ -28,6 +28,7 @@ use arke_core::entry::{CloudSync, Entry, EntryKind, unsynced_by_attributes};
 use gpui::{Context, Task, Window};
 
 use super::{AppEvent, Explorer, spawn_thread};
+use crate::shell::WindowRef;
 use crate::shell::{CloudScan, Shell};
 
 /// Shortest time between two reads of the same folder while it keeps changing.
@@ -55,8 +56,8 @@ pub(crate) struct CloudStates {
     roots: HashSet<PathBuf>,
     /// Last states per folder, newest last
     cache: VecDeque<(PathBuf, States)>,
-    /// The pane's window (`HWND`), for telling the shell what it shows.
-    window: Option<isize>,
+    /// The pane's window, for telling the shell what it shows.
+    window: Option<WindowRef>,
     visit_rule: VisitRule,
     /// The shell's announcement of the current folder; dropping it ends the announcement.
     visit: Option<VisitGuard>,

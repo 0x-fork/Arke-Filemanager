@@ -28,6 +28,7 @@ use windows::Win32::UI::Shell::{
 use windows::Win32::UI::WindowsAndMessaging::AllowSetForegroundWindow;
 use windows::core::PCWSTR;
 
+use crate::shell::WindowRef;
 use crate::shell::{PickRequest, ShellError};
 use crate::win_fileops::{Com, wide};
 
@@ -38,7 +39,7 @@ const CREATE_NO_WINDOW: u32 = 0x0800_0000;
 #[derive(Debug, Serialize, Deserialize)]
 struct Request {
     /// Arke's window, which owns the dialog.
-    owner: Option<isize>,
+    owner: Option<WindowRef>,
     pick: PickRequest,
 }
 
@@ -70,7 +71,7 @@ pub(crate) fn run() {
 }
 
 /// Shows the dialog and waits for it to close.
-fn show(pick: &PickRequest, owner: Option<isize>) -> Result<Option<PathBuf>, ShellError> {
+fn show(pick: &PickRequest, owner: Option<WindowRef>) -> Result<Option<PathBuf>, ShellError> {
     let _com = Com::init()?;
     let title = wide(std::ffi::OsStr::new(&pick.title));
     let filter_name = wide(std::ffi::OsStr::new(&pick.filter_name));
@@ -105,7 +106,7 @@ fn show(pick: &PickRequest, owner: Option<isize>) -> Result<Option<PathBuf>, She
                 let _ = dialog.SetFolder(&item);
             }
         }
-        let owner = owner.map(|h| HWND(h as *mut core::ffi::c_void));
+        let owner = owner.map(|h| HWND(h.raw() as *mut core::ffi::c_void));
         if let Err(e) = dialog.Show(owner) {
             return if e.code() == ERROR_CANCELLED.to_hresult() {
                 Ok(None)
@@ -128,7 +129,7 @@ fn show(pick: &PickRequest, owner: Option<isize>) -> Result<Option<PathBuf>, She
 /// on cancel. Blocks until the dialog closes; background thread.
 pub(crate) fn pick(
     pick: &PickRequest,
-    owner: Option<isize>,
+    owner: Option<WindowRef>,
 ) -> Result<Option<PathBuf>, ShellError> {
     debug_assert!(!arke_core::fs::is_ui_thread());
     let request = serde_json::to_string(&Request {
@@ -160,7 +161,7 @@ pub(crate) fn pick(
     // A modal dialog disables its owner and enables it again when it closes. If the child died
     // with the dialog open that never happened; don't leave Arke's window disabled.
     if let Some(owner) = owner {
-        let hwnd = HWND(owner as *mut core::ffi::c_void);
+        let hwnd = HWND(owner.raw() as *mut core::ffi::c_void);
         // SAFETY: plain Win32 calls on Arke's own window handle.
         unsafe {
             if !IsWindowEnabled(hwnd).as_bool() {
@@ -184,7 +185,7 @@ mod tests {
     #[test]
     fn messages_cross_the_wire() {
         let request = Request {
-            owner: Some(0x1234),
+            owner: Some(WindowRef::from_raw(0x1234)),
             pick: PickRequest {
                 title: "背景".into(),
                 filter_name: "Images".into(),
@@ -194,7 +195,7 @@ mod tests {
         };
         let back: Request =
             serde_json::from_str(&serde_json::to_string(&request).unwrap()).unwrap();
-        assert_eq!(back.owner, Some(0x1234));
+        assert_eq!(back.owner, Some(WindowRef::from_raw(0x1234)));
         assert_eq!(back.pick, request.pick);
         for result in [
             Ok(Some(PathBuf::from(r"D:\相片\a.png"))),

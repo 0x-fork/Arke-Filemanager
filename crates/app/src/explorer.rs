@@ -91,6 +91,7 @@ use crate::bench::{Bench, BenchStep};
 use crate::media::MediaStore;
 use crate::press_guard::is_double_click;
 use crate::settings::{Density, SettingsStore};
+use crate::shell::WindowRef;
 use crate::shell::{Place, Shell};
 use crate::text_input::{InputEvent, TextInput};
 use crate::theme;
@@ -937,7 +938,7 @@ pub(crate) struct Explorer {
     pub(crate) grid_cols: usize,
     pub(crate) media: Entity<MediaStore>,
     /// Parent window (HWND) for file operation dialogs.
-    owner: Option<isize>,
+    owner: Option<WindowRef>,
     pub(crate) renaming: Option<ops::Renaming>,
     pub(crate) context_menu: Option<menu::ContextMenu>,
     /// The menu for a right press on an item, made on the press so the Windows menu is read

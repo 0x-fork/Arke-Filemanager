@@ -6,6 +6,7 @@
 //!   would persist the connection in the registry.
 //! - The network is touched only when a network folder is opened or sign-in is requested.
 
+use crate::shell::WindowRef;
 use std::ffi::OsString;
 use std::os::windows::ffi::{OsStrExt, OsStringExt};
 use std::path::{Path, PathBuf};
@@ -516,12 +517,12 @@ pub(crate) fn disconnect(drive: &Path) -> Result<(), NetError> {
 /// Shows Windows' "Map network drive" (`map`) or "Disconnect network drive" dialog; options
 /// like reconnect at logon are chosen there. Returns `true` if a drive was mapped or
 /// disconnected, `false` on cancel. Call from a background thread.
-pub(crate) fn drive_dialog(owner: Option<isize>, map: bool) -> Result<bool, NetError> {
+pub(crate) fn drive_dialog(owner: Option<WindowRef>, map: bool) -> Result<bool, NetError> {
     debug_assert!(!arke_core::fs::is_ui_thread());
     if !mpr() {
         return Err(no_mpr());
     }
-    let owner = owner.map_or_else(HWND::default, |h| HWND(h as *mut _));
+    let owner = owner.map_or_else(HWND::default, |h| HWND(h.raw() as *mut _));
     // SAFETY: owner is the Arke window or null; the call returns once the dialog closes.
     let result = unsafe {
         if map {

@@ -51,6 +51,7 @@ use windows::Win32::UI::WindowsAndMessaging::{
 };
 use windows::core::BOOL;
 
+use crate::shell::WindowRef;
 use crate::shell::{ShellError, ShellMenu, ShellMenuEntry};
 use crate::win_menu_parts::MenuHandler;
 
@@ -84,7 +85,7 @@ enum HostRequest {
         session: u64,
         item: u32,
         client_point: (i32, i32),
-        owner: Option<isize>,
+        owner: Option<WindowRef>,
     },
     Release {
         session: u64,
@@ -1172,7 +1173,7 @@ pub(crate) fn invoke(
     session: u64,
     item: u32,
     client_point: (i32, i32),
-    owner: Option<isize>,
+    owner: Option<WindowRef>,
 ) -> Result<(), ShellError> {
     let generation = session >> 32;
     if generation == IN_PROCESS {

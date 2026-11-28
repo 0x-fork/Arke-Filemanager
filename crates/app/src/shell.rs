@@ -10,6 +10,34 @@ use std::time::SystemTime;
 use arke_core::failure::FailReason;
 use rust_i18n::t;
 
+/// The window a dialog or an operation belongs to, so the system can parent its dialogs to it and
+/// keep them in front: on Windows, its HWND. Shared code only gets one ([`WindowRef::of`]) and
+/// hands it on; the platform layer reads it ([`WindowRef::raw`]).
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, serde::Serialize, serde::Deserialize)]
+#[serde(transparent)]
+pub(crate) struct WindowRef(isize);
+
+impl WindowRef {
+    /// The system window GPUI draws `window` in, where the platform has one.
+    pub(crate) fn of(window: &gpui::Window) -> Option<Self> {
+        use raw_window_handle::{HasWindowHandle, RawWindowHandle};
+        match HasWindowHandle::window_handle(window).ok()?.as_raw() {
+            RawWindowHandle::Win32(h) => Some(Self(h.hwnd.get())),
+            _ => None,
+        }
+    }
+
+    /// A window the platform layer got from the system itself.
+    pub(crate) const fn from_raw(raw: isize) -> Self {
+        Self(raw)
+    }
+
+    /// The system's handle, for the platform layer.
+    pub(crate) const fn raw(self) -> isize {
+        self.0
+    }
+}
+
 /// An error the operating system reported: its code (on Windows, the HRESULT) and its text in
 /// the user's language. Keeps [`ShellError`] free of any one platform's error type.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -828,7 +856,7 @@ pub(crate) fn run_menu_verb(
     shell: &(impl Shell + ?Sized),
     paths: &[PathBuf],
     verb: &str,
-    owner: Option<isize>,
+    owner: Option<WindowRef>,
 ) -> Result<bool, ShellError> {
     fn find(entries: &[ShellMenuEntry], verb: &str) -> Option<u32> {
         entries.iter().find_map(|e| match e {
@@ -891,7 +919,11 @@ pub(crate) trait Shell: Send + Sync + 'static {
     }
     /// Windows' own Properties window for `paths`, with the pages only Windows has (security,
     /// sharing, previous versions, ...). Background thread.
-    fn show_properties(&self, paths: &[PathBuf], owner: Option<isize>) -> Result<(), ShellError> {
+    fn show_properties(
+        &self,
+        paths: &[PathBuf],
+        owner: Option<WindowRef>,
+    ) -> Result<(), ShellError> {
         run_menu_verb(self, paths, "properties", owner).map(|_| ())
     }
     /// Known folders and drive letters. Background thread; must not probe network drives.
@@ -917,12 +949,12 @@ pub(crate) trait Shell: Send + Sync + 'static {
 
     /// Runs a file operation and returns when it finishes or is cancelled. Background thread: it shows system
     /// dialogs, loads shell extensions and may hit the network. `owner` is the dialog parent HWND.
-    fn file_op(&self, op: &FileOp, owner: Option<isize>) -> Result<OpOutcome, ShellError>;
+    fn file_op(&self, op: &FileOp, owner: Option<WindowRef>) -> Result<OpOutcome, ShellError>;
     /// Like `file_op`, also returning how to undo the completed part (including after a cancel). Background thread.
     fn file_op_undoable(
         &self,
         op: &FileOp,
-        owner: Option<isize>,
+        owner: Option<WindowRef>,
     ) -> (Result<OpOutcome, ShellError>, Option<Undo>) {
         (self.file_op(op, owner), None)
     }
@@ -931,7 +963,7 @@ pub(crate) trait Shell: Send + Sync + 'static {
     fn file_op_tracked(
         &self,
         op: &FileOp,
-        owner: Option<isize>,
+        owner: Option<WindowRef>,
         progress: &std::sync::Arc<OpProgress>,
     ) -> (Result<OpOutcome, ShellError>, Option<Undo>) {
         let _ = progress;
@@ -956,14 +988,14 @@ pub(crate) trait Shell: Send + Sync + 'static {
     /// Whether another program's window is on top of `owner` at the cursor, such as a launcher
     /// toolbar or an always-on-top window: a drag over it belongs to Windows drag and drop even
     /// inside Arke's bounds (#128). UI thread, no file system access.
-    fn covered_at_cursor(&self, owner: Option<isize>) -> bool {
+    fn covered_at_cursor(&self, owner: Option<WindowRef>) -> bool {
         let _ = owner;
         false
     }
     /// The top-level window under the cursor and where the cursor is in its client area
     /// (physical pixels), for a tab dropped outside its window. `None` when unknown: the caller
     /// then works it out from window bounds. UI thread, no file system access.
-    fn window_at_cursor(&self) -> Option<(isize, (i32, i32))> {
+    fn window_at_cursor(&self) -> Option<(WindowRef, (i32, i32))> {
         None
     }
     /// Builds the drag image. `base` is an existing thumbnail; falls back to the system icon. Background thread.
@@ -976,7 +1008,7 @@ pub(crate) trait Shell: Send + Sync + 'static {
         None
     }
     /// Undoes a file operation. Background thread (shows system conflict and confirmation dialogs).
-    fn undo(&self, undo: &Undo, owner: Option<isize>) -> Result<OpOutcome, ShellError> {
+    fn undo(&self, undo: &Undo, owner: Option<WindowRef>) -> Result<OpOutcome, ShellError> {
         let _ = (undo, owner);
         Err(ShellError::Unsupported)
     }
@@ -985,7 +1017,7 @@ pub(crate) trait Shell: Send + Sync + 'static {
     fn undo_tracked(
         &self,
         undo: &Undo,
-        owner: Option<isize>,
+        owner: Option<WindowRef>,
         progress: &std::sync::Arc<OpProgress>,
     ) -> Result<OpOutcome, ShellError> {
         let _ = progress;
@@ -1000,7 +1032,7 @@ pub(crate) trait Shell: Send + Sync + 'static {
     fn recycle_restore(
         &self,
         items: &[RecycledItem],
-        owner: Option<isize>,
+        owner: Option<WindowRef>,
     ) -> Result<OpOutcome, ShellError> {
         let back = items
             .iter()
@@ -1129,7 +1161,7 @@ pub(crate) trait Shell: Send + Sync + 'static {
         session: u64,
         id: u32,
         client_point: (i32, i32),
-        owner: Option<isize>,
+        owner: Option<WindowRef>,
     ) -> Result<(), ShellError>;
     /// Releases the menu object when the menu closes without a choice. Fire and forget; UI thread safe.
     fn release_shell_menu(&self, session: u64);
@@ -1231,7 +1263,7 @@ pub(crate) trait Shell: Send + Sync + 'static {
     }
     /// Windows' Format dialog for the drive at `root`, owned by `owner`. Background thread (the
     /// dialog is modal).
-    fn format_drive(&self, root: &Path, owner: Option<isize>) -> Result<(), ShellError> {
+    fn format_drive(&self, root: &Path, owner: Option<WindowRef>) -> Result<(), ShellError> {
         let _ = (root, owner);
         Err(ShellError::Unsupported)
     }
@@ -1247,7 +1279,7 @@ pub(crate) trait Shell: Send + Sync + 'static {
     }
     /// Windows "Choose another app" dialog, as Explorer opens it, with "Always" (saved by
     /// Windows itself, never by Arke). Background thread.
-    fn choose_app(&self, path: &Path, owner: Option<isize>) -> Result<(), ShellError> {
+    fn choose_app(&self, path: &Path, owner: Option<WindowRef>) -> Result<(), ShellError> {
         let _ = (path, owner);
         Err(ShellError::Unsupported)
     }
@@ -1317,12 +1349,12 @@ pub(crate) trait Shell: Send + Sync + 'static {
         Ok(())
     }
     /// Windows "Map network drive" dialog. Returns `true` if a drive was mapped, `false` on cancel. Background thread.
-    fn map_drive_dialog(&self, owner: Option<isize>) -> Result<bool, ShellError> {
+    fn map_drive_dialog(&self, owner: Option<WindowRef>) -> Result<bool, ShellError> {
         let _ = owner;
         Ok(false)
     }
     /// Windows "Disconnect network drive" dialog. Returns `true` if a drive was disconnected. Background thread.
-    fn disconnect_drive_dialog(&self, owner: Option<isize>) -> Result<bool, ShellError> {
+    fn disconnect_drive_dialog(&self, owner: Option<WindowRef>) -> Result<bool, ShellError> {
         let _ = owner;
         Ok(false)
     }
@@ -1332,7 +1364,7 @@ pub(crate) trait Shell: Send + Sync + 'static {
     fn pick_file(
         &self,
         request: &PickRequest,
-        owner: Option<isize>,
+        owner: Option<WindowRef>,
     ) -> Result<Option<PathBuf>, ShellError> {
         let _ = (request, owner);
         Err(ShellError::Unsupported)
@@ -1387,8 +1419,8 @@ pub(crate) trait Shell: Send + Sync + 'static {
 
 /// A folder a pane shows, for [`Shell::folder_visit`]. The callbacks run on another thread.
 pub(crate) struct FolderVisit {
-    /// The pane's window (`HWND`); `None` when it has none (tests).
-    pub(crate) window: Option<isize>,
+    /// The pane's window; `None` when it has none (tests).
+    pub(crate) window: Option<WindowRef>,
     pub(crate) dir: PathBuf,
     /// Something hints that the folder's items changed (a sync client may have added
     /// placeholders without a watcher event): list it again.

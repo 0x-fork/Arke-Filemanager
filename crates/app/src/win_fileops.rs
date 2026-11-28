@@ -41,6 +41,7 @@ use windows::Win32::UI::WindowsAndMessaging::{
 };
 use windows::core::{HRESULT, PCWSTR, w};
 
+use crate::shell::WindowRef;
 use crate::shell::{ClipboardFiles, FileOp, ItemFailure, OpOutcome, PutBack, ShellError, Undo};
 
 mod lazy_clipboard;
@@ -590,7 +591,7 @@ fn undo_from(done: Vec<Done>) -> Option<Undo> {
 /// delete confirmation; tests only.
 pub(crate) fn perform(
     op: &FileOp,
-    owner: Option<isize>,
+    owner: Option<WindowRef>,
     silent: bool,
 ) -> Result<OpOutcome, ShellError> {
     perform_undoable(op, owner, silent).0
@@ -599,7 +600,7 @@ pub(crate) fn perform(
 /// Runs a file operation and records how to undo it.
 pub(crate) fn perform_undoable(
     op: &FileOp,
-    owner: Option<isize>,
+    owner: Option<WindowRef>,
     silent: bool,
 ) -> (Result<OpOutcome, ShellError>, Option<Undo>) {
     perform_recorded(op, owner, silent, None)
@@ -614,7 +615,7 @@ thread_local! {
 /// progress window. Confirmations and conflicts still use Windows' dialogs.
 pub(crate) fn perform_tracked(
     op: &FileOp,
-    owner: Option<isize>,
+    owner: Option<WindowRef>,
     progress: &std::sync::Arc<crate::shell::OpProgress>,
 ) -> (Result<OpOutcome, ShellError>, Option<Undo>) {
     // Permanent deletes are done by Arke (no Windows error UI, links removed without touching
@@ -734,7 +735,7 @@ pub(crate) fn perform_tracked(
 fn copy_tracked(
     sources: &[PathBuf],
     dest: &Path,
-    owner: Option<isize>,
+    owner: Option<WindowRef>,
     progress: &std::sync::Arc<crate::shell::OpProgress>,
 ) -> (Result<OpOutcome, ShellError>, Option<Undo>) {
     use std::sync::atomic::Ordering;
@@ -809,7 +810,7 @@ fn put_back(from: &Path, now: &Path) -> Option<PutBack> {
 
 fn perform_recorded(
     op: &FileOp,
-    owner: Option<isize>,
+    owner: Option<WindowRef>,
     silent: bool,
     progress: Option<std::sync::Arc<crate::shell::OpProgress>>,
 ) -> (Result<OpOutcome, ShellError>, Option<Undo>) {
@@ -1004,7 +1005,7 @@ fn unqueued(path: &Path, error: &windows::core::Error) -> Option<ItemFailure> {
 /// Undoes an operation: moves items back, or recycles newly created ones.
 pub(crate) fn undo(
     undo: &Undo,
-    owner: Option<isize>,
+    owner: Option<WindowRef>,
     silent: bool,
 ) -> Result<OpOutcome, ShellError> {
     undo_with(undo, owner, silent, None)
@@ -1013,7 +1014,7 @@ pub(crate) fn undo(
 /// Undo with progress shown in Arke instead of Windows' progress window.
 pub(crate) fn undo_tracked(
     undo: &Undo,
-    owner: Option<isize>,
+    owner: Option<WindowRef>,
     progress: &std::sync::Arc<crate::shell::OpProgress>,
 ) -> Result<OpOutcome, ShellError> {
     let recorder: IFileOperationProgressSink = Recorder {
@@ -1035,7 +1036,7 @@ pub(crate) fn undo_tracked(
 
 fn undo_with(
     undo: &Undo,
-    owner: Option<isize>,
+    owner: Option<WindowRef>,
     silent: bool,
     sink: Option<&IFileOperationProgressSink>,
 ) -> Result<OpOutcome, ShellError> {
@@ -1172,7 +1173,7 @@ fn forget_recycled<'a>(places: impl Iterator<Item = &'a str>) {
 /// names, say) go to `skipped` while the rest still run; items already gone are left out.
 fn run(
     op: &FileOp,
-    owner: Option<isize>,
+    owner: Option<WindowRef>,
     silent: bool,
     sink: Option<&IFileOperationProgressSink>,
     skipped: &mut Vec<ItemFailure>,
@@ -1276,7 +1277,7 @@ fn run(
 unsafe fn finish(
     fo: &IFileOperation,
     flags: FILEOPERATION_FLAGS,
-    owner: Option<isize>,
+    owner: Option<WindowRef>,
     silent: bool,
 ) -> Result<OpOutcome, ShellError> {
     let flags = if silent { flags | FOF_NO_UI } else { flags };
@@ -1292,7 +1293,7 @@ unsafe fn finish(
         fo.SetOperationFlags(flags)?;
         if let (Some(hwnd), false) = (owner, silent) {
             // Parent dialogs to the Arke window; failure doesn't affect the operation.
-            let _ = fo.SetOwnerWindow(HWND(hwnd as *mut _));
+            let _ = fo.SetOwnerWindow(HWND(hwnd.raw() as *mut _));
         }
         let result = fo.PerformOperations();
         let aborted = fo
