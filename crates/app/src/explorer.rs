@@ -816,22 +816,14 @@ pub(crate) struct Explorer {
     scroll_to_cursor: Option<ScrollStrategy>,
     scroll: UniformListScrollHandle,
     list_focus: FocusHandle,
-    path_input: Entity<TextInput>,
+    /// The path bar: its text box, folder menus and autocomplete (`path_bar.rs` keeps it).
+    path_bar: path_bar::PathBar,
     pub(crate) editing_path: bool,
-    /// What the path bar's box held when editing began: Tab completes only once it differs.
-    path_entry: String,
     /// Marquee selection in progress.
     marquee: Option<marquee::Marquee>,
     /// The left press landed on an item, so the list's own handler doesn't start a marquee.
     row_pressed: bool,
     list_bounds: marquee::ListBounds,
-    /// Folder dropdown opened from a breadcrumb chevron or the overflow button.
-    path_popup: Option<path_bar::PathPopup>,
-    /// The folder dropdown a press outside it just closed.
-    path_popup_dismissed: Option<path_bar::Dismissed>,
-    /// Autocomplete while typing a path.
-    suggest: path_bar::Suggest,
-    path_bounds: path_bar::PathBounds,
     /// Width of the title bar slot the path bar fills.
     path_slot: path_bar::SlotWidth,
     /// Width of the pane row's item count or selection actions (last frame). With
@@ -1259,16 +1251,11 @@ impl Explorer {
             scroll_to_cursor: None,
             scroll: UniformListScrollHandle::new(),
             list_focus,
-            path_input,
+            path_bar: path_bar::PathBar::new(path_input),
             editing_path: false,
-            path_entry: String::new(),
             marquee: None,
             row_pressed: false,
             list_bounds: marquee::ListBounds::default(),
-            path_popup: None,
-            path_popup_dismissed: None,
-            suggest: path_bar::Suggest::default(),
-            path_bounds: path_bar::PathBounds::default(),
             path_slot: path_bar::SlotWidth::default(),
             info_slot: path_bar::SlotWidth::default(),
             tools_slot: path_bar::SlotWidth::default(),
@@ -3015,7 +3002,8 @@ impl Explorer {
         let path = t!("path.placeholder", locale = locale).to_string();
         self.filter_input
             .update(cx, |input, cx| input.set_placeholder(filter, cx));
-        self.path_input
+        self.path_bar
+            .input
             .update(cx, |input, cx| input.set_placeholder(path, cx));
     }
 
@@ -4187,12 +4175,8 @@ impl Explorer {
             .display_path()
             .map_or_default(|p| p.display().to_string());
         self.editing_path = true;
-        self.path_entry.clone_from(&text);
-        self.path_input.update(cx, |input, cx| {
-            input.set_text(text, cx);
-            input.select_all_text(cx);
-        });
-        let focus = self.path_input.read(cx).focus_handle(cx);
+        self.path_bar.begin_edit(text, cx);
+        let focus = self.path_bar.input.read(cx).focus_handle(cx);
         window.focus(&focus, cx);
         cx.notify();
     }
@@ -4201,7 +4185,14 @@ impl Explorer {
     /// filter box focus back to the list, same as clicking the content. The filter text stays.
     /// The path bar or the search box, when the keyboard is in one of them.
     pub(crate) fn typing_in(&self, window: &Window, cx: &App) -> Option<TypingIn> {
-        if self.editing_path && self.path_input.read(cx).focus_handle(cx).is_focused(window) {
+        if self.editing_path
+            && self
+                .path_bar
+                .input
+                .read(cx)
+                .focus_handle(cx)
+                .is_focused(window)
+        {
             Some(TypingIn::PathBar)
         } else if self
             .filter_input
@@ -4254,7 +4245,7 @@ impl Explorer {
             self.navigate(target, NavKind::New, cx);
             return;
         }
-        let text = self.path_input.read(cx).text().to_owned();
+        let text = self.path_bar.input.read(cx).text().to_owned();
         self.stop_edit_path(window, cx);
         // Not a path (cmd, powershell, wt, `code .`, ...): run it in the current folder, like
         // Explorer.

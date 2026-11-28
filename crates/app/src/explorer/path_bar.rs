@@ -23,14 +23,16 @@ use arke_core::NavKind;
 use arke_core::entry::Entry;
 use arke_core::filetype::FileKind;
 use gpui::{
-    AnyElement, App, Bounds, ClickEvent, Context, FocusHandle, KeyBinding, MouseDownEvent, Pixels,
-    SharedString, Window, actions, anchored, canvas, deferred, div, point, prelude::*, px, svg,
+    AnyElement, App, Bounds, ClickEvent, Context, Entity, FocusHandle, KeyBinding, MouseDownEvent,
+    Pixels, SharedString, Window, actions, anchored, canvas, deferred, div, point, prelude::*, px,
+    svg,
 };
 use rust_i18n::t;
 
 use super::{AppEvent, Explorer, ExplorerEvent, kind_icon, spawn_thread};
 use crate::a11y::A11yExt as _;
 use crate::assets::Icon;
+use crate::text_input::TextInput;
 use crate::theme::{self, UiFont as _};
 
 actions!(explorer, [PathUp, PathDown, PathAccept, PathClose]);
@@ -122,8 +124,49 @@ impl PopupItem {
     }
 }
 
+/// The path bar's own state: the box a path is typed in, the folder menus of its › and "…"
+/// buttons, the autocomplete under the box and where the bar was last drawn. Only this module
+/// reads or changes it; the rest of the pane goes through the path bar's methods on
+/// [`Explorer`].
+pub(super) struct PathBar {
+    /// The box a path is typed in.
+    pub(super) input: Entity<TextInput>,
+    /// What the box held when editing began: Tab completes only once it differs.
+    entry: String,
+    /// Folder dropdown opened from a breadcrumb chevron or the overflow button.
+    popup: Option<PathPopup>,
+    /// The folder dropdown a press outside it just closed.
+    popup_dismissed: Option<Dismissed>,
+    /// Autocomplete while typing a path.
+    suggest: Suggest,
+    /// Where the bar was last laid out (menus align to it).
+    bounds: PathBounds,
+}
+
+impl PathBar {
+    pub(super) fn new(input: Entity<TextInput>) -> Self {
+        Self {
+            input,
+            entry: String::new(),
+            popup: None,
+            popup_dismissed: None,
+            suggest: Suggest::default(),
+            bounds: PathBounds::default(),
+        }
+    }
+
+    /// Starts editing with `text` in the box, all of it selected; Tab completes once it changes.
+    pub(super) fn begin_edit(&mut self, text: String, cx: &mut App) {
+        self.entry.clone_from(&text);
+        self.input.update(cx, |input, cx| {
+            input.set_text(text, cx);
+            input.select_all_text(cx);
+        });
+    }
+}
+
 /// Folder menu opened from › or "…".
-pub(crate) struct PathPopup {
+struct PathPopup {
     /// What it opens under (logical pixels): the bar's height, from just left of the › pressed,
     /// so it flips above the bar rather than over it when there is no room below.
     control: Bounds<Pixels>,
@@ -149,7 +192,7 @@ pub(crate) struct PathPopup {
 /// The › or "…" menu a press outside it closed: which one (`menu`, `current`) and where the
 /// press was. The release of that press on the button that opened it would open it again; it
 /// stays closed instead, as a menu does when its button is pressed again.
-pub(crate) struct Dismissed {
+struct Dismissed {
     menu: Menu,
     current: Option<PathBuf>,
     at: gpui::Point<Pixels>,
@@ -157,7 +200,7 @@ pub(crate) struct Dismissed {
 
 /// Autocomplete while typing a path.
 #[derive(Default)]
-pub(crate) struct Suggest {
+struct Suggest {
     items: Vec<(String, PathBuf)>,
     highlighted: Option<usize>,
     /// Last listed folder, so typing doesn't reread on every keystroke. Whole entries are kept
@@ -168,10 +211,25 @@ pub(crate) struct Suggest {
 }
 
 /// Path bar bounds after layout (menus align to it).
-pub(crate) type PathBounds = Rc<Cell<Bounds<Pixels>>>;
+type PathBounds = Rc<Cell<Bounds<Pixels>>>;
 /// Width of the title bar slot holding the path bar and the drag area after it, after layout (the
 /// breadcrumbs collapse to fit it).
 pub(crate) type SlotWidth = Rc<Cell<Pixels>>;
+
+impl Suggest {
+    /// No suggestions, and no listing in flight is wanted any more.
+    fn clear(&mut self) {
+        self.items.clear();
+        self.highlighted = None;
+        self.request = 0;
+    }
+
+    /// The highlighted suggestion.
+    fn chosen(&self) -> Option<PathBuf> {
+        let ix = self.highlighted?;
+        self.items.get(ix).map(|(_, p)| p.clone())
+    }
+}
 
 fn next_request() -> u64 {
     static NEXT: AtomicU64 = AtomicU64::new(1);
@@ -288,13 +346,13 @@ impl Explorer {
         cx: &mut Context<Self>,
     ) -> u64 {
         let request = next_request();
-        let bar = self.path_bounds.get();
+        let bar = self.path_bar.bounds.get();
         let focus = cx.focus_handle();
         window.focus(&focus, cx);
         let highlighted = items
             .as_deref()
             .and_then(|items| current_row(items, current.as_deref()));
-        self.path_popup = Some(PathPopup {
+        self.path_bar.popup = Some(PathPopup {
             control: Bounds::from_corners(
                 point(at - theme::s_8(), bar.top()),
                 point(at + theme::s_8(), bar.bottom()),
@@ -327,7 +385,7 @@ impl Explorer {
             .collect();
         let at = window.mouse_position().x;
         self.open_path_popup(Some(items), None, Menu::Levels, at, false, window, cx);
-        if let Some(popup) = self.path_popup.as_mut() {
+        if let Some(popup) = self.path_bar.popup.as_mut() {
             popup.drag = true;
         }
     }
@@ -440,7 +498,7 @@ impl Explorer {
     /// Whether click `e` on the button of the menu (`menu`, `current`) releases the press that
     /// just closed that same menu: then it stays closed.
     fn reopens_dismissed(&mut self, menu: Menu, current: Option<&Path>, e: &ClickEvent) -> bool {
-        let dismissed = self.path_popup_dismissed.take();
+        let dismissed = self.path_bar.popup_dismissed.take();
         match (dismissed, e) {
             (Some(d), ClickEvent::Mouse(click)) => {
                 d.menu == menu && d.current.as_deref() == current && d.at == click.down.position
@@ -450,7 +508,7 @@ impl Explorer {
     }
 
     pub(super) fn close_path_popup(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        if self.path_popup.take().is_some() {
+        if self.path_bar.popup.take().is_some() {
             window.focus(&self.list_focus, cx);
             cx.notify();
         }
@@ -464,7 +522,12 @@ impl Explorer {
         cx: &mut Context<Self>,
     ) {
         let show_hidden = self.show_hidden;
-        if let Some(popup) = self.path_popup.as_mut().filter(|p| p.request == request) {
+        if let Some(popup) = self
+            .path_bar
+            .popup
+            .as_mut()
+            .filter(|p| p.request == request)
+        {
             // Same rules as the list, so protected system folders and dot folders follow their
             // settings here too.
             let items: Vec<PopupItem> = folders
@@ -479,15 +542,16 @@ impl Explorer {
             popup.highlighted = current_row(&items, popup.current.as_deref());
             popup.items = Some(items);
             cx.notify();
-        } else if self.suggest.request == request {
-            self.suggest.listed = Some((dir.to_path_buf(), Arc::new(folders)));
+        } else if self.path_bar.suggest.request == request {
+            self.path_bar.suggest.listed = Some((dir.to_path_buf(), Arc::new(folders)));
             self.refresh_suggestions(cx);
         }
     }
 
     fn popup_go(&mut self, ix: usize, window: &mut Window, cx: &mut Context<Self>) {
         let target = self
-            .path_popup
+            .path_bar
+            .popup
             .as_ref()
             .and_then(|p| p.items.as_ref()?.get(ix).map(|item| item.go.clone()));
         self.close_path_popup(window, cx);
@@ -503,56 +567,53 @@ impl Explorer {
     /// Input changed: filter the cached listing right away, or list in the background if not
     /// cached.
     pub(super) fn refresh_suggestions(&mut self, cx: &mut Context<Self>) {
-        let text = self.path_input.read(cx).text().to_owned();
+        let text = self.path_bar.input.read(cx).text().to_owned();
         let expanded = self.services.shell.expand_env(&text);
         let base = self
             .display_path()
             .map_or_else(|| PathBuf::from("C:\\"), Path::to_path_buf);
         let Some((dir, prefix)) = split_input(&base, &expanded) else {
-            self.suggest.items.clear();
-            self.suggest.highlighted = None;
+            self.path_bar.suggest.items.clear();
+            self.path_bar.suggest.highlighted = None;
             cx.notify();
             return;
         };
-        match &self.suggest.listed {
+        match &self.path_bar.suggest.listed {
             Some((listed, folders)) if *listed == dir => {
                 let show_hidden = self.show_hidden;
                 let names = folders.iter().map(|e| (&*e.name, e.concealed(show_hidden)));
-                self.suggest.items = matching(names, &prefix)
+                self.path_bar.suggest.items = matching(names, &prefix)
                     .into_iter()
                     .map(|n| {
                         let path = dir.join(&n);
                         (n, path)
                     })
                     .collect();
-                self.suggest.highlighted = None;
+                self.path_bar.suggest.highlighted = None;
             }
             _ => {
-                self.suggest.items.clear();
-                self.suggest.highlighted = None;
-                self.suggest.request = next_request();
-                self.list_folders(dir, self.suggest.request);
+                self.path_bar.suggest.items.clear();
+                self.path_bar.suggest.highlighted = None;
+                self.path_bar.suggest.request = next_request();
+                self.list_folders(dir, self.path_bar.suggest.request);
             }
         }
         cx.notify();
     }
 
     pub(super) fn clear_suggestions(&mut self) {
-        self.suggest.items.clear();
-        self.suggest.highlighted = None;
-        self.suggest.request = 0;
+        self.path_bar.suggest.clear();
     }
 
     /// Selected suggestion (Enter goes there).
     pub(super) fn chosen_suggestion(&self) -> Option<PathBuf> {
-        let ix = self.suggest.highlighted?;
-        self.suggest.items.get(ix).map(|(_, p)| p.clone())
+        self.path_bar.suggest.chosen()
     }
 
     /// Tab: complete the selected suggestion (or the first) and append `\` for the next level.
     fn complete_suggestion(&mut self, cx: &mut Context<Self>) {
-        let ix = self.suggest.highlighted.unwrap_or(0);
-        let Some((_, path)) = self.suggest.items.get(ix).cloned() else {
+        let ix = self.path_bar.suggest.highlighted.unwrap_or(0);
+        let Some((_, path)) = self.path_bar.suggest.items.get(ix).cloned() else {
             return;
         };
         let mut text = path.display().to_string();
@@ -560,12 +621,13 @@ impl Explorer {
             text.push('\\');
         }
         // Already completed: Tab moves on instead of repeating it.
-        if self.path_input.read(cx).text() == text {
+        if self.path_bar.input.read(cx).text() == text {
             cx.emit(ExplorerEvent::StepStop(true));
             return;
         }
         // Completes what was typed: Ctrl+Z takes it back to that.
-        self.path_input
+        self.path_bar
+            .input
             .update(cx, |input, cx| input.replace_text(text, cx));
         self.refresh_suggestions(cx);
     }
@@ -573,9 +635,12 @@ impl Explorer {
     // ───────────────────────── Keyboard ─────────────────────────
 
     fn move_path_highlight(&mut self, forward: bool, cx: &mut Context<Self>) {
-        let (len, current) = match &self.path_popup {
+        let (len, current) = match &self.path_bar.popup {
             Some(p) => (p.items.as_ref().map_or(0, Vec::len), p.highlighted),
-            None => (self.suggest.items.len(), self.suggest.highlighted),
+            None => (
+                self.path_bar.suggest.items.len(),
+                self.path_bar.suggest.highlighted,
+            ),
         };
         if len == 0 {
             return;
@@ -586,12 +651,12 @@ impl Explorer {
             (Some(i), true) => (i + 1) % len,
             (Some(i), false) => (i + len - 1) % len,
         };
-        match self.path_popup.as_mut() {
+        match self.path_bar.popup.as_mut() {
             Some(p) => {
                 p.highlighted = Some(next);
                 p.keyboard = true;
             }
-            None => self.suggest.highlighted = Some(next),
+            None => self.path_bar.suggest.highlighted = Some(next),
         }
         cx.notify();
     }
@@ -607,7 +672,8 @@ impl Explorer {
     /// Nothing was typed since the keyboard came to the box (whatever it showed), or no folder
     /// matches what was typed.
     fn nothing_to_complete(&self, cx: &Context<Self>) -> bool {
-        self.suggest.items.is_empty() || self.path_input.read(cx).text() == self.path_entry
+        self.path_bar.suggest.items.is_empty()
+            || self.path_bar.input.read(cx).text() == self.path_bar.entry
     }
 
     pub(super) fn path_accept(
@@ -616,14 +682,14 @@ impl Explorer {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        match self.path_popup.as_ref().and_then(|p| p.highlighted) {
+        match self.path_bar.popup.as_ref().and_then(|p| p.highlighted) {
             Some(ix) => self.popup_go(ix, window, cx),
             // Nothing typed, or nothing to complete: Tab is the window's, and moves on to the
             // next stop.
-            None if self.path_popup.is_none() && self.nothing_to_complete(cx) => {
+            None if self.path_bar.popup.is_none() && self.nothing_to_complete(cx) => {
                 cx.emit(ExplorerEvent::StepStop(true));
             }
-            None if self.path_popup.is_none() => self.complete_suggestion(cx),
+            None if self.path_bar.popup.is_none() => self.complete_suggestion(cx),
             None => {}
         }
     }
@@ -858,7 +924,7 @@ impl Explorer {
         window: &Window,
         cx: &mut Context<Self>,
     ) -> AnyElement {
-        let bounds = Rc::clone(&self.path_bounds);
+        let bounds = Rc::clone(&self.path_bar.bounds);
         // Menus and autocomplete line up with the bar: draw once more when it moves or resizes.
         let capture = canvas(
             move |b, window, _| {
@@ -897,7 +963,7 @@ impl Explorer {
                 // don't take focus (header rows, the sidebar, the title row). Not while the input's
                 // own edit menu is open: that press is for the menu.
                 .on_mouse_down_out(cx.listener(|this, _: &MouseDownEvent, window, cx| {
-                    if this.editing_path && !this.path_input.read(cx).menu_open() {
+                    if this.editing_path && !this.path_bar.input.read(cx).menu_open() {
                         this.stop_edit_path(window, cx);
                     }
                 }))
@@ -905,12 +971,12 @@ impl Explorer {
                 .bg(theme::paper())
                 .border_1()
                 .border_color(theme::signal_line())
-                .child(div().flex_1().min_w_0().child(self.path_input.clone()))
+                .child(div().flex_1().min_w_0().child(self.path_bar.input.clone()))
                 .into_any_element();
         }
         let crumbs = self.crumb_elements(compact, window, cx);
         let current_dir = self.display_path().map(Path::to_path_buf);
-        let open_menu = self.path_popup.as_ref().map(|p| p.menu);
+        let open_menu = self.path_bar.popup.as_ref().map(|p| p.menu);
         // Leading ›: Home, Documents, the drives and network shares (left out while the bar is
         // shrunk).
         let lead = (current_dir.is_some() && !compact)
@@ -968,7 +1034,8 @@ impl Explorer {
         let (shown, total, hidden) = self.shown_crumbs(compact, window);
         let last = total.saturating_sub(1);
         let popup_parent = self
-            .path_popup
+            .path_bar
+            .popup
             .as_ref()
             .filter(|p| p.menu == Menu::Levels)
             .and_then(|p| p.current.clone());
@@ -1049,7 +1116,7 @@ impl Explorer {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) -> Option<AnyElement> {
-        if let Some(popup) = &self.path_popup {
+        if let Some(popup) = &self.path_bar.popup {
             if popup.drag {
                 if !cx.has_active_drag() {
                     // Dropped or cancelled.
@@ -1060,7 +1127,7 @@ impl Explorer {
             }
             return self.render_path_popup(window, cx);
         }
-        if self.editing_path && !self.suggest.items.is_empty() {
+        if self.editing_path && !self.path_bar.suggest.items.is_empty() {
             return Some(self.render_suggestions(cx));
         }
         None
@@ -1073,14 +1140,14 @@ impl Explorer {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) -> Option<AnyElement> {
-        let popup = self.path_popup.as_mut()?;
+        let popup = self.path_bar.popup.as_mut()?;
         let control = crate::popup::rect_to_screen(window, popup.control);
         popup.popup.ensure(
             || crate::popup::Anchor::Below {
                 control,
                 align_right: false,
             },
-            |this: &mut Self| this.path_popup.as_mut().map(|p| &mut p.popup),
+            |this: &mut Self| this.path_bar.popup.as_mut().map(|p| &mut p.popup),
             Self::path_popup_panel,
             Self::close_path_popup,
             window,
@@ -1097,11 +1164,12 @@ impl Explorer {
                 .on_action(cx.listener(Self::path_accept))
                 .on_action(cx.listener(Self::path_close))
                 .on_mouse_down_out(cx.listener(|this, e: &MouseDownEvent, window, cx| {
-                    this.path_popup_dismissed = this.path_popup.as_ref().map(|p| Dismissed {
-                        menu: p.menu,
-                        current: p.current.clone(),
-                        at: e.position,
-                    });
+                    this.path_bar.popup_dismissed =
+                        this.path_bar.popup.as_ref().map(|p| Dismissed {
+                            menu: p.menu,
+                            current: p.current.clone(),
+                            at: e.position,
+                        });
                     this.close_path_popup(window, cx);
                 }))
                 .into_any_element(),
@@ -1112,8 +1180,8 @@ impl Explorer {
     /// the main window holds the mouse capture, so a popup window would never hear the pointer
     /// over its rows or the drop. Each level is a drop target like a breadcrumb.
     fn render_drag_levels(&self, cx: &mut Context<Self>) -> Option<AnyElement> {
-        let popup = self.path_popup.as_ref()?;
-        let bar = self.path_bounds.get();
+        let popup = self.path_bar.popup.as_ref()?;
+        let bar = self.path_bar.bounds.get();
         let target = cx.entity();
         let rows = popup
             .items
@@ -1157,7 +1225,7 @@ impl Explorer {
         _: &mut Window,
         cx: &mut Context<Self>,
     ) -> Option<AnyElement> {
-        let popup = self.path_popup.as_ref()?;
+        let popup = self.path_bar.popup.as_ref()?;
         let owner = popup.popup.owner();
         let body: AnyElement = match &popup.items {
             None => note(t!("info.loading").into_owned()),
@@ -1220,8 +1288,9 @@ impl Explorer {
     }
 
     fn render_suggestions(&self, cx: &mut Context<Self>) -> AnyElement {
-        let bar = self.path_bounds.get();
+        let bar = self.path_bar.bounds.get();
         let rows = self
+            .path_bar
             .suggest
             .items
             .iter()
@@ -1231,7 +1300,7 @@ impl Explorer {
                 folder_row(
                     ("path-suggest", ix),
                     name.clone(),
-                    self.suggest.highlighted == Some(ix),
+                    self.path_bar.suggest.highlighted == Some(ix),
                     false,
                 )
                 // Navigate on mouse down; on click the input has already lost focus and the list is
@@ -1621,13 +1690,13 @@ impl Explorer {
     pub(crate) fn path_popup_for_test(
         &self,
     ) -> Option<(Option<crate::popup::ScreenRect>, Option<usize>, bool)> {
-        let popup = self.path_popup.as_ref()?;
+        let popup = self.path_bar.popup.as_ref()?;
         Some((popup.popup.placed(), popup.highlighted, popup.keyboard))
     }
 
     /// Tests: the open › menu's rows as (name, detail, in bold).
     pub(crate) fn path_popup_rows_for_test(&self) -> Option<Vec<(String, Option<String>, bool)>> {
-        let popup = self.path_popup.as_ref()?;
+        let popup = self.path_bar.popup.as_ref()?;
         let current = popup.current.as_deref();
         Some(
             popup
@@ -1644,12 +1713,17 @@ impl Explorer {
 
     /// Tests: where the path bar was drawn.
     pub(crate) fn path_bar_bounds_for_test(&self) -> Bounds<Pixels> {
-        self.path_bounds.get()
+        self.path_bar.bounds.get()
     }
 
     /// Tests: current autocomplete entries.
     pub(crate) fn suggestion_names(&self) -> Vec<String> {
-        self.suggest.items.iter().map(|(n, _)| n.clone()).collect()
+        self.path_bar
+            .suggest
+            .items
+            .iter()
+            .map(|(n, _)| n.clone())
+            .collect()
     }
 
     /// Tests: the search box's input.
@@ -1660,11 +1734,11 @@ impl Explorer {
     /// Tests: path input text.
     #[cfg(test)]
     pub(crate) fn path_input_for_test(&self) -> gpui::Entity<crate::text_input::TextInput> {
-        self.path_input.clone()
+        self.path_bar.input.clone()
     }
 
     pub(crate) fn path_text(&self, cx: &App) -> String {
-        self.path_input.read(cx).text().to_owned()
+        self.path_bar.input.read(cx).text().to_owned()
     }
 }
 
