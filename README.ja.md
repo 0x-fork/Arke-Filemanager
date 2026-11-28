@@ -439,6 +439,7 @@ cargo lint                     # clippy, as strict as CI
 | `crates/app` | GPUI アプリと Windows 統合 |
 | `crates/ui` | デザイン システムと GPUI のコントロール: テーマ、アイコン、アニメーション、テキスト入力、ポップアップ |
 | `crates/indexd` | オプションのバックグラウンド サービス (MFT と USN ジャーナル) |
+| `crates/notes` | リリース ノート: changeset の形式と changelog (新機能のページと xtask) |
 | `tools/xtask` | リリース用ツール：changeset、バージョン管理、パッケージング、公開 |
 
 Arke は現時点でプル リクエストを受け付けていませんが、バグ報告やアイデアは

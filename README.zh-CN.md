@@ -371,6 +371,7 @@ cargo lint                     # clippy，和 CI 一样严格
 | `crates/app` | GPUI 界面和 Windows 集成 |
 | `crates/ui` | 设计系统和 GPUI 控件：主题、图标、动画、文本框、弹出窗口 |
 | `crates/indexd` | 可选的后台服务（主文件表和 USN 更改日志） |
+| `crates/notes` | 版本说明：changeset 格式和 changelog（“新功能”页面和 xtask 共用） |
 | `tools/xtask` | 发版工具：changeset、升版、打包、发布 |
 
 Arke 暂时不接受 PR，但非常欢迎用 [issue](https://github.com/Koimsurai/Arke/issues) 报告问题或提建议。

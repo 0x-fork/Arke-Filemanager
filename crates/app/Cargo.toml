@@ -13,6 +13,7 @@ path = "src/main.rs"
 
 [dependencies]
 arke-core.workspace = true
+arke-notes.workspace = true
 arke-remote.workspace = true
 arke-ui.workspace = true
 gpui.workspace = true
@@ -149,7 +150,3 @@ features = ["Win32_System_Diagnostics_ToolHelp"]
 
 [lints]
 workspace = true
-
-# `#[implement]` expands to ::windows_core, which unused-dependency checkers can't see
-[package.metadata.cargo-shear]
-ignored = ["windows-core"]

@@ -478,6 +478,7 @@ cargo lint                     # clippy, as strict as CI
 | `crates/app` | Die GPUI-App und die Windows-Integration |
 | `crates/ui` | Das Designsystem und die GPUI-Bedienelemente: Theme, Symbole, Animationen, Texteingabe, Popups |
 | `crates/indexd` | Der optionale Hintergrunddienst (MFT und USN-Journal) |
+| `crates/notes` | Versionshinweise: das Changeset-Format und die Changelogs (Seite „Neuigkeiten“ und xtask) |
 | `tools/xtask` | Release-Werkzeuge: Changesets, Versionierung, Paketierung, Veröffentlichung |
 
 Arke nimmt vorerst keine Pull Requests an, aber Fehlerberichte und Ideen sind als

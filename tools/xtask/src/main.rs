@@ -3,7 +3,7 @@
 //! ```text
 //! cargo xtask change <patch|minor|major> <text> --zh-TW <text> --zh-CN <text>
 //!                                                 record a change (.changeset/*.md, knope format,
-//!                                                 with the translations; see notes.rs)
+//!                                                 with the translations; see crates/notes)
 //! cargo xtask status                              next version and pending changes
 //! cargo xtask version                             bump version from changesets, write the three
 //!                                                 changelogs (CHANGELOG.md, .zh-TW.md, .zh-CN.md)
@@ -51,14 +51,7 @@ use sha2::{Digest, Sha256};
 use notes::{Bump, ChangeText, LANGS};
 
 mod i18n;
-#[cfg_attr(
-    not(test),
-    expect(
-        dead_code,
-        reason = "the reading half is for Arke's What's new page (whats_new.rs); tests use it here"
-    )
-)]
-mod notes;
+use arke_notes as notes;
 
 fn root() -> PathBuf {
     // tools/xtask -> workspace root

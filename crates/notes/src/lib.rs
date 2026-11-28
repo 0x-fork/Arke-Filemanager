@@ -1,5 +1,5 @@
-//! Release notes in English, Traditional and Simplified Chinese: the changeset format and the
-//! `CHANGELOG*.md` files. Shared by xtask (which writes them) and Arke's What's new page
+//! arke-notes: release notes in English, Traditional and Simplified Chinese, the changeset format
+//! and the `CHANGELOG*.md` files. Shared by xtask (which writes them) and Arke's What's new page
 //! (`crates/app/src/whats_new.rs`, which reads them), so both agree on the format.
 //!
 //! A changeset is English first, then a block per translation:
@@ -21,17 +21,22 @@
 use std::fmt::Write as _;
 
 /// Languages of the notes. English is the source and the fallback.
-pub(crate) const LANGS: [&str; 3] = ["en", "zh-TW", "zh-CN"];
+pub const LANGS: [&str; 3] = ["en", "zh-TW", "zh-CN"];
 
+/// How big a change is, as in semver.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
-pub(crate) enum Bump {
+pub enum Bump {
+    /// A fix.
     Patch,
+    /// A feature.
     Minor,
+    /// A breaking change.
     Major,
 }
 
 impl Bump {
-    pub(crate) fn parse(s: &str) -> Option<Self> {
+    /// Reads `patch`, `minor` or `major`.
+    pub fn parse(s: &str) -> Option<Self> {
         match s.trim() {
             "patch" => Some(Self::Patch),
             "minor" => Some(Self::Minor),
@@ -40,7 +45,8 @@ impl Bump {
         }
     }
 
-    pub(crate) const fn name(self) -> &'static str {
+    /// The word [`Self::parse`] reads.
+    pub const fn name(self) -> &'static str {
         match self {
             Self::Patch => "patch",
             Self::Minor => "minor",
@@ -49,7 +55,7 @@ impl Bump {
     }
 
     /// Changelog heading for this kind of change.
-    pub(crate) fn heading(self, lang: &str) -> &'static str {
+    pub fn heading(self, lang: &str) -> &'static str {
         match (self, lang) {
             (Self::Major, "zh-TW") => "重大變更",
             (Self::Major, "zh-CN") => "重大变更",
@@ -65,15 +71,16 @@ impl Bump {
 
 /// One changeset: its bump and its text in each language it was written in.
 #[derive(Clone, Debug, PartialEq, Eq)]
-pub(crate) struct ChangeText {
-    pub(crate) bump: Bump,
+pub struct ChangeText {
+    /// How big the change is.
+    pub bump: Bump,
     /// `(language, text)`, English first.
     texts: Vec<(String, String)>,
 }
 
 impl ChangeText {
     /// Reads `---\ndefault: minor\n---\ntext`; with several packages the largest bump wins.
-    pub(crate) fn parse(text: &str) -> Option<Self> {
+    pub fn parse(text: &str) -> Option<Self> {
         let text = text.trim_start_matches('\u{feff}').replace("\r\n", "\n");
         let rest = text.strip_prefix("---\n")?;
         let (front, body) = rest.split_once("\n---")?;
@@ -99,7 +106,7 @@ impl ChangeText {
     }
 
     /// The text in `lang`, or the English one when it wasn't translated.
-    pub(crate) fn text(&self, lang: &str) -> &str {
+    pub fn text(&self, lang: &str) -> &str {
         self.texts
             .iter()
             .find(|(l, _)| l == lang)
@@ -108,12 +115,12 @@ impl ChangeText {
     }
 
     /// Whether the change was written in `lang`.
-    pub(crate) fn has(&self, lang: &str) -> bool {
+    pub fn has(&self, lang: &str) -> bool {
         self.texts.iter().any(|(l, t)| l == lang && !t.is_empty())
     }
 
     /// The changeset file's contents.
-    pub(crate) fn to_file(bump: Bump, texts: &[(&str, &str)]) -> String {
+    pub fn to_file(bump: Bump, texts: &[(&str, &str)]) -> String {
         let mut out = format!("---\ndefault: {}\n---\n", bump.name());
         for (lang, text) in texts {
             if *lang != "en" {
@@ -136,7 +143,7 @@ fn marker(line: &str) -> Option<&'static str> {
 }
 
 /// File name of the changelog in `lang`.
-pub(crate) fn changelog_file(lang: &str) -> &'static str {
+pub fn changelog_file(lang: &str) -> &'static str {
     match lang {
         "zh-TW" => "CHANGELOG.zh-TW.md",
         "zh-CN" => "CHANGELOG.zh-CN.md",
@@ -145,7 +152,7 @@ pub(crate) fn changelog_file(lang: &str) -> &'static str {
 }
 
 /// What a new changelog in `lang` starts with.
-pub(crate) fn changelog_header(lang: &str) -> &'static str {
+pub fn changelog_header(lang: &str) -> &'static str {
     match lang {
         "zh-TW" => {
             "# 更新紀錄\n\n由 `cargo xtask version` 從 `.changeset/` 的檔案產生；英文版是 [CHANGELOG.md](CHANGELOG.md)。\n\n"
@@ -160,7 +167,7 @@ pub(crate) fn changelog_header(lang: &str) -> &'static str {
 }
 
 /// `changes` grouped by major, minor and patch, in `lang`.
-pub(crate) fn section(changes: &[&ChangeText], lang: &str) -> String {
+pub fn section(changes: &[&ChangeText], lang: &str) -> String {
     let mut out = String::new();
     for bump in [Bump::Major, Bump::Minor, Bump::Patch] {
         let items: Vec<&&ChangeText> = changes.iter().filter(|c| c.bump == bump).collect();
@@ -182,15 +189,18 @@ pub(crate) fn section(changes: &[&ChangeText], lang: &str) -> String {
 
 /// One version in a changelog.
 #[derive(Clone, Debug, PartialEq, Eq)]
-pub(crate) struct Release {
-    pub(crate) version: String,
-    pub(crate) date: Option<String>,
-    pub(crate) blocks: Vec<Block>,
+pub struct Release {
+    /// Its version, as in the heading (`0.10.2`).
+    pub version: String,
+    /// Its release date, if the heading has one.
+    pub date: Option<String>,
+    /// Its notes.
+    pub blocks: Vec<Block>,
 }
 
 /// A piece of a version's notes.
 #[derive(Clone, Debug, PartialEq, Eq)]
-pub(crate) enum Block {
+pub enum Block {
     /// `### Features`
     Heading(String),
     /// `- item`, continuation lines joined
@@ -200,7 +210,7 @@ pub(crate) enum Block {
 }
 
 /// The versions in a changelog, newest first as written: `## 0.3.0 (2026-11-13)` sections.
-pub(crate) fn parse_changelog(md: &str) -> Vec<Release> {
+pub fn parse_changelog(md: &str) -> Vec<Release> {
     let md = md.replace("\r\n", "\n");
     let mut out = Vec::new();
     for part in md.split("\n## ").skip(1) {
@@ -219,7 +229,7 @@ pub(crate) fn parse_changelog(md: &str) -> Vec<Release> {
 }
 
 /// Headings, items and paragraphs of a notes body (a changelog section or a GitHub release).
-pub(crate) fn parse_blocks(body: &str) -> Vec<Block> {
+pub fn parse_blocks(body: &str) -> Vec<Block> {
     let mut out: Vec<Block> = Vec::new();
     // Whether the last block can take a continuation line.
     let mut open = false;
@@ -256,7 +266,7 @@ fn join(text: &mut String, line: &str) {
 }
 
 /// Markdown inline markup dropped for display: `**bold**`, `` `code` `` and `[text](url)`.
-pub(crate) fn plain(text: &str) -> String {
+pub fn plain(text: &str) -> String {
     let mut out = String::with_capacity(text.len());
     let mut rest = text;
     while let Some(open) = rest.find('[') {
@@ -281,7 +291,7 @@ pub(crate) fn plain(text: &str) -> String {
 }
 
 /// `0.3.0`, `0.4.0-rc.1` -> `((0, 3, 0), stable?)`.
-pub(crate) fn triple(version: &str) -> Option<((u64, u64, u64), bool)> {
+pub fn triple(version: &str) -> Option<((u64, u64, u64), bool)> {
     let (base, pre) = match version.split_once('-') {
         Some((b, _)) => (b, true),
         None => (version, false),

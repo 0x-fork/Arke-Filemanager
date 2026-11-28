@@ -5,6 +5,7 @@ members = [
     "crates/formats",
     "crates/app",
     "crates/indexd",
+    "crates/notes",
     "crates/remote",
     "crates/ui",
     "tools/genfiles",
@@ -26,6 +27,7 @@ publish = false
 arke-core = { path = "crates/core" }
 arke-formats = { path = "crates/formats" }
 arke-indexd = { path = "crates/indexd" }
+arke-notes = { path = "crates/notes" }
 arke-remote = { path = "crates/remote" }
 arke-ui = { path = "crates/ui" }
 
