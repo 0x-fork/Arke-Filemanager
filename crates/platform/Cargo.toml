@@ -36,12 +36,9 @@ workspace = true
 features = [
     # PDF previews (Windows.Data.Pdf renders a page into an in-memory stream)
     "Data_Pdf",
-    # Cloud sync roots (StorageProviderSyncRootManager)
-    "Foundation_Collections",
     # Skip background update downloads on a metered connection (ConnectionCost)
     "Networking_Connectivity",
     "Storage",
-    "Storage_Provider",
     "Storage_Streams",
     # Ejecting drives (SetupAPI, CM_Request_Device_EjectW)
     "Win32_Devices_DeviceAndDriverInstallation",
@@ -93,8 +90,9 @@ features = [
     "Win32_System_JobObjects",
     "Win32_System_Threading",
     "Win32_System_SystemInformation",
-    "Win32_System_Time",
     "Win32_System_Variant",
+    # Drive types (DRIVE_REMOTE, DRIVE_REMOVABLE) for the Send to menu's drives
+    "Win32_System_WindowsProgramming",
     # Which programs have a folder open (NtQueryInformationFile, FileProcessIdsUsingFileInformation)
     "Wdk_Storage_FileSystem",
     # RtlGetVersion, to detect Windows 11 for Mica
