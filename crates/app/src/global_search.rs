@@ -273,9 +273,10 @@ impl GlobalSearch {
             flume::bounded::<(Arc<IndexService>, bool, Option<String>)>(1);
         crate::explorer::spawn_thread("index-roots", move || {
             // The background service only applies to real drives, not the fake ones in tests.
-            let installed = matches!(roots, Roots::LocalDrives) && arke_indexd::client::installed();
+            let installed = matches!(roots, Roots::LocalDrives)
+                && crate::platform::sys::search_service_installed();
             let outdated = installed
-                .then(|| service_outdated(arke_indexd::client::installed_version()))
+                .then(|| service_outdated(crate::platform::sys::search_service_version()))
                 .flatten();
             let roots = match roots {
                 Roots::Fixed(roots) => roots,
@@ -287,7 +288,7 @@ impl GlobalSearch {
                 roots,
                 cache,
                 installed.then(|| {
-                    Arc::new(arke_indexd::client::ServiceJournal::new()) as Arc<dyn Journal>
+                    Arc::new(crate::platform::sys::SearchServiceJournal::new()) as Arc<dyn Journal>
                 }),
                 can_build(real),
                 skip_build_dirs,
@@ -621,7 +622,7 @@ impl GlobalSearch {
         let (tx, rx) = flume::bounded::<bool>(1);
         crate::explorer::spawn_thread("index-service-setup", move || {
             let args = if install {
-                let Some(sid) = arke_indexd::sec::current_user_sid() else {
+                let Some(sid) = crate::platform::sys::current_user_sid() else {
                     let _ = tx.send(false);
                     return;
                 };

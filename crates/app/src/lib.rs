@@ -305,6 +305,7 @@ fn instant_from_unix_ms(launched_unix_ms: u64) -> Instant {
 
 /// Single binary: `arke.exe --indexd <command>` is the background service (arke-indexd) and opens
 /// no window.
+#[cfg(windows)]
 const INDEXD_ARG: &str = "--indexd";
 
 /// Runs Arke with this process's command line: what `arke.exe` does (its `main` only calls
@@ -312,6 +313,7 @@ const INDEXD_ARG: &str = "--indexd";
 pub fn run() -> std::process::ExitCode {
     text_input::set_edit_labels(edit_label);
     let args = text_args();
+    #[cfg(windows)]
     if args.get(1).map(String::as_str) == Some(INDEXD_ARG) {
         return arke_indexd::cli::run(args[2..].to_vec(), Some(INDEXD_ARG));
     }

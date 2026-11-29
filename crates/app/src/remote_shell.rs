@@ -602,9 +602,9 @@ pub(crate) fn start(
     let remotes = Remotes::new(arke_remote::RemotesConfig {
         known_hosts,
         cache_dir: crate::paths::remote_cache_dir(),
-        secrets: Arc::new(arke_remote::creds::CredentialManager),
+        secrets: Arc::new(crate::platform::sys::SystemSecrets),
         transport,
-        portable: Arc::new(arke_remote::wpd::Wpd::new()),
+        portable: Arc::new(crate::platform::sys::SystemPortable::new()),
     });
     for place in &store.read(cx).settings.remote_places {
         if let Some(url) = remote(&place.url) {

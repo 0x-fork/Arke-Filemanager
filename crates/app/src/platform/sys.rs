@@ -5,6 +5,22 @@
 #[cfg(windows)]
 pub(crate) use arke_indexd::sec::current_user_sid;
 
+// The whole-computer search service (Windows: arke-indexd, `arke.exe --indexd`): whether it is
+// installed and its version, its journal of the drives' changes and file tables, and whose
+// profile folders it lists without contents
+#[cfg(windows)]
+pub(crate) use arke_indexd::client::{
+    ServiceJournal as SearchServiceJournal, installed as search_service_installed,
+    installed_version as search_service_version, profiles as search_service_profiles,
+};
+
+// Remote places: where remembered passwords go (Windows: Credential Manager), and phones and
+// other portable devices (Windows: WPD)
+#[cfg(windows)]
+pub(crate) use arke_remote::{
+    creds::CredentialManager as SystemSecrets, wpd::Wpd as SystemPortable,
+};
+
 // Text: bytes in a code page to and from Unicode (`None`: a character has no place in it), and
 // an indirect string such as `@%SystemRoot%\system32\shell32.dll,-21769` resolved (empty when it
 // can't be)

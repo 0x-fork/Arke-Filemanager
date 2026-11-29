@@ -1689,10 +1689,10 @@ struct Fast<'a> {
 
 /// The index service, when it is installed, for reading drives' file tables.
 fn table_reader() -> Option<Arc<dyn arke_core::journal::Journal>> {
-    if cfg!(test) || !arke_indexd::client::installed() {
+    if cfg!(test) || !crate::platform::sys::search_service_installed() {
         return None;
     }
-    Some(Arc::new(arke_indexd::client::ServiceJournal::new()))
+    Some(Arc::new(crate::platform::sys::SearchServiceJournal::new()))
 }
 
 /// Whose profile folders the index service lists without contents. None in tests, which don't
@@ -1701,7 +1701,7 @@ fn service_profiles() -> Option<dirsize::Profiles> {
     if cfg!(test) {
         return None;
     }
-    arke_indexd::client::profiles()
+    crate::platform::sys::search_service_profiles()
 }
 
 /// Whether the drive's file table can count `dir`: not inside a folder its listing doesn't go

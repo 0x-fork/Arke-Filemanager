@@ -108,7 +108,7 @@ fn measure() -> Result<Report, BenchError> {
     if roots.is_empty() {
         return Err(BenchError::NoDrives);
     }
-    let installed = arke_indexd::client::installed();
+    let installed = crate::platform::sys::search_service_installed();
     let journal = installed.then(|| Arc::new(RecordingJournal::default()));
     let options = crate::global_search::local_index_options(
         roots.clone(),
@@ -284,7 +284,7 @@ enum WalkReason {
 /// items came from.
 #[derive(Default)]
 struct RecordingJournal {
-    inner: arke_indexd::client::ServiceJournal,
+    inner: crate::platform::sys::SearchServiceJournal,
     /// Whether each root got a journal position (last answer per root).
     cursors: Mutex<Vec<(PathBuf, bool)>>,
     /// Result of each root's MFT listing.
