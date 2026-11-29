@@ -605,7 +605,8 @@ pub(crate) fn perform_undoable(
     owner: Option<WindowRef>,
     silent: bool,
 ) -> (Result<OpOutcome, ShellError>, Option<Undo>) {
-    perform_recorded(op, owner, silent, None)
+    let (result, undo) = perform_recorded(op, owner, silent, None);
+    (result, undo.recorded())
 }
 
 thread_local! {
@@ -720,15 +721,40 @@ pub(crate) fn perform_tracked(
     HIDE_PROGRESS.set(true);
     let (result, undo) = perform_recorded(op, owner, false, Some(Arc::clone(progress)));
     HIDE_PROGRESS.set(false);
-    let undo = match (undo, fast.is_empty()) {
-        (undo, true) => undo,
-        (Some(Undo::PutBack(mut items)), false) => {
+    (with_too_big(result, too_big), with_fast(undo, fast))
+}
+
+/// What undoes an operation that Arke did in part itself (`fast`) and in part through the
+/// engine. Nothing when the engine's part went unrecorded: an undo of only some of the items
+/// would look like it undid the whole operation.
+fn with_fast(engine: EngineUndo, fast: Vec<PutBack>) -> Option<Undo> {
+    match engine {
+        EngineUndo::Unrecorded => None,
+        EngineUndo::Recorded(undo) if fast.is_empty() => undo,
+        EngineUndo::Recorded(Some(Undo::PutBack(mut items))) => {
             items.extend(fast);
             Some(Undo::PutBack(items))
         }
-        (_, false) => Some(Undo::PutBack(fast)),
-    };
-    (with_too_big(result, too_big), undo)
+        EngineUndo::Recorded(_) => Some(Undo::PutBack(fast)),
+    }
+}
+
+/// What the copy engine's part of an operation leaves to undo.
+enum EngineUndo {
+    /// Recorded item by item by the progress sink (`None`: nothing to undo).
+    Recorded(Option<Undo>),
+    /// The engine didn't take the progress sink, so what it did is unknown: the operation can't
+    /// be undone, not even the part Arke did itself.
+    Unrecorded,
+}
+
+impl EngineUndo {
+    fn recorded(self) -> Option<Undo> {
+        match self {
+            Self::Recorded(undo) => undo,
+            Self::Unrecorded => None,
+        }
+    }
 }
 
 /// A copy with fast copy on (platform/windows/fast_copy.rs): Arke copies what it can take, then the engine
@@ -747,7 +773,7 @@ fn copy_tracked(
         return (Ok(OpOutcome::Cancelled), undo);
     }
     let (result, engine_undo) = if fast.rest.is_empty() {
-        (Ok(OpOutcome::Done), None)
+        (Ok(OpOutcome::Done), EngineUndo::Recorded(None))
     } else {
         // The engine reports its own work, starting from nothing.
         progress.work_done.store(0, Ordering::Relaxed);
@@ -762,7 +788,11 @@ fn copy_tracked(
         HIDE_PROGRESS.set(false);
         done
     };
-    let undo = fast_copy::merged_undo(&fast, dest, engine_undo);
+    let undo = match engine_undo {
+        EngineUndo::Recorded(engine) => fast_copy::merged_undo(&fast, dest, engine),
+        // See EngineUndo::Unrecorded.
+        EngineUndo::Unrecorded => None,
+    };
     (with_failures(result, fast.failed), undo)
 }
 
@@ -814,7 +844,7 @@ fn perform_recorded(
     owner: Option<WindowRef>,
     silent: bool,
     progress: Option<std::sync::Arc<crate::shell::OpProgress>>,
-) -> (Result<OpOutcome, ShellError>, Option<Undo>) {
+) -> (Result<OpOutcome, ShellError>, EngineUndo) {
     let recycled = match op {
         FileOp::Delete {
             paths,
@@ -832,7 +862,15 @@ fn perform_recorded(
     }
     .into();
     let mut failed = Vec::new();
-    let result = run(op, owner, silent, Some(&recorder), &mut failed);
+    let mut unrecorded = false;
+    let result = run(
+        op,
+        owner,
+        silent,
+        Some(&recorder),
+        &mut failed,
+        &mut unrecorded,
+    );
     // SAFETY: recorder wraps the Recorder created above on this thread; as_impl returns it.
     let sink = unsafe { windows::core::AsImpl::<Recorder>::as_impl(&recorder) };
     let mut done = sink.done.take();
@@ -850,7 +888,10 @@ fn perform_recorded(
         Ok(_) if !failed.is_empty() => Err(ShellError::Items { failed }),
         other => other,
     };
-    (result, undo_from(done))
+    if unrecorded {
+        return (result, EngineUndo::Unrecorded);
+    }
+    (result, EngineUndo::Recorded(undo_from(done)))
 }
 
 /// A recycled item's key for [`long_names_back`]: its folder in long form plus its own name, both
@@ -1052,6 +1093,8 @@ fn undo_with(
             silent,
             sink,
             &mut Vec::new(),
+            // An undo isn't offered for undo itself: without the sink only its progress is lost.
+            &mut false,
         ),
         Undo::PutBack(items) => {
             let _com = Com::init()?;
@@ -1182,12 +1225,14 @@ fn forget_recycled<'a>(places: impl Iterator<Item = &'a str>) {
 
 /// Runs `op` through the copy engine. Items to delete that the engine can't even take (their
 /// names, say) go to `skipped` while the rest still run; items already gone are left out.
+/// `unrecorded` is set when the engine ran without taking `sink`, so the sink saw none of it.
 fn run(
     op: &FileOp,
     owner: Option<WindowRef>,
     silent: bool,
     sink: Option<&IFileOperationProgressSink>,
     skipped: &mut Vec<ItemFailure>,
+    unrecorded: &mut bool,
 ) -> Result<OpOutcome, ShellError> {
     let _com = Com::init()?;
     // SAFETY: COM is initialized on this thread.
@@ -1288,7 +1333,11 @@ fn run(
     let cookie = sink.and_then(|sink| {
         // SAFETY: valid interfaces; the sink stays registered until Unadvise below.
         unsafe { fo.Advise(sink) }
-            .inspect_err(|e| log::warn!("copy engine didn't take the progress sink: {e}"))
+            .inspect_err(|e| {
+                // The operation still runs, but nothing records what it does.
+                log::warn!("copy engine didn't take the progress sink: {e}");
+                *unrecorded = true;
+            })
             .ok()
     });
     // SAFETY: COM is initialized on this thread and fo was created on it.
@@ -2967,6 +3016,31 @@ mod tests {
         // SAFETY: a valid HGLOBAL, alive until the end of the test.
         let read = unsafe { global_u32(full.0.unwrap()) };
         assert_eq!(read, Some(DROPEFFECT_MOVE));
+    }
+
+    /// When the engine didn't take the progress sink, an operation it shared with Arke's own
+    /// fast path is not offered for undo, not even the fast part; recorded parts still merge.
+    #[test]
+    fn unrecorded_engine_part_makes_the_operation_not_undoable() {
+        let item = |name: &str| PutBack {
+            now: format!(r"C:\dst\{name}"),
+            parent: PathBuf::from(r"C:\src"),
+            name: name.to_owned(),
+        };
+        assert_eq!(with_fast(EngineUndo::Unrecorded, vec![item("fast")]), None);
+        assert_eq!(with_fast(EngineUndo::Unrecorded, Vec::new()), None);
+        assert_eq!(EngineUndo::Unrecorded.recorded(), None);
+        assert_eq!(
+            with_fast(EngineUndo::Recorded(None), vec![item("fast")]),
+            Some(Undo::PutBack(vec![item("fast")]))
+        );
+        assert_eq!(
+            with_fast(
+                EngineUndo::Recorded(Some(Undo::PutBack(vec![item("engine")]))),
+                vec![item("fast")]
+            ),
+            Some(Undo::PutBack(vec![item("engine"), item("fast")]))
+        );
     }
 
     /// Timing for #9, not a check. Run with
