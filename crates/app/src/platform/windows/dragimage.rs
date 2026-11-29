@@ -604,17 +604,24 @@ fn badge_pixels(count: usize, color: [u8; 3]) -> Option<Thumbnail> {
         let _ = GetTextExtentPoint32W(dc, &text, &raw mut extent);
         let width = (u32::try_from(extent.cx).unwrap_or(0) + BADGE_PAD * 2).max(BADGE_H);
         let height = BADGE_H;
-        let info = bitmap_info(i32::try_from(width).ok()?, i32::try_from(height).ok()?);
-        let mut bits = std::ptr::null_mut();
-        let bitmap: Option<HBITMAP> = CreateDIBSection(
-            Some(dc),
-            &raw const info,
-            DIB_RGB_COLORS,
-            &raw mut bits,
-            None,
-            0,
-        )
-        .ok();
+        let mut bits: *mut std::ffi::c_void = std::ptr::null_mut();
+        // No early return here: a size that doesn't fit an i32 leaves no bitmap, and the font
+        // and DC are still restored and freed below.
+        let bitmap: Option<HBITMAP> = i32::try_from(width)
+            .ok()
+            .zip(i32::try_from(height).ok())
+            .and_then(|(w, h)| {
+                let info = bitmap_info(w, h);
+                CreateDIBSection(
+                    Some(dc),
+                    &raw const info,
+                    DIB_RGB_COLORS,
+                    &raw mut bits,
+                    None,
+                    0,
+                )
+                .ok()
+            });
         let mut result = None;
         if let Some(bitmap) = bitmap
             && !bits.is_null()
