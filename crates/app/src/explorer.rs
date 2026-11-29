@@ -778,11 +778,10 @@ pub(crate) struct Explorer {
     pub(crate) pending_drop: Option<(Vec<PathBuf>, PathBuf)>,
     /// Right button down on an item, not yet a drag (see `explorer/dnd.rs`).
     pub(crate) right_press: Option<dnd::RightPress>,
-    /// Group details view by sort column (settings), plus the computed sections.
+    /// Group details view by sort column (settings).
     pub(crate) group_rows: bool,
-    group_cache: groups::GroupCache,
-    /// Labels of the collapsed sections of the folder on show (#287); not saved.
-    collapsed_groups: std::collections::HashSet<SharedString>,
+    /// The list's sections: which are collapsed, and their layouts (`groups.rs` keeps them).
+    sections: groups::Sections,
     pub(crate) show_thumbnails: bool,
     /// Read images and exe icons on network locations too (settings, off by default).
     pub(crate) network_thumbnails: bool,
@@ -1182,8 +1181,7 @@ impl Explorer {
             pending_drop: None,
             right_press: None,
             group_rows: settings.read(cx).settings.group_rows,
-            group_cache: groups::GroupCache::default(),
-            collapsed_groups: std::collections::HashSet::new(),
+            sections: groups::Sections::new(),
             show_thumbnails: settings.read(cx).settings.show_thumbnails,
             network_thumbnails: settings.read(cx).settings.network_thumbnails,
             place_names: settings.read(cx).settings.place_names.clone(),
@@ -3497,7 +3495,7 @@ impl Explorer {
     /// Where `step` goes, skipping the items of collapsed sections.
     fn target(&self, step: Step, window: &Window) -> usize {
         let to = self.target_unchecked(step, window);
-        if self.collapsed_groups.is_empty() || self.search_mode {
+        if !self.sections.any_collapsed() || self.search_mode {
             return to;
         }
         let forward = matches!(

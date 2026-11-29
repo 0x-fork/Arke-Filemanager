@@ -81,13 +81,58 @@ pub(crate) struct Groups {
 
 /// Cached layouts, queried on every render.
 #[derive(Default)]
-pub(crate) struct GroupCache(RefCell<Option<Rc<Groups>>>, RefCell<Option<Rc<GridGroups>>>);
+struct GroupCache(RefCell<Option<Rc<Groups>>>, RefCell<Option<Rc<GridGroups>>>);
 
 impl GroupCache {
     /// Forgets both layouts (the collapsed sections changed).
     fn clear(&self) {
         self.0.borrow_mut().take();
         self.1.borrow_mut().take();
+    }
+}
+
+/// The list's sections: which are collapsed and the layouts made from them. Only this module
+/// reads or changes them; the rest of the pane asks whether any is collapsed.
+pub(super) struct Sections {
+    /// The layouts last made of the list (rows, or tiles in the grid).
+    cache: GroupCache,
+    /// Labels of the collapsed sections of the folder on show (#287); not saved.
+    collapsed: HashSet<SharedString>,
+}
+
+impl Sections {
+    pub(super) fn new() -> Self {
+        Self {
+            cache: GroupCache::default(),
+            collapsed: HashSet::new(),
+        }
+    }
+
+    /// Some section is collapsed.
+    pub(super) fn any_collapsed(&self) -> bool {
+        !self.collapsed.is_empty()
+    }
+
+    /// Flips the section `label` between collapsed and expanded.
+    fn toggle(&mut self, label: &SharedString) {
+        if !self.collapsed.remove(label) {
+            self.collapsed.insert(label.clone());
+        }
+        self.cache.clear();
+    }
+
+    /// Expands the section `label`.
+    fn expand(&mut self, label: &SharedString) {
+        self.collapsed.remove(label);
+        self.cache.clear();
+    }
+
+    /// Expands every section.
+    fn expand_all(&mut self) {
+        if !self.collapsed.is_empty() {
+            self.collapsed.clear();
+            self.cache.clear();
+        }
     }
 }
 
@@ -430,7 +475,8 @@ impl Explorer {
         let cols = self.grid_cols.max(1);
         let key = (self.sort.column, folders_apart, today.day, cols);
         if let Some(cached) = self
-            .group_cache
+            .sections
+            .cache
             .1
             .borrow()
             .as_ref()
@@ -444,10 +490,10 @@ impl Explorer {
             self.sort.column,
             folders_apart,
             today,
-            &self.collapsed_groups,
+            &self.sections.collapsed,
         );
         let grid = Rc::new(GridGroups::new(ListOf::new(&view), key, &rows, cols));
-        *self.group_cache.1.borrow_mut() = Some(Rc::clone(&grid));
+        *self.sections.cache.1.borrow_mut() = Some(Rc::clone(&grid));
         Some(grid)
     }
 
@@ -528,7 +574,8 @@ impl Explorer {
         let (today, folders_apart) = self.section_basis()?;
         let key = (self.sort.column, folders_apart, today.day);
         if let Some(cached) = self
-            .group_cache
+            .sections
+            .cache
             .0
             .borrow()
             .as_ref()
@@ -552,7 +599,7 @@ impl Explorer {
             self.sort.column,
             folders_apart,
             today,
-            &self.collapsed_groups,
+            &self.sections.collapsed,
         );
         let hidden = hidden_ranges(&rows);
         let groups = Rc::new(Groups {
@@ -562,7 +609,7 @@ impl Explorer {
             row_of,
             hidden,
         });
-        *self.group_cache.0.borrow_mut() = Some(Rc::clone(&groups));
+        *self.sections.cache.0.borrow_mut() = Some(Rc::clone(&groups));
         Some(groups)
     }
 
@@ -642,26 +689,20 @@ impl Explorer {
     /// Flips a section between collapsed and expanded. Collapsing deselects its items, so nothing
     /// the user can't see stays selected.
     pub(crate) fn toggle_group(&mut self, label: &SharedString, cx: &mut Context<Self>) {
-        if !self.collapsed_groups.remove(label) {
-            self.collapsed_groups.insert(label.clone());
-        }
-        self.group_cache.clear();
+        self.sections.toggle(label);
         self.drop_hidden_selection();
         cx.notify();
     }
 
     /// Expands every section again (a new folder starts with all sections open).
     pub(super) fn reset_collapsed_groups(&mut self) {
-        if !self.collapsed_groups.is_empty() {
-            self.collapsed_groups.clear();
-            self.group_cache.clear();
-        }
+        self.sections.expand_all();
     }
 
     /// Items inside collapsed sections, in order. Empty when nothing is collapsed or the list
     /// isn't grouped.
     fn hidden_items(&self) -> Vec<Range<usize>> {
-        if self.collapsed_groups.is_empty() {
+        if self.sections.collapsed.is_empty() {
             return Vec::new();
         }
         if let Some(groups) = self.groups() {
@@ -711,7 +752,7 @@ impl Explorer {
     /// Expands the section holding `ix` if it is collapsed, for something that selects an item by
     /// name or index (type to select, a pasted file). Returns whether it did.
     pub(super) fn reveal_item(&mut self, ix: usize) -> bool {
-        if self.collapsed_groups.is_empty() {
+        if self.sections.collapsed.is_empty() {
             return false;
         }
         let label = if let Some(groups) = self.groups() {
@@ -734,8 +775,7 @@ impl Explorer {
         } else {
             return false;
         };
-        self.collapsed_groups.remove(&label);
-        self.group_cache.clear();
+        self.sections.expand(&label);
         true
     }
 
