@@ -42,6 +42,7 @@ pub(crate) fn monitors() -> Vec<Monitor> {
         // SAFETY: `info` is a MONITORINFO with its size set; `monitor` comes from the enumeration.
         if unsafe { GetMonitorInfoW(monitor, &raw mut info) }.as_bool() {
             let (mut dpi, mut dpi_y) = (96, 96);
+            // Ignored: when the DPI can't be read, the monitor counts as unscaled (96).
             // SAFETY: plain out parameters.
             let _ = unsafe {
                 GetDpiForMonitor(monitor, MDT_EFFECTIVE_DPI, &raw mut dpi, &raw mut dpi_y)
@@ -55,6 +56,7 @@ pub(crate) fn monitors() -> Vec<Monitor> {
         BOOL(1)
     }
     let mut list: Vec<Monitor> = Vec::new();
+    // Ignored: `list` holds every monitor the enumeration got to, which is all there is to use.
     // SAFETY: the callback only runs during the call and only touches `list`.
     let _ =
         unsafe { EnumDisplayMonitors(None, None, Some(each), LPARAM((&raw mut list) as isize)) };
@@ -66,7 +68,7 @@ pub(crate) fn monitors() -> Vec<Monitor> {
 /// right away.
 pub(crate) fn move_popup(hwnd: isize, frame: ScreenRect) {
     // SAFETY: a stale handle only makes the call fail.
-    let _ = unsafe {
+    let moved = unsafe {
         SetWindowPos(
             HWND(hwnd as _),
             None,
@@ -77,6 +79,10 @@ pub(crate) fn move_popup(hwnd: isize, frame: ScreenRect) {
             SWP_NOACTIVATE | SWP_NOZORDER | SWP_NOOWNERZORDER | SWP_SHOWWINDOW,
         )
     };
+    // Logged only: a popup closed meanwhile has a stale handle, and there is nothing to retry.
+    if let Err(err) = moved {
+        log::debug!("could not move a popup window: {err}");
+    }
 }
 
 /// Lets the mouse through popup window `hwnd` to Arke's window below it (a menu fading out).
