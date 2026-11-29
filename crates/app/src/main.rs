@@ -62,7 +62,6 @@ mod commands;
 mod crashlog;
 mod explorer;
 mod external;
-mod external_pipe;
 mod folder_views;
 mod frame_probe;
 mod global_search;

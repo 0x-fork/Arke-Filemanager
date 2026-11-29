@@ -9,6 +9,7 @@ pub(crate) mod dragimage;
 pub(crate) mod e_hook;
 pub(crate) mod eject;
 pub(crate) mod elevation;
+pub(crate) mod external_pipe;
 pub(crate) mod fast_copy;
 pub(crate) mod fast_move;
 pub(crate) mod fast_recycle;
@@ -1557,7 +1558,7 @@ impl Shell for WinShell {
             !arke_core::fs::is_ui_thread(),
             "write_pipe must not run on the UI thread"
         );
-        crate::external_pipe::send_line(pipe, line, crate::external_pipe::BUSY_WAIT)?;
+        external_pipe::send_line(pipe, line, external_pipe::BUSY_WAIT)?;
         Ok(())
     }
 
