@@ -499,34 +499,45 @@ fn fixed_drive(root: &Path) -> bool {
 
 /// This user's SID as text, the name of their bin folder.
 fn user_sid() -> Option<String> {
-    use windows::Win32::Foundation::{CloseHandle, HANDLE, HLOCAL, LocalFree};
+    use windows::Win32::Foundation::{HANDLE, HLOCAL};
     use windows::Win32::Security::Authorization::ConvertSidToStringSidW;
     use windows::Win32::Security::{GetTokenInformation, TOKEN_QUERY, TOKEN_USER, TokenUser};
     use windows::Win32::System::Threading::{GetCurrentProcess, OpenProcessToken};
-    // SAFETY: plain Win32 calls; the token handle is closed and the string freed below, and the
-    // buffer holds the TOKEN_USER the second call writes.
-    unsafe {
-        let mut token = HANDLE::default();
-        OpenProcessToken(GetCurrentProcess(), TOKEN_QUERY, &raw mut token).ok()?;
-        let mut len = 0u32;
-        let _ = GetTokenInformation(token, TokenUser, None, 0, &raw mut len);
-        let mut buf = vec![0u64; (len as usize).div_ceil(8)];
-        let got = GetTokenInformation(
-            token,
+    use windows::core::Owned;
+    let mut token = HANDLE::default();
+    // SAFETY: GetCurrentProcess returns a pseudo handle that needs no closing.
+    let process = unsafe { GetCurrentProcess() };
+    // SAFETY: token is a valid out pointer.
+    unsafe { OpenProcessToken(process, TOKEN_QUERY, &raw mut token) }.ok()?;
+    // SAFETY: OpenProcessToken returned a new handle that only this function holds.
+    let token = unsafe { Owned::new(token) };
+    let mut len = 0u32;
+    // Ignored: without a buffer this call fails by design; it only reports the size needed.
+    // SAFETY: the first call only asks for the required size.
+    let _ = unsafe { GetTokenInformation(*token, TokenUser, None, 0, &raw mut len) };
+    let mut buf = vec![0u64; (len as usize).div_ceil(8)];
+    // SAFETY: buf holds at least `len` bytes, aligned for the TOKEN_USER the call writes.
+    let got = unsafe {
+        GetTokenInformation(
+            *token,
             TokenUser,
             Some(buf.as_mut_ptr().cast()),
             len,
             &raw mut len,
-        );
-        let _ = CloseHandle(token);
-        got.ok()?;
-        let user = &*buf.as_ptr().cast::<TOKEN_USER>();
-        let mut text = windows::core::PWSTR::null();
-        ConvertSidToStringSidW(user.User.Sid, &raw mut text).ok()?;
-        let sid = text.to_string().ok();
-        let _ = LocalFree(Some(HLOCAL(text.0.cast())));
-        sid
-    }
+        )
+    };
+    drop(token);
+    got.ok()?;
+    // SAFETY: on success buf starts with a TOKEN_USER whose pointers point into buf.
+    let user = unsafe { &*buf.as_ptr().cast::<TOKEN_USER>() };
+    let mut text = windows::core::PWSTR::null();
+    // SAFETY: user.User.Sid is a valid SID; text is a valid out pointer.
+    unsafe { ConvertSidToStringSidW(user.User.Sid, &raw mut text) }.ok()?;
+    // SAFETY: ConvertSidToStringSidW allocated the string for this function; LocalFree'd on drop,
+    // after it is copied below.
+    let _text_memory = unsafe { Owned::new(HLOCAL(text.0.cast())) };
+    // SAFETY: text is a system-allocated NUL-terminated string.
+    unsafe { text.to_string() }.ok()
 }
 
 /// What the `$I` records already in a bin say about their layout.
