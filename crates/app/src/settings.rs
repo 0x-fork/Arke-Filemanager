@@ -552,7 +552,7 @@ pub(crate) struct Settings {
     pub(crate) preview_pane: bool,
     /// External preview program: Space hands the item to this command line instead of opening
     /// Arke's Quick Look (`external.rs`). Empty: off. Before 0.10 `space_quicklook` (see
-    /// [`Settings::migrate_external_tools`]).
+    /// `legacy_tools::migrate`).
     pub(crate) external_preview: String,
     /// Ctrl+T searches the whole PC. Needs an index, off by default.
     pub(crate) global_search: bool,
@@ -670,7 +670,7 @@ pub(crate) struct Settings {
     pub(crate) verify_copies: bool,
     /// External copy program: copies and moves go to this command line instead of Arke's engine
     /// (`external.rs`). Empty: off. Before 0.10 `use_teracopy` (see
-    /// [`Settings::migrate_external_tools`]).
+    /// `legacy_tools::migrate`).
     pub(crate) external_copy: String,
     /// Double click on empty list space goes up one level.
     pub(crate) double_click_up: bool,
