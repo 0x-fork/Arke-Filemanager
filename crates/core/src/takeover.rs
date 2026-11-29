@@ -2,7 +2,7 @@
 //! ones it must leave alone.
 //!
 //! The shell side (watching new Explorer windows, reading where they are, closing them) lives in the
-//! app's `win_takeover.rs`; this module only decides from strings, so it can be tested anywhere:
+//! app's `platform/windows/takeover.rs`; this module only decides from strings, so it can be tested anywhere:
 //! from the folder a window shows ([`classify`]) and, before any window exists, from the command
 //! line of File Explorer's launcher ([`parse_explorer_args`], [`launch_target`]), with the same
 //! answers.

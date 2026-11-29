@@ -6,7 +6,7 @@
 //!
 //! - A standby host starts in the background and reads one menu up front, so slow
 //!   first-time parts like "Send to" are already warm.
-//! - The host is asked to read as soon as the context menu opens (`win_menu.rs` runs
+//! - The host is asked to read as soon as the context menu opens (`platform/windows/menu.rs` runs
 //!   inside it), so the menu is usually ready by the time "More options" is reached.
 //! - A read past the timeout means the host is stuck: kill it and start a new one later.
 //!   A crash looks the same to Arke: the read just fails.
@@ -24,7 +24,7 @@
 //!   isn't set up), so a host kept for days would collect hundreds. The spare takes over when the
 //!   next menu opens; the old one stays a minute for menus it still holds.
 //!
-//! - Single extensions (`win_menu_parts.rs`) are found and read as soon as they are asked for,
+//! - Single extensions (`platform/windows/menu_parts.rs`) are found and read as soon as they are asked for,
 //!   each on a thread of its own, and answer as each one is ready, even while a whole menu is
 //!   still being read.
 //! - A submenu filled only when opened (`win_menu::fill_submenu`) is filled in the host that read

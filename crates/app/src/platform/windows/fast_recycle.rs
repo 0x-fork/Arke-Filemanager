@@ -23,8 +23,8 @@
 //! already has the size for that; for items it leaves to the engine before measuring them,
 //! [`Limits`] sums the size, stopping as soon as it is past the limit. A bin that is merely full is
 //! no reason: like Windows, the fast path makes room by deleting the oldest items for good
-//! (`win_bin_evict.rs`). The size is summed from directory listings only, so no file is opened
-//! (and scanned). What the bin already holds is kept in memory (`win_bin_usage.rs`). The `$I`
+//! (`platform/windows/bin_evict.rs`). The size is summed from directory listings only, so no file is opened
+//! (and scanned). What the bin already holds is kept in memory (`platform/windows/bin_usage.rs`). The `$I`
 //! layout (version 2) was checked byte for byte against records Windows wrote (see the tests):
 //!
 //! | offset | size | value |

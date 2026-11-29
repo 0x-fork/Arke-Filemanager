@@ -4,7 +4,7 @@
 //! through the shell for every item, which costs a millisecond or two each. Here an item is renamed
 //! straight away with `MoveFileExW` (no flags: it fails rather than replaces, and never copies).
 //! Everything else goes to the engine afterwards, exactly as before (`perform_tracked` in
-//! `win_fileops.rs` merges the two and the undo). An item is renamed here when:
+//! `platform/windows/fileops.rs` merges the two and the undo). An item is renamed here when:
 //!
 //! - Source folder and destination are on local drive letters (fixed or removable; not network,
 //!   subst, shell namespace or server paths) of the same volume, compared with links resolved.

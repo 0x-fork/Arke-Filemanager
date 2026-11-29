@@ -14,7 +14,7 @@
 //!
 //! Folders emptied by finished transfers are removed on the next such drop.
 //!
-//! Virtual files (#206, `win_virtual_drop.rs`) are written to such a folder too, then moved.
+//! Virtual files (#206, `platform/windows/virtual_drop.rs`) are written to such a folder too, then moved.
 
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicU64, Ordering};

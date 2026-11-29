@@ -18,7 +18,7 @@
 //! Only one menu (`Session`) is kept at a time; it is released on the next query, after
 //! invoking, or when the menu closes without a choice.
 //!
-//! A single extension's menu ([`query_handler`], see `win_menu_parts.rs`) gets a thread of its
+//! A single extension's menu ([`query_handler`], see `platform/windows/menu_parts.rs`) gets a thread of its
 //! own, with the same loop, so several load at once. It keeps that thread until it is released
 //! (the thread then ends) or invoked (the thread stays, for extensions that go on through
 //! messages, until the process exits).
@@ -941,7 +941,7 @@ fn build_handler(
 
 /// File Explorer's view is the site of its empty-space menu, and some extensions ask it what the
 /// menu is for: Windows' Sharing fills "Give access to" from it and leaves it empty without one.
-/// Gives the menu a stand-in view of `folder` (`win_viewsite.rs`).
+/// Gives the menu a stand-in view of `folder` (`platform/windows/viewsite.rs`).
 fn set_background_site(menu: &IContextMenu, folder: &Path) {
     let Some(site) = crate::win_viewsite::background_site(folder) else {
         return;

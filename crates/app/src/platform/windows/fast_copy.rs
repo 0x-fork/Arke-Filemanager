@@ -9,7 +9,7 @@
 //! first, each a job of its own, then the small ones taken from each folder in turn.
 //!
 //! Only what is plainly safe is copied here; every other top-level item goes to the Windows
-//! engine afterwards, exactly as before (`perform_tracked` in `win_fileops.rs` splits the copy and
+//! engine afterwards, exactly as before (`perform_tracked` in `platform/windows/fileops.rs` splits the copy and
 //! merges failures and undo). An item is copied here when:
 //!
 //! - Source and destination are on local drive letters (fixed or removable; not network, subst,
@@ -193,7 +193,7 @@ fn copy_with(sources: &[PathBuf], dest: &Path, progress: &OpProgress, ssd_only: 
         out.rest = everything();
         return out;
     }
-    // The same total the engine path gets from its own count (`file_op_tracked` in win.rs), only
+    // The same total the engine path gets from its own count (`file_op_tracked` in platform/windows.rs), only
     // sooner; with items left to the engine that count covers them too, so it stays.
     if out.rest.is_empty() {
         progress.bytes_total.store(plan.bytes, Ordering::Relaxed);

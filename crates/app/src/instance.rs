@@ -82,7 +82,7 @@ impl Page {
 pub(crate) enum Request {
     Open(OpenRequest),
     /// Select these items in the window showing their folder ("Show in folder" arrives after the
-    /// folder was opened; see `win_openinfolder.rs`)
+    /// folder was opened; see `platform/windows/openinfolder.rs`)
     Select {
         folder: PathBuf,
         items: Vec<PathBuf>,

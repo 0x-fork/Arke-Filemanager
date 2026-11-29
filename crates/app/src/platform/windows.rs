@@ -1,5 +1,38 @@
 //! Windows implementation: known folders, drive letters, ShellExecuteExW, time formatting.
 
+pub(crate) mod bin_evict;
+pub(crate) mod bin_usage;
+pub(crate) mod cloud;
+pub(crate) mod devnotify;
+pub(crate) mod dll;
+pub(crate) mod dragimage;
+pub(crate) mod e_hook;
+pub(crate) mod eject;
+pub(crate) mod fast_copy;
+pub(crate) mod fast_move;
+pub(crate) mod fast_recycle;
+pub(crate) mod fileops;
+pub(crate) mod folder_com;
+pub(crate) mod folder_visit;
+pub(crate) mod http;
+pub(crate) mod icons;
+pub(crate) mod inuse;
+pub(crate) mod jumplist;
+pub(crate) mod menu;
+pub(crate) mod menu_parts;
+pub(crate) mod net;
+pub(crate) mod openinfolder;
+pub(crate) mod packaged;
+pub(crate) mod pdf;
+pub(crate) mod picker;
+pub(crate) mod power;
+pub(crate) mod purge;
+pub(crate) mod recycle;
+pub(crate) mod registry;
+pub(crate) mod takeover;
+pub(crate) mod viewsite;
+pub(crate) mod virtual_drop;
+
 use rust_i18n::t;
 use std::os::windows::ffi::OsStrExt;
 use std::path::{Path, PathBuf};
@@ -68,7 +101,7 @@ pub(crate) fn lower_io_priority() {
 }
 
 /// Whether heavy background work (rebuilding the search index) is OK now: memory isn't low and
-/// Windows isn't saving energy (`win_power.rs`). Cheap system query; called from a background
+/// Windows isn't saving energy (`platform/windows/power.rs`). Cheap system query; called from a background
 /// thread.
 pub(crate) fn background_work_ok() -> bool {
     use windows::Win32::System::Memory::{
@@ -833,7 +866,7 @@ impl Shell for WinShell {
         let com =
             unsafe { CoInitializeEx(None, COINIT_APARTMENTTHREADED | COINIT_DISABLE_OLE1DDE) };
         // The folder view it is opened from, so Photos and the like can step through the folder
-        // in this order (`win_viewsite.rs`). Packaged apps only: handed a folder view, Windows
+        // in this order (`platform/windows/viewsite.rs`). Packaged apps only: handed a folder view, Windows
         // Photo Viewer stays on "Loading..." (#412).
         let site = sort
             .filter(|_| {

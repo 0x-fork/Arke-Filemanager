@@ -63,7 +63,7 @@ Zed's Windows platform crate (Apache-2.0), unchanged except for:
   (Outlook attachments, browser images, zip folders, phones). Upstream accepts only `CF_HDROP`, so
   these were refused (#206). Such a drop lists one marker path (`VIRTUAL_DROP_ROOT`), and while it
   is dispatched the app takes the data object with `take_dropped_data_object` to read the files
-  (Arke's `win_virtual_drop.rs`). `CF_HDROP` still wins when a source offers both. A drag offering
+  (Arke's `platform/windows/virtual_drop.rs`). `CF_HDROP` still wins when a source offers both. A drag offering
   neither logs its formats, so a report says what the source offered.
 - `src/events.rs` `WM_MOUSEACTIVATE` (`mouse_activate_answer`, `handle_mouse_activate_msg`,
   `handle_mouse_down_msg`, `handle_mouse_up_msg`) and `src/window.rs` `activate_on_release`: a left
@@ -117,7 +117,7 @@ Zed's Windows platform crate (Apache-2.0), unchanged except for:
   `handle_hit_test_msg`: while an input callback runs (the app is borrowed then) or while Arke runs
   Windows' modal drag loop, `WM_NCHITTEST` doesn't ask the app where the window controls are.
   Asking could only fail: during a drag out of Arke it logged a "RefCell already borrowed" error on
-  every mouse move. Arke's `crates/app/src/win_fileops.rs` `drag_out` holds the drag guard; the
+  every mouse move. Arke's `crates/app/src/platform/windows/fileops.rs` `drag_out` holds the drag guard; the
   input count is kept by the wrapper `on_input` puts around the callback. (#338, #343)
 - `src/window.rs` `a11y_init`: the accessibility adapter starts out knowing the window is focused
   when it is the active window (`GetActiveWindow`, what `WM_ACTIVATE` reports), not only when it

@@ -2,7 +2,7 @@
 //!
 //! - Exports go to Downloads under a unique name and can be revealed in Arke afterwards.
 //! - Import with Browse (the Windows "Open" dialog, run in its own process so its shell
-//!   extensions never load into Arke, see `win_picker.rs`), by pasting a path and pressing
+//!   extensions never load into Arke, see `platform/windows/picker.rs`), by pasting a path and pressing
 //!   Enter, or via the `.json` context menu entry. The previous settings are kept so the import
 //!   can be undone.
 //! - No save dialog: exports go to Downloads under a unique name.

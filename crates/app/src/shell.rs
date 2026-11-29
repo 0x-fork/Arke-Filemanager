@@ -1,4 +1,4 @@
-//! Abstraction over the OS shell. The real implementation is in `win.rs`; tests use a fake.
+//! Abstraction over the OS shell. The real implementation is in `platform/windows.rs`; tests use a fake.
 //!
 //! Methods that block or run third-party code (`load_places`, `open`) must be called off the UI thread.
 //! Pure methods (`expand_env`, `format_time`) are fine on the UI thread.
@@ -196,7 +196,7 @@ pub(crate) enum ShellError {
     },
 }
 
-/// A program that has an item open, from the Restart Manager (`win_inuse.rs`).
+/// A program that has an item open, from the Restart Manager (`platform/windows/inuse.rs`).
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub(crate) struct Holder {
     /// Friendly name ("Microsoft Word"), or the program's file name when Windows has none.
@@ -1181,7 +1181,7 @@ pub(crate) trait Shell: Send + Sync + 'static {
         None
     }
     /// Item types a packaged app's command (class id `{...}`) is registered for, from its
-    /// manifest (`win_packaged.rs`); empty when unknown. Background thread.
+    /// manifest (`platform/windows/packaged.rs`); empty when unknown. Background thread.
     fn packaged_item_types(&self, _clsid: &str) -> Vec<String> {
         Vec::new()
     }
@@ -1191,7 +1191,7 @@ pub(crate) trait Shell: Send + Sync + 'static {
         Vec::new()
     }
     /// Context menu extensions and registry commands that apply to `paths`, or the folder's
-    /// empty space (`win_menu_parts.rs`). Background thread.
+    /// empty space (`platform/windows/menu_parts.rs`). Background thread.
     fn shell_menu_handlers(
         &self,
         _paths: &[PathBuf],
@@ -1359,7 +1359,7 @@ pub(crate) trait Shell: Send + Sync + 'static {
         Ok(false)
     }
     /// Windows "Open" dialog for one existing file, owned by `owner`; `None` on cancel. Shown in
-    /// a separate process so its shell extensions never load into Arke (`win_picker.rs`).
+    /// a separate process so its shell extensions never load into Arke (`platform/windows/picker.rs`).
     /// Blocks until the dialog closes; background thread.
     fn pick_file(
         &self,
@@ -1408,7 +1408,7 @@ pub(crate) trait Shell: Send + Sync + 'static {
     }
     /// Tells the shell that the pane `slot` shows `visit.dir`, a folder inside a cloud sync root,
     /// the way File Explorer announces every folder it opens: some sync clients only fill a folder
-    /// with its online-only items once a shell window shows it (#319, `win_folder_visit.rs`). The
+    /// with its online-only items once a shell window shows it (#319, `platform/windows/folder_visit.rs`). The
     /// announcement lasts until the next call for the same pane; `None`: the pane left the folder
     /// (or closed). Names the folder only, nothing is downloaded. Returns at once (the
     /// announcement runs on its own thread), so it may be called on the UI thread.

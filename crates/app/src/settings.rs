@@ -639,7 +639,7 @@ pub(crate) struct Settings {
     pub(crate) remember_folder_views: bool,
     /// Keep running in the background after the last window closes, for faster reopening.
     pub(crate) keep_running: bool,
-    /// Show folders opened from anywhere in Arke instead of File Explorer (`win_takeover.rs`).
+    /// Show folders opened from anywhere in Arke instead of File Explorer (`platform/windows/takeover.rs`).
     /// Only while Arke runs in the background; needs `keep_running`.
     pub(crate) open_folders_in_arke: bool,
     /// With `open_folders_in_arke`, Win+E and File Explorer started from the taskbar or Start
@@ -654,10 +654,10 @@ pub(crate) struct Settings {
     /// A two-finger swipe left or right on a precision touchpad goes back or forward (#70).
     pub(crate) swipe_nav: bool,
     /// Same-drive Recycle Bin moves done directly instead of through the Windows
-    /// engine (`win_fast_recycle.rs`).
+    /// engine (`platform/windows/fast_recycle.rs`).
     pub(crate) fast_recycle: bool,
     /// Copies of new items on local SSDs done by Arke, several files at once, instead of the
-    /// Windows engine (`win_fast_copy.rs`).
+    /// Windows engine (`platform/windows/fast_copy.rs`).
     pub(crate) fast_copy: bool,
     pub(crate) language: Language,
     /// Ask before moving to the Recycle Bin. Permanent deletes are always confirmed by Windows.

@@ -11,6 +11,8 @@
 //! the folder handler) call `crate::win` directly.
 
 pub(crate) mod sys;
+#[cfg(windows)]
+pub(crate) mod windows;
 
 /// The operating system's [`crate::shell::Shell`].
 #[cfg(windows)]

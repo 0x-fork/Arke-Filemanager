@@ -20,9 +20,9 @@
 //!                               remove Arke from this PC (see `uninstall.rs`)
 //!   arke --shell-host           (internal) hidden context menu process, see `shell_host.rs`
 //!   arke --thumb-host           (internal) hidden video thumbnail process, see `thumb_host.rs`
-//!   arke --pick-file            (internal) one file dialog for Settings, see `win_picker.rs`
+//!   arke --pick-file            (internal) one file dialog for Settings, see `platform/windows/picker.rs`
 //!   arke -Embedding             (internal) COM starts Arke for the folder verbs, see
-//!                               `win_folder_com.rs`
+//!                               `platform/windows/folder_com.rs`
 //!   arke --com-check            (internal) whether COM reaches that class
 //!
 //! By default the first Arke stays in the background after its last window closes, so later
@@ -84,6 +84,21 @@ mod palette;
 mod paths;
 mod place_names;
 mod platform;
+// The Windows modules live in platform/windows/; they keep their old paths here
+// (`crate::win`, `crate::win_fileops`, ...).
+#[cfg(windows)]
+use platform::windows::{
+    self as win, bin_evict as win_bin_evict, bin_usage as win_bin_usage, cloud as win_cloud,
+    devnotify as win_devnotify, dll as win_dll, dragimage as win_dragimage, e_hook as win_e_hook,
+    eject as win_eject, fast_copy as win_fast_copy, fast_move as win_fast_move,
+    fast_recycle as win_fast_recycle, fileops as win_fileops, folder_com as win_folder_com,
+    folder_visit as win_folder_visit, http as win_http, icons as win_icons, inuse as win_inuse,
+    jumplist as win_jumplist, menu as win_menu, menu_parts as win_menu_parts, net as win_net,
+    openinfolder as win_openinfolder, packaged as win_packaged, pdf as win_pdf,
+    picker as win_picker, power as win_power, purge as win_purge, recycle as win_recycle,
+    registry as win_registry, takeover as win_takeover, viewsite as win_viewsite,
+    virtual_drop as win_virtual_drop,
+};
 mod prefs;
 mod press_guard;
 mod properties;
@@ -108,39 +123,6 @@ mod update_quiet;
 mod update_route;
 mod update_sig;
 mod whats_new;
-mod win;
-mod win_bin_evict;
-mod win_bin_usage;
-mod win_cloud;
-mod win_devnotify;
-mod win_dll;
-mod win_dragimage;
-mod win_e_hook;
-mod win_eject;
-mod win_fast_copy;
-mod win_fast_move;
-mod win_fast_recycle;
-mod win_fileops;
-mod win_folder_com;
-mod win_folder_visit;
-mod win_http;
-mod win_icons;
-mod win_inuse;
-mod win_jumplist;
-mod win_menu;
-mod win_menu_parts;
-mod win_net;
-mod win_openinfolder;
-mod win_packaged;
-mod win_pdf;
-mod win_picker;
-mod win_power;
-mod win_purge;
-mod win_recycle;
-mod win_registry;
-mod win_takeover;
-mod win_viewsite;
-mod win_virtual_drop;
 mod workspace;
 
 #[cfg(test)]
@@ -198,7 +180,7 @@ struct Args {
     new_window: bool,
     /// Search the whole computer for this text in the window that opens (`--search <text>`)
     search: Option<String>,
-    /// Started by COM for the folder verbs (`-Embedding`, `win_folder_com.rs`): like
+    /// Started by COM for the folder verbs (`-Embedding`, `platform/windows/folder_com.rs`): like
     /// `--background`, and when another Arke is resident, pass the calls on to it
     embedding: bool,
 }
@@ -375,12 +357,12 @@ fn main() -> std::process::ExitCode {
         };
         return run_api_cli(json.trim());
     }
-    // A Browse button's file dialog, shown in its own process (see `win_picker.rs`).
+    // A Browse button's file dialog, shown in its own process (see `platform/windows/picker.rs`).
     if args.get(1).map(String::as_str) == Some(win_picker::PICK_ARG) {
         win_picker::run();
         return std::process::ExitCode::SUCCESS;
     }
-    // Whether the shell would reach Arke's folder-open COM class (`win_folder_com.rs`).
+    // Whether the shell would reach Arke's folder-open COM class (`platform/windows/folder_com.rs`).
     if args.get(1).map(String::as_str) == Some(win_folder_com::CHECK_ARG) {
         return win_folder_com::check_cli();
     }
@@ -789,7 +771,7 @@ fn app_main(mut args: Args) {
 }
 
 /// Drives removed, locked or dismounted from outside Arke: watchers on them were already closed
-/// on the notification thread (`win_devnotify.rs`); here every window moves its tabs off the drive.
+/// on the notification thread (`platform/windows/devnotify.rs`); here every window moves its tabs off the drive.
 /// A drive plugged in or pulled out also has every sidebar read its drives again.
 fn follow_drive_removals(cx: &mut App, remotes: Arc<arke_remote::Remotes>) {
     let events = win_devnotify::start();
@@ -890,7 +872,7 @@ fn follow_start_menu_setting(
 }
 
 /// "Open folders in Arke": while the setting is on (and Arke stays in the background), watch for new
-/// File Explorer windows and show their folders here instead (`win_takeover.rs`). Turning the
+/// File Explorer windows and show their folders here instead (`platform/windows/takeover.rs`). Turning the
 /// setting off stops the watcher at once.
 fn follow_takeover_setting(
     store: &gpui::Entity<settings::SettingsStore>,
@@ -929,7 +911,7 @@ fn follow_takeover_setting(
 }
 
 /// "Win+E opens Arke too" on PCs where Windows sends Win+E straight to File Explorer instead of
-/// asking the registration (`win_e_hook.rs`, #34): while the setting is on and Arke stays in the
+/// asking the registration (`platform/windows/e_hook.rs`, #34): while the setting is on and Arke stays in the
 /// background, a keyboard hook takes Win+E there. Everywhere else the registration does the job and
 /// no hook runs. Windows can switch that path on or off when Explorer restarts, so it is looked at
 /// again every half minute (one registry read, off the UI thread).
@@ -1414,7 +1396,7 @@ fn bring_to_front(window: &gpui::Window, explorer_thread: Option<u32>) {
 }
 
 /// "Show in folder" while Arke is the folder handler: a stand-in shell window for the folder that
-/// collects what the caller selects (`win_openinfolder.rs`) and forwards it to the running Arke.
+/// collects what the caller selects (`platform/windows/openinfolder.rs`) and forwards it to the running Arke.
 fn shell_window(args: &Args) -> Option<win_openinfolder::Linger> {
     let folder = args.path.as_ref().filter(|p| p.is_absolute())?;
     // `--new-window` is Arke's own "Open in new window": no caller selects anything.

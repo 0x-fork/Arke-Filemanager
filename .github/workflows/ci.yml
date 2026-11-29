@@ -119,7 +119,7 @@ jobs:
       - name: live recycle tests
         run: >
           cargo nextest run --locked -p arke-app --profile ci --run-ignored only --test-threads 1
-          -E "(test(/win_fast_recycle::tests::/) | test(/live_recycle::/)) & not test(/_timing$/)"
+          -E "(test(/fast_recycle::tests::/) | test(/live_recycle::/)) & not test(/_timing$/)"
 
   coverage:
     name: coverage

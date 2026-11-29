@@ -1,13 +1,13 @@
 //! Pinned Windows commands without waiting for the whole Windows menu (#129, #278).
 //!
-//! The Windows menu takes as long as all its extensions together (`win_menu_parts.rs`): 0.25 to
+//! The Windows menu takes as long as all its extensions together (`platform/windows/menu_parts.rs`): 0.25 to
 //! 2 s. A command the user pinned to the top of Arke's menu comes from one source, read on its
 //! own next to the whole menu, so the pinned row shows as soon as that source answers:
 //! - an extension (a `shellex` DLL such as 7-Zip): about 40 ms;
 //! - a registry command (`<class>\shell\<verb>`: Git Bash, WizTree): a few ms, run by Windows
 //!   alone with its class key;
 //! - a packaged app's command (Windows Terminal, VS Code, Zed): 2 to 140 ms, its
-//!   `IExplorerCommand` created alone (`win_menu/one.rs`).
+//!   `IExplorerCommand` created alone (`platform/windows/menu/one.rs`).
 //!
 //! A packaged command's row is known to show before it answers (the item kinds the app
 //! registered it for), so it is drawn right away with the label and icon it had, and a click
