@@ -447,6 +447,8 @@ pub(crate) fn set_thread_background_priority() -> Result<(), impl std::fmt::Disp
     use windows::Win32::System::Threading::{
         GetCurrentThread, SetThreadPriority, THREAD_MODE_BACKGROUND_BEGIN,
     };
-    // SAFETY: the pseudo handle of the current thread needs no closing.
-    unsafe { SetThreadPriority(GetCurrentThread(), THREAD_MODE_BACKGROUND_BEGIN) }
+    // SAFETY: no arguments; the pseudo handle of the current thread needs no closing.
+    let thread = unsafe { GetCurrentThread() };
+    // SAFETY: `thread` is this thread's pseudo handle.
+    unsafe { SetThreadPriority(thread, THREAD_MODE_BACKGROUND_BEGIN) }
 }
