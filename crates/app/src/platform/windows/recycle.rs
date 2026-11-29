@@ -81,31 +81,35 @@ fn is_subst_target(device: &str) -> bool {
 /// Lists the Recycle Bin across all drives. Call from a background thread.
 pub(crate) fn list() -> Result<Vec<RecycledItem>, crate::shell::ShellError> {
     let _com = Com::init()?;
-    // SAFETY: COM is initialized on this thread; interfaces are freshly obtained and strings
-    // are copied before being freed.
-    unsafe {
-        let bin: IShellItem =
-            SHGetKnownFolderItem(&FOLDERID_RecycleBinFolder, KF_FLAG_DEFAULT, None)?;
-        // An empty bin may fail to bind an enumerator rather than return an empty one.
-        let Ok(items) = bin.BindToHandler::<_, IEnumShellItems>(None, &BHID_EnumItems) else {
-            return Ok(Vec::new());
-        };
-        let mut found = Vec::new();
-        loop {
-            let mut slot = [None];
-            let mut fetched = 0u32;
-            if items.Next(&mut slot, Some(&raw mut fetched)).is_err() || fetched == 0 {
-                break;
-            }
-            let Some(item) = slot[0].take() else {
-                break;
-            };
-            if let Some(entry) = describe(&item) {
-                found.push(entry);
-            }
+    // Every call below runs on this thread, where COM is initialized, on interfaces freshly
+    // obtained here.
+    // SAFETY: as above.
+    let bin: IShellItem =
+        unsafe { SHGetKnownFolderItem(&FOLDERID_RecycleBinFolder, KF_FLAG_DEFAULT, None) }?;
+    // An empty bin may fail to bind an enumerator rather than return an empty one.
+    // SAFETY: as above.
+    let Ok(items) = (unsafe { bin.BindToHandler::<_, IEnumShellItems>(None, &BHID_EnumItems) })
+    else {
+        return Ok(Vec::new());
+    };
+    let mut found = Vec::new();
+    loop {
+        let mut slot = [None];
+        let mut fetched = 0u32;
+        // SAFETY: as above; slot has room for the one item asked for.
+        let next = unsafe { items.Next(&mut slot, Some(&raw mut fetched)) };
+        if next.is_err() || fetched == 0 {
+            break;
         }
-        Ok(found)
+        let Some(item) = slot[0].take() else {
+            break;
+        };
+        // SAFETY: as above; `item` was obtained on this thread.
+        if let Some(entry) = unsafe { describe(&item) } {
+            found.push(entry);
+        }
     }
+    Ok(found)
 }
 
 /// Name, original location, deletion time and size of one item. Items without an original
@@ -115,53 +119,59 @@ pub(crate) fn list() -> Result<Vec<RecycledItem>, crate::shell::ShellError> {
 /// COM must be initialized on this thread and `item` obtained on it.
 unsafe fn describe(item: &IShellItem) -> Option<RecycledItem> {
     // SAFETY: guaranteed by the caller, see `# Safety`.
-    unsafe {
-        let now = name(item, SIGDN_DESKTOPABSOLUTEPARSING)?;
-        if !in_recycle_bin(Path::new(&now)) {
-            return None;
-        }
-        let display = name(item, SIGDN_NORMALDISPLAY)?;
-        let details: IShellItem2 = item.cast().ok()?;
-        let from = details.GetString(&DELETED_FROM).ok().and_then(|p| {
-            let text = p.to_string().ok();
-            CoTaskMemFree(Some(p.0 as *const _));
+    let now = unsafe { name(item, SIGDN_DESKTOPABSOLUTEPARSING) }?;
+    if !in_recycle_bin(Path::new(&now)) {
+        return None;
+    }
+    // SAFETY: as above.
+    let display = unsafe { name(item, SIGDN_NORMALDISPLAY) }?;
+    let details: IShellItem2 = item.cast().ok()?;
+    // SAFETY: a COM call on `item`'s IShellItem2, on the caller's thread.
+    let from = unsafe { details.GetString(&DELETED_FROM) }
+        .ok()
+        .and_then(|p| {
+            // SAFETY: a NUL-terminated string the call allocated.
+            let text = unsafe { p.to_string() }.ok();
+            // SAFETY: allocated with CoTaskMemAlloc for this caller, not used after this.
+            unsafe { CoTaskMemFree(Some(p.0 as *const _)) };
             text
         })?;
-        let deleted = details
-            .GetFileTime(&DATE_DELETED)
-            .ok()
-            .and_then(system_time);
-        let size = details.GetUInt64(&SIZE).unwrap_or(0);
-        // Stat only the item itself, never walk into it. `\\?\`, so a name with a trailing
-        // period or space is found too.
-        let is_dir = std::fs::symlink_metadata(arke_core::path::verbatim(Path::new(&now)))
-            .is_ok_and(|m| m.is_dir());
-        // In the bin the display name is the full original path; keep the last component.
-        let display = Path::new(&display)
-            .file_name()
-            .and_then(|n| n.to_str())
-            .map_or_else(|| display.clone(), str::to_owned);
-        Some(RecycledItem {
-            name: full_name(display, Path::new(&now), is_dir),
-            now,
-            from: PathBuf::from(from),
-            deleted,
-            size,
-            is_dir,
-        })
-    }
+    // SAFETY: as above.
+    let deleted = unsafe { details.GetFileTime(&DATE_DELETED) }
+        .ok()
+        .and_then(system_time);
+    // SAFETY: as above.
+    let size = unsafe { details.GetUInt64(&SIZE) }.unwrap_or(0);
+    // Stat only the item itself, never walk into it. `\\?\`, so a name with a trailing
+    // period or space is found too.
+    let is_dir = std::fs::symlink_metadata(arke_core::path::verbatim(Path::new(&now)))
+        .is_ok_and(|m| m.is_dir());
+    // In the bin the display name is the full original path; keep the last component.
+    let display = Path::new(&display)
+        .file_name()
+        .and_then(|n| n.to_str())
+        .map_or_else(|| display.clone(), str::to_owned);
+    Some(RecycledItem {
+        name: full_name(display, Path::new(&now), is_dir),
+        now,
+        from: PathBuf::from(from),
+        deleted,
+        size,
+        is_dir,
+    })
 }
 
 /// # Safety
 /// Same as [`describe`].
 unsafe fn name(item: &IShellItem, kind: SIGDN) -> Option<String> {
-    // SAFETY: the returned string is copied, then freed with CoTaskMemFree.
-    unsafe {
-        let p = item.GetDisplayName(kind).ok()?;
-        let text = p.to_string().ok();
-        CoTaskMemFree(Some(p.0 as *const _));
-        text
-    }
+    // SAFETY: guaranteed by the caller, see `# Safety`.
+    let p = unsafe { item.GetDisplayName(kind) }.ok()?;
+    // SAFETY: a NUL-terminated string the call allocated.
+    let text = unsafe { p.to_string() }.ok();
+    // SAFETY: allocated with CoTaskMemAlloc for this caller; copied above and not used after
+    // this.
+    unsafe { CoTaskMemFree(Some(p.0 as *const _)) };
+    text
 }
 
 /// With "Hide extensions" on, the display name lacks the extension. The `$R` file still has
