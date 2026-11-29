@@ -8,10 +8,10 @@ use arke_core::folder_handler::{CLASSES, Error, RegValue, Registry};
 use windows::Win32::Foundation::{ERROR_FILE_NOT_FOUND, ERROR_PATH_NOT_FOUND, ERROR_SUCCESS};
 use windows::Win32::System::Registry::{
     HKEY, HKEY_CURRENT_USER, KEY_READ, KEY_WRITE, REG_OPEN_CREATE_OPTIONS, REG_VALUE_TYPE,
-    RegCloseKey, RegCreateKeyExW, RegDeleteKeyW, RegDeleteValueW, RegOpenKeyExW, RegQueryInfoKeyW,
+    RegCreateKeyExW, RegDeleteKeyW, RegDeleteValueW, RegOpenKeyExW, RegQueryInfoKeyW,
     RegQueryValueExW, RegSetValueExW,
 };
-use windows::core::PCWSTR;
+use windows::core::{Owned, PCWSTR};
 
 /// `HKEY_CURRENT_USER`, through the Win32 API.
 pub(crate) struct UserRegistry;
@@ -38,14 +38,7 @@ fn failed(what: &str, key: &str, code: windows::Win32::Foundation::WIN32_ERROR) 
 }
 
 /// An open key, closed on drop.
-struct Key(HKEY);
-
-impl Drop for Key {
-    fn drop(&mut self) {
-        // SAFETY: self.0 is an open key owned by this struct.
-        let _ = unsafe { RegCloseKey(self.0) };
-    }
-}
+struct Key(Owned<HKEY>);
 
 /// Opens `key` under HKCU; `None` when it does not exist.
 fn open(
@@ -68,7 +61,8 @@ fn open(
     if code == ERROR_FILE_NOT_FOUND || code == ERROR_PATH_NOT_FOUND {
         Ok(None)
     } else if code == ERROR_SUCCESS {
-        Ok(Some(Key(handle)))
+        // SAFETY: RegOpenKeyExW opened a new key that only the returned Key holds.
+        Ok(Some(Key(unsafe { Owned::new(handle) })))
     } else {
         Err(failed("open", key, code))
     }
@@ -85,7 +79,7 @@ impl Registry for UserRegistry {
         // SAFETY: first call only asks for the size; all pointers are valid for the call.
         let code = unsafe {
             RegQueryValueExW(
-                open.0,
+                *open.0,
                 PCWSTR(name.as_ptr()),
                 None,
                 Some(&raw mut kind),
@@ -103,7 +97,7 @@ impl Registry for UserRegistry {
         // SAFETY: data has `size` writable bytes; the pointers are valid for the call.
         let code = unsafe {
             RegQueryValueExW(
-                open.0,
+                *open.0,
                 PCWSTR(name.as_ptr()),
                 None,
                 Some(&raw mut kind),
@@ -143,12 +137,13 @@ impl Registry for UserRegistry {
         if code != ERROR_SUCCESS {
             return Err(failed("create", key, code));
         }
-        let open = Key(handle);
+        // SAFETY: RegCreateKeyExW opened a new key that only this function holds.
+        let open = Key(unsafe { Owned::new(handle) });
         let value_name = wide(value);
         // SAFETY: the value name is NUL-terminated; the data slice is valid for the call.
         let code = unsafe {
             RegSetValueExW(
-                open.0,
+                *open.0,
                 PCWSTR(value_name.as_ptr()),
                 None,
                 REG_VALUE_TYPE(data.kind),
@@ -168,7 +163,7 @@ impl Registry for UserRegistry {
         };
         let name = wide(value);
         // SAFETY: the value name is NUL-terminated and valid for the call.
-        let code = unsafe { RegDeleteValueW(open.0, PCWSTR(name.as_ptr())) };
+        let code = unsafe { RegDeleteValueW(*open.0, PCWSTR(name.as_ptr())) };
         if code == ERROR_SUCCESS || code == ERROR_FILE_NOT_FOUND {
             Ok(())
         } else {
@@ -184,7 +179,7 @@ impl Registry for UserRegistry {
         // SAFETY: only the two counters are requested; the pointers are valid for the call.
         let code = unsafe {
             RegQueryInfoKeyW(
-                open.0,
+                *open.0,
                 None,
                 None,
                 None,
