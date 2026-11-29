@@ -81,10 +81,7 @@ const fn can_rename(facts: Facts) -> bool {
 
 /// A path as a set key: either slash, no trailing slash, lowercase (the way Windows compares).
 fn key(path: &Path) -> String {
-    path.to_string_lossy()
-        .replace('/', "\\")
-        .trim_end_matches('\\')
-        .to_lowercase()
+    arke_core::path::compare_key(path)
 }
 
 /// Whether one of `sources` is the same as, or inside, another one.
