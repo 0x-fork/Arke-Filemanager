@@ -1068,7 +1068,7 @@ fn the_sort_button_sits_before_the_view_switcher(cx: &mut TestAppContext) {
     press(cx, sort.center());
     let open: Vec<bool> = [&left, &right]
         .into_iter()
-        .map(|v| v.update(cx, |v, _| v.sort_options_open_for_test()))
+        .map(|v| v.update(cx, |v, _| v.sort_options.is_open()))
         .collect();
     assert_eq!(
         open.iter().filter(|o| **o).count(),

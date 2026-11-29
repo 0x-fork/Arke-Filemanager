@@ -887,10 +887,8 @@ pub(crate) struct Explorer {
     zoom_accum: f32,
     /// The view options flyout (`viewopts.rs` keeps it).
     pub(crate) view_options: viewopts::ViewOptions,
-    /// The sort flyout is open (`explorer/sortopts.rs`).
-    sort_options_open: bool,
-    /// The sort flyout was just closed and is fading out.
-    pub(crate) closing_sort_options: Option<crate::motion::Leaving<()>>,
+    /// The sort flyout (`sortopts.rs` keeps it).
+    pub(crate) sort_options: sortopts::SortOptions,
     /// Display scale at the last render, for thumbnail decode sizes.
     ui_scale: f32,
     /// Details view tree: expanded folders and their listings (`explorer/tree.rs`).
@@ -1222,8 +1220,7 @@ impl Explorer {
             recenter_grid: false,
             zoom_accum: 0.,
             view_options: viewopts::ViewOptions::new(),
-            sort_options_open: false,
-            closing_sort_options: None,
+            sort_options: sortopts::SortOptions::new(),
             ui_scale: 1.,
             tree: tree::Tree::new(settings.read(cx).settings.details_tree),
             grid_cols: 1,

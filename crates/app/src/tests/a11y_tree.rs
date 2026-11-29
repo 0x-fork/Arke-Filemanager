@@ -1375,7 +1375,7 @@ fn the_sort_flyout_works_from_the_keyboard(cx: &mut TestAppContext) {
     press(cx, "enter");
     let view = ws.update(cx, |ws, _| ws.active_view().clone());
     assert!(
-        view.update(cx, |v, _| v.sort_options_open_for_test()),
+        view.update(cx, |v, _| v.sort_options.is_open()),
         "Enter opens it"
     );
     assert_eq!(
@@ -1414,7 +1414,7 @@ fn the_sort_flyout_works_from_the_keyboard(cx: &mut TestAppContext) {
     assert_eq!(choice(cx).1, t!("settings.descending"), "End: the last");
     cx.simulate_keystrokes("escape");
     assert!(
-        !view.update(cx, |v, _| v.sort_options_open_for_test()),
+        !view.update(cx, |v, _| v.sort_options.is_open()),
         "Esc closes it"
     );
     assert_eq!(

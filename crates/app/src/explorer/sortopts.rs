@@ -76,6 +76,28 @@ pub(super) fn sort_choices() -> Vec<Choice> {
         .collect()
 }
 
+/// The sort flyout's own state: whether it is open and its fade out. Only this module changes
+/// it; the toolbar and tests ask whether it is open.
+pub(crate) struct SortOptions {
+    open: bool,
+    /// Just closed and fading out.
+    closing: Option<crate::motion::Leaving<()>>,
+}
+
+impl SortOptions {
+    pub(super) const fn new() -> Self {
+        Self {
+            open: false,
+            closing: None,
+        }
+    }
+
+    /// The flyout is open.
+    pub(crate) const fn is_open(&self) -> bool {
+        self.open
+    }
+}
+
 impl Explorer {
     /// Opens or closes the flyout from the keyboard or a screen reader: open, it takes the focus
     /// on the column sorted by.
@@ -85,7 +107,7 @@ impl Explorer {
             .iter()
             .position(|c| *c == self.sort.column)
             .unwrap_or(0);
-        self.flyout_by_key(self.sort_options_open, at, "sort-options", window, cx);
+        self.flyout_by_key(self.sort_options.open, at, "sort-options", window, cx);
     }
 
     /// Opens or closes the flyout.
@@ -93,18 +115,18 @@ impl Explorer {
         if !self.close_sort_options(cx) {
             // One flyout at a time.
             self.close_view_options(cx);
-            self.sort_options_open = true;
-            self.closing_sort_options = None;
+            self.sort_options.open = true;
+            self.sort_options.closing = None;
             cx.notify();
         }
     }
 
     /// Closes the flyout (it fades out); returns whether it was open (Esc).
     pub(super) fn close_sort_options(&mut self, cx: &mut Context<Self>) -> bool {
-        if !std::mem::take(&mut self.sort_options_open) {
+        if !std::mem::take(&mut self.sort_options.open) {
             return false;
         }
-        crate::motion::Leaving::start(self, (), |this| &mut this.closing_sort_options, cx);
+        crate::motion::Leaving::start(self, (), |this| &mut this.sort_options.closing, cx);
         cx.notify();
         true
     }
@@ -140,7 +162,7 @@ impl Explorer {
         window: &Window,
         cx: &mut Context<Self>,
     ) -> AnyElement {
-        let open = self.sort_options_open;
+        let open = self.sort_options.open;
         // Up for ascending, as the header's arrow.
         let turn = if self.sort.ascending {
             -std::f32::consts::FRAC_PI_2
@@ -231,7 +253,7 @@ impl Explorer {
                 -crate::motion::NUDGE,
             );
             root = root.child(scrim).child(Self::view_options_flyout(panel));
-        } else if let Some(ghost) = &self.closing_sort_options {
+        } else if let Some(ghost) = &self.sort_options.closing {
             let panel = crate::motion::leave(
                 div().child(self.sort_options_panel(window, cx)),
                 ghost.id("sort-options-leave"),
@@ -291,7 +313,7 @@ impl Explorer {
         div()
             .id("sort-options-panel")
             .a11y(gpui::Role::Dialog, t!("view.sort"))
-            .map(|d| self.flyout_keys(self.sort_options_open, d, window, cx))
+            .map(|d| self.flyout_keys(self.sort_options.open, d, window, cx))
             .occlude()
             .w(panel_w())
             .p(theme::s_8())
@@ -360,11 +382,4 @@ fn choice_row(
         )
         .on_click(on_click)
         .into_any_element()
-}
-
-#[cfg(test)]
-impl Explorer {
-    pub(crate) const fn sort_options_open_for_test(&self) -> bool {
-        self.sort_options_open
-    }
 }

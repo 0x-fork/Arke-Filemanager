@@ -410,7 +410,7 @@ pub(super) type Mark = (bool, bool);
 impl Explorer {
     /// The open flyout's choices, in order; none while neither is open.
     pub(super) fn flyout_choices(&self) -> Vec<Choice> {
-        if self.sort_options_open {
+        if self.sort_options.is_open() {
             super::sortopts::sort_choices()
         } else if self.view_options.is_open() {
             self.view_choices()
@@ -504,7 +504,7 @@ impl Explorer {
         }
         let key = event.keystroke.key.as_str();
         if key == "escape" && !m.shift {
-            let button = if self.sort_options_open {
+            let button = if self.sort_options.is_open() {
                 "sort-options"
             } else {
                 "view-options"

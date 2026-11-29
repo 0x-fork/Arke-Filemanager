@@ -34,7 +34,7 @@ fn click(cx: &mut VisualTestContext, id: &'static str) {
 }
 
 fn is_open(view: &Entity<Explorer>, cx: &mut VisualTestContext) -> bool {
-    view.update(cx, |v, _| v.sort_options_open_for_test())
+    view.update(cx, |v, _| v.sort_options.is_open())
 }
 
 /// Opens the background menu and its "Sort by" submenu (right after "View").
