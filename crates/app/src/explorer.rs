@@ -763,17 +763,13 @@ pub(crate) struct Explorer {
     pub(crate) localized: localized_names::LocalizedNames,
     /// Checkboxes next to items (settings).
     pub(crate) show_checkboxes: bool,
-    /// Column widths were dragged but not saved yet (saved on release).
-    pub(crate) column_resized: bool,
-    /// Pressed on a Details column divider: which column, where (x), and its width then.
-    column_drag: Option<(crate::prefs::Col, Pixels, Pixels)>,
+    /// The Details view's divider drag and link targets (`details.rs` keeps them).
+    details: details::DetailsView,
     /// A column view column was dragged but its width is not saved yet (saved on release).
     pub(crate) view_column_resized: Option<crate::prefs::ViewColumn>,
     /// Pressed on a column view divider: which column, where (x), and the column's width then
     /// (until released).
     view_column_drag: Option<(crate::prefs::ViewColumn, Pixels, Pixels)>,
-    /// Where the symlinks and junctions in this folder point (Link target column).
-    link_targets: details::LinkTargets,
     /// Alt-drop with the menu still open: files to drop and destination.
     pub(crate) pending_drop: Option<(Vec<PathBuf>, PathBuf)>,
     /// Right button down on an item, not yet a drag (see `explorer/dnd.rs`).
@@ -1165,11 +1161,9 @@ impl Explorer {
             show_extensions: settings.read(cx).settings.show_extensions,
             localized: localized_names::LocalizedNames::default(),
             show_checkboxes: settings.read(cx).settings.show_checkboxes,
-            column_resized: false,
-            column_drag: None,
+            details: details::DetailsView::new(),
             view_column_resized: None,
             view_column_drag: None,
-            link_targets: details::LinkTargets::default(),
             pending_drop: None,
             right_press: None,
             group_rows: settings.read(cx).settings.group_rows,

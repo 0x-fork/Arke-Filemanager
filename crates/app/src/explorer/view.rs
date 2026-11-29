@@ -3786,7 +3786,9 @@ impl Explorer {
         // While a column divider is dragged, Name keeps its width: fitting it to the other
         // columns live would move the dragged column's left edge, which the drag measures from.
         // It fits again on release.
-        let held_name = (self.column_resized && self.column_drag.is_some())
+        let held_name = self
+            .details
+            .holds_name()
             .then(|| self.cols.map(|c| c.name))
             .flatten();
         self.cols = self.compute_columns(held_name);

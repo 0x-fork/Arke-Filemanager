@@ -2444,7 +2444,7 @@ impl Explorer {
     /// preview's edge or its boundary) is being dragged.
     #[cfg(test)]
     pub(crate) fn divider_drag_for_test(&self) -> bool {
-        self.column_drag.is_some() || self.view_column_drag.is_some() || self.previewer.dragging()
+        self.details.dragging() || self.view_column_drag.is_some() || self.previewer.dragging()
     }
 
     /// After dragging the boundary (or resetting it): save the share to settings (all windows).

@@ -44,12 +44,45 @@ enum LinkState {
 
 /// Link targets of the folder shown, read in the background once per listing version.
 #[derive(Default)]
-pub(crate) struct LinkTargets {
+struct LinkTargets {
     /// Listing generation the targets belong to; a new folder or refresh starts over.
     generation: Option<Gen>,
     /// Listing generation and version, and Details tree revision, last scanned for links.
     seen: Option<(Gen, u64, u64)>,
     targets: HashMap<Arc<str>, LinkState>,
+}
+
+/// The Details view's own state: the column divider being dragged, widths not saved yet, and
+/// where the folder's links point. Only this module changes it; the layout asks whether a drag
+/// holds Name's width.
+pub(super) struct DetailsView {
+    /// Column widths were dragged but not saved yet (saved on release).
+    resized: bool,
+    /// Pressed on a column divider: which column, where (x), and its width then.
+    drag: Option<(Col, Pixels, Pixels)>,
+    /// Where the symlinks and junctions in this folder point (Link target column).
+    link_targets: LinkTargets,
+}
+
+impl DetailsView {
+    pub(super) fn new() -> Self {
+        Self {
+            resized: false,
+            drag: None,
+            link_targets: LinkTargets::default(),
+        }
+    }
+
+    /// A divider is being dragged and has moved: Name keeps its width until the release.
+    pub(super) const fn holds_name(&self) -> bool {
+        self.resized && self.drag.is_some()
+    }
+
+    /// A column divider is being dragged.
+    #[cfg(test)]
+    pub(super) const fn dragging(&self) -> bool {
+        self.drag.is_some()
+    }
 }
 
 /// Header being dragged to a new place.
@@ -421,7 +454,7 @@ impl Explorer {
 
     /// After resizing: save the current widths to settings (shared by all windows).
     pub(crate) fn save_column_widths(&mut self, cx: &mut Context<Self>) {
-        if !std::mem::take(&mut self.column_resized) {
+        if !std::mem::take(&mut self.details.resized) {
             return;
         }
         log::info!(
@@ -446,7 +479,7 @@ impl Explorer {
         let width = self.content_width(col, window);
         log::info!("column fit: {col:?} {width:?}");
         crate::prefs::set_width(col, width);
-        self.column_resized = true;
+        self.details.resized = true;
         self.save_column_widths(cx);
     }
 
@@ -545,7 +578,7 @@ impl Explorer {
                 Col::Type => text_w(&arke_core::format::type_label(entry), theme::fs_12()),
                 Col::Extension => text_w(&shown_extension(entry), theme::fs_12()),
                 Col::Attributes => text_w(entry.attribute_letters(), theme::fs_12()),
-                Col::LinkTarget => match self.link_targets.targets.get(&entry.name) {
+                Col::LinkTarget => match self.details.link_targets.targets.get(&entry.name) {
                     Some(LinkState::Known(target)) => text_w(target, theme::fs_12()),
                     _ => px(0.),
                 },
@@ -630,7 +663,7 @@ impl Explorer {
     fn link_target_cell(&self, entry: &Entry) -> AnyElement {
         let state = entry
             .is_link()
-            .then(|| self.link_targets.targets.get(&entry.name))
+            .then(|| self.details.link_targets.targets.get(&entry.name))
             .flatten();
         match state {
             Some(LinkState::Known(target)) => text_cell(Col::LinkTarget, target.clone()),
@@ -655,10 +688,10 @@ impl Explorer {
         }
         let Some(model) = &self.model else { return };
         let seen = (model.generation, model.version, self.tree_revision());
-        if self.link_targets.seen == Some(seen) {
+        if self.details.link_targets.seen == Some(seen) {
             return;
         }
-        let links = &mut self.link_targets;
+        let links = &mut self.details.link_targets;
         links.seen = Some(seen);
         if links.generation != Some(model.generation) {
             links.generation = Some(model.generation);
@@ -668,7 +701,7 @@ impl Explorer {
         let entries = self
             .tree_view()
             .unwrap_or_else(|| Arc::clone(&model.entries));
-        let links = &mut self.link_targets;
+        let links = &mut self.details.link_targets;
         let missing: Vec<Arc<str>> = entries
             .iter()
             .filter(|e| e.is_link() && !links.targets.contains_key(&e.name))
@@ -702,14 +735,14 @@ impl Explorer {
         found: Vec<(Arc<str>, Option<PathBuf>)>,
         cx: &mut Context<Self>,
     ) {
-        if self.link_targets.generation != Some(generation) {
+        if self.details.link_targets.generation != Some(generation) {
             return;
         }
         for (name, target) in found {
             let state = target.map_or(LinkState::Unreadable, |t| {
                 LinkState::Known(t.display().to_string().into())
             });
-            self.link_targets.targets.insert(name, state);
+            self.details.link_targets.targets.insert(name, state);
         }
         cx.notify();
     }
@@ -717,7 +750,7 @@ impl Explorer {
     /// Tests: the Link target column's text for `name` (`None` while reading or unknown).
     #[cfg(test)]
     pub(crate) fn link_target_for_test(&self, name: &str) -> Option<String> {
-        match self.link_targets.targets.get(name) {
+        match self.details.link_targets.targets.get(name) {
             Some(LinkState::Known(t)) => Some(t.to_string()),
             _ => None,
         }
@@ -844,14 +877,14 @@ impl Explorer {
             .h(crate::theme::scaled_px(14.))
             .my_auto()
             .bg(theme::line());
-        let dragging = self.column_drag.is_some_and(|d| d.0 == col);
+        let dragging = self.details.drag.is_some_and(|d| d.0 == col);
         Splitter::new(("col-resize", col as usize), gpui::CursorStyle::ResizeLeftRight)
             .look(Look::Subtle)
             .dragging(dragging)
             .on_start(cx.listener(move |this, e: &MouseDownEvent, _, cx| {
                 log::info!("column resize start: {col:?}");
                 this.activate_on_press(cx);
-                this.column_drag = Some((col, e.position.x, this.column_width(col)));
+                this.details.drag = Some((col, e.position.x, this.column_width(col)));
             }))
             .on_double_click(cx.listener(move |this, _: &MouseDownEvent, window, cx| {
                 this.activate_on_press(cx);
@@ -860,16 +893,16 @@ impl Explorer {
             // The column's left edge stays put; its right edge moves as far as the cursor did since
             // the press, so it neither jumps to the cursor nor lags behind it.
             .on_drag(cx.listener(move |this, e: &gpui::MouseMoveEvent, _, cx| {
-                if let Some((c, from, start)) = this.column_drag
+                if let Some((c, from, start)) = this.details.drag
                     && c == col
                 {
                     crate::prefs::set_width(col, Some(start + e.position.x - from));
-                    this.column_resized = true;
+                    this.details.resized = true;
                     cx.notify();
                 }
             }))
             .on_end(cx.listener(|this, _: &DragEnd, _, cx| {
-                if this.column_drag.take().is_some() {
+                if this.details.drag.take().is_some() {
                     this.save_column_widths(cx);
                     cx.notify();
                 }
