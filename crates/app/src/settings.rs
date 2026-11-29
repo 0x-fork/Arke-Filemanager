@@ -766,7 +766,8 @@ pub(crate) struct Settings {
     pub(crate) update_route: String,
     /// Windows' RedirectionGuard is on for every program on this PC (a policy): the copy Arke
     /// started again through the desktop shell still had it, so later starts don't try that
-    /// (`redirection_guard.rs`). Cleared by a start without it. Per machine: not exported.
+    /// (`platform/windows/redirection_guard.rs`). Cleared by a start without it. Per machine: not
+    /// exported.
     pub(crate) redirection_guard_by_policy: bool,
     /// What's new (`whats_new.rs`): open it after an update, and the version it last saw (`None`
     /// before Arke 0.4 recorded it).

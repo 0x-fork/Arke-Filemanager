@@ -60,7 +60,6 @@ mod caption;
 mod cloud_places;
 mod commands;
 mod crashlog;
-mod elevation;
 mod explorer;
 mod external;
 mod external_pipe;
@@ -88,17 +87,17 @@ mod platform;
 // (`crate::win`, `crate::win_fileops`, ...).
 #[cfg(windows)]
 use platform::windows::{
-    self as win, dll as win_dll, e_hook as win_e_hook, fileops as win_fileops,
+    self as win, dll as win_dll, e_hook as win_e_hook, elevation, fileops as win_fileops,
     folder_com as win_folder_com, http as win_http, jumplist as win_jumplist, menu as win_menu,
     menu_parts as win_menu_parts, openinfolder as win_openinfolder, picker as win_picker,
-    registry as win_registry, takeover as win_takeover, virtual_drop as win_virtual_drop,
+    redirection_guard, registry as win_registry, takeover as win_takeover,
+    virtual_drop as win_virtual_drop,
 };
 mod prefs;
 mod press_guard;
 mod properties;
 mod quick_access;
 mod recycle_bin;
-mod redirection_guard;
 mod remote_shell;
 mod resident;
 mod saved_workspaces;
@@ -237,7 +236,8 @@ fn parse_args_from(mut it: impl Iterator<Item = std::ffi::OsString>) -> Args {
                     .map(|text| text.trim().to_owned())
                     .filter(|text| !text.is_empty());
             }
-            // Started again without RedirectionGuard (`redirection_guard.rs`): nothing to do.
+            // Started again without RedirectionGuard (`platform/windows/redirection_guard.rs`):
+            // nothing to do.
             Some(redirection_guard::RELAUNCHED_ARG) => {}
             // Just updated: the old process's pid follows (already waited for at the start of
             // app_main).
@@ -468,9 +468,9 @@ fn app_main(mut args: Args) {
     }
     // Started as administrator while the shell isn't (a program running elevated opened a folder,
     // #451): hand over to the resident Arke as usual, but never become it. With none running, start
-    // again as the user through the desktop shell before anything else (`elevation.rs`). Not when
-    // COM started this copy, for the same reason as above (and COM doesn't start it elevated: its
-    // class is per user).
+    // again as the user through the desktop shell before anything else
+    // (`platform/windows/elevation.rs`). Not when COM started this copy, for the same reason as
+    // above (and COM doesn't start it elevated: its class is per user).
     let admin = if args.embedding {
         elevation::Plan::Normal
     } else {
