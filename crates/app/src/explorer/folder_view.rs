@@ -57,7 +57,8 @@ pub(super) enum DefaultsPolicy {
     KeepSort,
 }
 
-/// A tab's state for the per-folder memory.
+/// A tab's state for the per-folder memory, and the Settings defaults it last saw. Only this
+/// module reads or changes it; settings changes hand it the new defaults.
 #[expect(
     clippy::struct_excessive_bools,
     reason = "independent facts about where the current view came from"
@@ -73,17 +74,33 @@ pub(super) struct State {
     resets: u64,
     /// The memory had finished loading when last seen
     loaded: bool,
+    /// Last seen default sort and view. Tabs still on the old defaults follow when settings
+    /// change.
+    defaults: (SortSpec, ViewMode),
 }
 
 impl State {
-    pub(super) const fn new(enabled: bool, store: &FolderViewStore) -> Self {
+    pub(super) const fn new(
+        enabled: bool,
+        store: &FolderViewStore,
+        defaults: (SortSpec, ViewMode),
+    ) -> Self {
         Self {
             enabled,
             applied: false,
             downloads: false,
             resets: store.resets(),
             loaded: store.loaded(),
+            defaults,
         }
+    }
+
+    /// Takes the Settings defaults `defaults`; returns the ones seen before when they differ.
+    pub(super) fn new_defaults(
+        &mut self,
+        defaults: (SortSpec, ViewMode),
+    ) -> Option<(SortSpec, ViewMode)> {
+        (defaults != self.defaults).then(|| std::mem::replace(&mut self.defaults, defaults))
     }
 }
 
@@ -93,8 +110,8 @@ impl Explorer {
             column: view.column,
             ascending: view.ascending,
             // Where folders go is one setting for every folder
-            mixed: self.seen_defaults.0.mixed,
-            always_first: self.seen_defaults.0.always_first,
+            mixed: self.folder_view.defaults.0.mixed,
+            always_first: self.folder_view.defaults.0.always_first,
             then: view.then,
             sections: None,
         }
@@ -172,7 +189,7 @@ impl Explorer {
     /// The sort and view of a folder with no remembered view: the Settings defaults, except
     /// Downloads, which is newest first like in File Explorer.
     fn unremembered_view(&self, path: &Path) -> (SortSpec, ViewMode) {
-        let (sort, view) = self.seen_defaults;
+        let (sort, view) = self.folder_view.defaults;
         if self.is_downloads(path) {
             return (
                 SortSpec::by(SortColumn::Modified, false, sort.mixed)
@@ -282,7 +299,7 @@ impl Explorer {
                 let here = self.display_path().map(Path::to_path_buf);
                 let (sort, view) = here
                     .as_deref()
-                    .map_or(self.seen_defaults, |p| self.unremembered_view(p));
+                    .map_or(self.folder_view.defaults, |p| self.unremembered_view(p));
                 self.folder_view.downloads = here.as_deref().is_some_and(|p| self.is_downloads(p));
                 self.show_view(sort, view, IconSize::default(), cx);
             }
@@ -331,7 +348,7 @@ impl Explorer {
             return;
         };
         // A sort other than the default was picked here already
-        if self.sort != self.seen_defaults.0 || !self.is_downloads(&path) {
+        if self.sort != self.folder_view.defaults.0 || !self.is_downloads(&path) {
             return;
         }
         self.folder_view.downloads = true;

@@ -753,8 +753,6 @@ pub(crate) struct Explorer {
     /// workspace.
     pub(crate) locked: bool,
     pub(crate) sort: SortSpec,
-    /// Last seen default sort and view. Tabs still on the old defaults follow when settings change.
-    seen_defaults: (SortSpec, ViewMode),
     /// Per-folder view memory as this tab sees it (`explorer/folder_view.rs`).
     folder_view: folder_view::State,
     /// Show extensions; show thumbnails in grid (settings).
@@ -1139,11 +1137,11 @@ impl Explorer {
             global_nav: None,
             locked: false,
             sort: defaults.0,
-            seen_defaults: defaults,
             // A benchmark measures a fixed view, never one saved by the user
             folder_view: folder_view::State::new(
                 settings.read(cx).settings.remember_folder_views && bench.is_none(),
                 folder_views.read(cx),
+                defaults,
             ),
             show_extensions: settings.read(cx).settings.show_extensions,
             localized: localized_names::LocalizedNames::default(),
@@ -3396,9 +3394,8 @@ impl Explorer {
         // Folder placement always follows the setting.
         let policy = self.folder_view_settings(settings.remember_folder_views);
         let defaults = (settings.default_sort(), settings.default_view);
-        if defaults != self.seen_defaults {
+        if let Some((old_sort, old_view)) = self.folder_view.new_defaults(defaults) {
             use folder_view::DefaultsPolicy;
-            let (old_sort, old_view) = std::mem::replace(&mut self.seen_defaults, defaults);
             let follow_sort = match policy {
                 DefaultsPolicy::Follow => true,
                 DefaultsPolicy::FollowUnchanged => self.sort.same_order(&old_sort),
