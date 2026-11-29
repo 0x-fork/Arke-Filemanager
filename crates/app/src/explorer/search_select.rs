@@ -150,13 +150,13 @@ impl Explorer {
     /// Left press on hit `ix`, as in a folder's list (`press_selection` in `explorer.rs`).
     pub(super) fn search_press(&mut self, ix: usize, m: Modifiers, click_count: usize) {
         self.similar.unfocus();
-        self.click_select = None;
+        self.press.narrow_to = None;
         let Some(keys) = self.search_keys() else {
             return;
         };
         self.adopt_implicit(&keys);
         if super::press_selection(&mut self.search_pick.selection, &keys, ix, m, click_count) {
-            self.click_select = Some(ix);
+            self.press.narrow_to = Some(ix);
         }
         self.search_cursor = Some(ix);
     }

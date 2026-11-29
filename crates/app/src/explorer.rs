@@ -805,8 +805,6 @@ pub(crate) struct Explorer {
     pub(crate) editing_path: bool,
     /// Marquee selection in progress.
     marquee: Option<marquee::Marquee>,
-    /// The left press landed on an item, so the list's own handler doesn't start a marquee.
-    row_pressed: bool,
     list_bounds: marquee::ListBounds,
     /// Width of the title bar slot the path bar fills.
     path_slot: path_bar::SlotWidth,
@@ -922,27 +920,9 @@ pub(crate) struct Explorer {
     /// Dual pane folder compare: how this pane's items differ from the other side's, by name.
     /// Dropped on navigation.
     pub(crate) compare: Option<Arc<std::collections::HashMap<Arc<str>, arke_core::compare::Mark>>>,
-    /// Press inside a multi-selection: keep the selection (it may be dragged) and narrow to this
-    /// item on release if no drag happened.
-    click_select: Option<usize>,
-    /// What the last single-click-mode click opened: the item and the folder it was in. A later
-    /// click of the same quick run that lands on the same item in the same folder must not open
-    /// it again (a file would launch twice; a folder that did not navigate is not worth a retry).
-    /// A folder that did navigate never matches: the folder differs.
-    last_click_open: Option<(PathBuf, Option<PathBuf>)>,
-    /// An Alt+click just opened Properties (single-click mode); its double-click must not open a
-    /// second window (#493).
-    alt_props_opened: bool,
-    /// The last press landed on this item's name (set by the name, read by the item's handler,
-    /// which runs after it).
-    name_pressed: Option<usize>,
-    /// A press on the name of the only selected item (#89): released without a second click, it
-    /// renames once the double-click time has passed, like Explorer.
-    rename_press: Option<Arc<str>>,
-    rename_wait: Option<Task<()>>,
-    /// Single-click mode, point to select: the item the pointer rests on (row, name) and the
-    /// timer that selects it when the system hover time has passed (#46).
-    hover_pick: Option<(usize, Arc<str>, Task<()>)>,
+    /// What the last presses and clicks on items left for the next one: a selection to narrow
+    /// on release, a slow second click's rename, point to select's timer.
+    press: Press,
     /// List density (settings, shared by all tabs).
     pub(crate) density: Density,
     /// Preview pane on the right is open (settings).
@@ -1016,6 +996,35 @@ pub(crate) struct Explorer {
     delta_merge: Option<DeltaMerge>,
     _event_loop: Task<()>,
     _subscriptions: Vec<Subscription>,
+}
+
+/// What presses and clicks on items leave for the handlers that run after them, and for the
+/// next press or click of a quick run (`on_row_mouse_down`, `on_row_click`).
+#[derive(Default)]
+struct Press {
+    /// The left press landed on an item, so the list's own handler doesn't start a marquee.
+    row: bool,
+    /// The last press landed on this item's name (set by the name, read by the item's handler,
+    /// which runs after it).
+    name: Option<usize>,
+    /// Press inside a multi-selection: keep the selection (it may be dragged) and narrow to this
+    /// item on release if no drag happened.
+    narrow_to: Option<usize>,
+    /// What the last single-click-mode click opened: the item and the folder it was in. A later
+    /// click of the same quick run that lands on the same item in the same folder must not open
+    /// it again (a file would launch twice; a folder that did not navigate is not worth a retry).
+    /// A folder that did navigate never matches: the folder differs.
+    last_open: Option<(PathBuf, Option<PathBuf>)>,
+    /// An Alt+click just opened Properties (single-click mode); its double-click must not open a
+    /// second window (#493).
+    alt_props_opened: bool,
+    /// A press on the name of the only selected item (#89): released without a second click, it
+    /// renames once the double-click time has passed, like Explorer.
+    rename: Option<Arc<str>>,
+    rename_wait: Option<Task<()>>,
+    /// Single-click mode, point to select: the item the pointer rests on (row, name) and the
+    /// timer that selects it when the system hover time has passed (#46).
+    hover_pick: Option<(usize, Arc<str>, Task<()>)>,
 }
 
 /// Path for messages: only the last two components (`…\Projects\Reports`), since a full path crowds
@@ -1156,7 +1165,6 @@ impl Explorer {
             path_bar: path_bar::PathBar::new(path_input),
             editing_path: false,
             marquee: None,
-            row_pressed: false,
             list_bounds: marquee::ListBounds::default(),
             path_slot: path_bar::SlotWidth::default(),
             row_slots: view::RowSlots::new(),
@@ -1220,13 +1228,7 @@ impl Explorer {
             places: Arc::default(),
             pane: PaneInfo::default(),
             compare: None,
-            click_select: None,
-            last_click_open: None,
-            alt_props_opened: false,
-            name_pressed: None,
-            rename_press: None,
-            rename_wait: None,
-            hover_pick: None,
+            press: Press::default(),
             density: settings.read(cx).settings.density,
             preview_pane: settings.read(cx).settings.preview_pane,
             preview_cue: crate::motion::Cue::default(),
@@ -2784,7 +2786,7 @@ impl Explorer {
         }
         if let Some(view) = self.view() {
             self.selection.retain_visible(&view);
-            self.click_select = None;
+            self.press.narrow_to = None;
         }
     }
 
@@ -3699,16 +3701,16 @@ impl Explorer {
         cx: &mut Context<Self>,
     ) {
         let list_was_focused = self.list_focus.is_focused(window);
-        let on_name = self.name_pressed.take() == Some(ix);
+        let on_name = self.press.name.take() == Some(ix);
         let on_location = self.take_location_press(ix);
         window.focus(&self.list_focus, cx);
-        self.row_pressed = true;
+        self.press.row = true;
         // A press decides the selection; a pending point-to-select must not undo it.
-        self.hover_pick = None;
+        self.press.hover_pick = None;
         let m = event.modifiers;
-        self.rename_wait = None;
-        self.rename_press = None;
-        let alt_props_opened = std::mem::take(&mut self.alt_props_opened);
+        self.press.rename_wait = None;
+        self.press.rename = None;
+        let alt_props_opened = std::mem::take(&mut self.press.alt_props_opened);
         // Explorer's slow second click: the item was already the only selection, the list
         // already had focus (the click isn't the one bringing Arke or the list back), and the
         // press is on the name.
@@ -3724,14 +3726,14 @@ impl Explorer {
             && let Some(entry) = self.view().and_then(|v| v.get(ix).cloned())
             && self.selection.contains(&entry.name)
         {
-            self.rename_press = Some(entry.name);
+            self.press.rename = Some(entry.name);
         }
         if self.search_mode {
             self.search_press(ix, m, event.click_count);
         } else if let Some(view) = self.view() {
-            self.click_select = None;
+            self.press.narrow_to = None;
             if press_selection(&mut self.selection, &view, ix, m, event.click_count) {
-                self.click_select = Some(ix);
+                self.press.narrow_to = Some(ix);
             }
             if m.shift {
                 self.drop_hidden_selection();
@@ -3783,7 +3785,7 @@ impl Explorer {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        let Some(name) = self.rename_press.take() else {
+        let Some(name) = self.press.rename.take() else {
             return;
         };
         if event.click_count() != 1
@@ -3795,10 +3797,10 @@ impl Explorer {
             return;
         }
         let wait = crate::platform::sys::double_click_time();
-        self.rename_wait = Some(cx.spawn_in(window, async move |this, cx| {
+        self.press.rename_wait = Some(cx.spawn_in(window, async move |this, cx| {
             cx.background_executor().timer(wait).await;
             let _ = this.update_in(cx, |this, window, cx| {
-                this.rename_wait = None;
+                this.press.rename_wait = None;
                 // Search results can't be renamed; a search may have started meanwhile.
                 if this.renaming.is_none()
                     && !this.search_mode
@@ -3836,7 +3838,7 @@ impl Explorer {
             || crate::platform::sys::pointer_is_touch_or_pen()
         {
             // Not a resting pointer: whatever was pending is off.
-            self.hover_pick = None;
+            self.press.hover_pick = None;
             return;
         }
         let Some(name) = self
@@ -3846,6 +3848,7 @@ impl Explorer {
             return;
         };
         if self
+            .press
             .hover_pick
             .as_ref()
             .is_some_and(|(pending, n, _)| *pending == ix && *n == name)
@@ -3858,18 +3861,23 @@ impl Explorer {
             async move |this, cx| {
                 cx.background_executor().timer(wait).await;
                 let _ = this.update_in(cx, |this, window, cx| {
-                    this.hover_pick = None;
+                    this.press.hover_pick = None;
                     this.pick_hovered(ix, &name, window, cx);
                 });
             }
         });
-        self.hover_pick = Some((ix, name, task));
+        self.press.hover_pick = Some((ix, name, task));
     }
 
     /// The pointer left item `ix`: its pending selection is off.
     pub(super) fn on_row_pointer_left(&mut self, ix: usize) {
-        if self.hover_pick.as_ref().is_some_and(|(p, _, _)| *p == ix) {
-            self.hover_pick = None;
+        if self
+            .press
+            .hover_pick
+            .as_ref()
+            .is_some_and(|(p, _, _)| *p == ix)
+        {
+            self.press.hover_pick = None;
         }
     }
 
@@ -3899,13 +3907,13 @@ impl Explorer {
         }
         self.selection.select_only(&view, ix);
         self.cursor = Some(ix);
-        self.click_select = None;
+        self.press.narrow_to = None;
         cx.notify();
     }
 
     /// Records a press on an item's name; the item's own press handler runs next.
     pub(super) const fn on_name_pressed(&mut self, ix: usize) {
-        self.name_pressed = Some(ix);
+        self.press.name = Some(ix);
     }
 
     /// Single-click mode: opens on release if there was no drag and no Ctrl/Shift. Every click of
@@ -3918,7 +3926,7 @@ impl Explorer {
         cx: &mut Context<Self>,
     ) -> bool {
         let m = event.modifiers();
-        let previous = self.last_click_open.take();
+        let previous = self.press.last_open.take();
         if crate::prefs::single_click()
             && m.alt
             && !m.control
@@ -3929,8 +3937,8 @@ impl Explorer {
             // Explorer. Its double-click is two clicks, and the first one already opened the
             // window (#493).
             if !is_double_click(event.click_count()) {
-                self.click_select = None;
-                self.alt_props_opened = true;
+                self.press.narrow_to = None;
+                self.press.alt_props_opened = true;
                 self.open_properties(self.menu_targets(), cx);
             }
             return true;
@@ -3939,7 +3947,7 @@ impl Explorer {
         {
             return false;
         }
-        self.click_select = None;
+        self.press.narrow_to = None;
         let here = (
             self.path_at(ix).map(|(path, _)| path),
             self.current_path().map(Path::to_path_buf),
@@ -3950,7 +3958,7 @@ impl Explorer {
         {
             // Still on what the run's previous click opened, in the same folder: don't open it
             // again.
-            self.last_click_open = previous;
+            self.press.last_open = previous;
             return true;
         }
         if self.take_location_click(ix) {
@@ -3958,7 +3966,7 @@ impl Explorer {
         } else {
             self.open_index(ix, cx);
         }
-        self.last_click_open = here.0.map(|item| (item, here.1));
+        self.press.last_open = here.0.map(|item| (item, here.1));
         true
     }
 
@@ -3993,7 +4001,7 @@ impl Explorer {
             return;
         }
         // A key between the clicks and the rename: no rename (#89).
-        self.rename_wait = None;
+        self.press.rename_wait = None;
         let ks = &event.keystroke;
         if ks.modifiers.control || ks.modifiers.alt || ks.modifiers.platform {
             return;

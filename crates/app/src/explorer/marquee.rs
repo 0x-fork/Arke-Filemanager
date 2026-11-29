@@ -57,7 +57,7 @@ impl Explorer {
 
     /// Left press on the list. Items handle their own presses; empty space starts a marquee.
     pub(super) fn on_list_left_down(&mut self, event: &MouseDownEvent, cx: &mut Context<Self>) {
-        if std::mem::take(&mut self.row_pressed) || !self.marquee_allowed() {
+        if std::mem::take(&mut self.press.row) || !self.marquee_allowed() {
             return;
         }
         let additive = event.modifiers.control;

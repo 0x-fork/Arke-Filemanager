@@ -1095,8 +1095,8 @@ impl Explorer {
                     return;
                 }
                 this.on_row_released(ix, event, window, cx);
-                if this.click_select == Some(ix) && event.click_count() == 1 {
-                    this.click_select = None;
+                if this.press.narrow_to == Some(ix) && event.click_count() == 1 {
+                    this.press.narrow_to = None;
                     this.narrow_selection_to(ix);
                     cx.notify();
                 }
@@ -2073,7 +2073,7 @@ impl Explorer {
                     // Double click on empty space goes up (setting, off by default); presses on
                     // items are handled by the row.
                     let up = is_double_click(e.click_count)
-                        && !this.row_pressed
+                        && !this.press.row
                         && crate::settings::SettingsStore::global(cx)
                             .read(cx)
                             .settings

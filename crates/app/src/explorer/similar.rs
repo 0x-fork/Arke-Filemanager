@@ -338,7 +338,7 @@ impl Explorer {
                 MouseButton::Left,
                 cx.listener(|this, _: &MouseDownEvent, _, _| {
                     // Not a press on empty space: no marquee.
-                    this.row_pressed = true;
+                    this.press.row = true;
                 }),
             );
         if kind == SimilarRow::Only {
