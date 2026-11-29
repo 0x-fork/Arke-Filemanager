@@ -426,11 +426,8 @@ pub(crate) struct Workspace {
     /// Further archives asking for their password while that dialog is open (several extracted
     /// at once, #407): asked one after another.
     archive_password_waiting: Vec<(Entity<Explorer>, crate::archive_password::PasswordAsk)>,
-    /// Saved workspaces panel.
-    workspaces: Option<(Entity<saved::WorkspacesPanel>, Subscription)>,
-    /// The saved workspace this window was opened from or saved as last (#269).
-    saved_shown: Option<saved::ShownWorkspace>,
-    _saved_workspaces: Subscription,
+    /// The Workspaces panel and the saved workspace this window shows (`saved.rs` keeps it).
+    saved: saved::Saved,
     /// Open Settings page (holds focus).
     settings_panel: Option<settings_panel::SettingsPage>,
     /// Open Recycle Bin page.
@@ -886,9 +883,7 @@ impl Workspace {
             net_dialog: None,
             archive_password: None,
             archive_password_waiting: Vec::new(),
-            workspaces: None,
-            saved_shown: None,
-            _saved_workspaces: saved_workspaces,
+            saved: saved::Saved::new(saved_workspaces),
             settings_panel: None,
             recycle_page: None,
             home_pages: Vec::new(),
@@ -1046,7 +1041,8 @@ impl Workspace {
             .chain(kept)
             .collect();
         if !tabs.is_empty() {
-            self.saved_shown = Some(saved::ShownWorkspace::new(shown.name.clone(), tabs));
+            self.saved
+                .restore_shown(saved::ShownWorkspace::new(shown.name.clone(), tabs));
         }
     }
 
@@ -1097,7 +1093,7 @@ impl Workspace {
 
     /// Snapshot of this window's tabs for the last session. Panes without a path are skipped.
     pub(crate) fn session_snapshot(&self, cx: &App) -> crate::settings::Session {
-        let shown = self.saved_shown.as_ref();
+        let shown = self.saved.shown();
         let mut tabs: Vec<crate::settings::SessionTab> = Vec::with_capacity(self.tabs.len());
         let mut shown_tabs = Vec::new();
         for (ix, tab) in self.tabs.iter().enumerate() {
@@ -3422,7 +3418,7 @@ impl Render for Workspace {
                     .as_ref()
                     .map(|slot| slot.dialog.clone()),
             )
-            .children(self.workspaces.as_ref().map(|(panel, _)| panel.clone()))
+            .children(self.saved.panel())
             .children(self.palette.as_ref().map(|(palette, _)| {
                 // Ctrl+T: clicking the backdrop closes it.
                 let veil = div()

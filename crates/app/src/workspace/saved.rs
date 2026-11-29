@@ -30,6 +30,45 @@ use crate::text_input::{InputEvent, TextInput};
 use crate::theme::{self, UiFont as _};
 use crate::workspace::TooltipBelowExt as _;
 
+/// This window's saved workspaces: the Workspaces panel while it is open, and the saved workspace
+/// its tabs came from. Only this module changes it; the session code reads what the window shows
+/// with [`Saved::shown`] and puts it back with [`Saved::restore_shown`].
+pub(super) struct Saved {
+    /// The Workspaces panel, while it is open.
+    panel: Option<(Entity<WorkspacesPanel>, Subscription)>,
+    /// The saved workspace this window was opened from or saved as last (#269).
+    shown: Option<ShownWorkspace>,
+    /// Repaints the window when the saved workspaces change (`store`).
+    _store: Subscription,
+}
+
+impl Saved {
+    /// No panel open and no saved workspace shown; `store` repaints the window when the saved
+    /// workspaces change.
+    pub(super) const fn new(store: Subscription) -> Self {
+        Self {
+            panel: None,
+            shown: None,
+            _store: store,
+        }
+    }
+
+    /// The saved workspace this window shows, if any.
+    pub(super) const fn shown(&self) -> Option<&ShownWorkspace> {
+        self.shown.as_ref()
+    }
+
+    /// The window shows `shown` again, as the last session left it.
+    pub(super) fn restore_shown(&mut self, shown: ShownWorkspace) {
+        self.shown = Some(shown);
+    }
+
+    /// The Workspaces panel, while it is open.
+    pub(super) fn panel(&self) -> Option<Entity<WorkspacesPanel>> {
+        self.panel.as_ref().map(|(panel, _)| panel.clone())
+    }
+}
+
 /// A running folder comparison in a split tab.
 pub(super) struct CompareState {
     /// Listing (generation, version) of each pane the current marks belong to; when either
@@ -215,7 +254,7 @@ impl Workspace {
 
     /// Opens the Workspaces panel: save the open tabs, open, rename or delete saved ones.
     pub(crate) fn open_workspaces(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        if self.workspaces.is_some() {
+        if self.saved.panel.is_some() {
             return;
         }
         let snapshot = self.session_snapshot(cx);
@@ -223,7 +262,7 @@ impl Workspace {
         let events = cx.subscribe_in(&panel, window, |this, _, event, window, cx| {
             if let PanelEvent::Renamed { from, to } = event {
                 // The panel stays open; the name shown beside the tabs follows.
-                if let Some(shown) = this.saved_shown.as_mut()
+                if let Some(shown) = this.saved.shown.as_mut()
                     && shown.name.to_lowercase() == from.to_lowercase()
                 {
                     shown.name.clone_from(to);
@@ -231,11 +270,11 @@ impl Workspace {
                 cx.notify();
                 return;
             }
-            this.workspaces = None;
+            this.saved.panel = None;
             match event {
                 PanelEvent::Open(name) => this.open_saved_workspace(name, window, cx),
                 PanelEvent::Saved(name) => {
-                    this.saved_shown = Some(ShownWorkspace {
+                    this.saved.shown = Some(ShownWorkspace {
                         name: name.clone(),
                         tabs: this.tabs.iter().map(|t| t.id).collect(),
                     });
@@ -245,7 +284,7 @@ impl Workspace {
             this.focus_active(window, cx);
             cx.notify();
         });
-        self.workspaces = Some((panel, events));
+        self.saved.panel = Some((panel, events));
         cx.notify();
     }
 
@@ -315,7 +354,7 @@ impl Workspace {
             }
         }
         self.keep_pins_first();
-        self.saved_shown = (!opened.is_empty()).then(|| ShownWorkspace {
+        self.saved.shown = (!opened.is_empty()).then(|| ShownWorkspace {
             name: saved.name.clone(),
             tabs: opened,
         });
@@ -409,7 +448,7 @@ impl Workspace {
     /// The name of the saved workspace this window shows, while one of its tabs is open and it
     /// is still saved.
     fn shown_workspace_name(&self, cx: &mut App) -> Option<String> {
-        let shown = self.saved_shown.as_ref()?;
+        let shown = self.saved.shown.as_ref()?;
         if !self.tabs.iter().any(|t| shown.tabs.contains(&t.id)) {
             return None;
         }
@@ -472,7 +511,7 @@ impl Workspace {
 
     #[cfg(test)]
     pub(crate) fn workspaces_panel_for_test(&self) -> Option<Entity<WorkspacesPanel>> {
-        self.workspaces.as_ref().map(|(panel, _)| panel.clone())
+        self.saved.panel()
     }
 }
 
