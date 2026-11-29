@@ -2762,9 +2762,11 @@ fn read_ahead(bytes: &[u8]) -> bool {
         VirtualAddress: bytes.as_ptr().cast_mut().cast(),
         NumberOfBytes: bytes.len(),
     };
+    // SAFETY: GetCurrentProcess returns a pseudo handle that needs no closing.
+    let process = unsafe { GetCurrentProcess() };
     // SAFETY: The range is exactly the live, read-only mapping `bytes` borrows; prefetching only
     // reads its pages in and never writes them.
-    unsafe { PrefetchVirtualMemory(GetCurrentProcess(), &[range], 0) }.is_ok()
+    unsafe { PrefetchVirtualMemory(process, &[range], 0) }.is_ok()
 }
 
 #[cfg(not(windows))]
@@ -3105,12 +3107,14 @@ impl<T: Copy> std::ops::Deref for Column<T> {
     fn deref(&self) -> &[T] {
         match self {
             Self::Owned(v) => v,
-            // SAFETY: Layout::parse checked that offset + len * size_of::<T>() is within the file
-            // and offset is 8-aligned. T is only u32, u64 or Node (repr(C) integers), valid for any
-            // bytes. The mapping lives as long as the Arc.
-            Self::Mapped { map, offset, len } => unsafe {
-                std::slice::from_raw_parts(map.as_ptr().add(*offset).cast::<T>(), *len)
-            },
+            Self::Mapped { map, offset, len } => {
+                // SAFETY: Layout::parse checked that offset is within the file.
+                let start = unsafe { map.as_ptr().add(*offset) };
+                // SAFETY: Layout::parse checked that offset + len * size_of::<T>() is within the
+                // file and offset is 8-aligned. T is only u32, u64 or Node (repr(C) integers),
+                // valid for any bytes. The mapping lives as long as the Arc.
+                unsafe { std::slice::from_raw_parts(start.cast::<T>(), *len) }
+            }
         }
     }
 }
