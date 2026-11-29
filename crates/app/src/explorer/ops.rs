@@ -773,7 +773,7 @@ impl Explorer {
     }
 
     pub(crate) fn owner_from(window: &Window) -> Option<WindowRef> {
-        WindowRef::of(window)
+        crate::shell::window_ref(window)
     }
 
     /// Full paths of the selection (only visible items while filtering), with their names. In
@@ -2269,7 +2269,7 @@ mod tests {
             t!("fail.more_apps", count = 1)
         );
         let held_text = t!("fail.in_use_by", name = "report.docx", apps = apps).into_owned();
-        assert_eq!(held.text(), held_text);
+        assert_eq!(crate::shell::failure_text(&held), held_text);
         assert_eq!(
             items_failed(std::slice::from_ref(&held)),
             format!(
@@ -2280,10 +2280,13 @@ mod tests {
         );
 
         let denied = failure(r"C:\t\secret.txt", FailReason::AccessDenied);
-        assert_eq!(denied.text(), t!("fail.access_denied", name = "secret.txt"));
+        assert_eq!(
+            crate::shell::failure_text(&denied),
+            t!("fail.access_denied", name = "secret.txt")
+        );
         let other = failure(r"C:\t\odd.bin", FailReason::Other);
         assert_eq!(
-            other.text(),
+            crate::shell::failure_text(&other),
             t!("error.path", path = "odd.bin", error = "Some reason")
         );
         let many = [

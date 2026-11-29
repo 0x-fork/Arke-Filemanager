@@ -30,9 +30,9 @@ use windows::Win32::UI::Shell::{
 use windows::Win32::UI::WindowsAndMessaging::{GetIconInfo, ICONINFO};
 use windows::core::{Interface, Owned, PCWSTR, w};
 
+use crate::platform::types::DragImage;
 use crate::platform::windows::fileops::{Com, wide};
 use crate::platform::windows::icons::{file_icon, icon_pixels};
-use crate::shell::DragImage;
 
 /// Longest side of the image, about what Explorer uses.
 const SIDE: u32 = 96;

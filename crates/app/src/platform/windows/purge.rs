@@ -27,7 +27,9 @@ use arke_core::fs::Fs as _;
 use arke_core::{EntryKind, RealFs};
 use rust_i18n::t;
 
-use crate::shell::{ItemFailure, OpOutcome, OpProgress, ShellError};
+use crate::platform::types::{ItemFailure, OpOutcome, OpProgress};
+
+use crate::shell::ShellError;
 
 const FILE_ATTRIBUTE_READONLY: u32 = 0x1;
 const FILE_ATTRIBUTE_DIRECTORY: u32 = 0x10;

@@ -112,9 +112,9 @@ use windows::Win32::UI::WindowsAndMessaging::{
 };
 use windows::core::{BSTR, GUID, HRESULT, IUnknown, Interface, PCWSTR, PWSTR, Ref, implement};
 
+use crate::platform::types::FolderVisit;
+use crate::platform::types::WindowRef;
 use crate::platform::windows::openinfolder::Pidl;
-use crate::shell::FolderVisit;
-use crate::shell::WindowRef;
 
 /// `SHDocVw`'s type library (`IWebBrowser2` and its events), for late-bound callers.
 const LIBID_SHDOCVW: GUID = GUID::from_u128(0xeab2_2ac0_30c1_11cf_a7eb_0000_c05b_ae0b);

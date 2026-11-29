@@ -43,9 +43,10 @@ use windows::Win32::UI::WindowsAndMessaging::{
 };
 use windows::core::{HRESULT, PCWSTR, w};
 
+use crate::platform::types::WindowRef;
+use crate::platform::types::{ClipboardFiles, FileOp, ItemFailure, OpOutcome, PutBack, Undo};
 use crate::platform::windows::{fast_copy, fast_move, fast_recycle, purge};
-use crate::shell::WindowRef;
-use crate::shell::{ClipboardFiles, FileOp, ItemFailure, OpOutcome, PutBack, ShellError, Undo};
+use crate::shell::ShellError;
 
 mod lazy_clipboard;
 mod remote_clip;
@@ -153,7 +154,7 @@ mod recorder {
     pub(super) struct Recorder {
         pub(super) done: std::cell::RefCell<Vec<Done>>,
         /// Set when Arke draws its own progress: progress goes here, cancel is read here.
-        pub(super) progress: Option<std::sync::Arc<crate::shell::OpProgress>>,
+        pub(super) progress: Option<std::sync::Arc<crate::platform::types::OpProgress>>,
         /// Failed items (path when known, display name, reason), reported together when Windows
         /// shows no error UI.
         pub(super) failed: std::cell::RefCell<Vec<(Option<PathBuf>, String, HRESULT)>>,
@@ -619,7 +620,7 @@ thread_local! {
 pub(crate) fn perform_tracked(
     op: &FileOp,
     owner: Option<WindowRef>,
-    progress: &std::sync::Arc<crate::shell::OpProgress>,
+    progress: &std::sync::Arc<crate::platform::types::OpProgress>,
 ) -> (Result<OpOutcome, ShellError>, Option<Undo>) {
     // Permanent deletes are done by Arke (no Windows error UI, links removed without touching
     // their targets; see platform/windows/purge.rs). Nothing to undo.
@@ -763,7 +764,7 @@ fn copy_tracked(
     sources: &[PathBuf],
     dest: &Path,
     owner: Option<WindowRef>,
-    progress: &std::sync::Arc<crate::shell::OpProgress>,
+    progress: &std::sync::Arc<crate::platform::types::OpProgress>,
 ) -> (Result<OpOutcome, ShellError>, Option<Undo>) {
     use std::sync::atomic::Ordering;
     let fast = fast_copy::copy(sources, dest, progress);
@@ -843,7 +844,7 @@ fn perform_recorded(
     op: &FileOp,
     owner: Option<WindowRef>,
     silent: bool,
-    progress: Option<std::sync::Arc<crate::shell::OpProgress>>,
+    progress: Option<std::sync::Arc<crate::platform::types::OpProgress>>,
 ) -> (Result<OpOutcome, ShellError>, EngineUndo) {
     let recycled = match op {
         FileOp::Delete {
@@ -1057,7 +1058,7 @@ pub(crate) fn undo(
 pub(crate) fn undo_tracked(
     undo: &Undo,
     owner: Option<WindowRef>,
-    progress: &std::sync::Arc<crate::shell::OpProgress>,
+    progress: &std::sync::Arc<crate::platform::types::OpProgress>,
 ) -> Result<OpOutcome, ShellError> {
     let recorder: IFileOperationProgressSink = Recorder {
         done: std::cell::RefCell::new(Vec::new()),
@@ -1172,8 +1173,8 @@ pub(crate) fn in_recycle_bin(path: &Path) -> bool {
 /// item is outside the Recycle Bin, the whole batch is rejected and nothing is deleted.
 /// Afterwards Explorer and the desktop's bin icon are told the bins changed.
 pub(crate) fn purge_recycled(
-    items: &[crate::shell::RecycledItem],
-    progress: &crate::shell::OpProgress,
+    items: &[crate::platform::types::RecycledItem],
+    progress: &crate::platform::types::OpProgress,
 ) -> Result<OpOutcome, ShellError> {
     if let Some(stray) = items
         .iter()
@@ -1430,7 +1431,7 @@ pub(crate) fn hdrop_bytes(paths: &[PathBuf]) -> Vec<u8> {
 /// precomputed drag image. `after_lost_press`: see [`crate::shell::Shell::drag_out`].
 pub(crate) fn drag_out(
     paths: &[PathBuf],
-    image: Option<&crate::shell::DragImage>,
+    image: Option<&crate::platform::types::DragImage>,
     after_lost_press: bool,
 ) -> Result<Option<DragOutcome>, ShellError> {
     use windows::Win32::System::Ole::{DROPEFFECT_COPY, DROPEFFECT_LINK, DROPEFFECT_MOVE};
@@ -1452,7 +1453,7 @@ pub(crate) fn drag_out(
 /// [`drag_out`]). UI thread.
 fn drag_object_out(
     data: &windows::Win32::System::Com::IDataObject,
-    image: Option<&crate::shell::DragImage>,
+    image: Option<&crate::platform::types::DragImage>,
     after_lost_press: bool,
     effects: windows::Win32::System::Ole::DROPEFFECT,
 ) -> Result<Option<DragOutcome>, ShellError> {
@@ -2247,7 +2248,7 @@ mod tests {
             let Ok(items) = crate::platform::windows::recycle::list() else {
                 return;
             };
-            let mine: Vec<crate::shell::RecycledItem> = items
+            let mine: Vec<crate::platform::types::RecycledItem> = items
                 .into_iter()
                 .filter(|item| {
                     item.from
@@ -2256,7 +2257,7 @@ mod tests {
                 })
                 .collect();
             if !mine.is_empty() {
-                let _ = purge_recycled(&mine, &crate::shell::OpProgress::default());
+                let _ = purge_recycled(&mine, &crate::platform::types::OpProgress::default());
             }
         }
     }
@@ -2543,21 +2544,23 @@ mod tests {
     #[test]
     fn recycle_bin_lists_purges_and_restores_temp_files() {
         // Clear leftovers from earlier failed runs (only this test's temp folders).
-        let leftovers: Vec<crate::shell::RecycledItem> = crate::platform::windows::recycle::list()
-            .unwrap()
-            .into_iter()
-            .filter(|item| {
-                item.from
-                    .starts_with(crate::platform::windows::long_temp_dir())
-                    && item.from.components().any(|c| {
-                        c.as_os_str()
-                            .to_string_lossy()
-                            .starts_with("arke-fileop-test-bin-")
-                    })
-            })
-            .collect();
-        let purge = |items: &[crate::shell::RecycledItem]| {
-            purge_recycled(items, &crate::shell::OpProgress::default()).map_err(|e| e.to_string())
+        let leftovers: Vec<crate::platform::types::RecycledItem> =
+            crate::platform::windows::recycle::list()
+                .unwrap()
+                .into_iter()
+                .filter(|item| {
+                    item.from
+                        .starts_with(crate::platform::windows::long_temp_dir())
+                        && item.from.components().any(|c| {
+                            c.as_os_str()
+                                .to_string_lossy()
+                                .starts_with("arke-fileop-test-bin-")
+                        })
+                })
+                .collect();
+        let purge = |items: &[crate::platform::types::RecycledItem]| {
+            purge_recycled(items, &crate::platform::types::OpProgress::default())
+                .map_err(|e| e.to_string())
         };
         assert_eq!(purge(&leftovers), Ok(OpOutcome::Done));
 
@@ -2574,7 +2577,7 @@ mod tests {
 
         // The temp path may use 8.3 short names; compare canonical folders.
         let from = fs::canonicalize(sb.0.join("gone")).unwrap();
-        let mine = || -> Vec<crate::shell::RecycledItem> {
+        let mine = || -> Vec<crate::platform::types::RecycledItem> {
             let mut items: Vec<_> = crate::platform::windows::recycle::list()
                 .unwrap()
                 .into_iter()
@@ -2603,7 +2606,7 @@ mod tests {
 
         // A place outside the bin rejects the whole batch.
         let bystander = sb.file(r"gone\bystander.txt", "stay");
-        let stray = crate::shell::RecycledItem {
+        let stray = crate::platform::types::RecycledItem {
             now: bystander.to_str().unwrap().to_owned(),
             ..drop_item.clone()
         };
@@ -2612,7 +2615,7 @@ mod tests {
         assert_eq!(mine().len(), 3);
 
         // Purge one file and one folder, `$R` data and `$I` record; the other item stays.
-        let progress = crate::shell::OpProgress::default();
+        let progress = crate::platform::types::OpProgress::default();
         assert_eq!(
             purge_recycled(&[drop_item.clone(), dir_item.clone()], &progress)
                 .map_err(|e| e.to_string()),
@@ -2657,7 +2660,7 @@ mod tests {
             paths: vec![gone.clone()],
             recycle: false,
         };
-        let progress = std::sync::Arc::new(crate::shell::OpProgress::default());
+        let progress = std::sync::Arc::new(crate::platform::types::OpProgress::default());
         let (tx, rx) = std::sync::mpsc::channel();
         let seen = Arc::clone(&progress);
         std::thread::spawn(move || {
@@ -2674,12 +2677,12 @@ mod tests {
     /// Runs an operation the way the app does (Arke's progress, no Windows error UI), failing the
     /// test instead of hanging if Windows shows a dialog.
     fn tracked(op: FileOp) -> (Result<OpOutcome, ShellError>, Option<Undo>) {
-        tracked_with(op, &Arc::new(crate::shell::OpProgress::default()))
+        tracked_with(op, &Arc::new(crate::platform::types::OpProgress::default()))
     }
 
     fn tracked_with(
         op: FileOp,
-        progress: &Arc<crate::shell::OpProgress>,
+        progress: &Arc<crate::platform::types::OpProgress>,
     ) -> (Result<OpOutcome, ShellError>, Option<Undo>) {
         let progress = Arc::clone(progress);
         let (tx, rx) = std::sync::mpsc::channel();
@@ -2699,7 +2702,7 @@ mod tests {
         let a = sb.file(r"src\a.txt", "aaa");
         let b = sb.file(r"src\folder\b.txt", "bbb");
         fs::create_dir_all(sb.0.join("dst")).unwrap();
-        let progress = Arc::new(crate::shell::OpProgress::default());
+        let progress = Arc::new(crate::platform::types::OpProgress::default());
         let (result, undo_step) = tracked_with(
             FileOp::Move {
                 sources: vec![a, b.parent().unwrap().to_path_buf()],
@@ -2768,7 +2771,7 @@ mod tests {
         let locked = sb.file(r"busy\deep\locked.txt", "l");
         let (free, busy) = (sb.0.join("free"), sb.0.join("busy"));
         let holder = crate::platform::windows::inuse::test_support::lock_in_other_process(&locked);
-        let progress = Arc::new(crate::shell::OpProgress::default());
+        let progress = Arc::new(crate::platform::types::OpProgress::default());
         let (result, undo) = tracked_with(
             FileOp::Delete {
                 paths: vec![free.clone(), busy.clone()],
@@ -2821,7 +2824,7 @@ mod tests {
     fn conflicting_items_count_only_once_settled() {
         use windows::Win32::Foundation::{ERROR_ACCESS_DENIED, S_OK};
         use windows::Win32::UI::Shell::{COPYENGINE_S_PENDING, COPYENGINE_S_USER_IGNORED};
-        let progress = Arc::new(crate::shell::OpProgress::default());
+        let progress = Arc::new(crate::platform::types::OpProgress::default());
         let recorder = Recorder {
             done: std::cell::RefCell::new(Vec::new()),
             progress: Some(Arc::clone(&progress)),
@@ -3066,7 +3069,7 @@ mod tests {
         let sb = Sandbox::new("bench");
 
         let dir = make(&sb, "engine");
-        let progress = std::sync::Arc::new(crate::shell::OpProgress::default());
+        let progress = std::sync::Arc::new(crate::platform::types::OpProgress::default());
         let started = Instant::now();
         let (result, _) = perform_tracked(
             &FileOp::Delete {
@@ -3100,7 +3103,7 @@ mod tests {
 
         let dir = make(&sb, "purge");
         let started = Instant::now();
-        let result = purge::purge(&[dir], &crate::shell::OpProgress::default());
+        let result = purge::purge(&[dir], &crate::platform::types::OpProgress::default());
         eprintln!(
             "permanent delete, win_purge: {:?} ({:?})",
             started.elapsed(),
@@ -3109,22 +3112,24 @@ mod tests {
 
         // Only what this benchmark recycled, now or in an earlier interrupted run: items whose
         // origin is one of its sandboxes.
-        let mine: Vec<crate::shell::RecycledItem> = crate::platform::windows::recycle::list()
-            .unwrap()
-            .into_iter()
-            .filter(|item| {
-                item.from
-                    .starts_with(crate::platform::windows::long_temp_dir())
-                    && item.from.components().any(|c| {
-                        c.as_os_str()
-                            .to_string_lossy()
-                            .starts_with("arke-fileop-test-bench-")
-                    })
-            })
-            .collect();
+        let mine: Vec<crate::platform::types::RecycledItem> =
+            crate::platform::windows::recycle::list()
+                .unwrap()
+                .into_iter()
+                .filter(|item| {
+                    item.from
+                        .starts_with(crate::platform::windows::long_temp_dir())
+                        && item.from.components().any(|c| {
+                            c.as_os_str()
+                                .to_string_lossy()
+                                .starts_with("arke-fileop-test-bench-")
+                        })
+                })
+                .collect();
         eprintln!("purging {} recycled benchmark folders", mine.len());
         assert_eq!(
-            purge_recycled(&mine, &crate::shell::OpProgress::default()).map_err(|e| e.to_string()),
+            purge_recycled(&mine, &crate::platform::types::OpProgress::default())
+                .map_err(|e| e.to_string()),
             Ok(OpOutcome::Done)
         );
         // Sandboxes of earlier interrupted runs.

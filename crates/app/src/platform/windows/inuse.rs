@@ -22,7 +22,7 @@ use windows::Win32::System::RestartManager::{
 };
 use windows::core::{Owned, PCWSTR, PWSTR};
 
-use crate::shell::Holder;
+use crate::platform::types::Holder;
 
 /// Files inside a folder checked at most, so a huge tree doesn't stall the report.
 const MAX_FILES: usize = 400;

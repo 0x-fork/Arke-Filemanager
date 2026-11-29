@@ -1222,12 +1222,12 @@ pub(crate) mod test_support {
     use std::fs;
     use std::path::{Path, PathBuf};
 
-    use crate::shell::OpOutcome;
+    use crate::platform::types::OpOutcome;
 
     /// A folder under %TEMP% named for this test and process; only it is ever touched.
     pub(crate) struct Sandbox(
         pub(crate) PathBuf,
-        Vec<crate::shell::RecycledItem>,
+        Vec<crate::platform::types::RecycledItem>,
         #[expect(dead_code, reason = "held for its Drop, which deletes the folder")]
         tempfile::TempDir,
     );
@@ -1254,7 +1254,7 @@ pub(crate) mod test_support {
     /// Windows keeps up to date; on a PC that has deleted something that is so, but a fresh
     /// machine such as a CI runner has an empty bin. The file comes from a folder of its own, so
     /// it never shows among what a test finds from its sandbox.
-    fn prime_bin() -> Vec<crate::shell::RecycledItem> {
+    fn prime_bin() -> Vec<crate::platform::types::RecycledItem> {
         let dir = crate::platform::windows::long_temp_dir()
             .join(format!("arke-test-fastbin-prime-{}", std::process::id()));
         let _ = fs::remove_dir_all(&dir);
@@ -1264,7 +1264,7 @@ pub(crate) mod test_support {
         let file = dir.join("prime-the-bin.tmp");
         let primed = fs::write(&file, "prime").is_ok()
             && crate::platform::windows::fileops::perform(
-                &crate::shell::FileOp::Delete {
+                &crate::platform::types::FileOp::Delete {
                     paths: vec![file],
                     recycle: true,
                 },
@@ -1457,7 +1457,7 @@ pub(crate) mod test_support {
             if !self.1.is_empty() {
                 let _ = crate::platform::windows::fileops::purge_recycled(
                     &self.1,
-                    &crate::shell::OpProgress::default(),
+                    &crate::platform::types::OpProgress::default(),
                 );
             }
         }
@@ -1470,7 +1470,7 @@ pub(crate) mod test_support {
         let Ok(items) = crate::platform::windows::recycle::list() else {
             return;
         };
-        let stale: Vec<crate::shell::RecycledItem> = items
+        let stale: Vec<crate::platform::types::RecycledItem> = items
             .into_iter()
             .filter(|item| {
                 let from = arke_core::path::unverbatim(&item.from);
@@ -1486,7 +1486,7 @@ pub(crate) mod test_support {
     }
 
     /// Items in the bin that came from `dir`.
-    pub(crate) fn recycled_from(dir: &Path) -> Vec<crate::shell::RecycledItem> {
+    pub(crate) fn recycled_from(dir: &Path) -> Vec<crate::platform::types::RecycledItem> {
         let here = fs::canonicalize(dir).unwrap();
         crate::platform::windows::recycle::list()
             .unwrap()
@@ -1495,11 +1495,11 @@ pub(crate) mod test_support {
             .collect()
     }
 
-    pub(crate) fn purge(items: &[crate::shell::RecycledItem]) {
+    pub(crate) fn purge(items: &[crate::platform::types::RecycledItem]) {
         assert_eq!(
             crate::platform::windows::fileops::purge_recycled(
                 items,
-                &crate::shell::OpProgress::default()
+                &crate::platform::types::OpProgress::default()
             )
             .map_err(|e| e.to_string()),
             Ok(OpOutcome::Done)
@@ -1511,7 +1511,7 @@ pub(crate) mod test_support {
 mod tests {
     use super::test_support::{Sandbox, purge, recycled_from};
     use super::*;
-    use crate::shell::{FileOp, OpOutcome, PutBack, Undo};
+    use crate::platform::types::{FileOp, OpOutcome, PutBack, Undo};
 
     #[test]
     fn bin_names_keep_the_name_from_the_last_dot() {
@@ -2385,7 +2385,7 @@ mod tests {
     /// Deletes `paths` to the bin the way Arke's own progress does it.
     fn delete_tracked(
         paths: Vec<PathBuf>,
-        progress: &std::sync::Arc<crate::shell::OpProgress>,
+        progress: &std::sync::Arc<crate::platform::types::OpProgress>,
     ) -> (Result<OpOutcome, String>, Option<Undo>) {
         set_enabled(true);
         let (result, undo) = crate::platform::windows::fileops::perform_tracked(
@@ -2426,7 +2426,7 @@ mod tests {
     fn cancel_stops_the_fast_path() {
         let sb = Sandbox::new("cancel");
         let files = loose_files(&sb, "cancel", 5);
-        let progress = std::sync::Arc::<crate::shell::OpProgress>::default();
+        let progress = std::sync::Arc::<crate::platform::types::OpProgress>::default();
         progress.cancel.store(true, Ordering::Relaxed);
         let (result, _) = delete_tracked(files.clone(), &progress);
         let binned = recycled_from(&sb.0);

@@ -20,8 +20,8 @@
 
 use std::path::{Path, PathBuf};
 
-use crate::shell::menu_handler::file_ext;
-use crate::shell::{HandlerKind, MenuHandler};
+use crate::platform::menu_handler::file_ext;
+use crate::platform::menu_handler::{HandlerKind, MenuHandler};
 
 /// The item kind a menu is for, as packaged apps register commands for it
 /// (`desktop5:ItemType Type`): `Directory\Background`, `Drive`, `Directory`, or a file's
@@ -448,7 +448,7 @@ mod timing {
                         );
                         // Submenus filled when opened, as if opened now (nothing is run).
                         for (label, index) in m.entries.iter().filter_map(|e| match e {
-                            crate::shell::ShellMenuEntry::Submenu {
+                            crate::platform::types::ShellMenuEntry::Submenu {
                                 label,
                                 lazy: Some(index),
                                 ..
@@ -485,10 +485,10 @@ mod timing {
         println!("  all at once: {} ms", all.elapsed().as_millis());
     }
 
-    fn label_tree(e: &crate::shell::ShellMenuEntry) -> String {
+    fn label_tree(e: &crate::platform::types::ShellMenuEntry) -> String {
         match e {
-            crate::shell::ShellMenuEntry::Item { label, .. } => label.clone(),
-            crate::shell::ShellMenuEntry::Submenu {
+            crate::platform::types::ShellMenuEntry::Item { label, .. } => label.clone(),
+            crate::platform::types::ShellMenuEntry::Submenu {
                 label,
                 children,
                 lazy,
@@ -506,7 +506,7 @@ mod timing {
                     .collect::<Vec<_>>()
                     .join(", ")
             ),
-            crate::shell::ShellMenuEntry::Separator => "—".into(),
+            crate::platform::types::ShellMenuEntry::Separator => "—".into(),
         }
     }
 

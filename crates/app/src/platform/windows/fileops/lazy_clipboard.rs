@@ -37,7 +37,8 @@ use super::{
     Com, DROPEFFECT_COPY, DROPEFFECT_LINK, DROPEFFECT_MOVE, Global, OpenedClipboard,
     drop_effect_format, hdrop_bytes,
 };
-use crate::shell::{ClipboardFiles, ShellError};
+use crate::platform::types::ClipboardFiles;
+use crate::shell::ShellError;
 
 /// A format this module puts on the clipboard.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]

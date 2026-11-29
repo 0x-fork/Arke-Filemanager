@@ -44,9 +44,10 @@ use windows::Win32::UI::WindowsAndMessaging::{
 use windows::core::{HRESULT, Interface, Owned, PCWSTR, PSTR, PWSTR};
 
 use super::{Pidls, clean_label, fill_single, menu_directory, parse_pidls, read_label};
+use crate::platform::menu_handler::{HandlerKind, MenuHandler};
+use crate::platform::types::{ShellMenu, ShellMenuEntry};
 use crate::platform::windows::fileops::wide;
-use crate::shell::{HandlerKind, MenuHandler};
-use crate::shell::{ShellError, ShellMenu, ShellMenuEntry};
+use crate::shell::ShellError;
 use windows::Win32::Foundation::{E_FAIL, POINTL};
 use windows::Win32::Storage::FileSystem::{
     FILE_FLAGS_AND_ATTRIBUTES, GetDriveTypeW, GetLogicalDrives,
@@ -313,7 +314,7 @@ fn sub_commands(
             rows.push(row);
         }
     }
-    crate::shell::tidy_separators(rows)
+    crate::platform::types::tidy_separators(rows)
 }
 
 fn item(

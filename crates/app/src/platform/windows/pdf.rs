@@ -11,7 +11,9 @@ use windows::Storage::Streams::{DataReader, InMemoryRandomAccessStream};
 use windows::Win32::System::Com::{COINIT_MULTITHREADED, CoInitializeEx, CoUninitialize};
 use windows::core::HSTRING;
 
-use crate::shell::{PdfRender, ShellError};
+use crate::platform::types::PdfRender;
+
+use crate::shell::ShellError;
 
 /// Largest side rendered, whatever the caller asks for (a 4K Quick Look at 200 % stays sane).
 const MAX_SIDE: u32 = 4096;

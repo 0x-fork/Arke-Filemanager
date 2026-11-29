@@ -74,7 +74,7 @@ use windows::Win32::Storage::FileSystem::{
 };
 use windows::core::{HSTRING, Owned};
 
-use crate::shell::{ItemFailure, OpProgress, Undo};
+use crate::platform::types::{ItemFailure, OpProgress, Undo};
 
 /// The setting, mirrored for the file operation threads.
 static ENABLED: AtomicBool = AtomicBool::new(false);
@@ -1321,7 +1321,7 @@ mod tests {
     use std::time::{Duration, SystemTime};
 
     use super::*;
-    use crate::shell::{FileOp, OpOutcome};
+    use crate::platform::types::{FileOp, OpOutcome};
 
     /// A folder under %TEMP% named for this test and process, with `src` and `dst` in it; only it
     /// is ever touched.

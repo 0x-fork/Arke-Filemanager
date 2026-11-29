@@ -16,9 +16,11 @@
 
 pub(crate) mod context_menu;
 pub(crate) mod http;
+pub(crate) mod menu_handler;
 pub(crate) mod sys;
 pub(crate) mod takeover;
 pub(crate) mod tray;
+pub(crate) mod types;
 #[cfg(windows)]
 pub(crate) mod windows;
 

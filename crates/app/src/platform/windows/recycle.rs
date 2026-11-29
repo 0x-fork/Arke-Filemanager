@@ -16,8 +16,8 @@ use windows::Win32::UI::Shell::{
 };
 use windows::core::{GUID, Interface};
 
+use crate::platform::types::RecycledItem;
 use crate::platform::windows::fileops::{Com, in_recycle_bin};
-use crate::shell::RecycledItem;
 
 /// Recycle Bin properties `System.Recycle.DeletedFrom` and `System.Recycle.DateDeleted`.
 const RECYCLE: GUID = GUID::from_u128(0x9B17_4B33_40FF_11D2_A27E_00C0_4FC3_0871);

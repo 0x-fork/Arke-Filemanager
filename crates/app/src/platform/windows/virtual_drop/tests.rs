@@ -39,7 +39,7 @@ use windows::core::{BOOL, HRESULT, Interface as _, PCWSTR, Ref, implement};
 
 use super::reader::{ChunkSize, FIRST_CHUNK};
 use super::{CHUNK, ComThread, VirtualDrop, registered, safe_parts};
-use crate::shell::OpProgress;
+use crate::platform::types::OpProgress;
 
 thread_local! {
     /// A data object to hand to the next drop instead of the platform's.

@@ -51,7 +51,9 @@ use windows::Win32::UI::Shell::{
 };
 use windows::core::{AgileReference, HRESULT, Interface as _, PCWSTR, w};
 
-use crate::shell::{OpProgress, ShellError};
+use crate::platform::types::OpProgress;
+
+use crate::shell::ShellError;
 
 /// The most read from a stream at a time (reads start smaller, see [`reader::ChunkSize`]), and
 /// the pieces contents in memory are written in.

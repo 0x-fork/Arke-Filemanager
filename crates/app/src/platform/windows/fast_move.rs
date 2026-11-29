@@ -30,7 +30,7 @@ use std::sync::atomic::Ordering;
 use windows::Win32::Storage::FileSystem::{MOVE_FILE_FLAGS, MoveFileExW};
 use windows::core::HSTRING;
 
-use crate::shell::{OpProgress, PutBack};
+use crate::platform::types::{OpProgress, PutBack};
 
 /// Most renames reported to Explorer one by one; past this the folders are reported once.
 const NOTIFY_EACH_MAX: usize = 64;

@@ -159,7 +159,7 @@ fn data_name(info: &str) -> String {
 /// Deletes one bin item for good, if its `$I` record is still the one planned on (the bin may
 /// have changed since the tracker last saw it). True when it is gone.
 pub(crate) fn delete_for_good(bin: &Path, c: &Candidate) -> bool {
-    use crate::shell::{OpOutcome, OpProgress};
+    use crate::platform::types::{OpOutcome, OpProgress};
     let still = std::fs::read(bin.join(&c.name))
         .ok()
         .and_then(|bytes| head(&bytes));

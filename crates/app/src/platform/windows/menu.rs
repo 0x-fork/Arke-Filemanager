@@ -57,11 +57,12 @@ use windows::Win32::UI::WindowsAndMessaging::{
 };
 use windows::core::{Interface, Owned, PCSTR, PCWSTR, PSTR, PWSTR, w};
 
+use crate::platform::menu_handler::{HandlerKind, MenuHandler};
+use crate::platform::types::Access;
+use crate::platform::types::WindowRef;
+use crate::platform::types::{ShellMenu, ShellMenuEntry, tidy_separators};
 use crate::platform::windows::fileops::wide;
-use crate::shell::Access;
-use crate::shell::WindowRef;
-use crate::shell::{HandlerKind, MenuHandler};
-use crate::shell::{ShellError, ShellMenu, ShellMenuEntry, tidy_separators};
+use crate::shell::ShellError;
 
 /// Registry and packaged-app commands read on their own (#278).
 mod one;

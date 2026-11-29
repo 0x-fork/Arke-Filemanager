@@ -25,8 +25,8 @@ use windows::Win32::Storage::FileSystem::{
 };
 use windows::core::{HSTRING, Owned, PCWSTR};
 
+use crate::platform::types::CloudScan;
 use crate::platform::windows::dll::system_dll;
-use crate::shell::CloudScan;
 
 /// The Cloud Files API. A Windows without it (a stripped install) has no cloud status: every
 /// function here answers as if nothing were in the cloud, before anything calls into the DLL.

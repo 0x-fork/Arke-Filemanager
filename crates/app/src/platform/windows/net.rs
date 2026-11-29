@@ -6,8 +6,8 @@
 //!   would persist the connection in the registry.
 //! - The network is touched only when a network folder is opened or sign-in is requested.
 
+use crate::platform::types::WindowRef;
 use crate::shell::NetError;
-use crate::shell::WindowRef;
 use std::ffi::OsString;
 use std::os::windows::ffi::{OsStrExt, OsStringExt};
 use std::path::{Path, PathBuf};
@@ -374,7 +374,7 @@ fn format_mapped_label(unc: &str, custom: Option<&str>) -> Option<String> {
 /// Connects to a share, optionally mapped to a drive letter. Without credentials the current
 /// identity is used. No `CONNECT_UPDATE_PROFILE`, so the connection lasts only for this
 /// logon session. Call from a background thread.
-pub(crate) fn connect(request: &crate::shell::NetConnect) -> Result<(), NetError> {
+pub(crate) fn connect(request: &crate::platform::types::NetConnect) -> Result<(), NetError> {
     use windows::Win32::NetworkManagement::WNet::{NET_CONNECT_FLAGS, WNetAddConnection2W};
     if !mpr() {
         return Err(no_mpr());
