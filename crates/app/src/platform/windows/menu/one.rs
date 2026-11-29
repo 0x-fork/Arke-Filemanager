@@ -26,14 +26,11 @@ use std::ffi::OsStr;
 use std::path::{Path, PathBuf};
 
 use windows::Win32::Foundation::{E_NOTIMPL, HWND};
-use windows::Win32::Graphics::Gdi::{DeleteObject, HGDIOBJ};
 use windows::Win32::System::Com::{
     CLSCTX_INPROC_SERVER, CLSCTX_LOCAL_SERVER, CLSIDFromString, CoCreateInstance, CoTaskMemFree,
 };
 use windows::Win32::System::Ole::IObjectWithSite;
-use windows::Win32::System::Registry::{
-    HKEY, HKEY_CLASSES_ROOT, KEY_READ, RegCloseKey, RegOpenKeyExW,
-};
+use windows::Win32::System::Registry::{HKEY, HKEY_CLASSES_ROOT, KEY_READ, RegOpenKeyExW};
 use windows::Win32::UI::Shell::Common::ITEMIDLIST;
 use windows::Win32::UI::Shell::{
     CMINVOKECOMMANDINFO, ECF_HASSUBCOMMANDS, ECF_ISSEPARATOR, ECS_CHECKED, ECS_DISABLED,
@@ -42,9 +39,9 @@ use windows::Win32::UI::Shell::{
     SHELLEXECUTEINFOW, SHLoadIndirectString, ShellExecuteExW,
 };
 use windows::Win32::UI::WindowsAndMessaging::{
-    DestroyIcon, GetIconInfo, GetSystemMetrics, HICON, HMENU, ICONINFO, SM_CXSMICON, SW_SHOWNORMAL,
+    GetIconInfo, GetSystemMetrics, HICON, HMENU, ICONINFO, SM_CXSMICON, SW_SHOWNORMAL,
 };
-use windows::core::{HRESULT, Interface, PCWSTR, PSTR, PWSTR};
+use windows::core::{HRESULT, Interface, Owned, PCWSTR, PSTR, PWSTR};
 
 use super::{Pidls, clean_label, fill_single, menu_directory, parse_pidls, read_label};
 use crate::platform::windows::fileops::wide;
@@ -69,9 +66,7 @@ use windows::Win32::UI::Shell::{
     SHGetDesktopFolder, SHGetFileInfoW, SHGetKnownFolderPath, SHParseDisplayName, StrCmpLogicalW,
     StrRetToStrW,
 };
-use windows::Win32::UI::WindowsAndMessaging::{
-    CreatePopupMenu, DestroyMenu, GetMenuStringW, MF_BYPOSITION,
-};
+use windows::Win32::UI::WindowsAndMessaging::{CreatePopupMenu, GetMenuStringW, MF_BYPOSITION};
 
 /// Reads `handler` (a registry or packaged command) for `paths` as a menu of its own: one item,
 /// or none when it doesn't show for them. Runs on the part's own thread.
@@ -201,13 +196,10 @@ fn command(
             }
         }
     }
-    // SAFETY: plain COM calls on this STA thread.
-    let (flags, state) = unsafe {
-        (
-            command.GetFlags().unwrap_or(0),
-            command.GetState(&items, true).unwrap_or(0),
-        )
-    };
+    // SAFETY: plain COM call on this STA thread.
+    let flags = unsafe { command.GetFlags() }.unwrap_or(0);
+    // SAFETY: as above.
+    let state = unsafe { command.GetState(&items, true) }.unwrap_or(0);
     let verb = match handler.kind {
         HandlerKind::Command => &handler.clsid,
         _ => &handler.name,
@@ -303,13 +295,10 @@ fn sub_commands(
             break;
         }
         let Some(sub) = next[0].take() else { break };
-        // SAFETY: plain COM calls on this STA thread.
-        let (flags, state) = unsafe {
-            (
-                sub.GetFlags().unwrap_or(0),
-                sub.GetState(items, true).unwrap_or(0),
-            )
-        };
+        // SAFETY: plain COM call on this STA thread.
+        let flags = unsafe { sub.GetFlags() }.unwrap_or(0);
+        // SAFETY: as above.
+        let state = unsafe { sub.GetState(items, true) }.unwrap_or(0);
         if flags & ECF_ISSEPARATOR.0.cast_unsigned() != 0 {
             rows.push(ShellMenuEntry::Separator);
             continue;
@@ -355,12 +344,11 @@ fn take(text: PWSTR) -> String {
     if text.0.is_null() {
         return String::new();
     }
-    // SAFETY: a NUL-terminated string allocated with CoTaskMemAlloc, freed once here.
-    unsafe {
-        let s = text.to_string().unwrap_or_default();
-        CoTaskMemFree(Some(text.0.cast_const().cast()));
-        s
-    }
+    // SAFETY: a NUL-terminated string allocated with CoTaskMemAlloc, not freed yet.
+    let s = unsafe { text.to_string() }.unwrap_or_default();
+    // SAFETY: as above; freed once, here.
+    unsafe { CoTaskMemFree(Some(text.0.cast_const().cast())) };
+    s
 }
 
 /// `@file.dll,-123` resource strings resolved (read from the file as data); others as they are.
@@ -408,21 +396,16 @@ fn icon_of(spec: &str) -> Option<arke_core::thumbs::Thumbnail> {
 
 /// `icon`'s pixels; the icon is destroyed.
 fn icon_pixels_of(icon: HICON) -> Option<arke_core::thumbs::Thumbnail> {
-    // SAFETY: icon is ours; both bitmaps from GetIconInfo are freed, then the icon.
-    unsafe {
-        let mut parts = ICONINFO::default();
-        let got = GetIconInfo(icon, &raw mut parts);
-        let pixels = got
-            .is_ok()
-            .then(|| crate::platform::windows::icons::icon_pixels(parts.hbmColor, parts.hbmMask))
-            .flatten();
-        if got.is_ok() {
-            let _ = DeleteObject(HGDIOBJ(parts.hbmColor.0));
-            let _ = DeleteObject(HGDIOBJ(parts.hbmMask.0));
-        }
-        let _ = DestroyIcon(icon);
-        pixels
-    }
+    // SAFETY: the caller hands the icon over; Owned destroys it once, after its bitmaps.
+    let icon = unsafe { Owned::new(icon) };
+    let mut parts = ICONINFO::default();
+    // SAFETY: icon is valid; parts is a valid out pointer.
+    unsafe { GetIconInfo(*icon, &raw mut parts) }.ok()?;
+    // SAFETY: GetIconInfo made this bitmap for us; Owned deletes it once.
+    let color = unsafe { Owned::new(parts.hbmColor) };
+    // SAFETY: as above.
+    let mask = unsafe { Owned::new(parts.hbmMask) };
+    crate::platform::windows::icons::icon_pixels(*color, *mask)
 }
 
 /// `C:\app.exe,-101` → (`C:\app.exe`, -101); `"C:\a b.ico"` → (`C:\a b.ico`, 0).
@@ -499,7 +482,7 @@ fn run_verb(
 ) -> windows::core::Result<()> {
     let class = wide(OsStr::new(class));
     let mut key = HKEY::default();
-    // SAFETY: class is NUL-terminated; the key is closed below.
+    // SAFETY: class is NUL-terminated; the key is closed by the Owned below.
     unsafe {
         RegOpenKeyExW(
             HKEY_CLASSES_ROOT,
@@ -510,6 +493,8 @@ fn run_verb(
         )
     }
     .ok()?;
+    // SAFETY: RegOpenKeyExW just opened this key for us; Owned closes it once, after the call.
+    let key = unsafe { Owned::new(key) };
     let (verb, file, folder) = (
         wide(OsStr::new(verb)),
         wide(file.as_os_str()),
@@ -524,14 +509,11 @@ fn run_verb(
         lpFile: PCWSTR(file.as_ptr()),
         lpDirectory: PCWSTR(folder.as_ptr()),
         nShow: SW_SHOWNORMAL.0,
-        hkeyClass: key,
+        hkeyClass: *key,
         ..Default::default()
     };
     // SAFETY: every string outlives the call; the key is open.
-    let result = unsafe { ShellExecuteExW(&raw mut info) };
-    // SAFETY: opened above.
-    let _ = unsafe { RegCloseKey(key) };
-    result
+    unsafe { ShellExecuteExW(&raw mut info) }
 }
 
 /// The "Send to" label once read: it only changes with the display language, which takes a new
@@ -560,23 +542,23 @@ pub(super) fn send_to_label(menu: &IContextMenu) -> Option<String> {
 }
 
 fn read_send_to_label(menu: &IContextMenu) -> Option<String> {
-    // SAFETY: a popup menu of our own, destroyed below; the extension adds its submenu to it.
-    unsafe {
-        let hmenu = CreatePopupMenu().ok()?;
-        let added = menu
-            .QueryContextMenu(hmenu, 0, 1, 0x7FFF, CMF_NORMAL)
-            .is_ok();
-        let mut text = [0u16; 260];
-        let len = if added {
-            GetMenuStringW(hmenu, 0, Some(&mut text), MF_BYPOSITION)
-        } else {
-            0
-        };
-        let _ = DestroyMenu(hmenu);
-        let len = usize::try_from(len).unwrap_or(0).min(text.len());
-        let label = clean_label(&String::from_utf16_lossy(&text[..len]));
-        (!label.is_empty()).then_some(label)
-    }
+    // SAFETY: a popup menu of our own, destroyed by the Owned below.
+    let hmenu = unsafe { CreatePopupMenu() }.ok()?;
+    // SAFETY: CreatePopupMenu just made it for us; Owned destroys it, with what was added, once.
+    let hmenu = unsafe { Owned::new(hmenu) };
+    // SAFETY: a valid menu of our own; the extension adds its submenu to it.
+    let added = unsafe { menu.QueryContextMenu(*hmenu, 0, 1, 0x7FFF, CMF_NORMAL) }.is_ok();
+    let mut text = [0u16; 260];
+    let len = if added {
+        // SAFETY: as above; text is writable for its length.
+        unsafe { GetMenuStringW(*hmenu, 0, Some(&mut text), MF_BYPOSITION) }
+    } else {
+        0
+    };
+    drop(hmenu);
+    let len = usize::try_from(len).unwrap_or(0).min(text.len());
+    let label = clean_label(&String::from_utf16_lossy(&text[..len]));
+    (!label.is_empty()).then_some(label)
 }
 
 /// "Send to" for `paths` as a menu of its own: the submenu `label` with every target.
@@ -660,37 +642,39 @@ fn send_to_targets(folder: &Path) -> Vec<(String, PathBuf)> {
     let Ok(pidls) = parse_pidls(&[folder.to_path_buf()]) else {
         return out;
     };
-    // SAFETY: plain COM calls on this STA thread; every child PIDL is freed after use.
-    unsafe {
-        let Ok(desktop) = SHGetDesktopFolder() else {
-            return out;
-        };
-        let Ok(shell_folder) = desktop.BindToObject::<_, IShellFolder>(pidls.0[0], None) else {
-            return out;
-        };
-        let mut list: Option<IEnumIDList> = None;
-        let flags = (SHCONTF_FOLDERS.0 | SHCONTF_NONFOLDERS.0).cast_unsigned();
-        if shell_folder
-            .EnumObjects(HWND::default(), flags, &raw mut list)
-            .is_err()
-        {
-            return out;
+    // SAFETY: plain COM call on this STA thread.
+    let Ok(desktop) = (unsafe { SHGetDesktopFolder() }) else {
+        return out;
+    };
+    // SAFETY: as above; pidls.0[0] is a valid absolute PIDL.
+    let Ok(shell_folder) = (unsafe { desktop.BindToObject::<_, IShellFolder>(pidls.0[0], None) })
+    else {
+        return out;
+    };
+    let mut list: Option<IEnumIDList> = None;
+    let flags = (SHCONTF_FOLDERS.0 | SHCONTF_NONFOLDERS.0).cast_unsigned();
+    // SAFETY: as above; list is a valid out pointer.
+    if unsafe { shell_folder.EnumObjects(HWND::default(), flags, &raw mut list) }.is_err() {
+        return out;
+    }
+    let Some(list) = list else {
+        return out;
+    };
+    loop {
+        let mut child = [std::ptr::null_mut::<ITEMIDLIST>()];
+        let mut got = 0u32;
+        // SAFETY: one slot to fill and a count, both ours; the child PIDL is freed below.
+        if unsafe { list.Next(&mut child, Some(&raw mut got)) }.is_err() || got == 0 {
+            break;
         }
-        let Some(list) = list else {
-            return out;
-        };
-        loop {
-            let mut child = [std::ptr::null_mut::<ITEMIDLIST>()];
-            let mut got = 0u32;
-            if list.Next(&mut child, Some(&raw mut got)).is_err() || got == 0 {
-                break;
-            }
-            let name = display_name(&shell_folder, child[0], SHGDN_NORMAL);
-            let path = display_name(&shell_folder, child[0], SHGDN_FORPARSING);
-            CoTaskMemFree(Some(child[0].cast_const().cast()));
-            if let (Some(name), Some(path)) = (name, path) {
-                out.push((name, PathBuf::from(path)));
-            }
+        // SAFETY: child[0] is a valid child PIDL of shell_folder, not freed yet.
+        let name = unsafe { display_name(&shell_folder, child[0], SHGDN_NORMAL) };
+        // SAFETY: as above.
+        let path = unsafe { display_name(&shell_folder, child[0], SHGDN_FORPARSING) };
+        // SAFETY: allocated by the shell with the COM task allocator; freed once, here.
+        unsafe { CoTaskMemFree(Some(child[0].cast_const().cast())) };
+        if let (Some(name), Some(path)) = (name, path) {
+            out.push((name, PathBuf::from(path)));
         }
     }
     // In the display language's order, as File Explorer sorts them (by strokes on zh-TW).
@@ -711,15 +695,15 @@ unsafe fn display_name(
     child: *mut ITEMIDLIST,
     how: SHGDNF,
 ) -> Option<String> {
-    // SAFETY: per the contract; StrRetToStrW frees the STRRET's own string.
-    unsafe {
-        let mut name = STRRET::default();
-        folder.GetDisplayNameOf(child, how, &raw mut name).ok()?;
-        let mut text = PWSTR::null();
-        StrRetToStrW(&raw mut name, Some(child.cast_const()), &raw mut text).ok()?;
-        let text = take(text);
-        (!text.is_empty()).then_some(text)
-    }
+    let mut name = STRRET::default();
+    // SAFETY: per the contract, child is a valid child PIDL of folder; name is a valid out
+    // pointer.
+    unsafe { folder.GetDisplayNameOf(child, how, &raw mut name) }.ok()?;
+    let mut text = PWSTR::null();
+    // SAFETY: as above; StrRetToStrW frees the STRRET's own string, and `take` the copy.
+    unsafe { StrRetToStrW(&raw mut name, Some(child.cast_const()), &raw mut text) }.ok()?;
+    let text = take(text);
+    (!text.is_empty()).then_some(text)
 }
 
 /// Removable and mapped network drives, as File Explorer adds them to "Send to" (not when policy
@@ -792,32 +776,39 @@ fn file_icon(path: &Path) -> Option<arke_core::thumbs::Thumbnail> {
 fn drop_on(target: &Path, items: &IShellItemArray, owner: HWND) -> windows::core::Result<()> {
     let name = wide(target.as_os_str());
     let mut pidl: *mut ITEMIDLIST = std::ptr::null_mut();
-    // SAFETY: plain COM calls on this STA thread; name is NUL-terminated; the PIDL is freed below
-    // and `child` points into it.
-    unsafe {
-        let data: IDataObject = items.BindToHandler(None, &BHID_DataObject)?;
-        SHParseDisplayName(PCWSTR(name.as_ptr()), None, &raw mut pidl, 0, None)?;
-        let result = (|| {
-            let folder: IShellFolder = SHBindToParent(pidl, None)?;
-            let child = [ILFindLastID(pidl).cast_const()];
-            let target: IDropTarget = folder.GetUIObjectOf(owner, &child, None)?;
-            let keys = MODIFIERKEYS_FLAGS(MK_LBUTTON.0);
-            let mut effect = DROPEFFECT_COPY | DROPEFFECT_MOVE | DROPEFFECT_LINK;
-            target.DragEnter(&data, keys, POINTL::default(), &raw mut effect)?;
-            if effect == DROPEFFECT_NONE {
-                let _ = target.DragLeave();
-                return Err(E_FAIL.into());
-            }
-            let mut effect = if effect.0 & DROPEFFECT_COPY.0 == 0 {
-                effect
-            } else {
-                DROPEFFECT_COPY
-            };
-            target.Drop(&data, keys, POINTL::default(), &raw mut effect)
-        })();
-        ILFree(Some(pidl.cast_const()));
-        result
-    }
+    // SAFETY: plain COM call on this STA thread.
+    let data: IDataObject = unsafe { items.BindToHandler(None, &BHID_DataObject) }?;
+    // SAFETY: name is NUL-terminated; the PIDL is freed below.
+    unsafe { SHParseDisplayName(PCWSTR(name.as_ptr()), None, &raw mut pidl, 0, None) }?;
+    let result = (|| {
+        // SAFETY: pidl is a valid absolute PIDL until it is freed below.
+        let folder: IShellFolder = unsafe { SHBindToParent(pidl, None) }?;
+        // SAFETY: as above; `child` points into it.
+        let child = [unsafe { ILFindLastID(pidl) }.cast_const()];
+        // SAFETY: plain COM call; child is valid for the call.
+        let target: IDropTarget = unsafe { folder.GetUIObjectOf(owner, &child, None) }?;
+        let keys = MODIFIERKEYS_FLAGS(MK_LBUTTON.0);
+        let mut effect = DROPEFFECT_COPY | DROPEFFECT_MOVE | DROPEFFECT_LINK;
+        // SAFETY: plain COM call; effect is a valid in/out pointer.
+        unsafe { target.DragEnter(&data, keys, POINTL::default(), &raw mut effect) }?;
+        if effect == DROPEFFECT_NONE {
+            // Ignored: the target refused the drop, which is what is reported either way.
+            // SAFETY: plain COM call, ending the DragEnter above.
+            let _ = unsafe { target.DragLeave() };
+            return Err(E_FAIL.into());
+        }
+        let mut effect = if effect.0 & DROPEFFECT_COPY.0 == 0 {
+            effect
+        } else {
+            DROPEFFECT_COPY
+        };
+        // SAFETY: plain COM call; effect is a valid in/out pointer.
+        unsafe { target.Drop(&data, keys, POINTL::default(), &raw mut effect) }
+    })();
+    // SAFETY: allocated by SHParseDisplayName and freed once, here; `child` is gone with the
+    // closure.
+    unsafe { ILFree(Some(pidl.cast_const())) };
+    result
 }
 
 /// The one-item menu's object: what runs the command when the item is invoked.
@@ -840,6 +831,7 @@ mod single {
     impl Drop for Single {
         fn drop(&mut self) {
             if let Some(command) = &self.1 {
+                // Ignored: the menu is let go of either way.
                 // SAFETY: plain COM call; the menu is dropped on the thread that built it.
                 let _ = unsafe { command.SetSite(None::<&windows::core::IUnknown>) };
             }
@@ -963,19 +955,19 @@ mod tests {
             .unwrap();
         }
         let shortcut = send_to.join("Args tool.lnk");
-        // SAFETY: a ShellLink object saved through IPersistFile; strings are NUL-terminated.
-        unsafe {
+        {
             use windows::Win32::System::Com::{CLSCTX_INPROC_SERVER, IPersistFile};
             use windows::Win32::UI::Shell::{IShellLinkW, ShellLink};
+            // SAFETY: plain COM creation of a ShellLink object.
             let link: IShellLinkW =
-                CoCreateInstance(&ShellLink, None, CLSCTX_INPROC_SERVER).unwrap();
+                unsafe { CoCreateInstance(&ShellLink, None, CLSCTX_INPROC_SERVER) }.unwrap();
             let target = wide(script.as_os_str());
-            link.SetPath(PCWSTR(target.as_ptr())).unwrap();
+            // SAFETY: a plain call on a valid link; target is NUL-terminated.
+            unsafe { link.SetPath(PCWSTR(target.as_ptr())) }.unwrap();
             let save = wide(shortcut.as_os_str());
-            link.cast::<IPersistFile>()
-                .unwrap()
-                .Save(PCWSTR(save.as_ptr()), true)
-                .unwrap();
+            let file = link.cast::<IPersistFile>().unwrap();
+            // SAFETY: saved through IPersistFile; save is NUL-terminated.
+            unsafe { file.Save(PCWSTR(save.as_ptr()), true) }.unwrap();
         }
         send_to
     }
