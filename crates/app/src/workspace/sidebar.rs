@@ -64,7 +64,107 @@ struct DriveSpace {
 const TREE_MAX_CHILDREN: usize = 500;
 
 /// Subfolders of a tree node; `None` while listing.
-pub(super) type TreeChildren = Option<Vec<PathBuf>>;
+type TreeChildren = Option<Vec<PathBuf>>;
+
+/// The sidebar's folder trees: which folders are open under the favorites list and under This
+/// PC and Network, the subfolders listed so far, and the node just toggled. Only this module
+/// reads or changes it; tests read it through its methods.
+#[derive(Default)]
+pub(crate) struct Tree {
+    /// Folders open under This PC and Network.
+    open: HashSet<PathBuf>,
+    /// The folders opened under the favorites list (#424): the same folder under This PC opens on
+    /// its own, and following the current folder never touches these.
+    fav_open: HashSet<PathBuf>,
+    /// The node just expanded or collapsed: its chevron turns and its children fade in.
+    cue: (Option<PathBuf>, crate::motion::Cue),
+    /// `cue` is a row under the favorites list, not the same folder under This PC.
+    cue_fav: bool,
+    children: std::collections::HashMap<PathBuf, TreeChildren>,
+    /// Folders a background check found to have no subfolders (no chevron in the tree).
+    leaf: HashSet<PathBuf>,
+}
+
+impl Tree {
+    /// The folders open in the tree under the favorites list (`favorite`) or under This PC and
+    /// Network (#424).
+    const fn open_in(&self, favorite: bool) -> &HashSet<PathBuf> {
+        if favorite { &self.fav_open } else { &self.open }
+    }
+
+    /// Whether `path` is open in the tree under the favorites list (`favorite`) or under This PC.
+    pub(crate) fn is_open(&self, path: &Path, favorite: bool) -> bool {
+        self.open_in(favorite).contains(path)
+    }
+
+    /// The subfolders listed for `path`: `None` if it was never listed, `Some(None)` while it is.
+    pub(crate) fn children(&self, path: &Path) -> Option<&TreeChildren> {
+        self.children.get(path)
+    }
+
+    /// A background check found that `path` has no subfolders.
+    pub(crate) fn is_leaf(&self, path: &Path) -> bool {
+        self.leaf.contains(path)
+    }
+
+    /// The row's cue, if `path` in the tree under the favorites (`favorite`) or This PC was just
+    /// toggled.
+    fn cue_of(&self, path: &Path, favorite: bool) -> Option<&crate::motion::Cue> {
+        (self.cue.0.as_deref() == Some(path) && self.cue_fav == favorite).then_some(&self.cue.1)
+    }
+
+    /// Opens or closes `path` in the tree under the favorites (`favorite`) or This PC, and cues
+    /// its row. Returns whether it is open now; then it is marked as being listed, keeping what
+    /// was listed before.
+    fn toggle(&mut self, path: &Path, favorite: bool) -> bool {
+        self.cue.0 = Some(path.to_path_buf());
+        self.cue_fav = favorite;
+        self.cue.1.fire();
+        let open = if favorite {
+            &mut self.fav_open
+        } else {
+            &mut self.open
+        };
+        if open.remove(path) {
+            return false;
+        }
+        open.insert(path.to_path_buf());
+        // Relisted on every expand since the folder may have changed; the old result shows
+        // meanwhile.
+        self.children.entry(path.to_path_buf()).or_insert(None);
+        true
+    }
+
+    /// Opens `dir` under This PC for following the current folder; whether it was closed.
+    fn follow_open(&mut self, dir: &Path) -> bool {
+        self.open.insert(dir.to_path_buf())
+    }
+
+    /// Closes `dir` under This PC again once following no longer needs it open.
+    fn follow_close(&mut self, dir: &Path) {
+        self.open.remove(dir);
+    }
+
+    /// Whether `dir` must be listed to show `next` under it; if so it is marked as being listed.
+    /// Listed before with `next` there, nothing needs reading.
+    fn wants_listing(&mut self, dir: &Path, next: &Path) -> bool {
+        let listed =
+            matches!(self.children.get(dir), Some(Some(list)) if list.iter().any(|d| d == next));
+        if !listed {
+            self.children.entry(dir.to_path_buf()).or_insert(None);
+        }
+        !listed
+    }
+
+    /// `dir`'s subfolders arrived; `leaves` are those of them with no subfolders of their own.
+    fn listed(&mut self, dir: PathBuf, dirs: Vec<PathBuf>, leaves: Vec<PathBuf>) {
+        for child in &dirs {
+            self.leaf.remove(child);
+        }
+        self.leaf.extend(leaves);
+        self.children.insert(dir, Some(dirs));
+    }
+}
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub(super) enum SidebarAction {
@@ -3023,23 +3123,24 @@ impl Workspace {
         out: &mut Vec<AnyElement>,
         cx: &mut Context<Self>,
     ) {
-        let expanded = self.tree_open(favorite).contains(path);
+        let expanded = self.tree.is_open(path, favorite);
         // Just toggled: animate the chevron and the rows that appear.
-        let cue = (self.tree_cue.0.as_deref() == Some(path)
-            && self.tree_cue_fav == favorite
-            && self.tree_cue.1.live_at(std::time::Instant::now()))
-        .then(|| self.tree_cue.1.serial());
+        let cue = self
+            .tree
+            .cue_of(path, favorite)
+            .filter(|cue| cue.live_at(std::time::Instant::now()))
+            .map(crate::motion::Cue::serial);
         // A favorite that is the current folder is the selected row, not its twin under This PC.
         let here = current == Some(path) && (favorite || !self.sidebar_ui.fav_here.get());
         if here {
             // Where the current folder's row is, for scrolling it into view (#241).
             self.sidebar_ui.here_row.set(Some(out.len()));
         }
-        let children = self.tree_children.get(path);
+        let children = self.tree.children(path);
         // No chevron when the node was listed with no children, or a background check found no subfolders,
         // so users do not expand a folder only to find it empty.
-        let leaf = matches!(children, Some(Some(list)) if list.is_empty())
-            || self.tree_leaf.contains(path);
+        let leaf =
+            matches!(children, Some(Some(list)) if list.is_empty()) || self.tree.is_leaf(path);
         let open = path.to_path_buf();
         let tab_path = path.to_path_buf();
         let menu_path = path.to_path_buf();
@@ -3156,7 +3257,7 @@ impl Workspace {
                 }),
                 expand: (!leaf).then(|| -> Expand {
                     Rc::new(move |this, want, cx| {
-                        if this.tree_open(favorite).contains(&at) != want {
+                        if this.tree.is_open(&at, favorite) != want {
                             this.toggle_expand(at.clone(), favorite, cx);
                         }
                     })
@@ -3189,9 +3290,8 @@ impl Workspace {
             _ => out.push(loading_row(indent + tree_indent() + theme::s_32())),
         }
         // Just expanded: the new rows drop in under their parent.
-        if self.tree_cue.0.as_deref() == Some(path)
-            && self.tree_cue_fav == favorite
-            && let Some(t) = self.cue_progress(&self.tree_cue.1)
+        if let Some(cue) = self.tree.cue_of(path, favorite)
+            && let Some(t) = self.cue_progress(cue)
         {
             let rows: Vec<AnyElement> = out.drain(start..).collect();
             out.extend(crate::motion::drop_in(rows, t));
@@ -3252,16 +3352,6 @@ impl Workspace {
             })
     }
 
-    /// The folders open in the tree under the favorites list (`favorite`) or under This PC and
-    /// Network (#424).
-    const fn tree_open(&self, favorite: bool) -> &HashSet<PathBuf> {
-        if favorite {
-            &self.fav_expanded
-        } else {
-            &self.expanded
-        }
-    }
-
     /// Expands or collapses a folder of the tree under the favorites (`favorite`) or under This
     /// PC. Expanding lists subfolders on a background thread. Either way the folder is the user's
     /// now: following the current folder (#241) no longer closes it. The two trees open and
@@ -3270,21 +3360,10 @@ impl Workspace {
         if !favorite {
             self.sidebar_ui.tree_auto.remove(&path);
         }
-        self.tree_cue.0 = Some(path.clone());
-        self.tree_cue_fav = favorite;
-        self.tree_cue.1.fire();
-        let open = if favorite {
-            &mut self.fav_expanded
-        } else {
-            &mut self.expanded
-        };
-        if open.remove(&path) {
+        if !self.tree.toggle(&path, favorite) {
             cx.notify();
             return;
         }
-        open.insert(path.clone());
-        // Relist on every expand since the folder may have changed; show the old result meanwhile.
-        self.tree_children.entry(path.clone()).or_insert(None);
         let fs = Arc::clone(&self.services.fs);
         let shell = Arc::clone(&self.services.shell);
         let (tx, rx) = flume::bounded::<(Vec<PathBuf>, Vec<PathBuf>)>(1);
@@ -3315,11 +3394,7 @@ impl Workspace {
         leaves: Vec<PathBuf>,
         cx: &mut Context<Self>,
     ) {
-        for child in &dirs {
-            self.tree_leaf.remove(child);
-        }
-        self.tree_leaf.extend(leaves);
-        self.tree_children.insert(dir, Some(dirs));
+        self.tree.listed(dir, dirs, leaves);
         cx.notify();
     }
 
@@ -3364,19 +3439,15 @@ impl Workspace {
             .collect();
         for dir in &stale {
             self.sidebar_ui.tree_auto.remove(dir);
-            self.expanded.remove(dir);
+            self.tree.follow_close(dir);
         }
         let mut to_list = Vec::new();
         for (ix, dir) in chain.iter().enumerate() {
-            if self.expanded.insert(dir.clone()) {
+            if self.tree.follow_open(dir) {
                 self.sidebar_ui.tree_auto.insert(dir.clone());
             }
-            // Listed before, and the next folder on the way is there: nothing to read.
             let next = chain.get(ix + 1).unwrap_or(&here);
-            let listed =
-                matches!(self.tree_children.get(dir), Some(Some(list)) if list.contains(next));
-            if !listed {
-                self.tree_children.entry(dir.clone()).or_insert(None);
+            if self.tree.wants_listing(dir, next) {
                 to_list.push(dir.clone());
             }
         }
@@ -4884,16 +4955,9 @@ impl Workspace {
         self.sidebar_ui.follows_scheduled.get()
     }
 
-    pub(crate) fn favorite_expanded_for_test(&self, path: &Path) -> bool {
-        self.fav_expanded.contains(path)
-    }
-
-    pub(crate) fn tree_expanded_for_test(&self, path: &Path) -> bool {
-        self.expanded.contains(path)
-    }
-
-    pub(crate) fn tree_children_for_test(&self, path: &Path) -> Option<Vec<PathBuf>> {
-        self.tree_children.get(path).cloned().flatten()
+    /// The sidebar's folder trees.
+    pub(crate) const fn tree_for_test(&self) -> &Tree {
+        &self.tree
     }
 
     pub(crate) fn sidebar_here_for_test(&self, cx: &App) -> Option<PathBuf> {
@@ -4959,10 +5023,6 @@ impl Workspace {
             panic!("no {label:?} in the tab menu");
         };
         self.run_sidebar_action(action, window, cx);
-    }
-
-    pub(crate) fn tree_is_leaf_for_test(&self, path: &Path) -> bool {
-        self.tree_leaf.contains(path)
     }
 
     /// The entries of the menu a right click on a favorite (tile or list row) opens.

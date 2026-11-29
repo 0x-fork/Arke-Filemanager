@@ -59,12 +59,17 @@ fn pin_folders_favorites_and_expand_the_tree(cx: &mut TestAppContext) {
     let deadline = Instant::now() + Duration::from_secs(20);
     loop {
         cx.run_until_parked();
-        if let Some(children) = ws.update(cx, |ws, _| ws.tree_children_for_test(&b)) {
+        if let Some(children) = ws.update(cx, |ws, _| {
+            ws.tree_for_test().children(&b).cloned().flatten()
+        }) {
             assert_eq!(children, [b.join("x"), b.join("y"), b.join("Z")]);
             ws.update(cx, |ws, _| {
-                assert!(!ws.tree_is_leaf_for_test(&b.join("x")), "x has subfolders");
-                assert!(ws.tree_is_leaf_for_test(&b.join("y")));
-                assert!(ws.tree_is_leaf_for_test(&b.join("Z")));
+                assert!(
+                    !ws.tree_for_test().is_leaf(&b.join("x")),
+                    "x has subfolders"
+                );
+                assert!(ws.tree_for_test().is_leaf(&b.join("y")));
+                assert!(ws.tree_for_test().is_leaf(&b.join("Z")));
             });
             break;
         }

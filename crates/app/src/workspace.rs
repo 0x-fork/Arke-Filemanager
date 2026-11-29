@@ -8,7 +8,6 @@
 //!
 //! Ctrl+T opens the location palette (`palette.rs`): Enter opens a new tab, Shift+Enter opens a split.
 
-use std::collections::{HashMap, HashSet};
 use std::path::{Path, PathBuf};
 use std::rc::Rc;
 use std::sync::Arc;
@@ -402,20 +401,10 @@ pub(crate) struct Workspace {
     pub(crate) active: usize,
     /// Recently closed tabs, newest last (Ctrl+Shift+T).
     closed: Vec<ClosedTab>,
-    /// Sidebar tree: expanded folders and listed children.
-    expanded: HashSet<PathBuf>,
-    /// The folders opened under the favorites list (#424): the same folder under This PC opens on
-    /// its own, and following the current folder never touches these.
-    fav_expanded: HashSet<PathBuf>,
-    /// `tree_cue` is a row under the favorites list, not the same folder under This PC.
-    tree_cue_fav: bool,
-    /// The tree node just expanded or collapsed: its chevron turns and its children fade in.
-    tree_cue: (Option<PathBuf>, crate::motion::Cue),
+    /// The sidebar's folder trees: open folders and listed children (`sidebar.rs` keeps it).
+    tree: sidebar::Tree,
     /// A tab was just split: the new right pane (its view) slides in from the right as it fades in.
     split_cue: (Option<gpui::EntityId>, crate::motion::Cue),
-    tree_children: HashMap<PathBuf, sidebar::TreeChildren>,
-    /// Folders a background check found to have no subfolders (no chevron in the tree).
-    tree_leaf: HashSet<PathBuf>,
     sidebar_menu: Option<sidebar::SidebarMenu>,
     /// The window a settings dropdown's list was drawn in last frame, drawn again after this one.
     dropdown_window: Option<gpui::AnyWindowHandle>,
@@ -892,13 +881,8 @@ impl Workspace {
             services,
             tabs: Vec::new(),
             active: 0,
-            expanded: HashSet::new(),
-            fav_expanded: HashSet::new(),
-            tree_cue_fav: false,
-            tree_cue: (None, crate::motion::Cue::default()),
+            tree: sidebar::Tree::default(),
             split_cue: (None, crate::motion::Cue::default()),
-            tree_children: HashMap::new(),
-            tree_leaf: HashSet::new(),
             sidebar_menu: None,
             dropdown_window: None,
             tab_flash: None,

@@ -104,7 +104,9 @@ fn shows(cx: &mut VisualTestContext, label: &str) -> bool {
 }
 
 fn expanded(ws: &Entity<Workspace>, cx: &mut VisualTestContext, path: &str) -> bool {
-    ws.update(cx, |ws, _| ws.tree_expanded_for_test(Path::new(path)))
+    ws.update(cx, |ws, _| {
+        ws.tree_for_test().is_open(Path::new(path), false)
+    })
 }
 
 /// Opens `path` in the active pane, as going there in any way does.
@@ -175,7 +177,9 @@ fn double_clicking_a_tree_row_expands_it(cx: &mut TestAppContext) {
     assert!(expanded(&ws, cx, r"C:\"), "a double-click expands it");
     let deadline = Instant::now() + Duration::from_secs(20);
     while ws
-        .update(cx, |ws, _| ws.tree_children_for_test(&drive))
+        .update(cx, |ws, _| {
+            ws.tree_for_test().children(&drive).cloned().flatten()
+        })
         .is_none()
     {
         assert!(Instant::now() < deadline, "subfolders not listed");
@@ -518,7 +522,9 @@ fn turning_following_off_from_the_menu_leaves_the_tree(cx: &mut TestAppContext) 
 }
 
 fn favorite_expanded(ws: &Entity<Workspace>, cx: &mut VisualTestContext, path: &str) -> bool {
-    ws.update(cx, |ws, _| ws.favorite_expanded_for_test(Path::new(path)))
+    ws.update(cx, |ws, _| {
+        ws.tree_for_test().is_open(Path::new(path), true)
+    })
 }
 
 /// #424: following the folder opens the tree under This PC only. A favorite that holds the
