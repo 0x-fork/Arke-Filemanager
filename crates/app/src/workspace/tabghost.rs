@@ -56,7 +56,7 @@ impl Workspace {
         window: &Window,
         cx: &mut Context<Self>,
     ) {
-        let Some(from) = self.dragging_tab.filter(|_| outside) else {
+        let Some(from) = self.tab_drag.tab.filter(|_| outside) else {
             self.close_tab_ghost(cx);
             return;
         };

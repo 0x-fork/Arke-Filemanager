@@ -813,7 +813,7 @@ impl Workspace {
             return;
         }
         // A favorite being dragged out of it to be removed: it stays until the drag ends.
-        let outside = e.position.x > theme::sidebar_full_width() && !self.dragging_pin;
+        let outside = e.position.x > theme::sidebar_full_width() && !self.tab_drag.pin_dragging;
         if !outside {
             // Cancels a pending close.
             self.peek.bump();

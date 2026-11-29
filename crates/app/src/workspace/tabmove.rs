@@ -146,7 +146,7 @@ impl Workspace {
     /// While a tab is dragged: watches for it being released outside the window (or over another
     /// program's window on top of this one), where nothing else sees the release.
     pub(super) fn render_tab_drop_watch(&self, cx: &mut Context<Self>) -> Option<AnyElement> {
-        self.dragging_tab?;
+        self.tab_drag.tab?;
         let workspace = cx.entity().downgrade();
         let shell = Arc::clone(&self.services.shell);
         Some(
@@ -208,7 +208,7 @@ impl Workspace {
         cx: &mut Context<Self>,
     ) {
         self.close_tab_ghost(cx);
-        let Some(from) = self.dragging_tab.take() else {
+        let Some(from) = self.tab_drag.tab.take() else {
             return;
         };
         cx.notify();

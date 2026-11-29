@@ -39,9 +39,17 @@ pub(super) fn next_tab_id() -> u64 {
     NEXT.fetch_add(1, Ordering::Relaxed)
 }
 
-/// Drag state.
+/// Drag state of the tabs and the favorites.
 #[derive(Default)]
+#[expect(
+    clippy::struct_excessive_bools,
+    reason = "independent flags of one drag (a pin held, swapped this move, from the tiles, outside the sidebar), not a state machine"
+)]
 pub(super) struct TabDrag {
+    /// Tab being dragged; dropping on the right half of the content area splits, like Arc.
+    pub(super) tab: Option<usize>,
+    /// Dragging a pinned folder; an empty list needs a drop target.
+    pub(super) pin_dragging: bool,
     /// Last reported bounds per tab (outer, without animation offset).
     bounds: HashMap<u64, Bounds<Pixels>>,
     /// Tabs currently sliding back to 0 from their starting offset.
@@ -258,7 +266,7 @@ impl Workspace {
     /// A tab reports its bounds during a drag. Records them and moves the dragged tab once its midline is crossed.
     fn on_tab_drag_move(&mut self, id: u64, e: &DragMoveEvent<DraggedTab>, cx: &mut Context<Self>) {
         self.tab_drag.bounds.insert(id, e.bounds);
-        let Some(from) = self.dragging_tab else {
+        let Some(from) = self.tab_drag.tab else {
             return;
         };
         let Some(over) = self.tabs.iter().position(|t| t.id == id) else {
@@ -332,7 +340,7 @@ impl Workspace {
             })
             .collect();
         self.move_tab(from, to, cx);
-        self.dragging_tab = Some(to);
+        self.tab_drag.tab = Some(to);
         self.tab_drag.moved = true;
         if let Some(old) = old.filter(|_| crate::motion::enabled()) {
             let order: Vec<u64> = self.tabs.iter().map(|t| t.id).collect();
@@ -455,7 +463,7 @@ impl Workspace {
         &self,
         cx: &mut Context<Self>,
     ) -> Option<gpui::Stateful<gpui::Div>> {
-        let from = self.dragging_tab?;
+        let from = self.tab_drag.tab?;
         if self.tabs.get(from).is_none_or(|t| t.pinned) {
             return None;
         }
@@ -499,7 +507,7 @@ impl Workspace {
     /// A tab dropped on the pin zone: pins it (at the end of the pinned group).
     fn drop_tab_to_pin(&mut self, dragged: &DraggedTab, cx: &mut Context<Self>) {
         // The tab may already have moved during the drag; use its current index.
-        let from = self.dragging_tab.take().unwrap_or(dragged.ix);
+        let from = self.tab_drag.tab.take().unwrap_or(dragged.ix);
         if self.tabs.get(from).is_some_and(|t| !t.pinned) {
             self.toggle_pin(from, cx);
         }
@@ -515,7 +523,7 @@ impl Workspace {
         cx: &mut Context<Self>,
     ) -> AnyElement {
         let id = self.tabs[ix].id;
-        let dragged = self.dragging_tab == Some(ix);
+        let dragged = self.tab_drag.tab == Some(ix);
         let row = row.opacity(if dragged { 0.4 } else { 1. });
         // Sliding from its old place: the offset is styled on the row itself, from the slide's
         // clock, so the row is the same element while it slides and afterwards (a click across
@@ -673,7 +681,7 @@ impl Workspace {
         let old_tiles = self.tile_favorites(cx);
         let slots = self.tile_slots(old_tiles.len());
         let grab = self.tab_drag.grab;
-        self.dragging_pin = false;
+        self.tab_drag.pin_dragging = false;
         self.tab_drag.origin = None;
         self.tab_drag.end_tile();
         pindrop::clear(cx);

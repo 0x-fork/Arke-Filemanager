@@ -444,16 +444,13 @@ pub(crate) struct Workspace {
     title_layout: crate::explorer::TitleLayout,
     /// Mouse buttons pressed in this window, to end presses whose release went elsewhere.
     held_buttons: crate::press_guard::HeldButtons,
-    /// Tab being dragged; dropping on the right half of the content area splits, like Arc.
-    dragging_tab: Option<usize>,
     /// The dragged tab beside the pointer once it is outside the window.
     tab_ghost: Option<tabghost::TabGhost>,
-    /// Animation and hit testing for tab and favorite tile reordering.
+    /// The tab or favorite being dragged, and the animation and hit testing that reorder them
+    /// (`tabdrag.rs` keeps it).
     tab_drag: tabdrag::TabDrag,
     /// Where the tabs were drawn last, for a tab dropped here from another window.
     tab_layout: Rc<std::cell::RefCell<tabmove::TabLayoutCache>>,
-    /// Dragging a pinned folder; an empty list needs a drop target.
-    dragging_pin: bool,
     /// Where dragged folders would be added to the sidebar, as of this frame (`pindrop.rs` keeps
     /// it).
     pin_target: pindrop::PinTarget,
@@ -727,11 +724,9 @@ impl Workspace {
             dividers: Dividers::default(),
             title_layout: crate::explorer::TitleLayout::default(),
             held_buttons: crate::press_guard::HeldButtons::default(),
-            dragging_tab: None,
             tab_ghost: None,
             tab_drag: tabdrag::TabDrag::default(),
             tab_layout: Rc::default(),
-            dragging_pin: false,
             pin_target: pindrop::PinTarget::default(),
             shelf_open: false,
             peek: rail::Peek::default(),
@@ -2724,7 +2719,7 @@ impl Workspace {
 impl Workspace {
     /// While dragging a tab over the content area, the right half is a drop zone for split view (Arc's split gesture).
     fn render_split_drop_zone(&self, cx: &mut Context<Self>) -> Option<AnyElement> {
-        let from = self.dragging_tab?;
+        let from = self.tab_drag.tab?;
         let into = self.active;
         if from == into
             || self.tabs.get(from).is_none_or(Tab::is_split)
@@ -2758,7 +2753,7 @@ impl Workspace {
                 .drag_over::<DraggedTab>(|s, _, _, _| s.border_color(theme::signal()))
                 .on_drop(cx.listener(move |this, dragged: &DraggedTab, window, cx| {
                     // The tab may already have moved during the drag; use its current index.
-                    let from = this.dragging_tab.take().unwrap_or(dragged.ix);
+                    let from = this.tab_drag.tab.take().unwrap_or(dragged.ix);
                     this.merge_tabs(from, into, window, cx);
                 }))
                 .into_any_element(),
@@ -2895,11 +2890,11 @@ impl Workspace {
         if !cx.has_active_drag() {
             // A favorite drag that ended with no drop (Esc, or the window losing the mouse): the
             // favorites go back the way they were.
-            if self.dragging_pin {
+            if self.tab_drag.pin_dragging {
                 self.restore_pins(cx);
             }
-            self.dragging_pin = false;
-            self.dragging_tab = None;
+            self.tab_drag.pin_dragging = false;
+            self.tab_drag.tab = None;
             self.close_tab_ghost(cx);
             self.tab_drag.end_tile();
             self.tab_drag.end_spring();

@@ -243,7 +243,7 @@ fn any_folder(fs: &dyn arke_core::Fs, paths: &[PathBuf]) -> bool {
 impl Workspace {
     /// The folder of the tab being dragged, unless a page (Home, Settings) covers it.
     pub(super) fn dragged_tab_folder(&self, cx: &App) -> Option<PathBuf> {
-        let tab = self.tabs.get(self.dragging_tab?)?;
+        let tab = self.tabs.get(self.tab_drag.tab?)?;
         let view = tab.view();
         if self.page_title(view.entity_id()).is_some() {
             return None;
@@ -451,7 +451,7 @@ impl Workspace {
     pub(super) fn drop_tab_to_pin_area(&mut self, window: &Window, cx: &mut Context<Self>) -> bool {
         let slot = current(window, cx);
         let folder = self.dragged_tab_folder(cx);
-        self.dragging_tab = None;
+        self.tab_drag.tab = None;
         let (Some(slot), Some(folder)) = (slot, folder) else {
             clear(cx);
             cx.notify();
@@ -482,7 +482,7 @@ impl Workspace {
         // the drag, not only once it is over them (it becomes a tile on entering one).
         // Only one that started in the list: a tile dragged down into the list leaves the tiles
         // just closing its gap, nothing to add there.
-        let from_list = self.dragging_pin
+        let from_list = self.tab_drag.pin_dragging
             && cx.has_active_drag()
             && self.tab_drag.pin_from_list()
             && !self.tab_drag.started_on_tile();

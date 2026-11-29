@@ -724,7 +724,7 @@ fn start_pin_drag(
     cx: &mut App,
 ) -> Entity<PinPreview> {
     let _ = workspace.update(cx, |ws, cx| {
-        ws.dragging_pin = true;
+        ws.tab_drag.pin_dragging = true;
         ws.tab_drag
             .start_tile(dragged.path.clone(), dragged.from_tile, grab);
         ws.tab_drag.grid_hold = dragged
@@ -1405,7 +1405,7 @@ pub(super) fn tooltip_text(
 impl Workspace {
     /// Drops a dragged pin: reorders or moves it between tiles and list depending on the slot.
     fn place_pin(&mut self, path: &Path, slot: crate::settings::PinSlot, cx: &mut Context<Self>) {
-        self.dragging_pin = false;
+        self.tab_drag.pin_dragging = false;
         self.tab_drag.origin = None;
         self.tab_drag.end_tile();
         pindrop::clear(cx);
@@ -1442,7 +1442,7 @@ impl Workspace {
             Some(PinSlot::List(at)) => at,
             _ => ix,
         };
-        self.dragging_pin = false;
+        self.tab_drag.pin_dragging = false;
         self.tab_drag.origin = None;
         self.tab_drag.end_tile();
         pindrop::clear(cx);
@@ -1509,7 +1509,7 @@ impl Workspace {
             _ => None,
         };
         // The favorite being dragged, a list entry now: its row is the gap where it would land.
-        let gap = self.dragging_pin
+        let gap = self.tab_drag.pin_dragging
             && cx.has_active_drag()
             && !self.tab_drag.is_tile_now()
             && self.tab_drag.dragged_pin() == Some(path);
@@ -1673,7 +1673,7 @@ impl Workspace {
         // gap drawn like the block. A list entry dragged up onto the tiles shows nothing here:
         // the list only closes its gap.
         let tile_dragged = !list_hidden
-            && self.dragging_pin
+            && self.tab_drag.pin_dragging
             && cx.has_active_drag()
             && self.tab_drag.is_tile_now()
             && self.tab_drag.started_on_tile();
@@ -1829,7 +1829,7 @@ impl Workspace {
             .when_some(
                 self.tab_drag
                     .grid_hold
-                    .filter(|_| self.dragging_pin && cx.has_active_drag()),
+                    .filter(|_| self.tab_drag.pin_dragging && cx.has_active_drag()),
                 |d, height| d.min_h(px(height)),
             )
             .grid()
@@ -2105,7 +2105,7 @@ impl Workspace {
     /// go there removes it. Nothing else takes a dragged favorite, so that is all a drop outside
     /// does.
     fn pin_out_watch(&self, cx: &mut Context<Self>) -> Option<AnyElement> {
-        if !self.dragging_pin || !cx.has_active_drag() {
+        if !self.tab_drag.pin_dragging || !cx.has_active_drag() {
             return None;
         }
         let workspace = cx.entity().downgrade();
@@ -2251,7 +2251,7 @@ impl Workspace {
         let Some(path) = self.tab_drag.dragged_pin().map(Path::to_path_buf) else {
             return;
         };
-        self.dragging_pin = false;
+        self.tab_drag.pin_dragging = false;
         self.tab_drag.end_tile();
         pindrop::clear(cx);
         // It may have become a list entry or a tile on its way out, moving others: the order
@@ -2263,10 +2263,10 @@ impl Workspace {
     /// The drag ended where nothing took it (This PC, the tabs): the favorite goes back where it
     /// was when the drag started.
     fn end_pin_drag_nowhere(&mut self, cx: &mut Context<Self>) {
-        if !self.dragging_pin {
+        if !self.tab_drag.pin_dragging {
             return;
         }
-        self.dragging_pin = false;
+        self.tab_drag.pin_dragging = false;
         self.tab_drag.end_tile();
         pindrop::clear(cx);
         self.restore_pins(cx);
@@ -2701,7 +2701,7 @@ impl Workspace {
 
     /// A favorite taken from the list is dragged: the tiles show they take it.
     fn list_invites_tiles(&self, cx: &App) -> bool {
-        self.dragging_pin
+        self.tab_drag.pin_dragging
             && cx.has_active_drag()
             && self.tab_drag.pin_from_list()
             && !self.tab_drag.started_on_tile()
@@ -2808,7 +2808,7 @@ impl Workspace {
         cx: &mut Context<Self>,
     ) {
         // The tab may already have moved during the drag; use its current index.
-        let from = self.dragging_tab.take().unwrap_or(dragged.ix);
+        let from = self.tab_drag.tab.take().unwrap_or(dragged.ix);
         let last = self.tabs.len().saturating_sub(1);
         self.move_tab(from, last, cx);
     }
@@ -4854,7 +4854,7 @@ impl Workspace {
             })
             // Position was already updated during the drag.
             .on_drop(cx.listener(move |this, _: &DraggedTab, _, cx| {
-                this.dragging_tab = None;
+                this.tab_drag.tab = None;
                 cx.notify();
             }))
             .on_click(cx.listener(move |this, _: &ClickEvent, window, cx| {
@@ -4901,7 +4901,7 @@ impl Workspace {
             },
             move |dragged, _, _, cx| {
                 let _ = workspace.update(cx, |ws, cx| {
-                    ws.dragging_tab = Some(dragged.ix);
+                    ws.tab_drag.tab = Some(dragged.ix);
                     cx.notify();
                 });
                 cx.new(|_| dragged.clone())
