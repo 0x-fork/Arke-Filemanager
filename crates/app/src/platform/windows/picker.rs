@@ -80,47 +80,61 @@ fn show(pick: &PickRequest, owner: Option<WindowRef>) -> Result<Option<PathBuf>,
         pszName: PCWSTR(filter_name.as_ptr()),
         pszSpec: PCWSTR(patterns.as_ptr()),
     }];
-    // SAFETY: COM is initialized on this thread for the whole block; every string pointer
-    // handed to the dialog outlives the calls that use it; the display name is freed once.
+    // Every call below runs on this thread, where COM is initialized; every string pointer
+    // handed to the dialog outlives the calls that use it.
+    // SAFETY: as above.
+    let dialog: IFileOpenDialog =
+        unsafe { CoCreateInstance(&FileOpenDialog, None, CLSCTX_INPROC_SERVER) }?;
+    // SAFETY: as above.
+    unsafe { dialog.SetFileTypes(&filters) }?;
+    // SAFETY: as above.
+    unsafe { dialog.SetTitle(PCWSTR(title.as_ptr())) }?;
+    // SAFETY: as above.
+    let options = unsafe { dialog.GetOptions() }?;
+    // SAFETY: as above.
     unsafe {
-        let dialog: IFileOpenDialog =
-            CoCreateInstance(&FileOpenDialog, None, CLSCTX_INPROC_SERVER)?;
-        dialog.SetFileTypes(&filters)?;
-        dialog.SetTitle(PCWSTR(title.as_ptr()))?;
-        let options = dialog.GetOptions()?;
         dialog.SetOptions(
             options
                 | FOS_FILEMUSTEXIST
                 | FOS_PATHMUSTEXIST
                 | FOS_FORCEFILESYSTEM
                 | FOS_DONTADDTORECENT,
-        )?;
-        if let Some(folder) = &pick.folder {
-            let folder = wide(folder.as_os_str());
-            if let Ok(item) = SHCreateItemFromParsingName::<
-                _,
-                _,
-                windows::Win32::UI::Shell::IShellItem,
-            >(PCWSTR(folder.as_ptr()), None)
-            {
-                let _ = dialog.SetFolder(&item);
-            }
+        )
+    }?;
+    if let Some(folder) = &pick.folder {
+        let folder = wide(folder.as_os_str());
+        // SAFETY: as above.
+        let item = unsafe {
+            SHCreateItemFromParsingName::<_, _, windows::Win32::UI::Shell::IShellItem>(
+                PCWSTR(folder.as_ptr()),
+                None,
+            )
+        };
+        if let Ok(item) = item {
+            // Ignored: the dialog then opens where it would by itself.
+            // SAFETY: as above.
+            let _ = unsafe { dialog.SetFolder(&item) };
         }
-        let owner = owner.map(|h| HWND(h.raw() as *mut core::ffi::c_void));
-        if let Err(e) = dialog.Show(owner) {
-            return if e.code() == ERROR_CANCELLED.to_hresult() {
-                Ok(None)
-            } else {
-                Err(e.into())
-            };
-        }
-        let item = dialog.GetResult()?;
-        let name = item.GetDisplayName(SIGDN_FILESYSPATH)?;
-        // Wide string as is, so unpaired surrogates in names survive.
-        let path = PathBuf::from(std::ffi::OsString::from_wide(name.as_wide()));
-        CoTaskMemFree(Some(name.0 as *const _));
-        Ok(Some(path))
     }
+    let owner = owner.map(|h| HWND(h.raw() as *mut core::ffi::c_void));
+    // SAFETY: as above; the call returns once the dialog closes.
+    if let Err(e) = unsafe { dialog.Show(owner) } {
+        return if e.code() == ERROR_CANCELLED.to_hresult() {
+            Ok(None)
+        } else {
+            Err(e.into())
+        };
+    }
+    // SAFETY: as above.
+    let item = unsafe { dialog.GetResult() }?;
+    // SAFETY: as above.
+    let name = unsafe { item.GetDisplayName(SIGDN_FILESYSPATH) }?;
+    // Wide string as is, so unpaired surrogates in names survive.
+    // SAFETY: a NUL-terminated string the call allocated.
+    let path = PathBuf::from(std::ffi::OsString::from_wide(unsafe { name.as_wide() }));
+    // SAFETY: allocated with CoTaskMemAlloc for this caller; copied above and freed once.
+    unsafe { CoTaskMemFree(Some(name.0 as *const _)) };
+    Ok(Some(path))
 }
 
 // ───────────────────────── Arke side ─────────────────────────
@@ -144,7 +158,8 @@ pub(crate) fn pick(
         .stderr(Stdio::null())
         .creation_flags(CREATE_NO_WINDOW)
         .spawn()?;
-    // Arke has the foreground; let the child bring its dialog to the front.
+    // Arke has the foreground; let the child bring its dialog to the front. Ignored: when
+    // refused, the dialog opens behind Arke's window, and there is nothing else to try.
     // SAFETY: plain Win32 call taking the child's PID.
     let _ = unsafe { AllowSetForegroundWindow(child.id()) };
     let mut line = String::new();
@@ -162,11 +177,11 @@ pub(crate) fn pick(
     // with the dialog open that never happened; don't leave Arke's window disabled.
     if let Some(owner) = owner {
         let hwnd = HWND(owner.raw() as *mut core::ffi::c_void);
-        // SAFETY: plain Win32 calls on Arke's own window handle.
-        unsafe {
-            if !IsWindowEnabled(hwnd).as_bool() {
-                let _ = EnableWindow(hwnd, true);
-            }
+        // SAFETY: plain Win32 call on Arke's own window handle.
+        if !unsafe { IsWindowEnabled(hwnd) }.as_bool() {
+            // Its result (whether the window was disabled before) says nothing we need.
+            // SAFETY: plain Win32 call on Arke's own window handle.
+            let _ = unsafe { EnableWindow(hwnd, true) };
         }
     }
     talked?;
