@@ -229,20 +229,24 @@ unsafe fn medium_number(medium: &STGMEDIUM) -> Option<u32> {
     if medium.tymed != TYMED_HGLOBAL.0.cast_unsigned() {
         return None;
     }
-    // SAFETY: the medium holds an HGLOBAL, as its tymed says; it stays locked while read.
-    unsafe {
-        let global = medium.u.hGlobal;
-        if GlobalSize(global) < 4 {
-            return None;
-        }
-        let ptr = GlobalLock(global).cast::<u32>();
-        if ptr.is_null() {
-            return None;
-        }
-        let value = ptr.read_unaligned();
-        let _ = GlobalUnlock(global);
-        Some(value)
+    // SAFETY: the medium holds an HGLOBAL, as its tymed says.
+    let global = unsafe { medium.u.hGlobal };
+    // SAFETY: a valid HGLOBAL of the caller's medium.
+    if unsafe { GlobalSize(global) } < 4 {
+        return None;
     }
+    // SAFETY: a valid HGLOBAL of the caller's medium; unlocked below.
+    let ptr = unsafe { GlobalLock(global) }.cast::<u32>();
+    if ptr.is_null() {
+        return None;
+    }
+    // SAFETY: the block is locked and at least 4 bytes long; read unaligned.
+    let value = unsafe { ptr.read_unaligned() };
+    // The last unlock reports itself as a failure (zero with NO_ERROR), and the value is read
+    // already: nothing to do either way.
+    // SAFETY: pairs with the GlobalLock above.
+    let _ = unsafe { GlobalUnlock(global) };
+    Some(value)
 }
 
 /// A medium's value, for debug lines: the number in it, or its size and kind.
@@ -254,7 +258,11 @@ unsafe fn describe_medium(medium: &STGMEDIUM) -> String {
         return format!("tymed {}", medium.tymed);
     }
     // SAFETY: the medium holds an HGLOBAL, as its tymed says.
-    let (size, number) = unsafe { (GlobalSize(medium.u.hGlobal), medium_number(medium)) };
+    let global = unsafe { medium.u.hGlobal };
+    // SAFETY: a valid HGLOBAL of the caller's medium.
+    let size = unsafe { GlobalSize(global) };
+    // SAFETY: the caller passes a valid medium.
+    let number = unsafe { medium_number(medium) };
     match number {
         Some(value) if size == 4 => format!("{value:#x}"),
         Some(value) => format!("{size} bytes, starting {value:#x}"),
@@ -600,15 +608,14 @@ impl IStream_Impl for RemoteStream_Impl {
 /// `text` as a wide string in task memory, for the caller to free; null if there is no memory.
 fn task_string(text: &str) -> PWSTR {
     let wide: Vec<u16> = text.encode_utf16().chain(std::iter::once(0)).collect();
-    // SAFETY: allocates room for the whole string and fills it, if the allocation worked.
-    unsafe {
-        let ptr = CoTaskMemAlloc(wide.len() * 2).cast::<u16>();
-        if ptr.is_null() {
-            return PWSTR::null();
-        }
-        std::ptr::copy_nonoverlapping(wide.as_ptr(), ptr, wide.len());
-        PWSTR(ptr)
+    // SAFETY: allocates room for the whole string; the caller frees it.
+    let ptr = unsafe { CoTaskMemAlloc(wide.len() * 2) }.cast::<u16>();
+    if ptr.is_null() {
+        return PWSTR::null();
     }
+    // SAFETY: the allocation has room for `wide.len()` units and doesn't overlap `wide`.
+    unsafe { std::ptr::copy_nonoverlapping(wide.as_ptr(), ptr, wide.len()) };
+    PWSTR(ptr)
 }
 
 type Job = Box<dyn FnOnce() + Send>;
@@ -833,8 +840,10 @@ impl IDataObject_Impl for RemoteData_Impl {
         medium: *const STGMEDIUM,
         release: BOOL,
     ) -> windows::core::Result<()> {
-        // SAFETY: the caller's FORMATETC and medium, valid for the call (or null).
-        let (asked, given) = unsafe { (format.as_ref(), medium.as_ref()) };
+        // SAFETY: the caller's FORMATETC, valid for the call (or null).
+        let asked = unsafe { format.as_ref() };
+        // SAFETY: the caller's medium, valid for the call (or null).
+        let given = unsafe { medium.as_ref() };
         if let (Some(asked), Some(given)) = (asked, given) {
             if log::log_enabled!(target: LOG, log::Level::Debug) {
                 // SAFETY: the caller's valid medium.
@@ -952,13 +961,10 @@ fn place(items: Arc<RemoteItems>) -> Result<u32, ShellError> {
             Err(err) => return Err(err.into()),
         }
     }
-    // SAFETY: plain queries.
-    let (seq, owner) = unsafe {
-        (
-            GetClipboardSequenceNumber(),
-            GetClipboardOwner().map_or(0, |h| h.0.expose_provenance()),
-        )
-    };
+    // SAFETY: plain query.
+    let seq = unsafe { GetClipboardSequenceNumber() };
+    // SAFETY: plain query.
+    let owner = unsafe { GetClipboardOwner() }.map_or(0, |h| h.0.expose_provenance());
     log::debug!(
         target: LOG,
         "on the clipboard: {count} items, effect {effect:#x}, sequence {seq}"
@@ -996,7 +1002,11 @@ pub(crate) fn clear_on_quit() {
         });
         if ours {
             // SAFETY: OLE is up on this thread, which put the object there.
-            let _ = unsafe { OleSetClipboard(None::<&IDataObject>) };
+            let cleared = unsafe { OleSetClipboard(None::<&IDataObject>) };
+            // Arke is quitting; the items stay on the clipboard, which is worth a note only.
+            if let Err(err) = cleared {
+                log::debug!("remote items left on the clipboard: {err}");
+            }
         }
     });
     if let Err(err) = cleared {
@@ -1184,34 +1194,36 @@ mod tests {
             ask.lindex = i32::try_from(photo).unwrap();
             // SAFETY: a valid request; the medium is released below, after the stream is
             // taken from it.
-            let stream = unsafe {
-                let mut medium = data.GetData(&raw const ask).unwrap();
-                let stream = medium.u.pstm.as_ref().cloned().unwrap();
-                ReleaseStgMedium(&raw mut medium);
-                stream
-            };
+            let mut medium = unsafe { data.GetData(&raw const ask) }.unwrap();
+            // SAFETY: a contents request is answered with a stream, as asked.
+            let stream = unsafe { medium.u.pstm.as_ref() }.cloned().unwrap();
+            // SAFETY: releases the medium GetData returned, once; the stream is a clone.
+            unsafe { ReleaseStgMedium(&raw mut medium) };
             let mut stat = STATSTG::default();
-            // SAFETY: valid out parameters for each call.
-            unsafe {
-                stream.Stat(&raw mut stat, STATFLAG_NONAME).unwrap();
-                assert_eq!(stat.cbSize, 10);
-                let mut head = [0u8; 4];
-                let mut got = 0u32;
-                let hr = stream.Read(head.as_mut_ptr().cast(), 4, Some(&raw mut got));
-                assert_eq!((hr, got, &head), (S_OK, 4, b"jpeg"));
-                assert!(!listing.was_read(photo), "not all of it yet");
-                stream.Seek(0, STREAM_SEEK_SET, None).unwrap();
-                let mut all = [0u8; 64];
-                let hr = stream.Read(all.as_mut_ptr().cast(), 64, Some(&raw mut got));
-                assert_eq!((hr, got), (S_OK, 10));
-                assert_eq!(&all[..10], b"jpeg bytes");
-                let hr = stream.Read(all.as_mut_ptr().cast(), 64, Some(&raw mut got));
-                assert_eq!((hr, got), (S_OK, 0), "the end");
-                assert!(listing.was_read(photo));
-                // A folder has no contents.
-                ask.lindex = 0;
-                assert!(data.GetData(&raw const ask).is_err());
-            }
+            // SAFETY: a valid out parameter.
+            unsafe { stream.Stat(&raw mut stat, STATFLAG_NONAME) }.unwrap();
+            assert_eq!(stat.cbSize, 10);
+            let mut head = [0u8; 4];
+            let mut got = 0u32;
+            // SAFETY: the buffer has room for 4 bytes; a valid out parameter.
+            let hr = unsafe { stream.Read(head.as_mut_ptr().cast(), 4, Some(&raw mut got)) };
+            assert_eq!((hr, got, &head), (S_OK, 4, b"jpeg"));
+            assert!(!listing.was_read(photo), "not all of it yet");
+            // SAFETY: plain call; no out parameter.
+            unsafe { stream.Seek(0, STREAM_SEEK_SET, None) }.unwrap();
+            let mut all = [0u8; 64];
+            // SAFETY: the buffer has room for 64 bytes; a valid out parameter.
+            let hr = unsafe { stream.Read(all.as_mut_ptr().cast(), 64, Some(&raw mut got)) };
+            assert_eq!((hr, got), (S_OK, 10));
+            assert_eq!(&all[..10], b"jpeg bytes");
+            // SAFETY: the buffer has room for 64 bytes; a valid out parameter.
+            let hr = unsafe { stream.Read(all.as_mut_ptr().cast(), 64, Some(&raw mut got)) };
+            assert_eq!((hr, got), (S_OK, 0), "the end");
+            assert!(listing.was_read(photo));
+            // A folder has no contents.
+            ask.lindex = 0;
+            // SAFETY: a valid request.
+            assert!(unsafe { data.GetData(&raw const ask) }.is_err());
         })
         .join()
         .unwrap();
@@ -1260,11 +1272,10 @@ mod tests {
             assert!(unsafe { data.GetData(&raw const ask) }.is_err());
             assert!(later.listed().is_none());
             later.listing().unwrap();
-            // SAFETY: a valid request; the medium is released.
-            unsafe {
-                let mut medium = data.GetData(&raw const ask).unwrap();
-                ReleaseStgMedium(&raw mut medium);
-            }
+            // SAFETY: a valid request; the medium is released below.
+            let mut medium = unsafe { data.GetData(&raw const ask) }.unwrap();
+            // SAFETY: releases the medium GetData returned, once.
+            unsafe { ReleaseStgMedium(&raw mut medium) };
         })
         .join()
         .unwrap();
