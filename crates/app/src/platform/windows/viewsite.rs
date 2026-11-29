@@ -386,8 +386,10 @@ mod com {
             if index != 0 {
                 return Err(E_INVALIDARG.into());
             }
-            // SAFETY: the file's list is valid; the caller frees the copy of its last id.
-            let child = unsafe { ILClone(ILFindLastID(self.file.0)) };
+            // SAFETY: the file's list is valid for the object's lifetime; this only reads it.
+            let last = unsafe { ILFindLastID(self.file.0) };
+            // SAFETY: last points into that list; the caller frees the copy.
+            let child = unsafe { ILClone(last) };
             if child.is_null() {
                 return Err(windows::Win32::Foundation::E_OUTOFMEMORY.into());
             }
@@ -451,14 +453,13 @@ mod com {
         }
         fn GetGroupBy(&self, key: *mut PROPERTYKEY, ascending: *mut BOOL) -> Res<()> {
             // Not grouped: S_FALSE with an empty key, as Explorer answers.
-            // SAFETY: the caller's out pointers, when given, are valid.
-            unsafe {
-                if !key.is_null() {
-                    *key = PROPERTYKEY::default();
-                }
-                if !ascending.is_null() {
-                    *ascending = true.into();
-                }
+            if !key.is_null() {
+                // SAFETY: the caller's out pointer, given, is valid.
+                unsafe { *key = PROPERTYKEY::default() };
+            }
+            if !ascending.is_null() {
+                // SAFETY: as above.
+                unsafe { *ascending = true.into() };
             }
             Err(S_FALSE.into())
         }
@@ -524,9 +525,12 @@ mod com {
             unsafe { SHCreateShellItemArrayFromShellItem(&self.file_item()?) }
         }
         fn GetSelectionState(&self, pidl: *const ITEMIDLIST) -> Res<u32> {
-            // SAFETY: the file's list is valid; ILFindLastID and ILIsEqual only read.
-            let selected =
-                !pidl.is_null() && unsafe { ILIsEqual(ILFindLastID(self.file.0), pidl) }.as_bool();
+            let selected = !pidl.is_null() && {
+                // SAFETY: the file's list is valid for the object's lifetime; this only reads it.
+                let last = unsafe { ILFindLastID(self.file.0) };
+                // SAFETY: last points into that list and pidl is the caller's; both only read.
+                unsafe { ILIsEqual(last, pidl) }.as_bool()
+            };
             Ok(if selected {
                 (SVSI_SELECT.0 | SVSI_FOCUSED.0) as u32
             } else {
@@ -540,14 +544,13 @@ mod com {
             Ok(())
         }
         fn GetViewModeAndIconSize(&self, mode: *mut FOLDERVIEWMODE, size: *mut i32) -> Res<()> {
-            // SAFETY: the caller's out pointers, when given, are valid.
-            unsafe {
-                if !mode.is_null() {
-                    *mode = FVM_DETAILS;
-                }
-                if !size.is_null() {
-                    *size = 16;
-                }
+            if !mode.is_null() {
+                // SAFETY: the caller's out pointer, given, is valid.
+                unsafe { *mode = FVM_DETAILS };
+            }
+            if !size.is_null() {
+                // SAFETY: as above.
+                unsafe { *size = 16 };
             }
             Ok(())
         }
