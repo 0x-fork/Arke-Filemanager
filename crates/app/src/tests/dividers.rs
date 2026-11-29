@@ -453,7 +453,7 @@ fn with_preview(cx: &mut TestAppContext) -> (Entity<Explorer>, &mut VisualTestCo
         SettingsStore::global(cx).update(cx, |s, cx| s.update(|st| st.preview_pane = true, cx));
     });
     view.update(cx, |v, cx| {
-        v.preview_pane = true;
+        v.display.preview_pane = true;
         cx.notify();
     });
     cx.run_until_parked();

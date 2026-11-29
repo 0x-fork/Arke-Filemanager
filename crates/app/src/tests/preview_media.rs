@@ -22,7 +22,7 @@ fn open_pane(view: &Entity<Explorer>, cx: &mut VisualTestContext, window: (f32, 
         SettingsStore::global(cx).update(cx, |s, cx| s.update(|st| st.preview_pane = true, cx));
     });
     view.update(cx, |v, cx| {
-        v.preview_pane = true;
+        v.display.preview_pane = true;
         cx.notify();
     });
 }

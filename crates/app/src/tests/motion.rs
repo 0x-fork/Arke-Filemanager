@@ -100,7 +100,7 @@ fn quick_look_fades_out_and_keeps_its_item_until_then(cx: &mut TestAppContext) {
     fs.insert_dir(r"C:\q", vec![file("a.txt", 1), file("b.txt", 1)]);
     let (view, cx) = setup(cx, fs, Arc::default(), r"C:\q");
     wait_until(cx, &view, "load", loaded(r"C:\q"));
-    assert!(!view.update(cx, |v, _| v.preview_pane));
+    assert!(!view.update(cx, |v, _| v.display.preview_pane));
 
     cx.simulate_keystrokes("home space");
     cx.run_until_parked();

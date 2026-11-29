@@ -12,7 +12,7 @@ fn preview_pane_empties_when_the_selection_is_cleared(cx: &mut TestAppContext) {
     let (view, cx) = setup(cx, fs, Arc::new(FakeShell::default()), r"C:\p");
     wait_until(cx, &view, "load", loaded(r"C:\p"));
     view.update(cx, |v, cx| {
-        v.preview_pane = true;
+        v.display.preview_pane = true;
         cx.notify();
     });
     cx.simulate_keystrokes("down");

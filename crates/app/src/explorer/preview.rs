@@ -990,7 +990,7 @@ impl Explorer {
         cx: &mut Context<Self>,
     ) {
         let generation = self.previewer.next_generation();
-        let show_hidden = self.show_hidden;
+        let show_hidden = self.display.show_hidden;
         let sort = self.sort;
         let target = entry.clone();
         if file_kind(&entry) == FileKind::Pdf
@@ -1361,7 +1361,7 @@ impl Explorer {
         self.reset_zoom(cx);
         self.previewer.zoom.doc = DOC_ZOOM_NORMAL;
         self.previewer.zoom.wheel = 0.;
-        if !self.preview_pane {
+        if !self.display.preview_pane {
             self.set_preview(None, cx);
         }
     }
@@ -2464,7 +2464,7 @@ impl Explorer {
 
     /// The side preview (pane or the column view's last column) is on and fits at this width.
     pub(super) fn preview_shown(&self) -> bool {
-        (self.preview_pane || self.columns_active()) && self.measured.fit.preview
+        (self.display.preview_pane || self.columns_active()) && self.measured.fit.preview
     }
 
     /// Side preview pane (inside the paper, right of the list).

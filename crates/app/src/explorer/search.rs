@@ -124,7 +124,7 @@ impl Explorer {
         else {
             return;
         };
-        let key = (root.clone(), self.show_hidden);
+        let key = (root.clone(), self.display.show_hidden);
         // Names as typed first; similar ones once asked for (#396, `explorer/similar.rs`).
         let query = self.search_query();
         if self.search.root.as_ref() == Some(&key) {
@@ -132,7 +132,7 @@ impl Explorer {
         } else {
             self.search
                 .service
-                .start_parsed(root, self.show_hidden, query);
+                .start_parsed(root, self.display.show_hidden, query);
             self.search.root = Some(key);
             self.search.gone.clear();
         }

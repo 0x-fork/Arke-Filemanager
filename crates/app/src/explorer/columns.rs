@@ -328,7 +328,7 @@ impl Explorer {
 
     /// Height of a parent column row.
     fn parent_row_h(&self) -> Pixels {
-        if self.density == Density::Compact {
+        if self.display.density == Density::Compact {
             theme::h_row_compact()
         } else {
             theme::h_row_tight()
@@ -385,7 +385,7 @@ impl Explorer {
         } else {
             Vec::new()
         };
-        let show_ext = self.show_extensions;
+        let show_ext = self.display.show_extensions;
         let width = self.parent_column_drawn();
         let parent_row_h = self.parent_row_h();
         let me = cx.entity();
@@ -479,7 +479,7 @@ impl Explorer {
                         Icon::Drive
                     };
                     let current = here.is_some_and(|h| super::same_folder(&place.path, h));
-                    let label = crate::place_names::place_label(&self.place_names, place);
+                    let label = crate::place_names::place_label(&self.display.place_names, place);
                     (place.path.clone(), label.into(), icon, current)
                 })
                 .collect()
@@ -592,11 +592,11 @@ impl Explorer {
                 .model
                 .entries
                 .iter()
-                .map(|e| super::view::shown_name(e, self.show_extensions))
+                .map(|e| super::view::shown_name(e, self.display.show_extensions))
                 .collect(),
             None => self
                 .column_drives()
-                .map(|p| crate::place_names::place_label(&self.place_names, p).into())
+                .map(|p| crate::place_names::place_label(&self.display.place_names, p).into())
                 .collect(),
         }
     }
@@ -660,7 +660,7 @@ impl Explorer {
         window: &Window,
         cx: &mut Context<Self>,
     ) {
-        let show_ext = self.show_extensions;
+        let show_ext = self.display.show_extensions;
         let mut names: Vec<SharedString> = match col {
             ViewColumn::Parent => self.parent_shown_names(),
             ViewColumn::Current => self.view().map_or_else(Vec::new, |entries| {
@@ -746,7 +746,7 @@ impl Explorer {
                 }
                 name_width(
                     window,
-                    &super::view::shown_name(entry, self.show_extensions),
+                    &super::view::shown_name(entry, self.display.show_extensions),
                 ) > room
             })
             .collect()

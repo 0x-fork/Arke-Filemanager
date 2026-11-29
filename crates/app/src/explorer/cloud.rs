@@ -463,7 +463,11 @@ impl Explorer {
         let (generation, version) = (model.generation, model.version);
         let entries = Arc::clone(&model.entries);
         let fs = Arc::clone(&self.services.fs);
-        let (dir, show_hidden, tx) = (model.path.clone(), self.show_hidden, self.events_tx.clone());
+        let (dir, show_hidden, tx) = (
+            model.path.clone(),
+            self.display.show_hidden,
+            self.events_tx.clone(),
+        );
         spawn_thread("cloud-recheck", move || {
             let listed: Option<Vec<io::Result<Entry>>> =
                 fs.read_dir(&dir).ok().map(Iterator::collect);

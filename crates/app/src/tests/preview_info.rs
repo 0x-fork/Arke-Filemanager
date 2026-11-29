@@ -47,7 +47,7 @@ fn narrow_preview_pane_shows_every_detail_in_full(cx: &mut TestAppContext) {
     cx.simulate_resize(gpui::size(px(1200.), px(900.)));
     crate::prefs::set_preview_width(Some(px(220.)));
     view.update(cx, |v, cx| {
-        v.preview_pane = true;
+        v.display.preview_pane = true;
         cx.notify();
     });
     cx.simulate_keystrokes("down");
@@ -115,7 +115,7 @@ fn a_short_window_keeps_the_details_on_screen(cx: &mut TestAppContext) {
     cx.simulate_resize(gpui::size(px(1400.), height));
     crate::prefs::set_preview_width(Some(px(360.)));
     view.update(cx, |v, cx| {
-        v.preview_pane = true;
+        v.display.preview_pane = true;
         cx.notify();
     });
     cx.simulate_keystrokes("down");
@@ -152,7 +152,7 @@ fn wide_preview_pane_keeps_the_name_beside_the_actions(cx: &mut TestAppContext) 
     wait_until(cx, &view, "load", loaded(r"C:\p"));
     cx.simulate_resize(gpui::size(px(1600.), px(900.)));
     view.update(cx, |v, cx| {
-        v.preview_pane = true;
+        v.display.preview_pane = true;
         cx.notify();
     });
     cx.simulate_keystrokes("down");
@@ -185,7 +185,7 @@ fn a_search_hit_reads_its_creation_time(cx: &mut TestAppContext) {
     );
     wait_until(cx, &view, "load", loaded(r"C:\proj"));
     view.update(cx, |v, cx| {
-        v.preview_pane = true;
+        v.display.preview_pane = true;
         cx.notify();
     });
     cx.dispatch_action(FocusSearch);
@@ -238,7 +238,7 @@ fn a_video_previews_a_frame(cx: &mut TestAppContext) {
     let (view, cx) = setup(cx, fs, Arc::clone(&shell), dir);
     wait_until(cx, &view, "load", loaded(dir));
     view.update(cx, |v, cx| {
-        v.preview_pane = true;
+        v.display.preview_pane = true;
         cx.notify();
     });
     cx.simulate_keystrokes("down");
@@ -294,7 +294,7 @@ fn video_folder(cx: &mut TestAppContext) -> (Entity<Explorer>, &mut VisualTestCo
 fn a_loading_video_shows_the_picture_placeholder_in_the_pane(cx: &mut TestAppContext) {
     let (view, cx) = video_folder(cx);
     view.update(cx, |v, cx| {
-        v.preview_pane = true;
+        v.display.preview_pane = true;
         cx.notify();
     });
     cx.simulate_keystrokes("down");
@@ -347,7 +347,7 @@ fn a_folder_keeps_its_details_beside_its_contents(cx: &mut TestAppContext) {
     wait_until(cx, &view, "load", loaded(r"C:\p"));
     cx.simulate_resize(gpui::size(px(1200.), px(900.)));
     view.update(cx, |v, cx| {
-        v.preview_pane = true;
+        v.display.preview_pane = true;
         cx.notify();
     });
     fs.hang(r"C:\p\docs");

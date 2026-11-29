@@ -765,12 +765,10 @@ pub(crate) struct Explorer {
     pub(crate) sort: SortSpec,
     /// Per-folder view memory as this tab sees it (`explorer/folder_view.rs`).
     folder_view: folder_view::State,
-    /// Show extensions; show thumbnails in grid (settings).
-    pub(crate) show_extensions: bool,
+    /// The display settings this pane follows (`on_settings_changed` keeps them).
+    pub(crate) display: DisplayPrefs,
     /// Folders' localized names in this listing (#370).
     pub(crate) localized: localized_names::LocalizedNames,
-    /// Checkboxes next to items (settings).
-    pub(crate) show_checkboxes: bool,
     /// The Details view's divider drag and link targets (`details.rs` keeps them).
     details: details::DetailsView,
     /// The column view's parent column and divider drag (`columns.rs` keeps them).
@@ -779,22 +777,10 @@ pub(crate) struct Explorer {
     pub(crate) pending_drop: Option<(Vec<PathBuf>, PathBuf)>,
     /// Right button down on an item, not yet a drag (see `explorer/dnd.rs`).
     pub(crate) right_press: Option<dnd::RightPress>,
-    /// Group details view by sort column (settings).
-    pub(crate) group_rows: bool,
     /// The list's sections: which are collapsed, and their layouts (`groups.rs` keeps them).
     sections: groups::Sections,
-    pub(crate) show_thumbnails: bool,
-    /// Read images and exe icons on network locations too (settings, off by default).
-    pub(crate) network_thumbnails: bool,
-    /// Names given to mapped drives and network places (settings), shown for their roots.
-    pub(crate) place_names: crate::place_names::Names,
-    /// Language currently used for input placeholders.
-    language: crate::settings::Language,
     /// What the list's order was made with and the sort running now (`ensure_sorted`).
     resort: Resort,
-    show_hidden: bool,
-    /// Hidden-rules version the list was built with.
-    hidden_rules: u32,
     hidden_count: usize,
     pub(crate) selection: Selection,
     /// Cursor index in the displayed list (cache of `selection.cursor()`).
@@ -888,10 +874,6 @@ pub(crate) struct Explorer {
     /// What the last presses and clicks on items left for the next one: a selection to narrow
     /// on release, a slow second click's rename, point to select's timer.
     press: Press,
-    /// List density (settings, shared by all tabs).
-    pub(crate) density: Density,
-    /// Preview pane on the right is open (settings).
-    pub(crate) preview_pane: bool,
     /// The preview pane was just turned on: it slides in (only then, not on every redraw).
     pub(crate) preview_cue: crate::motion::Cue,
     /// The user just picked another layout: the list brightens in.
@@ -945,6 +927,54 @@ pub(crate) struct Explorer {
     delta_merge: Option<DeltaMerge>,
     _event_loop: Task<()>,
     _subscriptions: Vec<Subscription>,
+}
+
+/// The display settings a pane follows, as of the last settings change: what the list shows
+/// and how ([`Explorer::on_settings_changed`] copies them and acts on the ones that change).
+#[expect(
+    clippy::struct_excessive_bools,
+    reason = "independent settings (extensions, checkboxes, groups, thumbnails, ...), not a state machine"
+)]
+pub(crate) struct DisplayPrefs {
+    /// Show extensions (settings).
+    pub(crate) show_extensions: bool,
+    /// Checkboxes next to items (settings).
+    pub(crate) show_checkboxes: bool,
+    /// Group details view by sort column (settings).
+    pub(crate) group_rows: bool,
+    /// Show thumbnails in the grid (settings).
+    pub(crate) show_thumbnails: bool,
+    /// Read images and exe icons on network locations too (settings, off by default).
+    pub(crate) network_thumbnails: bool,
+    /// Names given to mapped drives and network places (settings), shown for their roots.
+    pub(crate) place_names: crate::place_names::Names,
+    /// Language currently used for input placeholders.
+    language: crate::settings::Language,
+    show_hidden: bool,
+    /// Hidden-rules version the list was built with.
+    hidden_rules: u32,
+    /// List density (settings, shared by all tabs).
+    pub(crate) density: Density,
+    /// Preview pane on the right is open (settings).
+    pub(crate) preview_pane: bool,
+}
+
+impl DisplayPrefs {
+    fn new(settings: &crate::settings::Settings) -> Self {
+        Self {
+            show_extensions: settings.show_extensions,
+            show_checkboxes: settings.show_checkboxes,
+            group_rows: settings.group_rows,
+            show_thumbnails: settings.show_thumbnails,
+            network_thumbnails: settings.network_thumbnails,
+            place_names: settings.place_names.clone(),
+            language: crate::settings::Language::System,
+            show_hidden: settings.show_hidden,
+            hidden_rules: arke_core::entry::hidden_rules_version(),
+            density: settings.density,
+            preview_pane: settings.preview_pane,
+        }
+    }
 }
 
 /// What presses and clicks on items leave for the handlers that run after them, and for the
@@ -1087,22 +1117,14 @@ impl Explorer {
                 folder_views.read(cx),
                 defaults,
             ),
-            show_extensions: settings.read(cx).settings.show_extensions,
+            display: DisplayPrefs::new(&settings.read(cx).settings),
             localized: localized_names::LocalizedNames::default(),
-            show_checkboxes: settings.read(cx).settings.show_checkboxes,
             details: details::DetailsView::new(),
             column_view: columns::ColumnView::new(),
             pending_drop: None,
             right_press: None,
-            group_rows: settings.read(cx).settings.group_rows,
             sections: groups::Sections::new(),
-            show_thumbnails: settings.read(cx).settings.show_thumbnails,
-            network_thumbnails: settings.read(cx).settings.network_thumbnails,
-            place_names: settings.read(cx).settings.place_names.clone(),
-            language: crate::settings::Language::System,
             resort: Resort::default(),
-            show_hidden: settings.read(cx).settings.show_hidden,
-            hidden_rules: arke_core::entry::hidden_rules_version(),
             hidden_count: 0,
             selection: Selection::default(),
             cursor: None,
@@ -1156,8 +1178,6 @@ impl Explorer {
             pane: PaneInfo::default(),
             compare: None,
             press: Press::default(),
-            density: settings.read(cx).settings.density,
-            preview_pane: settings.read(cx).settings.preview_pane,
             preview_cue: crate::motion::Cue::default(),
             view_cue: crate::motion::Cue::default(),
             quick_look: false,
@@ -1273,7 +1293,7 @@ impl Explorer {
     /// name given to a mapped drive or network place.
     pub(crate) fn tab_title(&self) -> SharedString {
         match self.display_path() {
-            Some(p) => crate::place_names::shown_name(&self.place_names, p)
+            Some(p) => crate::place_names::shown_name(&self.display.place_names, p)
                 .unwrap_or_else(|| tab_title_for(p))
                 .into(),
             None => "Arke".into(),
@@ -1415,7 +1435,7 @@ impl Explorer {
             path.clone(),
             ListOptions {
                 sort: self.list_sort(),
-                show_hidden: self.show_hidden,
+                show_hidden: self.display.show_hidden,
                 watch: true,
             },
         );
@@ -1912,7 +1932,7 @@ impl Explorer {
 
     /// Ctrl+H: changes the setting for all tabs (`on_settings_changed` relists).
     fn toggle_hidden(&mut self, _: &ToggleHidden, _: &mut Window, cx: &mut Context<Self>) {
-        let show = !self.show_hidden;
+        let show = !self.display.show_hidden;
         SettingsStore::global(cx).update(cx, |s, cx| s.update(|st| st.show_hidden = show, cx));
     }
 
@@ -2472,7 +2492,7 @@ impl Explorer {
     /// The order the list is kept in: the chosen sort, plus the date sections while the list is
     /// grouped by a date with folders kept apart, so folders go into their date's section (#286).
     pub(crate) fn list_sort(&self) -> SortSpec {
-        let grouped = self.group_rows && self.view_mode != ViewMode::Columns;
+        let grouped = self.display.group_rows && self.view_mode != ViewMode::Columns;
         let spec = SortSpec {
             sections: grouped.then(|| groups::day_buckets(self.services.shell.as_ref())),
             ..self.sort
@@ -3067,23 +3087,23 @@ impl Explorer {
                     .set_key_file(&url, place.key_file.clone());
             }
         }
-        self.density = settings.density;
-        if settings.preview_pane && !self.preview_pane {
+        self.display.density = settings.density;
+        if settings.preview_pane && !self.display.preview_pane {
             self.preview_cue.fire();
         }
-        self.preview_pane = settings.preview_pane;
-        self.show_extensions = settings.show_extensions;
-        self.show_checkboxes = settings.show_checkboxes;
-        if self.group_rows != settings.group_rows {
-            self.group_rows = settings.group_rows;
+        self.display.preview_pane = settings.preview_pane;
+        self.display.show_extensions = settings.show_extensions;
+        self.display.show_checkboxes = settings.show_checkboxes;
+        if self.display.group_rows != settings.group_rows {
+            self.display.group_rows = settings.group_rows;
             self.ensure_sorted(cx);
         }
-        self.show_thumbnails = settings.show_thumbnails;
-        self.network_thumbnails = settings.network_thumbnails;
-        self.place_names = settings.place_names.clone();
+        self.display.show_thumbnails = settings.show_thumbnails;
+        self.display.network_thumbnails = settings.network_thumbnails;
+        self.display.place_names = settings.place_names.clone();
         self.tree_setting(settings.details_tree);
-        if settings.language != self.language {
-            self.language = settings.language;
+        if settings.language != self.display.language {
+            self.display.language = settings.language;
             // Use the language from settings rather than the global locale; main's observer may not
             // have run yet.
             self.refresh_placeholders(&settings.language.locale(), cx);
@@ -3122,9 +3142,9 @@ impl Explorer {
         arke_core::entry::set_hidden_rules(settings.hide_dotfiles, settings.show_protected);
         let rules = arke_core::entry::hidden_rules_version();
         // Showing hidden items applies to all tabs (global, like Explorer).
-        if show_hidden != self.show_hidden || rules != self.hidden_rules {
-            self.hidden_rules = rules;
-            self.show_hidden = show_hidden;
+        if show_hidden != self.display.show_hidden || rules != self.display.hidden_rules {
+            self.display.hidden_rules = rules;
+            self.display.show_hidden = show_hidden;
             self.reload(cx);
             self.parent_relist();
             if self.search.mode {
@@ -3137,7 +3157,7 @@ impl Explorer {
     /// Split panes are half width, so outside compact density their rows are tighter than the
     /// density's.
     pub(crate) fn row_height(&self) -> Pixels {
-        match self.density {
+        match self.display.density {
             Density::Compact => theme::h_row_compact(),
             _ if self.pane.split => theme::h_row_tight(),
             Density::Standard => theme::h_row(),
@@ -3908,7 +3928,7 @@ impl Explorer {
         if arke_core::remote::is_remote(dir) {
             return false;
         }
-        let network = self.network_thumbnails;
+        let network = self.display.network_thumbnails;
         self.media.update(cx, |m, _| {
             m.media_allowed(dir) || (network && m.known_remote(dir))
         })

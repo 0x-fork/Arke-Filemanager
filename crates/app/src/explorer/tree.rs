@@ -452,7 +452,7 @@ impl Explorer {
     pub(super) const fn tree_list_options(&self) -> ListOptions {
         ListOptions {
             sort: self.sort,
-            show_hidden: self.show_hidden,
+            show_hidden: self.display.show_hidden,
             watch: true,
         }
     }

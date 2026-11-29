@@ -2261,7 +2261,7 @@ impl Workspace {
         let tab = &self.tabs[self.active];
         let split = tab.is_split();
         // Split view shows one preview for the tab, at its right end, following the active side.
-        let shared = if split && tab.view().read(cx).preview_pane {
+        let shared = if split && tab.view().read(cx).display.preview_pane {
             let mins = [0, 1].map(|i| tab.panes[i].view.read(cx).bare_list_width());
             crate::explorer::shared_preview(
                 self.last_viewport_width,

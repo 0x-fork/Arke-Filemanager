@@ -753,7 +753,7 @@ fn narrow_window_scrolls_columns_and_squeezes_the_preview(cx: &mut TestAppContex
     let (view, cx) = setup(cx, fs, Arc::new(FakeShell::default()), r"C:\n");
     wait_until(cx, &view, "load", loaded(r"C:\n"));
     view.update(cx, |v, cx| {
-        v.preview_pane = true;
+        v.display.preview_pane = true;
         cx.notify();
     });
     let at = |cx: &mut VisualTestContext, width: f32| {

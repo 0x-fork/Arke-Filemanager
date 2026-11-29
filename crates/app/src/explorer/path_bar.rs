@@ -470,7 +470,7 @@ impl Explorer {
                 detail,
                 group: std::mem::take(&mut group),
                 ..PopupItem::folder(
-                    crate::place_names::place_label(&self.place_names, place),
+                    crate::place_names::place_label(&self.display.place_names, place),
                     place.path.clone(),
                 )
             });
@@ -484,7 +484,7 @@ impl Explorer {
         shares.sort_by_cached_key(|s| s.to_string_lossy().to_lowercase());
         let mut group = true;
         for share in shares {
-            let name = crate::place_names::shown_name(&self.place_names, &share)
+            let name = crate::place_names::shown_name(&self.display.place_names, &share)
                 .unwrap_or_else(|| crate::place_names::share_label(&share));
             items.push(PopupItem {
                 icon: Some(Icon::NetDrive),
@@ -521,7 +521,7 @@ impl Explorer {
         folders: Vec<Entry>,
         cx: &mut Context<Self>,
     ) {
-        let show_hidden = self.show_hidden;
+        let show_hidden = self.display.show_hidden;
         if let Some(popup) = self
             .path_bar
             .popup
@@ -580,7 +580,7 @@ impl Explorer {
         };
         match &self.path_bar.suggest.listed {
             Some((listed, folders)) if *listed == dir => {
-                let show_hidden = self.show_hidden;
+                let show_hidden = self.display.show_hidden;
                 let names = folders.iter().map(|e| (&*e.name, e.concealed(show_hidden)));
                 self.path_bar.suggest.items = matching(names, &prefix)
                     .into_iter()
@@ -711,7 +711,7 @@ impl Explorer {
             .display_path()
             .map_or_default(arke_core::path::breadcrumbs);
         for (label, path) in &mut crumbs {
-            if let Some(name) = crate::place_names::shown_name(&self.place_names, path) {
+            if let Some(name) = crate::place_names::shown_name(&self.display.place_names, path) {
                 *label = name;
             }
         }

@@ -345,7 +345,7 @@ impl Explorer {
             .items_center()
             .gap(theme::s_4())
             .child(tools)
-            .child(preview_button(self.preview_pane, cx))
+            .child(preview_button(self.display.preview_pane, cx))
             .child(split_button(
                 self.pane.split,
                 cx.listener(|_, _: &ClickEvent, _, cx| cx.emit(ExplorerEvent::ToggleSplit)),
@@ -1255,6 +1255,7 @@ impl Explorer {
                 let is_selected = self.selection.contains(&entry.name);
                 let is_cursor = cursor == Some(ix) && !(single && is_selected);
                 let check = self
+                    .display
                     .show_checkboxes
                     .then(|| self.item_checkbox(ix, is_selected, cx));
                 self.row_shell(ix, is_selected, is_cursor, focused, cx)
@@ -1317,7 +1318,7 @@ impl Explorer {
         };
         // Elsewhere (network shares) only type icons: they read no file.
         let allowed = self.media_ok(&dir, cx);
-        let thumb_px = (thumbnails && self.show_thumbnails).then(|| self.thumbnail_px());
+        let thumb_px = (thumbnails && self.display.show_thumbnails).then(|| self.thumbnail_px());
         // System icons come at the size they are drawn at, so they map 1:1 onto screen pixels.
         let icon_px = crate::media::icon_source_px(
             f32::from(if thumbnails {
@@ -1464,7 +1465,7 @@ impl Explorer {
                                     .child(badge)
                             });
                         // Checkbox in the tile's top-left
-                        let check = self.show_checkboxes.then(|| {
+                        let check = self.display.show_checkboxes.then(|| {
                             div()
                                 .absolute()
                                 .top(theme::s_6())
@@ -3836,7 +3837,7 @@ impl Explorer {
             };
         self.measured.fit = self.compute_fit(self.measured.paper_width, window_w);
         self.measured.pane_width = self.measured.paper_width
-            - if self.preview_pane && self.measured.fit.preview {
+            - if self.display.preview_pane && self.measured.fit.preview {
                 self.measured.fit.preview_w
             } else {
                 px(0.)
@@ -4031,11 +4032,11 @@ impl Explorer {
             bar,
             window,
             details: self.view_mode == ViewMode::Details && !self.search.mode,
-            checkboxes: self.show_checkboxes,
+            checkboxes: self.display.show_checkboxes,
             columns_view: self.columns_active(),
             search: self.search.mode,
             // A split tab's preview pane is drawn once for the tab, not by each side.
-            wants_preview: (self.preview_pane && !self.pane.split) || self.columns_active(),
+            wants_preview: (self.display.preview_pane && !self.pane.split) || self.columns_active(),
             preview_user: crate::prefs::preview_width(),
             parent_w: Self::parent_column_width(),
             current_w: crate::prefs::view_column_width(crate::prefs::ViewColumn::Current),

@@ -205,7 +205,7 @@ fn the_searched_pane_is_outlined_while_typing(cx: &mut TestAppContext) {
 fn a_click_in_the_preview_pane_leaves_the_search_box(cx: &mut TestAppContext) {
     let (_ws, view, cx) = open_deep(cx, 1600.);
     view.update(cx, |v, cx| {
-        v.preview_pane = true;
+        v.display.preview_pane = true;
         cx.notify();
     });
     settle(cx);

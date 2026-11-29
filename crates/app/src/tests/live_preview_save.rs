@@ -102,7 +102,7 @@ fn save_and_check(tag: &str, save: fn(&Path, &str), cx: &mut TestAppContext) {
     wait_until(cx, &view, "load", loaded(&here));
     cx.simulate_resize(gpui::size(px(1200.), px(900.)));
     view.update(cx, |v, cx| {
-        v.preview_pane = true;
+        v.display.preview_pane = true;
         cx.notify();
     });
     cx.simulate_keystrokes("down");
