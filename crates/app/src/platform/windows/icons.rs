@@ -9,15 +9,15 @@ use std::path::{Component, Path, Prefix};
 use arke_core::thumbs::Thumbnail;
 use windows::Win32::Foundation::SIZE;
 use windows::Win32::Graphics::Gdi::{
-    BI_RGB, BITMAP, BITMAPINFO, BITMAPINFOHEADER, DIB_RGB_COLORS, DeleteObject, GetDC, GetDIBits,
-    GetObjectW, HBITMAP, HGDIOBJ, ReleaseDC,
+    BI_RGB, BITMAP, BITMAPINFO, BITMAPINFOHEADER, DIB_RGB_COLORS, GetDC, GetDIBits, GetObjectW,
+    HBITMAP, HGDIOBJ, ReleaseDC,
 };
 use windows::Win32::Storage::FileSystem::GetDriveTypeW;
 use windows::Win32::UI::Shell::{
     IShellItemImageFactory, SHCreateItemFromParsingName, SIIGBF, SIIGBF_ICONONLY,
     SIIGBF_INCACHEONLY, SIIGBF_RESIZETOFIT, SIIGBF_THUMBNAILONLY,
 };
-use windows::core::PCWSTR;
+use windows::core::{Owned, PCWSTR};
 
 use crate::platform::windows::fileops::{Com, wide};
 
@@ -69,10 +69,9 @@ pub(crate) fn file_icon(path: &Path, size: u32) -> Option<Thumbnail> {
     let edge = i32::try_from(size).ok()?;
     // SAFETY: factory is a valid interface; ICONONLY doesn't load thumbnail providers.
     let bitmap = unsafe { factory.GetImage(SIZE { cx: edge, cy: edge }, SIIGBF_ICONONLY) }.ok()?;
-    let pixels = bitmap_pixels(bitmap);
-    // SAFETY: GetImage hands us ownership of the HBITMAP.
-    let _ = unsafe { DeleteObject(HGDIOBJ(bitmap.0)) };
-    pixels
+    // SAFETY: GetImage hands us ownership of the HBITMAP; deleted on drop, after it is read.
+    let bitmap = unsafe { Owned::new(bitmap) };
+    bitmap_pixels(*bitmap)
 }
 
 /// Windows' thumbnail of a file (for videos: a frame), fitted within `size`. `None` if Windows
@@ -96,10 +95,9 @@ pub(crate) fn video_thumbnail(path: &Path, size: u32) -> Option<Thumbnail> {
         // SAFETY: factory is a valid interface; THUMBNAILONLY returns no icon in place of a
         // picture, and INCACHEONLY never runs a thumbnail provider.
         let bitmap = unsafe { factory.GetImage(SIZE { cx: edge, cy: edge }, flags) }.ok()?;
-        let pixels = bitmap_pixels(bitmap);
-        // SAFETY: GetImage hands us ownership of the HBITMAP.
-        let _ = unsafe { DeleteObject(HGDIOBJ(bitmap.0)) };
-        pixels
+        // SAFETY: GetImage hands us ownership of the HBITMAP; deleted on drop, after it is read.
+        let bitmap = unsafe { Owned::new(bitmap) };
+        bitmap_pixels(*bitmap)
     })
 }
 
@@ -164,10 +162,12 @@ fn bitmap_bgra(bitmap: HBITMAP) -> Option<(u32, u32, Vec<u8>)> {
         ..Default::default()
     };
     let mut buf = vec![0u8; (width * height * 4) as usize];
+    // SAFETY: the screen's device context, released below. Not an `Owned`: a DC from GetDC is
+    // released with ReleaseDC, not deleted.
+    let hdc = unsafe { GetDC(None) };
     // SAFETY: buf holds exactly width*height 32-bit pixels, the format described by info.
     let lines = unsafe {
-        let hdc = GetDC(None);
-        let lines = GetDIBits(
+        GetDIBits(
             hdc,
             bitmap,
             0,
@@ -175,10 +175,11 @@ fn bitmap_bgra(bitmap: HBITMAP) -> Option<(u32, u32, Vec<u8>)> {
             Some(buf.as_mut_ptr().cast()),
             &raw mut info,
             DIB_RGB_COLORS,
-        );
-        ReleaseDC(None, hdc);
-        lines
+        )
     };
+    // Ignored: nothing to do if releasing fails.
+    // SAFETY: hdc came from GetDC above and is released once.
+    unsafe { ReleaseDC(None, hdc) };
     (lines != 0).then_some((width as u32, height as u32, buf))
 }
 
