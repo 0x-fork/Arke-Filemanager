@@ -66,8 +66,7 @@ use windows::Wdk::System::Threading::{
     NtQueryInformationProcess, ProcessBasicInformation, ProcessCommandLineInformation,
 };
 use windows::Win32::Foundation::{
-    CloseHandle, FILETIME, HANDLE, HWND, INVALID_HANDLE_VALUE, LPARAM, NTSTATUS, UNICODE_STRING,
-    WPARAM,
+    FILETIME, HANDLE, HWND, INVALID_HANDLE_VALUE, LPARAM, NTSTATUS, UNICODE_STRING, WPARAM,
 };
 use windows::Win32::Security::{GetTokenInformation, TOKEN_QUERY};
 use windows::Win32::Storage::FileSystem::GetDriveTypeW;
@@ -100,7 +99,7 @@ use windows::Win32::UI::WindowsAndMessaging::{
     SW_SHOWNA, SetTimer, ShowWindowAsync, TranslateMessage, WINEVENT_OUTOFCONTEXT,
     WINEVENT_SKIPOWNPROCESS, WM_APP, WM_NULL, WM_QUIT, WM_TIMER,
 };
-use windows::core::{GUID, Interface, PCWSTR, PWSTR, implement};
+use windows::core::{GUID, Interface, Owned, PCWSTR, PWSTR, implement};
 
 use crate::platform::takeover::OpenRequest;
 use crate::shell::Shell as _;
@@ -158,6 +157,7 @@ impl Drop for Watcher {
         self.stopped.store(true, Ordering::SeqCst);
         let id = self.thread_id.load(Ordering::SeqCst);
         if id != 0 {
+            // Ignored: it fails only once the thread has ended, which leaves nothing to stop.
             // SAFETY: posts WM_QUIT to our own watcher thread, which exits its message loop.
             let _ = unsafe { PostThreadMessageW(id, WM_QUIT, WPARAM(0), LPARAM(0)) };
         }
@@ -226,6 +226,7 @@ mod sink {
         ) -> windows::core::Result<()> {
             if dispid == WINDOW_REGISTERED {
                 self.registered.store(true, Ordering::SeqCst);
+                // Ignored: only a wake-up; the slow timer sees the note if it is lost.
                 // SAFETY: posts an empty message to the watching thread's queue.
                 let _ = unsafe {
                     windows::Win32::UI::WindowsAndMessaging::PostThreadMessageW(
@@ -357,11 +358,11 @@ fn run(tx: &flume::Sender<OpenRequest>, thread_id: &AtomicU32, stopped: &AtomicB
         } else if msg.message == WM_PROCESS_EXITED && msg.hwnd.0.is_null() {
             forget_exited(msg.wParam.0 as u32);
         } else {
+            // Ignored: the answer says whether a character message was made, not an error.
             // SAFETY: msg came from GetMessageW.
-            unsafe {
-                let _ = TranslateMessage(&raw const msg);
-                DispatchMessageW(&raw const msg);
-            }
+            let _ = unsafe { TranslateMessage(&raw const msg) };
+            // SAFETY: as above.
+            unsafe { DispatchMessageW(&raw const msg) };
         }
         if registered.swap(false, Ordering::SeqCst) {
             watch.looking_until = Some(Instant::now() + REGISTERED_LOOK);
@@ -372,16 +373,19 @@ fn run(tx: &flume::Sender<OpenRequest>, thread_id: &AtomicU32, stopped: &AtomicB
     // Anything still hidden goes back to the user.
     for c in watch.candidates.drain(..) {
         if !matches!(c.stage, Stage::Looking) {
+            // Ignored: a window that is gone has nothing to show, and there is nothing else to
+            // try for one that is still there.
             // SAFETY: asynchronous post to a window handle; harmless if it is gone.
             let _ = unsafe { ShowWindowAsync(HWND(c.hwnd as *mut _), SW_SHOWNA) };
         }
     }
-    // SAFETY: kills the timers created above; unadvising happens as `connection` drops.
-    unsafe {
-        let _ = KillTimer(None, slow_timer);
-        if watch.fast_timer != 0 {
-            let _ = KillTimer(None, watch.fast_timer);
-        }
+    // Ignored, both: this thread is ending, and a timer that is already gone needs no killing.
+    // Unadvising happens as `connection` drops.
+    // SAFETY: kills a timer created above.
+    let _ = unsafe { KillTimer(None, slow_timer) };
+    if watch.fast_timer != 0 {
+        // SAFETY: as above.
+        let _ = unsafe { KillTimer(None, watch.fast_timer) };
     }
     drop(early);
     drop(connection);
@@ -400,6 +404,8 @@ struct Subscription {
 
 impl Drop for Subscription {
     fn drop(&mut self) {
+        // Ignored: it fails when the shell's window list is gone (Explorer restarted), which ends
+        // the subscription anyway.
         // SAFETY: cookie came from Advise on this connection point.
         let _ = unsafe { self.point.Unadvise(self.cookie) };
     }
@@ -443,13 +449,12 @@ fn above_us(hwnd: HWND) -> bool {
     let mut pid = 0u32;
     // SAFETY: valid out pointer.
     unsafe { GetWindowThreadProcessId(hwnd, Some(&raw mut pid)) };
-    // SAFETY: opens a query-only handle, closed below.
+    // SAFETY: opens a query-only handle, closed by the Owned below.
     let theirs = match unsafe { OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, false, pid) } {
         Ok(process) => {
-            let level = integrity_level(process);
-            // SAFETY: closes the process handle opened above.
-            let _ = unsafe { CloseHandle(process) };
-            level
+            // SAFETY: OpenProcess just opened this handle for us; Owned closes it once.
+            let process = unsafe { Owned::new(process) };
+            integrity_level(*process)
         }
         Err(_) => None,
     };
@@ -474,30 +479,37 @@ fn integrity_level(process: windows::Win32::Foundation::HANDLE) -> Option<u32> {
     let mut token = windows::Win32::Foundation::HANDLE::default();
     // SAFETY: process is a valid handle; token is a valid out pointer.
     unsafe { OpenProcessToken(process, TOKEN_QUERY, &raw mut token) }.ok()?;
+    // SAFETY: OpenProcessToken just opened this token for us; Owned closes it once, on every
+    // path out of here.
+    let token = unsafe { Owned::new(token) };
     // TOKEN_MANDATORY_LABEL followed by its SID; 64 bytes is plenty, u64 keeps it aligned.
     let mut buf = [0u64; 8];
     let mut len = 0u32;
     // SAFETY: buf and len are valid for the call; token is valid.
     let ok = unsafe {
         GetTokenInformation(
-            token,
+            *token,
             TokenIntegrityLevel,
             Some(buf.as_mut_ptr().cast()),
             size_of_val(&buf) as u32,
             &raw mut len,
         )
     };
-    // SAFETY: closes the token handle opened above.
-    let _ = unsafe { CloseHandle(token) };
     ok.ok()?;
-    // SAFETY: the call filled buf with a TOKEN_MANDATORY_LABEL whose SID lies within buf; the SID
-    // has at least one sub-authority (the level).
-    unsafe {
-        let label = &*buf.as_ptr().cast::<TOKEN_MANDATORY_LABEL>();
-        let sid = label.Label.Sid;
-        let count = *GetSidSubAuthorityCount(sid);
-        (count > 0).then(|| *GetSidSubAuthority(sid, u32::from(count) - 1))
-    }
+    // SAFETY: the call filled buf with a TOKEN_MANDATORY_LABEL, which starts it (u64s keep it
+    // aligned).
+    let label = unsafe { &*buf.as_ptr().cast::<TOKEN_MANDATORY_LABEL>() };
+    let sid = label.Label.Sid;
+    // SAFETY: the label's SID lies within buf and is valid.
+    let count = unsafe { GetSidSubAuthorityCount(sid) };
+    // SAFETY: GetSidSubAuthorityCount points into that SID.
+    let count = unsafe { *count };
+    (count > 0).then(|| {
+        // SAFETY: the SID has `count` sub-authorities; the last one is the level.
+        let level = unsafe { GetSidSubAuthority(sid, u32::from(count) - 1) };
+        // SAFETY: GetSidSubAuthority points into that SID.
+        unsafe { *level }
+    })
 }
 
 fn shift_down() -> bool {
@@ -508,45 +520,53 @@ fn shift_down() -> bool {
 /// The folder an Explorer window shows: its desktop-absolute parsing name and attributes.
 fn read_location(browser: &IWebBrowser2) -> Option<(String, ShellAttrs, IFolderView2)> {
     let provider: IServiceProvider = browser.cast().ok()?;
-    // SAFETY: valid interface pointers throughout; results are owned COM objects.
-    unsafe {
-        let shell_browser: IShellBrowser = provider.QueryService(&SID_STopLevelBrowser).ok()?;
-        let view = shell_browser.QueryActiveShellView().ok()?;
-        let folder_view: IFolderView2 = view.cast().ok()?;
-        let folder: IPersistFolder2 = folder_view.GetFolder().ok()?;
-        let pidl = folder.GetCurFolder().ok()?;
-        let item: Result<IShellItem, _> = SHCreateItemFromIDList(pidl);
-        CoTaskMemFree(Some(pidl as *const _));
-        let item = item.ok()?;
-        let name = item.GetDisplayName(SIGDN_DESKTOPABSOLUTEPARSING).ok()?;
-        let parsing = name.to_string().ok();
-        CoTaskMemFree(Some(name.0 as *const _));
-        let flags = item
-            .GetAttributes(SFGAO_FILESYSTEM | SFGAO_STREAM)
-            .unwrap_or_default();
-        let attrs = ShellAttrs {
-            filesystem: flags.0 & SFGAO_FILESYSTEM.0 != 0,
-            stream: flags.0 & SFGAO_STREAM.0 != 0,
-        };
-        Some((parsing?, attrs, folder_view))
-    }
+    // SAFETY: a valid interface pointer; the result is an owned COM object.
+    let shell_browser: IShellBrowser =
+        unsafe { provider.QueryService(&SID_STopLevelBrowser) }.ok()?;
+    // SAFETY: as above.
+    let view = unsafe { shell_browser.QueryActiveShellView() }.ok()?;
+    let folder_view: IFolderView2 = view.cast().ok()?;
+    // SAFETY: as above.
+    let folder: IPersistFolder2 = unsafe { folder_view.GetFolder() }.ok()?;
+    // SAFETY: as above; the id list is ours and freed below.
+    let pidl = unsafe { folder.GetCurFolder() }.ok()?;
+    // SAFETY: pidl is a valid id list, not freed yet.
+    let item: Result<IShellItem, _> = unsafe { SHCreateItemFromIDList(pidl) };
+    // SAFETY: allocated by the shell with the COM task allocator; freed once, here.
+    unsafe { CoTaskMemFree(Some(pidl as *const _)) };
+    let item = item.ok()?;
+    // SAFETY: a valid interface pointer; the string is ours and freed below.
+    let name = unsafe { item.GetDisplayName(SIGDN_DESKTOPABSOLUTEPARSING) }.ok()?;
+    // SAFETY: name is the NUL-terminated string just returned, not freed yet.
+    let parsing = unsafe { name.to_string() }.ok();
+    // SAFETY: allocated by the shell with the COM task allocator; freed once, here.
+    unsafe { CoTaskMemFree(Some(name.0 as *const _)) };
+    // SAFETY: a valid interface pointer.
+    let flags = unsafe { item.GetAttributes(SFGAO_FILESYSTEM | SFGAO_STREAM) }.unwrap_or_default();
+    let attrs = ShellAttrs {
+        filesystem: flags.0 & SFGAO_FILESYSTEM.0 != 0,
+        stream: flags.0 & SFGAO_STREAM.0 != 0,
+    };
+    Some((parsing?, attrs, folder_view))
 }
 
 /// The folder a window is navigating to, from its URL (known before the view exists). Only
 /// `file:` URLs count.
 fn navigation_path(browser: &IWebBrowser2) -> Option<String> {
-    // SAFETY: valid interface pointer; the returned string is freed after copying.
-    unsafe {
-        let url = browser.LocationURL().ok()?;
-        if url.len() < 5 || !url.to_string().get(..5)?.eq_ignore_ascii_case("file:") {
-            return None;
-        }
-        let mut out = windows::core::PWSTR::null();
-        PathCreateFromUrlAlloc(PCWSTR(url.as_ptr()), &raw mut out, 0).ok()?;
-        let path = out.to_string().ok();
-        CoTaskMemFree(Some(out.0 as *const _));
-        path
+    // SAFETY: a valid interface pointer; the URL is an owned BSTR.
+    let url = unsafe { browser.LocationURL() }.ok()?;
+    if url.len() < 5 || !url.to_string().get(..5)?.eq_ignore_ascii_case("file:") {
+        return None;
     }
+    let mut out = windows::core::PWSTR::null();
+    // SAFETY: url is NUL-terminated and outlives the call; out is a valid out pointer, and the
+    // string it gets is freed below.
+    unsafe { PathCreateFromUrlAlloc(PCWSTR(url.as_ptr()), &raw mut out, 0) }.ok()?;
+    // SAFETY: out is the NUL-terminated string just returned, not freed yet.
+    let path = unsafe { out.to_string() }.ok();
+    // SAFETY: allocated with the COM task allocator; freed once, here.
+    unsafe { CoTaskMemFree(Some(out.0 as *const _)) };
+    path
 }
 
 /// Full paths of the selected items.
@@ -555,21 +575,25 @@ fn read_selection(browser: &IWebBrowser2) -> Vec<String> {
         return Vec::new();
     };
     let mut out = Vec::new();
-    // SAFETY: valid interface pointers; names are freed after copying.
-    unsafe {
-        let Ok(array) = view.GetSelection(false) else {
-            return out;
+    // SAFETY: a valid interface pointer; the result is an owned COM object.
+    let Ok(array) = (unsafe { view.GetSelection(false) }) else {
+        return out;
+    };
+    // SAFETY: as above.
+    let count = unsafe { array.GetCount() }.unwrap_or(0);
+    for ix in 0..count {
+        // SAFETY: as above.
+        let Ok(item) = (unsafe { array.GetItemAt(ix) }) else {
+            continue;
         };
-        for ix in 0..array.GetCount().unwrap_or(0) {
-            let Ok(item) = array.GetItemAt(ix) else {
-                continue;
-            };
-            if let Ok(name) = item.GetDisplayName(SIGDN_FILESYSPATH) {
-                if let Ok(path) = name.to_string() {
-                    out.push(path);
-                }
-                CoTaskMemFree(Some(name.0 as *const _));
+        // SAFETY: as above; the name is ours and freed below.
+        if let Ok(name) = unsafe { item.GetDisplayName(SIGDN_FILESYSPATH) } {
+            // SAFETY: name is the NUL-terminated string just returned, not freed yet.
+            if let Ok(path) = unsafe { name.to_string() } {
+                out.push(path);
             }
+            // SAFETY: allocated by the shell with the COM task allocator; freed once, here.
+            unsafe { CoTaskMemFree(Some(name.0 as *const _)) };
         }
     }
     out
@@ -586,24 +610,24 @@ impl Watch {
     /// Explorer windows in the shell's list (one entry per tab).
     fn list(&self) -> Vec<(isize, IWebBrowser2)> {
         let mut out = Vec::new();
-        // SAFETY: valid interface pointers; each item is an owned COM object.
-        unsafe {
-            let count = self.windows.Count().unwrap_or(0);
-            for ix in 0..count {
-                let index = VARIANT::from(ix);
-                let Ok(item) = self.windows.Item(&index) else {
-                    continue;
-                };
-                let Ok(browser) = item.cast::<IWebBrowser2>() else {
-                    continue;
-                };
-                let Ok(raw) = browser.HWND() else {
-                    continue;
-                };
-                let hwnd = raw.0;
-                if class_name(HWND(hwnd as *mut _)) == "CabinetWClass" {
-                    out.push((hwnd, browser));
-                }
+        // SAFETY: a valid interface pointer.
+        let count = unsafe { self.windows.Count() }.unwrap_or(0);
+        for ix in 0..count {
+            let index = VARIANT::from(ix);
+            // SAFETY: as above; the item is an owned COM object.
+            let Ok(item) = (unsafe { self.windows.Item(&index) }) else {
+                continue;
+            };
+            let Ok(browser) = item.cast::<IWebBrowser2>() else {
+                continue;
+            };
+            // SAFETY: a valid interface pointer.
+            let Ok(raw) = (unsafe { browser.HWND() }) else {
+                continue;
+            };
+            let hwnd = raw.0;
+            if class_name(HWND(hwnd as *mut _)) == "CabinetWClass" {
+                out.push((hwnd, browser));
             }
         }
         out
@@ -691,7 +715,8 @@ impl Watch {
                 let Some(target) = self.decide(c, hwnd, &parsing, attrs) else {
                     return true;
                 };
-                // Hide right away so the window doesn't linger while Arke opens.
+                // Hide right away so the window doesn't linger while Arke opens. Ignored: a
+                // window that doesn't hide only stays on screen until it is closed.
                 // SAFETY: asynchronous post to a window handle.
                 let _ = unsafe { ShowWindowAsync(hwnd, SW_HIDE) };
                 c.stage = Stage::Selecting {
@@ -723,6 +748,7 @@ impl Watch {
                         None if now.duration_since(c.first_seen) <= VIEW_TIMEOUT => return false,
                         None => {}
                     }
+                    // Ignored, as for every show below: there is nothing else to try.
                     // SAFETY: asynchronous post to a window handle.
                     let _ = unsafe { ShowWindowAsync(hwnd, SW_SHOWNA) };
                     return true;
@@ -851,6 +877,7 @@ impl Watch {
             // SAFETY: a thread timer; WM_TIMER arrives in this thread's queue.
             self.fast_timer = unsafe { SetTimer(None, 0, FAST_TICK_MS, None) };
         } else if !busy && self.fast_timer != 0 {
+            // Ignored: a timer that is already gone needs no killing; it is forgotten either way.
             // SAFETY: kills the timer created above.
             let _ = unsafe { KillTimer(None, self.fast_timer) };
             self.fast_timer = 0;
@@ -921,6 +948,8 @@ struct EarlyHook(HWINEVENTHOOK);
 
 impl Drop for EarlyHook {
     fn drop(&mut self) {
+        // Ignored: nothing else can be done here, and the hook goes with Arke's process at the
+        // latest.
         // SAFETY: the hook was set on this thread by `start_early`.
         let _ = unsafe { UnhookWinEvent(self.0) };
         EARLY.with(|early| early.borrow_mut().take());
@@ -928,14 +957,7 @@ impl Drop for EarlyHook {
 }
 
 /// A process handle, closed on drop.
-struct Process(HANDLE);
-
-impl Drop for Process {
-    fn drop(&mut self) {
-        // SAFETY: the handle came from OpenProcess and is closed once.
-        let _ = unsafe { CloseHandle(self.0) };
-    }
-}
+struct Process(Owned<HANDLE>);
 
 /// What is kept for a judged process. Fields drop in order: the wait is unregistered before the
 /// handle it waits on closes.
@@ -955,6 +977,8 @@ struct ExitWait(HANDLE);
 
 impl Drop for ExitWait {
     fn drop(&mut self) {
+        // Ignored: a failure leaves nothing to clean up here, and a late callback only posts a
+        // report that finds no entry.
         // SAFETY: the wait came from RegisterWaitForSingleObject and is unregistered once.
         // INVALID_HANDLE_VALUE waits for a callback that is running to return (it only posts a
         // message), so the handle can be closed after this. Never called from that callback.
@@ -965,17 +989,19 @@ impl Drop for ExitWait {
 /// Opens a process to keep while it is noted: with `SYNCHRONIZE` so its end can be waited for,
 /// else query-only.
 fn open_kept(pid: u32) -> Option<Process> {
-    // SAFETY: OpenProcess only returns handles, each closed when its `Process` drops.
+    // SAFETY: OpenProcess only returns a handle, closed when its `Process` drops.
     unsafe {
         OpenProcess(
             PROCESS_QUERY_LIMITED_INFORMATION | PROCESS_SYNCHRONIZE,
             false,
             pid,
         )
-        .or_else(|_| OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, false, pid))
     }
+    // SAFETY: as above.
+    .or_else(|_| unsafe { OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, false, pid) })
     .ok()
-    .map(Process)
+    // SAFETY: OpenProcess just opened this handle for us; Owned closes it once.
+    .map(|handle| Process(unsafe { Owned::new(handle) }))
 }
 
 /// Registers a wait on `handle` that posts [`WM_PROCESS_EXITED`] with `serial` to `thread` once,
@@ -989,7 +1015,7 @@ fn watch_exit(handle: &Process, thread: u32, serial: u32) -> Option<ExitWait> {
     unsafe {
         RegisterWaitForSingleObject(
             &raw mut wait,
-            handle.0,
+            *handle.0,
             Some(on_process_exited),
             Some(std::ptr::without_provenance(context)),
             INFINITE,
@@ -1009,6 +1035,8 @@ fn watch_exit(handle: &Process, thread: u32, serial: u32) -> Option<ExitWait> {
 unsafe extern "system" fn on_process_exited(context: *mut std::ffi::c_void, _: bool) {
     let value = context.addr() as u64;
     let (thread, serial) = ((value >> 32) as u32, value as u32);
+    // Ignored: it fails only once the takeover thread is gone, and with it the list the report
+    // was for.
     // SAFETY: posts a message to the takeover thread's queue; fails harmlessly once it is gone.
     let _ = unsafe {
         PostThreadMessageW(
@@ -1134,9 +1162,12 @@ unsafe extern "system" fn on_window_created(
             .is_some_and(|early| !early.judged.contains(pid) && early.examine(hwnd, pid))
     });
     if opened {
-        // Wake the message loop so the fast timer waits for Arke's answer (see `sink`).
+        // Wake the message loop so the fast timer waits for Arke's answer (see `sink`). Ignored:
+        // only a wake-up; the slow timer gets there too if it is lost.
+        // SAFETY: plain Win32 call.
+        let thread = unsafe { GetCurrentThreadId() };
         // SAFETY: posts an empty message to this thread's queue.
-        let _ = unsafe { PostThreadMessageW(GetCurrentThreadId(), WM_NULL, WPARAM(0), LPARAM(0)) };
+        let _ = unsafe { PostThreadMessageW(thread, WM_NULL, WPARAM(0), LPARAM(0)) };
     }
 }
 
@@ -1225,7 +1256,7 @@ impl Early {
         // SAFETY: `buf` is writable for `len` characters; the handle has query access.
         let named = unsafe {
             QueryFullProcessImageNameW(
-                process.0,
+                *process.0,
                 PROCESS_NAME_WIN32,
                 PWSTR(buf.as_mut_ptr()),
                 &raw mut len,
@@ -1253,7 +1284,7 @@ impl Early {
             log::info!("takeover: early: Shift held, leaving explorer.exe {args}");
             return None;
         }
-        if leaves_to_explorer(integrity_level(process.0), self.ours) {
+        if leaves_to_explorer(integrity_level(*process.0), self.ours) {
             log::info!("takeover: early: launcher above Arke's integrity level, leaving it");
             return None;
         }
@@ -1303,11 +1334,12 @@ impl Early {
             log::info!("takeover: early: cannot end File Explorer's launcher for {target:?}");
             return false;
         };
-        let killer = Process(handle);
+        // SAFETY: OpenProcess just opened this handle for us; Owned closes it once.
+        let killer = Process(unsafe { Owned::new(handle) });
         // SAFETY: ends `explorer.exe <folder>`, the launcher looked at above (the caller's handle
         // keeps its id from being reused); the shell and every other File Explorer process are left
         // alone. Exit code 1 is what File Explorer's launcher returns on its own, too.
-        if let Err(err) = unsafe { TerminateProcess(killer.0, 1) } {
+        if let Err(err) = unsafe { TerminateProcess(*killer.0, 1) } {
             log::debug!("takeover: early: launcher gone ({err}), leaving it to the watcher");
             return false;
         }
@@ -1428,16 +1460,15 @@ fn reopen_in_explorer(target: &Target, select: &[String]) {
 
 /// The process of the shell's desktop window; `None` when no shell runs.
 fn shell_pid() -> Option<u32> {
-    // SAFETY: plain Win32 calls; the out pointer is valid.
-    unsafe {
-        let shell = GetShellWindow();
-        if shell.0.is_null() {
-            return None;
-        }
-        let mut pid = 0u32;
-        GetWindowThreadProcessId(shell, Some(&raw mut pid));
-        (pid != 0).then_some(pid)
+    // SAFETY: plain Win32 call.
+    let shell = unsafe { GetShellWindow() };
+    if shell.0.is_null() {
+        return None;
     }
+    let mut pid = 0u32;
+    // SAFETY: the out pointer is valid; a window already gone gives 0.
+    unsafe { GetWindowThreadProcessId(shell, Some(&raw mut pid)) };
+    (pid != 0).then_some(pid)
 }
 
 /// The id of the process that started `process`.
@@ -1453,7 +1484,7 @@ fn parent_pid(process: &Process) -> Option<u32> {
     // SAFETY: `info` is writable for its size; the handle has query access.
     let status = unsafe {
         NtQueryInformationProcess(
-            process.0,
+            *process.0,
             ProcessBasicInformation,
             (&raw mut info).cast(),
             size_of::<PROCESS_BASIC_INFORMATION>() as u32,
@@ -1476,7 +1507,7 @@ fn command_line(process: &Process) -> Option<String> {
         // SAFETY: `buf` is writable for `bytes` bytes; the handle has query access.
         let status = unsafe {
             NtQueryInformationProcess(
-                process.0,
+                *process.0,
                 ProcessCommandLineInformation,
                 buf.as_mut_ptr().cast(),
                 bytes,
@@ -1485,23 +1516,22 @@ fn command_line(process: &Process) -> Option<String> {
         };
         if status.0 >= 0 {
             // SAFETY: on success `buf` starts with a UNICODE_STRING (it is large and aligned
-            // enough); its text is only read after checking that it lies within `buf`, which
-            // outlives the copy below.
-            let text = unsafe {
-                let string = &*buf.as_ptr().cast::<UNICODE_STRING>();
-                let start = buf.as_ptr().addr() + size_of::<UNICODE_STRING>();
-                let end = buf.as_ptr().addr() + buf.len() * 8;
-                let text = string.Buffer.0.addr();
-                let len = usize::from(string.Length);
-                if string.Buffer.is_null()
-                    || text < start
-                    || text.saturating_add(len) > end
-                    || !text.is_multiple_of(2)
-                {
-                    return None;
-                }
-                std::slice::from_raw_parts(string.Buffer.0, len / 2)
-            };
+            // enough).
+            let string = unsafe { &*buf.as_ptr().cast::<UNICODE_STRING>() };
+            let start = buf.as_ptr().addr() + size_of::<UNICODE_STRING>();
+            let end = buf.as_ptr().addr() + buf.len() * 8;
+            let text = string.Buffer.0.addr();
+            let len = usize::from(string.Length);
+            if string.Buffer.is_null()
+                || text < start
+                || text.saturating_add(len) > end
+                || !text.is_multiple_of(2)
+            {
+                return None;
+            }
+            // SAFETY: the text was just checked to lie within `buf`, aligned, and `buf` outlives
+            // the copy below.
+            let text = unsafe { std::slice::from_raw_parts(string.Buffer.0, len / 2) };
             return Some(String::from_utf16_lossy(text));
         }
         if needed <= bytes || needed > COMMAND_LINE_MAX {
@@ -1523,7 +1553,7 @@ fn process_created(process: &Process) -> Option<u64> {
     // SAFETY: the out pointers are valid; the handle has query access.
     unsafe {
         GetProcessTimes(
-            process.0,
+            *process.0,
             &raw mut created,
             &raw mut exited,
             &raw mut kernel,
@@ -1543,7 +1573,7 @@ fn ticks(t: FILETIME) -> u64 {
 fn exited(process: &Process) -> bool {
     let mut code = 0u32;
     // SAFETY: valid out pointer; the handle has query access.
-    let read = unsafe { GetExitCodeProcess(process.0, &raw mut code) };
+    let read = unsafe { GetExitCodeProcess(*process.0, &raw mut code) };
     // A process that ended with exit code 259 counts as running: kept a little longer, harmless.
     read.is_err() || code != STILL_ACTIVE
 }
@@ -1692,7 +1722,9 @@ mod tests {
         // SAFETY: a query-only handle to this process, closed when it drops.
         let handle =
             unsafe { OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, false, std::process::id()) };
-        Process(handle.expect("this process can be opened"))
+        let handle = handle.expect("this process can be opened");
+        // SAFETY: OpenProcess just opened this handle for us; Owned closes it once.
+        Process(unsafe { Owned::new(handle) })
     }
 
     #[test]
@@ -1868,16 +1900,19 @@ mod tests {
         use windows::Win32::System::Threading::{CreateEventW, SetEvent};
         use windows::Win32::UI::WindowsAndMessaging::{PM_NOREMOVE, PM_REMOVE, PeekMessageW};
         let mut msg = MSG::default();
+        // Ignored: called only to create the queue; whether a message was waiting doesn't matter.
         // SAFETY: valid out pointer; creates this thread's message queue.
         let _ = unsafe { PeekMessageW(&raw mut msg, None, 0, 0, PM_NOREMOVE) };
         // SAFETY: an unnamed manual-reset event, closed when `event` drops.
         let event = unsafe { CreateEventW(None, true, false, PCWSTR::null()) };
-        let event = Process(event.expect("an event"));
+        let event = event.expect("an event");
+        // SAFETY: CreateEventW just made this handle for us; Owned closes it once.
+        let event = Process(unsafe { Owned::new(event) });
         // SAFETY: plain Win32 call.
         let thread = unsafe { GetCurrentThreadId() };
         let wait = watch_exit(&event, thread, 7).expect("the wait is registered");
         // SAFETY: `event` is a valid event handle.
-        assert!(unsafe { SetEvent(event.0) }.is_ok());
+        assert!(unsafe { SetEvent(*event.0) }.is_ok());
         let deadline = Instant::now() + Duration::from_secs(10);
         let serial = loop {
             // SAFETY: valid out pointer; takes only the exit report.
