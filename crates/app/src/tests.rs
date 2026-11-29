@@ -248,7 +248,7 @@ struct FakeShell {
     net_probe: Mutex<Option<Arc<dyn arke_core::net::NetProbe>>>,
     /// Items deletes fail on: why, and the programs holding them.
     fail_delete: Mutex<Vec<(PathBuf, FailReason, Vec<crate::shell::Holder>)>>,
-    /// Paths whose drive has no Recycle Bin.
+    /// Drives (or folders) without a Recycle Bin: nothing under them has one.
     no_bin: Mutex<Vec<PathBuf>>,
     /// Programs started (program, command line after it), for the external copy and preview
     /// programs.
@@ -470,7 +470,8 @@ impl Shell for FakeShell {
     }
 
     fn has_recycle_bin(&self, path: &Path) -> bool {
-        !self.no_bin.lock().iter().any(|p| p == path)
+        // By drive, like Windows: Delete asks once per drive, not per item.
+        !self.no_bin.lock().iter().any(|root| path.starts_with(root))
     }
 
     fn net_disconnect(&self, drive: &Path) -> Result<(), ShellError> {

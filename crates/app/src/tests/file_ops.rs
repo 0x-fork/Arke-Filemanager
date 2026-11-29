@@ -307,7 +307,8 @@ fn a_confirmation_blocks_the_list_behind_it(cx: &mut TestAppContext) {
 }
 
 /// Items on a drive without a Recycle Bin are never deleted silently: Arke asks like a
-/// permanent delete and says why; the others still go to the Recycle Bin.
+/// permanent delete and says why. (Items on other drives still go to the Recycle Bin; see
+/// `split_by_recycle_bin` in `explorer/ops.rs`.)
 #[gpui::test]
 fn deleting_where_there_is_no_recycle_bin_asks_first(cx: &mut TestAppContext) {
     let fs = FakeFs::new();
@@ -315,7 +316,7 @@ fn deleting_where_there_is_no_recycle_bin_asks_first(cx: &mut TestAppContext) {
     fs.insert_dir(dir_path, vec![file("a.txt", 1), file("b.txt", 1)]);
     let shell = Arc::new(FakeShell::default());
     apply_to_fake_fs(&fs, &shell);
-    shell.no_bin.lock().push(PathBuf::from(r"C:\nb\b.txt"));
+    shell.no_bin.lock().push(PathBuf::from(r"C:\"));
     let (view, cx) = setup(cx, Arc::clone(&fs), Arc::clone(&shell), r"C:\nb");
     wait_until(cx, &view, "load", loaded(r"C:\nb"));
     wait_watcher(&fs, dir_path);
@@ -330,29 +331,27 @@ fn deleting_where_there_is_no_recycle_bin_asks_first(cx: &mut TestAppContext) {
         );
         let body = v.confirm_body().unwrap();
         assert!(
-            body.contains(&*t!("confirm.no_bin_one", name = "b.txt")),
+            body.contains(&*t!("confirm.no_bin_many", count = "2")),
             "{body}"
         );
-        assert!(body.contains(&*tn!("confirm.no_bin_others", 1)), "{body}");
+        assert!(!body.contains(&*tn!("confirm.no_bin_others", 1)), "{body}");
     });
     cx.simulate_keystrokes("enter");
     wait_until(cx, &view, "both deleted", |v| {
         v.ops_running == 0 && names(v).is_empty()
     });
     let mut ops = shell.ops();
-    ops.sort_by_key(|op| matches!(op, FileOp::Delete { recycle: false, .. }));
+    for op in &mut ops {
+        if let FileOp::Delete { paths, .. } = op {
+            paths.sort();
+        }
+    }
     assert_eq!(
         ops,
-        [
-            FileOp::Delete {
-                paths: vec![PathBuf::from(r"C:\nb\a.txt")],
-                recycle: true,
-            },
-            FileOp::Delete {
-                paths: vec![PathBuf::from(r"C:\nb\b.txt")],
-                recycle: false,
-            },
-        ]
+        [FileOp::Delete {
+            paths: vec![PathBuf::from(r"C:\nb\a.txt"), PathBuf::from(r"C:\nb\b.txt"),],
+            recycle: false,
+        }]
     );
 }
 
