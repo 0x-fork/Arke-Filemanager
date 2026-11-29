@@ -9,14 +9,15 @@
 //! Parsing ([`parse_records`]) is pure and tested with fake data; only [`Volume`] opens the
 //! volume, which needs admin.
 
+use std::cell::Cell;
 use std::ffi::OsString;
 use std::os::windows::ffi::OsStringExt;
 use std::path::{Path, PathBuf};
 
 use windows::Win32::Foundation::{
-    ERROR_INVALID_NAME, ERROR_INVALID_USER_BUFFER, ERROR_IO_PENDING,
-    ERROR_JOURNAL_DELETE_IN_PROGRESS, ERROR_JOURNAL_ENTRY_DELETED, ERROR_JOURNAL_NOT_ACTIVE,
-    GENERIC_READ, HANDLE, WAIT_OBJECT_0, WAIT_TIMEOUT,
+    ERROR_BUSY, ERROR_INVALID_NAME, ERROR_INVALID_USER_BUFFER, ERROR_IO_INCOMPLETE,
+    ERROR_IO_PENDING, ERROR_JOURNAL_DELETE_IN_PROGRESS, ERROR_JOURNAL_ENTRY_DELETED,
+    ERROR_JOURNAL_NOT_ACTIVE, ERROR_NOT_FOUND, GENERIC_READ, HANDLE, WAIT_OBJECT_0, WAIT_TIMEOUT,
 };
 use windows::Win32::Storage::FileSystem::{
     CreateFileW, ExtendedFileIdType, FILE_FLAG_BACKUP_SEMANTICS, FILE_FLAG_NO_BUFFERING,
@@ -390,12 +391,16 @@ pub(crate) enum Wait {
 /// no read is left pointing at freed buffers.
 ///
 /// Both handles are closed on drop, with no read pending: `wait` never returns with one in
-/// flight.
+/// flight, except a read that could not be cancelled. That one is left running with its buffers
+/// leaked, so the kernel can still write to them whenever it completes.
 pub(crate) struct Waiter {
     handle: Owned<HANDLE>,
     event: Owned<HANDLE>,
     /// `FSCTL_READ_USN_JOURNAL` (volume handle, admin) or the unprivileged variant (tests).
     code: u32,
+    /// A read was left running: it still sets `event` when it completes, which would pass for
+    /// the end of a later read, so no more reads are started.
+    abandoned: Cell<bool>,
 }
 
 // SAFETY: plain kernel handles; a Waiter is used by one thread at a time.
@@ -457,6 +462,7 @@ impl Waiter {
             handle,
             event,
             code,
+            abandoned: Cell::new(false),
         })
     }
 
@@ -469,7 +475,12 @@ impl Waiter {
         timeout: std::time::Duration,
         stop: HANDLE,
     ) -> windows::core::Result<Wait> {
-        let input = READ_USN_JOURNAL_DATA_V1 {
+        if self.abandoned.get() {
+            return Err(windows::core::Error::from_hresult(ERROR_BUSY.to_hresult()));
+        }
+        // input, buf and overlapped are on the heap so they can be leaked if the read can't be
+        // cancelled (see below).
+        let input = Box::new(READ_USN_JOURNAL_DATA_V1 {
             StartUsn: start,
             ReasonMask: u32::MAX,
             ReturnOnlyOnClose: 0,
@@ -479,28 +490,28 @@ impl Waiter {
             UsnJournalID: journal,
             MinMajorVersion: MIN_MAJOR,
             MaxMajorVersion: MAX_MAJOR,
-        };
+        });
         // Same size as the regular reads and 8-byte aligned, as the file system wants. The
         // contents are thrown away: the caller reads again with the regular read.
         let mut buf = vec![0u64; 64 * 1024 / 8];
-        let mut overlapped = OVERLAPPED {
+        let mut overlapped = Box::new(OVERLAPPED {
             hEvent: *self.event,
             ..Default::default()
-        };
+        });
         // SAFETY: event is a valid event handle owned by self.
         unsafe { ResetEvent(*self.event) }?;
-        // SAFETY: input, buf and overlapped live on this frame until the read has completed or
-        // been cancelled and reaped below.
+        // SAFETY: input, buf and overlapped live until the read has completed or been cancelled
+        // and reaped below, or are leaked when it can't be.
         let started = unsafe {
             DeviceIoControl(
                 *self.handle,
                 self.code,
-                Some((&raw const input).cast()),
+                Some((&raw const *input).cast()),
                 size_of::<READ_USN_JOURNAL_DATA_V1>() as u32,
                 Some(buf.as_mut_ptr().cast()),
                 (buf.len() * 8) as u32,
                 None,
-                Some(&raw mut overlapped),
+                Some(&raw mut *overlapped),
             )
         };
         match started {
@@ -515,7 +526,7 @@ impl Waiter {
         if woke == WAIT_OBJECT_0 {
             // SAFETY: the read on this handle and overlapped has completed (its event is set).
             let done = unsafe {
-                GetOverlappedResult(*self.handle, &raw const overlapped, &raw mut moved, false)
+                GetOverlappedResult(*self.handle, &raw const *overlapped, &raw mut moved, false)
             };
             return match done {
                 // A read that had to wait completes with ERROR_INVALID_USER_BUFFER and no data
@@ -526,15 +537,36 @@ impl Waiter {
                 _ => Ok(Wait::Ready),
             };
         }
-        // Ignored: it fails when the read has completed in the meantime, which the wait below
-        // reaps all the same.
         // SAFETY: cancels only this read.
-        let _ = unsafe { CancelIoEx(*self.handle, Some(&raw const overlapped)) };
+        let cancelled = unsafe { CancelIoEx(*self.handle, Some(&raw const *overlapped)) };
+        // ERROR_NOT_FOUND: the read completed in the meantime, which the wait below reaps all
+        // the same. Any other failure may leave it running until a record lands, which can take
+        // forever on a quiet volume, so it is not waited for while still in flight.
+        if let Err(err) = cancelled
+            && err.code() != ERROR_NOT_FOUND.to_hresult()
+        {
+            // SAFETY: only checks whether the read on this handle and overlapped is done.
+            let done = unsafe {
+                GetOverlappedResult(*self.handle, &raw const *overlapped, &raw mut moved, false)
+            };
+            if let Err(still) = done
+                && still.code() == ERROR_IO_INCOMPLETE.to_hresult()
+            {
+                log::warn!("could not cancel a waiting journal read, leaving it running: {err}");
+                // The kernel may still write to them; leaked, they stay valid for good.
+                std::mem::forget(input);
+                std::mem::forget(buf);
+                std::mem::forget(overlapped);
+                self.abandoned.set(true);
+                return Err(err);
+            }
+        }
         // Ignored: only waits until the read is done with buf and overlapped; a cancelled read
         // reports an error, and what it read is not wanted.
-        // SAFETY: blocks until the read on this handle and overlapped is done.
+        // SAFETY: blocks until the read on this handle and overlapped is done, which a
+        // cancelled or completed read is promptly.
         let _ = unsafe {
-            GetOverlappedResult(*self.handle, &raw const overlapped, &raw mut moved, true)
+            GetOverlappedResult(*self.handle, &raw const *overlapped, &raw mut moved, true)
         };
         Ok(if woke == WAIT_TIMEOUT {
             Wait::TimedOut
