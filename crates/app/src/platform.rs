@@ -11,6 +11,7 @@
 //! are declared on Windows alone and call `crate::platform::windows` directly.
 
 pub(crate) mod context_menu;
+pub(crate) mod http;
 pub(crate) mod sys;
 pub(crate) mod takeover;
 #[cfg(windows)]

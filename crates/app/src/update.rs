@@ -115,7 +115,7 @@ pub(crate) enum UpdateError {
     NoUpdatesDir,
     /// The release list or a file could not be fetched.
     #[error(transparent)]
-    Http(#[from] crate::win_http::HttpError),
+    Http(#[from] crate::platform::http::HttpError),
     /// A download file could not be created, read or moved.
     #[error("{0}")]
     Io(#[from] std::io::Error),
@@ -267,7 +267,7 @@ pub(crate) fn check(channel: Channel) -> Result<Option<Release>, UpdateError> {
         Ok(json) => pick(&json, channel, &current),
         // The API allows 60 requests an hour per address without signing in, soon used up
         // where many people share one (a school, an office, a café) (#183).
-        Err(crate::win_http::HttpError::Status(403 | 429)) => {
+        Err(crate::platform::http::HttpError::Status(403 | 429)) => {
             log::info!("update check: GitHub API limit reached, reading the releases feed");
             let feed = routed_text(&format!("https://github.com/{repo}/releases.atom"), &[])?;
             pick_from_feed(&feed, repo, channel, &current)
@@ -314,9 +314,9 @@ pub(crate) fn signed_text(url: &str, asset: &str, version: &str) -> Result<Strin
 
 /// GETs `url` (a GitHub address) through the update route (`update_route.rs`), or from GitHub
 /// directly when that fails.
-fn routed_text(url: &str, headers: &[&str]) -> Result<String, crate::win_http::HttpError> {
+fn routed_text(url: &str, headers: &[&str]) -> Result<String, crate::platform::http::HttpError> {
     crate::update_route::fetch(url, |url, proxy| {
-        crate::win_http::get_text_via(url, headers, proxy)
+        crate::platform::http::get_text_via(url, headers, proxy)
     })
 }
 
@@ -327,13 +327,15 @@ fn signature_at(url: &str) -> Result<String, UpdateError> {
 
 /// [`signature_at`] straight from GitHub.
 fn signature_direct(url: &str) -> Result<String, UpdateError> {
-    signature_from(crate::win_http::get_text(url, &[]))
+    signature_from(crate::platform::http::get_text(url, &[]))
 }
 
-fn signature_from(got: Result<String, crate::win_http::HttpError>) -> Result<String, UpdateError> {
+fn signature_from(
+    got: Result<String, crate::platform::http::HttpError>,
+) -> Result<String, UpdateError> {
     match got {
         Ok(text) => Ok(text),
-        Err(crate::win_http::HttpError::Status(404)) => Err(UpdateError::BadSignature),
+        Err(crate::platform::http::HttpError::Status(404)) => Err(UpdateError::BadSignature),
         Err(err) => Err(err.into()),
     }
 }
@@ -490,10 +492,15 @@ pub(crate) fn download_to(
                 .write(true)
                 .open(&part)?;
             if direct {
-                crate::win_http::get_resumed_via(&release.exe_url, &mut file, progress, None)?;
+                crate::platform::http::get_resumed_via(
+                    &release.exe_url,
+                    &mut file,
+                    progress,
+                    None,
+                )?;
             } else {
                 crate::update_route::fetch(&release.exe_url, |url, proxy| {
-                    crate::win_http::get_resumed_via(url, &mut file, progress, proxy)
+                    crate::platform::http::get_resumed_via(url, &mut file, progress, proxy)
                 })?;
             }
         }
@@ -1388,13 +1395,13 @@ mod tests {
     #[test]
     #[ignore = "network"]
     fn live_channels() {
-        let json = crate::win_http::get_text(
+        let json = crate::platform::http::get_text(
             "https://api.github.com/repos/Koimsurai/Arke/releases?per_page=30",
             &["Accept: application/vnd.github+json"],
         )
         .unwrap();
         let feed =
-            crate::win_http::get_text("https://github.com/Koimsurai/Arke/releases.atom", &[])
+            crate::platform::http::get_text("https://github.com/Koimsurai/Arke/releases.atom", &[])
                 .unwrap();
         for (current, channel) in [
             (v("0.3.0"), Channel::Stable),
@@ -1414,7 +1421,7 @@ mod tests {
         assert!(pick(&json, Channel::Stable, &v("0.3.0")).is_none_or(|r| !r.version.contains('-')));
         let latest =
             pick_from_feed_for(&feed, "Koimsurai/Arke", Channel::Stable, &v("0.5.2"), "").unwrap();
-        let sha = crate::win_http::get_text(latest.sha_url.as_deref().unwrap(), &[]).unwrap();
+        let sha = crate::platform::http::get_text(latest.sha_url.as_deref().unwrap(), &[]).unwrap();
         assert_eq!(sha.split_whitespace().next().map(str::len), Some(64));
         assert!(latest.notes.starts_with("### ") && latest.notes.contains("\n\n### "));
     }
@@ -1438,7 +1445,7 @@ mod tests {
             .open(&path)
             .unwrap();
         crate::update_route::fetch(url, |url, proxy| {
-            crate::win_http::get_resumed_via(url, &mut file, &mut |_, _| true, proxy)
+            crate::platform::http::get_resumed_via(url, &mut file, &mut |_, _| true, proxy)
         })
         .unwrap();
         drop(file);
@@ -1448,7 +1455,7 @@ mod tests {
             "{used:?}"
         );
         let sha = crate::update_route::fetch(&format!("{url}.sha256"), |url, proxy| {
-            crate::win_http::get_text_via(url, &[], proxy)
+            crate::platform::http::get_text_via(url, &[], proxy)
         })
         .unwrap();
         let bytes = std::fs::read(&path).unwrap();

@@ -52,6 +52,17 @@ pub(crate) use super::windows::fast_recycle::set_enabled as set_fast_recycle;
 #[cfg(windows)]
 pub(crate) use super::windows::virtual_drop::is_virtual as is_virtual_drop;
 
+// Whether a program has a file open (opening it without sharing fails)
+#[cfg(windows)]
+pub(crate) use super::windows::file_in_use;
+// Tests: sets all of a file's times, the creation time included
+#[cfg(all(windows, test))]
+pub(crate) use super::windows::set_file_times;
+
+// The HTTP transport for WebDAV (`None`: there is none here; why is logged)
+#[cfg(windows)]
+pub(crate) use super::windows::webdav_transport;
+
 // Cloud files: whether the system's cloud file API is there
 #[cfg(windows)]
 pub(crate) use super::windows::cloud::available as cloud_files_available;

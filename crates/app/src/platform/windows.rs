@@ -453,6 +453,41 @@ pub(crate) fn windows_version() -> Option<(u32, u32, u32)> {
         .then_some((info.dwMajorVersion, info.dwMinorVersion, info.dwBuildNumber))
 }
 
+/// The HTTP transport WebDAV uses: WinHTTP. `None` when it can't be had (logged): without
+/// winhttp.dll (a stripped Windows) opening it would be a failed delayed load.
+pub(crate) fn webdav_transport() -> Option<Arc<dyn arke_remote::dav::Transport>> {
+    match dll::system_dll("winhttp.dll").then(arke_remote::http::WinHttp::new) {
+        Some(Ok(http)) => Some(Arc::new(http)),
+        Some(Err(err)) => {
+            log::error!("WinHTTP unavailable, WebDAV disabled: {err}");
+            None
+        }
+        None => None,
+    }
+}
+
+/// Whether a program has the file open: opening it without sharing then fails.
+pub(crate) fn file_in_use(path: &Path) -> bool {
+    use std::os::windows::fs::OpenOptionsExt as _;
+    std::fs::OpenOptions::new()
+        .read(true)
+        .share_mode(0)
+        .open(path)
+        .is_err()
+}
+
+/// Sets all of a file's times to `when`, the creation time included (tests).
+#[cfg(test)]
+pub(crate) fn set_file_times(path: &Path, when: SystemTime) -> std::io::Result<()> {
+    use std::os::windows::fs::FileTimesExt as _;
+    let file = std::fs::File::options().write(true).open(path)?;
+    let times = std::fs::FileTimes::new()
+        .set_accessed(when)
+        .set_modified(when)
+        .set_created(when);
+    file.set_times(times)
+}
+
 /// This process's command line as the system passed it, before it was split into arguments.
 pub(crate) fn raw_command_line() -> String {
     // SAFETY: GetCommandLineW returns this process's command line, valid for its life.

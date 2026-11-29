@@ -569,12 +569,7 @@ fn prune_fetched(folder: &Path, now: SystemTime) {
 
 /// Whether a program has the file open: opening it without sharing then fails.
 fn in_use(path: &Path) -> bool {
-    use std::os::windows::fs::OpenOptionsExt as _;
-    std::fs::OpenOptions::new()
-        .read(true)
-        .share_mode(0)
-        .open(path)
-        .is_err()
+    crate::platform::sys::file_in_use(path)
 }
 
 /// HTTP that always fails (WinHTTP unavailable, tests).
@@ -599,14 +594,9 @@ pub(crate) fn start(
     cx: &gpui::App,
 ) -> Arc<Remotes> {
     let known_hosts = crate::paths::known_hosts_file();
-    // Without winhttp.dll (a stripped Windows) the call below would be a failed delayed load.
     let transport: Arc<dyn arke_remote::dav::Transport> =
-        match crate::win_dll::system_dll("winhttp.dll").then(arke_remote::http::WinHttp::new) {
-            Some(Ok(http)) => Arc::new(http),
-            Some(Err(err)) => {
-                log::error!("WinHTTP unavailable, WebDAV disabled: {err}");
-                Arc::new(NoHttp)
-            }
+        match crate::platform::sys::webdav_transport() {
+            Some(http) => http,
             None => Arc::new(NoHttp),
         };
     let remotes = Remotes::new(arke_remote::RemotesConfig {
@@ -1613,13 +1603,7 @@ mod tests {
 
     /// Sets all of a file's times to `when`.
     fn age(path: &Path, when: SystemTime) {
-        use std::os::windows::fs::FileTimesExt as _;
-        let file = std::fs::File::options().write(true).open(path).unwrap();
-        let times = std::fs::FileTimes::new()
-            .set_accessed(when)
-            .set_modified(when)
-            .set_created(when);
-        file.set_times(times).unwrap();
+        crate::platform::sys::set_file_times(path, when).unwrap();
     }
 
     /// At start, old staging folders and old downloads go; recent ones, a download open in a

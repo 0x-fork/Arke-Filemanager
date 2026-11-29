@@ -8,36 +8,14 @@ use std::io::Write;
 
 use arke_remote::http::{Session, Url, error_text, split_url};
 
-/// Why an HTTPS GET failed. Display is the text shown in Settings > About.
-#[derive(Debug, thiserror::Error)]
-pub(crate) enum HttpError {
-    /// The URL is not `https://`.
-    #[error("only https is supported: {url}")]
-    NotHttps {
-        /// The rejected URL.
-        url: String,
-    },
-    /// The URL has no usable host or port.
-    #[error("not a valid URL: {url}")]
-    BadUrl {
-        /// The rejected URL.
-        url: String,
-    },
-    /// A WinHTTP call failed (no network, TLS, proxy, timeout, ...).
-    #[error("{}", error_text(.0))]
-    Windows(#[from] windows::core::Error),
-    /// The server answered with a status other than 200.
-    #[error("HTTP {0}")]
-    Status(u32),
-    /// The body could not be written to the destination.
-    #[error("{0}")]
-    Write(#[source] std::io::Error),
-    /// The body is not UTF-8 text.
-    #[error("{0}")]
-    NotText(#[from] std::string::FromUtf8Error),
-    /// The caller stopped the download.
-    #[error("stopped")]
-    Stopped,
+use crate::platform::http::HttpError;
+
+/// A WinHTTP call failed (no network, TLS, proxy, timeout, ...): its text, which the system
+/// message table doesn't have for WinHTTP's own codes.
+impl From<windows::core::Error> for HttpError {
+    fn from(error: windows::core::Error) -> Self {
+        Self::System(error_text(&error))
+    }
 }
 
 /// `url` taken apart; only `https://` is accepted.
@@ -264,7 +242,7 @@ mod tests {
         crate::platform::windows::dll::assert_not_loaded(&["winhttp.dll"], "before the test");
         let _missing = crate::platform::windows::dll::pretend_missing(&["winhttp.dll"]);
         let error = super::get_text("https://example.invalid/", &[]).unwrap_err();
-        assert!(matches!(error, super::HttpError::Windows(_)), "{error}");
+        assert!(matches!(error, super::HttpError::System(_)), "{error}");
         assert!(!error.to_string().is_empty());
         crate::platform::windows::dll::assert_not_loaded(&["winhttp.dll"], "after the gated call");
     }
@@ -278,7 +256,7 @@ mod tests {
         // A real failure comes after a WinHTTP call, so winhttp.dll is loaded; same here.
         // SAFETY: takes no arguments.
         let _ = unsafe { windows::Win32::Networking::WinHttp::WinHttpCheckPlatform() };
-        let text = super::HttpError::Windows(error).to_string();
+        let text = super::HttpError::from(error).to_string();
         assert!(text.contains("12007"), "{text}");
         assert!(text.len() > "(12007)".len(), "{text}");
     }

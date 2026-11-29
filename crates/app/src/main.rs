@@ -85,9 +85,7 @@ mod platform;
 // The Windows modules live in platform/windows/; they keep their old paths here
 // (`crate::win`, `crate::win_fileops`, ...).
 #[cfg(windows)]
-use platform::windows::{
-    dll as win_dll, fileops as win_fileops, http as win_http, virtual_drop as win_virtual_drop,
-};
+use platform::windows::{fileops as win_fileops, virtual_drop as win_virtual_drop};
 mod prefs;
 mod press_guard;
 mod properties;
