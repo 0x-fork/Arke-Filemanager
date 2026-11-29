@@ -5,6 +5,15 @@
 #[cfg(windows)]
 pub(crate) use arke_indexd::sec::current_user_sid;
 
+// Text: bytes in a code page to and from Unicode (`None`: a character has no place in it), and
+// an indirect string such as `@%SystemRoot%\system32\shell32.dll,-21769` resolved (empty when it
+// can't be)
+#[cfg(windows)]
+pub(crate) use super::windows::text::{
+    decode as decode_code_page, encode as encode_code_page,
+    resolve_indirect as resolve_indirect_string,
+};
+
 // Locale
 #[cfg(windows)]
 pub(crate) use super::windows::{system_display_locale, text_locale, ui_locale, user_locale_name};

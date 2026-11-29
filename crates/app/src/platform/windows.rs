@@ -37,6 +37,7 @@ pub(crate) mod recycle;
 pub(crate) mod redirection_guard;
 pub(crate) mod registry;
 pub(crate) mod takeover;
+pub(crate) mod text;
 pub(crate) mod tray;
 pub(crate) mod viewsite;
 pub(crate) mod virtual_drop;
