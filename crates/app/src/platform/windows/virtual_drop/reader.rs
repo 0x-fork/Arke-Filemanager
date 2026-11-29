@@ -24,14 +24,14 @@ use std::time::{Duration, Instant};
 
 use parking_lot::Mutex;
 use windows::Win32::Foundation::{
-    CloseHandle, E_ABORT, E_UNEXPECTED, HANDLE, RPC_E_CALL_CANCELED, RPC_S_CALLPENDING,
+    E_ABORT, E_UNEXPECTED, HANDLE, RPC_E_CALL_CANCELED, RPC_S_CALLPENDING,
 };
 use windows::Win32::System::Com::{
     CoCancelCall, CoDisableCallCancellation, CoEnableCallCancellation, CoWaitForMultipleHandles,
     IDataObject, IStream, STREAM_SEEK_SET,
 };
 use windows::Win32::System::Threading::{CreateEventW, GetThreadId, SetEvent, WaitForSingleObject};
-use windows::core::{AgileReference, HRESULT, PCWSTR};
+use windows::core::{AgileReference, HRESULT, Owned, PCWSTR};
 
 use super::{
     AsyncOperation, CHUNK, ComThread, Contents, Fetched, Item, Source, Stop, contents,
@@ -199,8 +199,8 @@ pub(super) fn gone() -> Stop {
     Stop::Failed(windows::core::Error::from(E_UNEXPECTED).into())
 }
 
-/// An auto-reset event.
-struct Signal(HANDLE);
+/// An auto-reset event, closed on drop.
+struct Signal(Owned<HANDLE>);
 
 // SAFETY: an event handle may be set, waited on and closed from any thread.
 unsafe impl Send for Signal {}
@@ -209,13 +209,16 @@ unsafe impl Sync for Signal {}
 
 impl Signal {
     fn new() -> windows::core::Result<Self> {
-        // SAFETY: an unnamed auto-reset event, closed when this is dropped.
-        unsafe { CreateEventW(None, false, false, PCWSTR::null()) }.map(Self)
+        // SAFETY: an unnamed auto-reset event.
+        let event = unsafe { CreateEventW(None, false, false, PCWSTR::null()) }?;
+        // SAFETY: CreateEventW returned a new handle that only this Signal holds.
+        Ok(Self(unsafe { Owned::new(event) }))
     }
 
     fn set(&self) {
+        // Ignored: a set that fails only leaves the waiter to its POLL_MS timeout.
         // SAFETY: the event lives as long as this.
-        let _ = unsafe { SetEvent(self.0) };
+        let _ = unsafe { SetEvent(*self.0) };
     }
 
     /// Waits until set, at most `ms` milliseconds. On a single-threaded apartment, COM calls
@@ -223,21 +226,15 @@ impl Signal {
     /// clipboard on one), and the source's thread may be calling them.
     fn wait(&self, ms: u32) {
         // SAFETY: waits on a live handle.
-        let waited = unsafe { CoWaitForMultipleHandles(0, ms, &[self.0]) };
+        let waited = unsafe { CoWaitForMultipleHandles(0, ms, &[*self.0]) };
         if let Err(e) = waited
             && e.code() != RPC_S_CALLPENDING
         {
-            // COM isn't set up on this thread: a plain wait.
+            // COM isn't set up on this thread: a plain wait. Its result is ignored: callers look
+            // again after it, whether it was set or timed out.
             // SAFETY: waits on a live handle.
-            let _ = unsafe { WaitForSingleObject(self.0, ms) };
+            let _ = unsafe { WaitForSingleObject(*self.0, ms) };
         }
-    }
-}
-
-impl Drop for Signal {
-    fn drop(&mut self) {
-        // SAFETY: created in `new`, closed once.
-        let _ = unsafe { CloseHandle(self.0) };
     }
 }
 
@@ -389,6 +386,7 @@ impl Link {
 /// name the source thread while its handle is held open (see [`Link`]), so the id is no other
 /// thread's.
 fn cancel_call(id: u32) {
+    // Ignored: it fails when the thread isn't calling out, and then there is nothing to cancel.
     // SAFETY: plain call; fails harmlessly when the thread isn't calling out.
     let _ = unsafe { CoCancelCall(id, 0) };
     #[cfg(test)]
@@ -417,6 +415,7 @@ fn serve(
         let cancellable = server.cancellable;
         drop(server);
         if cancellable {
+            // Ignored: the thread ends right after, and nothing depends on it.
             // SAFETY: pairs with `enable_cancellation`, on this thread.
             let _ = unsafe { CoDisableCallCancellation(None) };
         }
