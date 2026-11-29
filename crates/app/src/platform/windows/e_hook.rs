@@ -31,9 +31,9 @@ use windows::Win32::UI::Input::KeyboardAndMouse::{
 };
 use windows::Win32::UI::WindowsAndMessaging::{
     CallNextHookEx, GetMessageW, HC_ACTION, KBDLLHOOKSTRUCT, MSG, PostThreadMessageW,
-    SetWindowsHookExW, UnhookWindowsHookEx, WH_KEYBOARD_LL, WM_KEYDOWN, WM_QUIT, WM_SYSKEYDOWN,
+    SetWindowsHookExW, WH_KEYBOARD_LL, WM_KEYDOWN, WM_QUIT, WM_SYSKEYDOWN,
 };
-use windows::core::PCWSTR;
+use windows::core::{Owned, PCWSTR};
 
 const VK_E: u16 = 0x45;
 const VK_LWIN: u16 = 0x5B;
@@ -49,8 +49,11 @@ const VK_MASK: u16 = 0xE8;
 /// Read only; the value is rewritten by Windows each time Explorer starts.
 pub(crate) fn direct_launch_active() -> bool {
     let mut session = 0u32;
-    // SAFETY: valid out pointer; on failure session stays 0 and the lookup just misses.
-    let _ = unsafe { ProcessIdToSessionId(GetCurrentProcessId(), &raw mut session) };
+    // SAFETY: no arguments; returns this process's ID.
+    let pid = unsafe { GetCurrentProcessId() };
+    // Ignored: on failure session stays 0 and the lookup just misses.
+    // SAFETY: valid out pointer.
+    let _ = unsafe { ProcessIdToSessionId(pid, &raw mut session) };
     let key = wide(&format!(
         r"Software\Microsoft\Windows\CurrentVersion\Explorer\SessionInfo\{session}\DirectLaunchHandlers"
     ));
@@ -152,8 +155,12 @@ impl Drop for Hook {
         *target().lock() = None;
         let id = self.thread_id.load(Ordering::SeqCst);
         if id != 0 {
+            // Logged only: there is nothing else to try, and the hook stays until Arke exits.
             // SAFETY: posts WM_QUIT to our own hook thread, which unhooks and exits.
-            let _ = unsafe { PostThreadMessageW(id, WM_QUIT, WPARAM(0), LPARAM(0)) };
+            let posted = unsafe { PostThreadMessageW(id, WM_QUIT, WPARAM(0), LPARAM(0)) };
+            if let Err(err) = posted {
+                log::debug!("Win+E hook: could not ask its thread to stop: {err}");
+            }
         }
     }
 }
@@ -171,6 +178,9 @@ fn run(thread_id: &AtomicU32, stopped: &AtomicBool) {
                 return;
             }
         };
+    // SAFETY: the hook was just installed and only this thread holds it; it is removed on this
+    // thread, where it was installed.
+    let hook = unsafe { Owned::new(hook) };
     // SAFETY: plain Win32 call.
     thread_id.store(unsafe { GetCurrentThreadId() }, Ordering::SeqCst);
     log::info!("Win+E hook: on (Windows sends Win+E straight to File Explorer here)");
@@ -179,8 +189,8 @@ fn run(thread_id: &AtomicU32, stopped: &AtomicBool) {
         // SAFETY: standard message loop on this thread; it ends with WM_QUIT from `Hook::drop`.
         while unsafe { GetMessageW(&raw mut msg, None, 0, 0) }.0 > 0 {}
     }
-    // SAFETY: the hook installed above, removed on the thread that installed it.
-    let _ = unsafe { UnhookWindowsHookEx(hook) };
+    // Removes the hook.
+    drop(hook);
     E_TAKEN.store(false, Ordering::SeqCst);
     log::info!("Win+E hook: off");
 }
@@ -234,6 +244,7 @@ fn mask_start_menu() {
         reason = "size_of::<INPUT>() is a few dozen bytes"
     )]
     let size = std::mem::size_of::<INPUT>() as i32;
+    // Ignored: when the input is blocked, releasing Win may open Start, and that is all.
     // SAFETY: two fully initialised keyboard inputs.
     let _ = unsafe { SendInput(&inputs, size) };
 }
