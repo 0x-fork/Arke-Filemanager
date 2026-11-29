@@ -117,7 +117,7 @@ pub(crate) const fn next(state: VolState, event: DevEvent) -> (VolState, &'stati
 }
 
 /// Drive letters in a `GetLogicalDrives` / `dbcv_unitmask` bit mask.
-pub fn letters(mask: u32) -> impl Iterator<Item = char> {
+pub(crate) fn letters(mask: u32) -> impl Iterator<Item = char> {
     (0u8..26)
         .filter(move |bit| mask & (1 << bit) != 0)
         .map(|bit| char::from(b'A' + bit))

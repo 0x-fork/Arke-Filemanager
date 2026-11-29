@@ -22,7 +22,7 @@ pub const RELAUNCHED_ARG: &str = "--relaunched";
 
 /// What a starting Arke does about RedirectionGuard.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum Action {
+pub(crate) enum Action {
     /// Not on: start as usual.
     Start,
     /// On by a policy the settings remember: start as usual, without trying again.
@@ -35,7 +35,7 @@ pub enum Action {
 
 /// Why [`Action::Warn`].
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum Why {
+pub(crate) enum Why {
     /// This copy already is the one started through the desktop shell: the mitigation comes from
     /// a policy, which the settings then remember.
     StillOn,
@@ -50,7 +50,12 @@ pub enum Why {
     clippy::fn_params_excessive_bools,
     reason = "four yes/no facts; a struct of four bools trips the struct lint instead"
 )]
-pub const fn decide(enforced: bool, relaunched: bool, by_policy: bool, shell: bool) -> Action {
+pub(crate) const fn decide(
+    enforced: bool,
+    relaunched: bool,
+    by_policy: bool,
+    shell: bool,
+) -> Action {
     match (enforced, relaunched, by_policy, shell) {
         (false, ..) => Action::Start,
         (true, _, true, _) => Action::Known,
@@ -63,7 +68,7 @@ pub const fn decide(enforced: bool, relaunched: bool, by_policy: bool, shell: bo
 /// What a start found out, for the settings once they are read ([`remembered_policy`]).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 #[repr(u8)]
-pub enum Finding {
+pub(crate) enum Finding {
     /// Not checked (tests, and the commands that exit before the check).
     NotChecked = 0,
     /// Off: a policy the settings remember is gone.

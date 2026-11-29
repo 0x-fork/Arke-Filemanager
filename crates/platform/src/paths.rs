@@ -26,12 +26,12 @@ pub fn roaming_root() -> Option<PathBuf> {
 
 /// `%LOCALAPPDATA%` itself, for what lives outside Arke's folder, like other programs'
 /// install folders.
-pub fn local_root() -> Option<PathBuf> {
+pub(crate) fn local_root() -> Option<PathBuf> {
     std::env::var_os("LOCALAPPDATA").map(PathBuf::from)
 }
 
 /// `%APPDATA%\Arke`.
-pub fn roaming_dir() -> Option<PathBuf> {
+pub(crate) fn roaming_dir() -> Option<PathBuf> {
     roaming_root().map(|root| root.join(APP_DIR))
 }
 
@@ -46,7 +46,7 @@ pub fn roaming_file(name: &str) -> Option<PathBuf> {
 }
 
 /// `%LOCALAPPDATA%\Arke\<name>`.
-pub fn local_file(name: &str) -> Option<PathBuf> {
+pub(crate) fn local_file(name: &str) -> Option<PathBuf> {
     local_dir().map(|dir| dir.join(name))
 }
 
@@ -86,7 +86,7 @@ pub fn updates_dir() -> Option<PathBuf> {
 }
 
 /// `%LOCALAPPDATA%\Arke\bin-usage`: the recycle bin usage records.
-pub fn bin_usage_dir() -> Option<PathBuf> {
+pub(crate) fn bin_usage_dir() -> Option<PathBuf> {
     local_file("bin-usage")
 }
 

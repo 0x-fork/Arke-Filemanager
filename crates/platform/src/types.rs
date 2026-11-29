@@ -119,7 +119,7 @@ impl ItemFailure {
     }
 
     /// From an I/O error (permanent delete).
-    pub fn io(path: PathBuf, error: &std::io::Error) -> Self {
+    pub(crate) fn io(path: PathBuf, error: &std::io::Error) -> Self {
         let text = error.to_string();
         // Without the trailing "(os error N)".
         let detail = text

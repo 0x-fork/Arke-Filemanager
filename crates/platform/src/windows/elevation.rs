@@ -22,7 +22,7 @@ use windows::core::Owned;
 
 /// The desktop shell, as an elevated Arke sees it.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum Shell {
+pub(crate) enum Shell {
     /// No desktop shell window (Explorer isn't running, or another shell replaces it).
     Missing,
     /// The shell runs as administrator too (UAC off, the built-in Administrator account): what it
@@ -56,7 +56,7 @@ pub enum Why {
 
 /// The plan, from whether this process is `elevated`, whether it is the copy a relaunch started
 /// (`relaunched`) and the shell. A relaunched copy never relaunches again, so nothing loops.
-pub const fn decide(elevated: bool, relaunched: bool, shell: Shell) -> Plan {
+pub(crate) const fn decide(elevated: bool, relaunched: bool, shell: Shell) -> Plan {
     match (elevated, relaunched, shell) {
         (false, ..) | (true, _, Shell::Elevated) => Plan::Normal,
         (true, true, _) => Plan::Standalone(Why::StillElevated),

@@ -113,7 +113,7 @@ pub fn item_kind_known(first: Option<&(PathBuf, bool)>, background: bool) -> Opt
 }
 
 /// `.txt`, lowercased.
-pub fn file_ext(path: &Path) -> Option<String> {
+pub(crate) fn file_ext(path: &Path) -> Option<String> {
     path.extension()
         .and_then(|e| e.to_str())
         .map(|e| format!(".{}", e.to_lowercase()))
