@@ -726,7 +726,7 @@ fn build(
 /// asked of that folder by their IDs in it, as File Explorer asks. Items from different folders
 /// (search results, #413) have no one folder to ask: they are asked of the desktop by their full
 /// IDs, where each absolute ID is an item of its own. That is the shape Arke's drags give such
-/// items too (`win_fileops::drag_data_object`). The one menu then has the commands for all of
+/// items too (`fileops::drag_data_object`). The one menu then has the commands for all of
 /// them, third-party ones included, as File Explorer's search results do. `pidls` are the
 /// absolute IDs of `paths`.
 fn items_object<T: Interface>(

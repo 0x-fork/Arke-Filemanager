@@ -852,10 +852,10 @@ mod single {
         }
 
         fn InvokeCommand(&self, info: *const CMINVOKECOMMANDINFO) -> windows::core::Result<()> {
-            // SAFETY: the caller (`win_menu::invoke_in`) passes a valid structure for the call.
+            // SAFETY: the caller (`menu::invoke_in`) passes a valid structure for the call.
             let info = unsafe { info.as_ref() };
             let owner = info.map_or_else(HWND::default, |i| i.hwnd);
-            // MAKEINTRESOURCE: the row's place (`win_menu::invoke_in`); a text verb isn't one.
+            // MAKEINTRESOURCE: the row's place (`menu::invoke_in`); a text verb isn't one.
             let place = info.map_or(0, |i| i.lpVerb.0 as usize);
             let Some(action) = self.0.get(place).filter(|_| place >> 16 == 0) else {
                 return Err(E_NOTIMPL.into());

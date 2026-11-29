@@ -62,7 +62,7 @@ pub(crate) enum ShellMenuEvent {
         name: String,
         /// The source's owner string (`MenuHandler::owner`), to match pinned commands to it.
         owner: String,
-        /// The kind of item the menu is for (`win_menu_parts::item_kind`), for an extension
+        /// The kind of item the menu is for (`platform/windows/menu_parts.rs`), for an extension
         /// to note where its pinned commands show.
         kind: Option<String>,
         result: PartResult,

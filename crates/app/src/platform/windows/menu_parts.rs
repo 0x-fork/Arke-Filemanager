@@ -5,9 +5,9 @@
 //! check, a sandbox, a cloud client) holds up everything. File Explorer and most file managers
 //! have that delay; Directory Opus queries extensions one by one instead.
 //!
-//! Arke still reads the whole Windows menu (`win_menu::query`), which stays the reference for
+//! Arke still reads the whole Windows menu (`menu::query`), which stays the reference for
 //! "Show more options". Next to it, the menu host can find the extensions that apply to an item
-//! ([`handlers`]) and load any of them on its own thread (`win_menu::query_handler`), all at the
+//! ([`handlers`]) and load any of them on its own thread (`menu::query_handler`), all at the
 //! same time. Items the user pinned to the top of Arke's menu then show as soon as their own
 //! extension answers, instead of after the slowest one. How long each extension took is logged,
 //! so a slow one can be named.

@@ -1,7 +1,7 @@
 //! Where the commands of the system's context menu come from, one source at a time (#129,
 //! #278): what Arke remembers of a pinned command and hands back to the platform to run it.
 //! The fields are Windows' (a registry key, a COM class); finding the sources that apply to
-//! an item is the platform's (`platform::windows::menu_parts::handlers`).
+//! an item is the platform's (`platform::context_menu::handlers`).
 
 use std::path::{Path, PathBuf};
 
@@ -90,8 +90,8 @@ pub(crate) const SEND_TO: &str = "{7BA4C740-9E81-11CF-99D3-00AA004AE837}";
 pub(crate) const VERB_OWNER: &str = "verb:";
 pub(crate) const COMMAND_OWNER: &str = "command:";
 
-/// The kind `platform::windows::menu_parts::item_kind` gives, from what the list already knows of the first item (its path, whether it is a
-/// folder), reading nothing: for drawing pinned rows the moment the menu opens. `None` on a
+/// The kind `item_kind` in `platform/windows/menu_parts.rs` gives, from what the list already
+/// knows of the first item (its path, whether it is a folder), reading nothing: for drawing pinned rows the moment the menu opens. `None` on a
 /// server, where the Windows menu isn't read.
 pub(crate) fn item_kind_known(first: Option<&(PathBuf, bool)>, background: bool) -> Option<String> {
     if background {

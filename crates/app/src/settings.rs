@@ -730,16 +730,17 @@ pub(crate) struct Settings {
     /// Windows commands pinned to the main menu from "More options" (`explorer_menu::pin_key` keys, in pin order).
     pub(crate) menu_pinned: Vec<String>,
     /// Where each pinned command comes from, learned from the menus seen
-    /// (`win_menu_parts::MenuHandler::owner`): an extension's class id, `verb:<verb>` for a
+    /// (`shell::MenuHandler::owner`): an extension's class id, `verb:<verb>` for a
     /// registry command, `command:{CLSID}` for a packaged app's, `-` for none of those (left to
     /// the whole Windows menu). Empty: learned by an older version, learned again. Lets a pinned
     /// command show before the whole Windows menu is read (#129, #278).
     pub(crate) menu_pin_owners: std::collections::BTreeMap<String, String>,
     /// Packaged apps' pinned commands (`command:{CLSID}` owners): the item kinds they are for,
-    /// from the app's manifest and the menus they were seen in (`win_menu_parts::item_kind`).
+    /// from the app's manifest and the menus they were seen in (`item_kind` in
+    /// `platform/windows/menu_parts.rs`).
     pub(crate) menu_pin_types: std::collections::BTreeMap<String, Vec<String>>,
-    /// Extensions' pinned commands, by pin key: the item kinds (`win_menu_parts::item_kind`) the
-    /// extension showed them for when last read. An extension decides for itself whether it adds
+    /// Extensions' pinned commands, by pin key: the item kinds (`item_kind` in
+    /// `platform/windows/menu_parts.rs`) the extension showed them for when last read. An extension decides for itself whether it adds
     /// an item, so its row is drawn ahead only where it showed last time (#278).
     pub(crate) menu_pin_seen: std::collections::BTreeMap<String, Vec<String>>,
     /// "More options" has shown, once, the line saying its pins keep a command in the main menu.

@@ -32,6 +32,7 @@ pub(crate) mod pipe;
 pub(crate) mod power;
 pub(crate) mod process;
 pub(crate) mod purge;
+pub(crate) mod quick_access;
 pub(crate) mod recycle;
 pub(crate) mod redirection_guard;
 pub(crate) mod registry;
@@ -872,7 +873,7 @@ fn handler_progid(path: &Path) -> Option<String> {
 
 impl Shell for WinShell {
     fn quick_access_pinned(&self) -> Option<Vec<PathBuf>> {
-        crate::quick_access::read_windows_pins()
+        quick_access::read_pins()
     }
 
     fn load_places(&self) -> Vec<Place> {

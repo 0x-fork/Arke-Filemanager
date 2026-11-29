@@ -82,10 +82,6 @@ mod palette;
 mod paths;
 mod place_names;
 mod platform;
-// The Windows modules live in platform/windows/; they keep their old paths here
-// (`crate::win`, `crate::win_fileops`, ...).
-#[cfg(windows)]
-use platform::windows::fileops as win_fileops;
 mod prefs;
 mod press_guard;
 mod properties;
