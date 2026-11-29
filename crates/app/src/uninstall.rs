@@ -454,12 +454,12 @@ pub(crate) enum Outcome {
 /// Ends every other process running `exe` (this one excepted) and returns how many: what is
 /// left once the resident Arke has quit is context menu helpers finishing a command.
 fn stop_other_copies(exe: &Path) -> usize {
-    use windows::Win32::Foundation::CloseHandle;
     use windows::Win32::System::ProcessStatus::EnumProcesses;
     use windows::Win32::System::Threading::{
         OpenProcess, PROCESS_NAME_WIN32, PROCESS_QUERY_LIMITED_INFORMATION, PROCESS_SYNCHRONIZE,
         PROCESS_TERMINATE, QueryFullProcessImageNameW, TerminateProcess, WaitForSingleObject,
     };
+    use windows::core::Owned;
     let mut pids = vec![0u32; 4096];
     let mut used = 0u32;
     let bytes = u32::try_from(pids.len() * 4).unwrap_or(u32::MAX);
@@ -471,7 +471,7 @@ fn stop_other_copies(exe: &Path) -> usize {
     let me = std::process::id();
     let mut stopped = 0;
     for pid in pids.into_iter().filter(|&p| p != 0 && p != me) {
-        // SAFETY: plain Win32 calls; the handle is closed below.
+        // SAFETY: plain Win32 call; no pointers.
         let Ok(process) = (unsafe {
             OpenProcess(
                 PROCESS_QUERY_LIMITED_INFORMATION | PROCESS_TERMINATE | PROCESS_SYNCHRONIZE,
@@ -481,12 +481,14 @@ fn stop_other_copies(exe: &Path) -> usize {
         }) else {
             continue;
         };
+        // SAFETY: OpenProcess returned a new handle that only this loop pass holds.
+        let process = unsafe { Owned::new(process) };
         let mut buf = [0u16; 1024];
         let mut len = u32::try_from(buf.len()).unwrap_or(0);
         // SAFETY: `buf` is writable for `len` characters; the handle has query access.
         let named = unsafe {
             QueryFullProcessImageNameW(
-                process,
+                *process,
                 PROCESS_NAME_WIN32,
                 windows::core::PWSTR(buf.as_mut_ptr()),
                 &raw mut len,
@@ -495,16 +497,15 @@ fn stop_other_copies(exe: &Path) -> usize {
         .is_ok();
         let path = PathBuf::from(String::from_utf16_lossy(&buf[..len as usize]));
         if named && crate::instance::same_file(&path, exe) {
-            // SAFETY: the handle has terminate and synchronize access.
-            unsafe {
-                if TerminateProcess(process, 1).is_ok() {
-                    let _ = WaitForSingleObject(process, 3000);
-                    stopped += 1;
-                }
+            // SAFETY: the handle has terminate access.
+            let terminated = unsafe { TerminateProcess(*process, 1) };
+            if terminated.is_ok() {
+                // Ignored: the process is ending either way; this only gives it a moment to.
+                // SAFETY: the handle has synchronize access.
+                let _ = unsafe { WaitForSingleObject(*process, 3000) };
+                stopped += 1;
             }
         }
-        // SAFETY: closes the handle opened above.
-        let _ = unsafe { CloseHandle(process) };
     }
     stopped
 }
@@ -672,12 +673,15 @@ fn wait_for_exit(pid: u32) {
     use windows::Win32::System::Threading::{
         OpenProcess, PROCESS_SYNCHRONIZE, WaitForSingleObject,
     };
-    // SAFETY: only requests wait access; the handle is closed after use.
-    unsafe {
-        if let Ok(handle) = OpenProcess(PROCESS_SYNCHRONIZE, false, pid) {
-            let _ = WaitForSingleObject(handle, 30_000);
-            let _ = windows::Win32::Foundation::CloseHandle(handle);
-        }
+    use windows::core::Owned;
+    // SAFETY: only requests wait access; no pointers.
+    if let Ok(handle) = unsafe { OpenProcess(PROCESS_SYNCHRONIZE, false, pid) } {
+        // SAFETY: OpenProcess returned a new handle that only this function holds.
+        let handle = unsafe { Owned::new(handle) };
+        // Ignored: the uninstall goes on the same way whether the app exited or the wait timed
+        // out.
+        // SAFETY: the handle has synchronize access.
+        let _ = unsafe { WaitForSingleObject(*handle, 30_000) };
     }
 }
 
