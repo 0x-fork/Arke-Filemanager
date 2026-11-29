@@ -253,7 +253,8 @@ mod tests {
     fn a_winhttp_error_has_text() {
         let error =
             windows::core::Error::from(windows::core::HRESULT(0x8007_2EE7_u32.cast_signed()));
-        // A real failure comes after a WinHTTP call, so winhttp.dll is loaded; same here.
+        // A real failure comes after a WinHTTP call, so winhttp.dll is loaded; same here. The
+        // result is ignored: whether the platform is supported doesn't matter here.
         // SAFETY: takes no arguments.
         let _ = unsafe { windows::Win32::Networking::WinHttp::WinHttpCheckPlatform() };
         let text = super::HttpError::from(error).to_string();
