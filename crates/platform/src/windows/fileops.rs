@@ -620,7 +620,7 @@ pub fn perform_tracked(
     progress: &std::sync::Arc<crate::types::OpProgress>,
 ) -> (Result<OpOutcome, PlatformError>, Option<Undo>) {
     // Permanent deletes are done by Arke (no Windows error UI, links removed without touching
-    // their targets; see platform/windows/purge.rs). Nothing to undo.
+    // their targets; see windows/purge.rs). Nothing to undo.
     if let FileOp::Delete {
         paths,
         recycle: false,
@@ -629,14 +629,14 @@ pub fn perform_tracked(
         return (purge::purge(paths, progress), None);
     }
     // Fast copy: what it can safely take Arke copies itself, several files at once
-    // (platform/windows/fast_copy.rs); the rest goes through the engine.
+    // (windows/fast_copy.rs); the rest goes through the engine.
     if let FileOp::Copy { sources, dest } = op
         && fast_copy::enabled()
     {
         return copy_tracked(sources, dest, owner, progress);
     }
     // Fast Recycle Bin: what it can take goes there directly, the rest through
-    // the engine below (platform/windows/fast_recycle.rs). Items too big for their drive's bin stay where they
+    // the engine below (windows/fast_recycle.rs). Items too big for their drive's bin stay where they
     // are and are reported, so Arke asks about deleting them permanently instead of Windows.
     let mut fast = Vec::new();
     let mut too_big = Vec::new();
@@ -696,7 +696,7 @@ pub fn perform_tracked(
             };
             &rest
         }
-        // Same-volume move: what is only a rename is renamed here (platform/windows/fast_move.rs), the rest
+        // Same-volume move: what is only a rename is renamed here (windows/fast_move.rs), the rest
         // goes through the engine below, which asks about conflicts as it always did.
         FileOp::Move { sources, dest } => {
             let renamed = fast_move::rename(sources, dest, progress);
@@ -755,7 +755,7 @@ impl EngineUndo {
     }
 }
 
-/// A copy with fast copy on (platform/windows/fast_copy.rs): Arke copies what it can take, then the engine
+/// A copy with fast copy on (windows/fast_copy.rs): Arke copies what it can take, then the engine
 /// copies the rest, so its conflict dialog sees Arke's copies. Failures and undo are merged.
 fn copy_tracked(
     sources: &[PathBuf],

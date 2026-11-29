@@ -20,7 +20,7 @@
 //!                               remove Arke from this PC (see `uninstall.rs`)
 //!   arke --shell-host           (internal) hidden context menu process, see `shell_host.rs`
 //!   arke --thumb-host           (internal) hidden video thumbnail process, see `thumb_host.rs`
-//!   arke --pick-file            (internal) one file dialog for Settings, see `platform/windows/picker.rs`
+//!   arke --pick-file            (internal) one file dialog for Settings, see `platform/src/windows/picker.rs`
 //!   arke -Embedding             (internal) COM starts Arke for the folder verbs, see
 //!                               `platform/windows/folder_com.rs`
 //!   arke --com-check            (internal) whether COM reaches that class
@@ -78,7 +78,7 @@ mod onboarding;
 mod op_center;
 mod op_queue;
 mod palette;
-// Where Arke keeps its files; part of the platform layer (`platform/paths.rs`)
+// Where Arke keeps its files; part of the platform layer (`platform/src/paths.rs`)
 use platform::paths;
 mod place_names;
 mod platform;
@@ -226,7 +226,7 @@ fn parse_args_from(mut it: impl Iterator<Item = std::ffi::OsString>) -> Args {
                     .map(|text| text.trim().to_owned())
                     .filter(|text| !text.is_empty());
             }
-            // Started again without RedirectionGuard (`platform/windows/redirection_guard.rs`):
+            // Started again without RedirectionGuard (`platform/src/windows/redirection_guard.rs`):
             // nothing to do.
             Some(platform::sys::RELAUNCHED_ARG) => {}
             // Just updated: the old process's pid follows (already waited for at the start of
@@ -454,7 +454,7 @@ fn app_main(mut args: Args) {
     // Started as administrator while the shell isn't (a program running elevated opened a folder,
     // #451): hand over to the resident Arke as usual, but never become it. With none running, start
     // again as the user through the desktop shell before anything else
-    // (`platform/windows/elevation.rs`). Not when COM started this copy, for the same reason as
+    // (`platform/src/windows/elevation.rs`). Not when COM started this copy, for the same reason as
     // above (and COM doesn't start it elevated: its class is per user).
     let admin = if args.embedding {
         platform::sys::ElevationPlan::Normal
@@ -739,7 +739,7 @@ fn app_main(mut args: Args) {
 }
 
 /// Drives removed, locked or dismounted from outside Arke: watchers on them were already closed
-/// on the notification thread (`platform/windows/devnotify.rs`); here every window moves its tabs off the drive.
+/// on the notification thread (`platform/src/windows/devnotify.rs`); here every window moves its tabs off the drive.
 /// A drive plugged in or pulled out also has every sidebar read its drives again.
 fn follow_drive_removals(cx: &mut App, remotes: Arc<arke_remote::Remotes>) {
     let events = platform::sys::watch_drives();
@@ -840,7 +840,7 @@ fn follow_start_menu_setting(
 }
 
 /// "Open folders in Arke": while the setting is on (and Arke stays in the background), watch for new
-/// File Explorer windows and show their folders here instead (`platform/windows/takeover.rs`). Turning the
+/// File Explorer windows and show their folders here instead (`platform/src/windows/takeover.rs`). Turning the
 /// setting off stops the watcher at once.
 fn follow_takeover_setting(
     store: &gpui::Entity<settings::SettingsStore>,
@@ -879,7 +879,7 @@ fn follow_takeover_setting(
 }
 
 /// "Win+E opens Arke too" on PCs where Windows sends Win+E straight to File Explorer instead of
-/// asking the registration (`platform/windows/e_hook.rs`, #34): while the setting is on and Arke stays in the
+/// asking the registration (`platform/src/windows/e_hook.rs`, #34): while the setting is on and Arke stays in the
 /// background, a keyboard hook takes Win+E there. Everywhere else the registration does the job and
 /// no hook runs. Windows can switch that path on or off when Explorer restarts, so it is looked at
 /// again every half minute (one registry read, off the UI thread).
@@ -1368,7 +1368,7 @@ fn bring_to_front(window: &gpui::Window, explorer_thread: Option<u32>) {
 }
 
 /// "Show in folder" while Arke is the folder handler: a stand-in shell window for the folder that
-/// collects what the caller selects (`platform/windows/openinfolder.rs`) and forwards it to the running Arke.
+/// collects what the caller selects (`platform/src/windows/openinfolder.rs`) and forwards it to the running Arke.
 fn shell_window(args: &Args) -> Option<platform::takeover::ShowInFolder> {
     let folder = args.path.as_ref().filter(|p| p.is_absolute())?;
     // `--new-window` is Arke's own "Open in new window": no caller selects anything.

@@ -1056,7 +1056,7 @@ impl Explorer {
         cx.notify();
     }
 
-    /// Virtual files dropped into `dest` (see `platform/windows/virtual_drop.rs`): written to a folder of
+    /// Virtual files dropped into `dest` (see `platform/src/windows/virtual_drop.rs`): written to a folder of
     /// Arke's own on a background thread, then moved into `dest` like any drop, so conflicts
     /// ask the same question. Listed in the progress center as a copy, and undone like one.
     pub(crate) fn drop_virtual_files(

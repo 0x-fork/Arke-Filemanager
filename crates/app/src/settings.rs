@@ -639,7 +639,7 @@ pub(crate) struct Settings {
     pub(crate) remember_folder_views: bool,
     /// Keep running in the background after the last window closes, for faster reopening.
     pub(crate) keep_running: bool,
-    /// Show folders opened from anywhere in Arke instead of File Explorer (`platform/windows/takeover.rs`).
+    /// Show folders opened from anywhere in Arke instead of File Explorer (`platform/src/windows/takeover.rs`).
     /// Only while Arke runs in the background; needs `keep_running`.
     pub(crate) open_folders_in_arke: bool,
     /// With `open_folders_in_arke`, Win+E and File Explorer started from the taskbar or Start
@@ -654,10 +654,10 @@ pub(crate) struct Settings {
     /// A two-finger swipe left or right on a precision touchpad goes back or forward (#70).
     pub(crate) swipe_nav: bool,
     /// Same-drive Recycle Bin moves done directly instead of through the Windows
-    /// engine (`platform/windows/fast_recycle.rs`).
+    /// engine (`platform/src/windows/fast_recycle.rs`).
     pub(crate) fast_recycle: bool,
     /// Copies of new items on local SSDs done by Arke, several files at once, instead of the
-    /// Windows engine (`platform/windows/fast_copy.rs`).
+    /// Windows engine (`platform/src/windows/fast_copy.rs`).
     pub(crate) fast_copy: bool,
     pub(crate) language: Language,
     /// Ask before moving to the Recycle Bin. Permanent deletes are always confirmed by Windows.
@@ -737,10 +737,10 @@ pub(crate) struct Settings {
     pub(crate) menu_pin_owners: std::collections::BTreeMap<String, String>,
     /// Packaged apps' pinned commands (`command:{CLSID}` owners): the item kinds they are for,
     /// from the app's manifest and the menus they were seen in (`item_kind` in
-    /// `platform/windows/menu_parts.rs`).
+    /// `platform/src/windows/menu_parts.rs`).
     pub(crate) menu_pin_types: std::collections::BTreeMap<String, Vec<String>>,
     /// Extensions' pinned commands, by pin key: the item kinds (`item_kind` in
-    /// `platform/windows/menu_parts.rs`) the extension showed them for when last read. An
+    /// `platform/src/windows/menu_parts.rs`) the extension showed them for when last read. An
     /// extension decides for itself whether it adds an item, so its row is drawn ahead only where
     /// it showed last time (#278).
     pub(crate) menu_pin_seen: std::collections::BTreeMap<String, Vec<String>>,
@@ -768,8 +768,8 @@ pub(crate) struct Settings {
     pub(crate) update_route: String,
     /// Windows' RedirectionGuard is on for every program on this PC (a policy): the copy Arke
     /// started again through the desktop shell still had it, so later starts don't try that
-    /// (`platform/windows/redirection_guard.rs`). Cleared by a start without it. Per machine: not
-    /// exported.
+    /// (`platform/src/windows/redirection_guard.rs`). Cleared by a start without it. Per machine:
+    /// not exported.
     pub(crate) redirection_guard_by_policy: bool,
     /// What's new (`whats_new.rs`): open it after an update, and the version it last saw (`None`
     /// before Arke 0.4 recorded it).

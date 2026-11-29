@@ -1,4 +1,4 @@
-//! The notification area icon of the resident Arke (Windows: `platform/windows/tray.rs`): what
+//! The notification area icon of the resident Arke (Windows: `platform/src/windows/tray.rs`): what
 //! it can ask of Arke ([`TrayCommand`]) and the calls that show it and keep its menu current.
 
 pub(crate) use arke_platform::tray::TrayCommand;

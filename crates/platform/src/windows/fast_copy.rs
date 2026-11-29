@@ -9,7 +9,7 @@
 //! first, each a job of its own, then the small ones taken from each folder in turn.
 //!
 //! Only what is plainly safe is copied here; every other top-level item goes to the Windows
-//! engine afterwards, exactly as before (`perform_tracked` in `platform/windows/fileops.rs` splits the copy and
+//! engine afterwards, exactly as before (`perform_tracked` in `windows/fileops.rs` splits the copy and
 //! merges failures and undo). An item is copied here when:
 //!
 //! - Source and destination are on local drive letters (fixed or removable; not network, subst,

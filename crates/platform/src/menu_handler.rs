@@ -92,7 +92,7 @@ pub const VERB_OWNER: &str = "verb:";
 /// Owner prefix of a packaged app's command (see [`MenuHandler::owner`]).
 pub const COMMAND_OWNER: &str = "command:";
 
-/// The kind `item_kind` in `platform/windows/menu_parts.rs` gives, from what the list already
+/// The kind `item_kind` in `windows/menu_parts.rs` gives, from what the list already
 /// knows of the first item (its path, whether it is a folder), reading nothing: for drawing
 /// pinned rows the moment the menu opens. `None` on a server, where the Windows menu isn't read.
 pub fn item_kind_known(first: Option<&(PathBuf, bool)>, background: bool) -> Option<String> {

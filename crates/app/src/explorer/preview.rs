@@ -8,7 +8,7 @@
 //!   highlighting (`arke_core::highlight`). Scrolled past that, the rest of a local file is read
 //!   as it comes into view, and only the lines on screen are laid out (`explorer/preview/text.rs`).
 //!   Markdown is parsed (`arke_core::markdown`) and laid out like GitHub.
-//! - PDFs: rendered by Windows (`platform/windows/pdf.rs`), sized for the space in device pixels. The pane
+//! - PDFs: rendered by Windows (`platform/src/windows/pdf.rs`), sized for the space in device pixels. The pane
 //!   scrolls through every page (`explorer/preview/pdf_pane.rs`), Quick Look turns them (Left/Right, Page
 //!   Up/Down, Home/End). Recent Quick Look pages are cached per tab.
 //! - SVG: rendered with GPUI's own SVG renderer (the same resvg that draws Arke's icons) to an

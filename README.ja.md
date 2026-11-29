@@ -436,7 +436,8 @@ cargo lint                     # clippy, as strict as CI
 | --- | --- |
 | `crates/core` | プラットフォームに依存しないモデル：一覧表示、並べ替え、フィルター、検索、インデックス |
 | `crates/formats` | プレビューと内容検索のファイル形式: Office、Markdown、EXIF、文字コード、構文の色分け |
-| `crates/app` | GPUI アプリと Windows 統合 |
+| `crates/app` | GPUI アプリと、それを必要とする Windows のコード |
+| `crates/platform` | アプリに依存しない OS レイヤー：ファイル操作、シェルのメニュー、ドライブ、ごみ箱（今のところ Windows のみ） |
 | `crates/ui` | デザイン システムと GPUI のコントロール: テーマ、アイコン、アニメーション、テキスト入力、ポップアップ |
 | `crates/indexd` | オプションのバックグラウンド サービス (MFT と USN ジャーナル) |
 | `crates/notes` | リリース ノート: changeset の形式と changelog (新機能のページと xtask) |

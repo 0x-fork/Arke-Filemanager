@@ -11,6 +11,15 @@
 //!   Arke"), [`tray`] (the notification area icon), [`http`] (update checks and downloads) and
 //!   [`context_menu`] (the system's menu, read in the menu host process).
 //!
+//! Where the code is: the operating system's own code lives in the arke-platform crate
+//! (`crates/platform`), which never depends on the app: its neutral types ([`types`], [`error`],
+//! [`menu_handler`], [`paths`]) and, per system, a module of its own (`arke_platform::windows`).
+//! What stays here is the glue that needs the app: the `Shell` impl, the facades, and the parts
+//! of each system that use settings, the instance protocol, remote places, translated text or
+//! GPUI (`windows.rs` and `windows/`). What the crate needs of the app is passed in (the
+//! User-Agent, translated labels, settings read on demand, GPUI's drag and drop hooks). The
+//! user-facing text for the crate's errors and failures is in `shell.rs`.
+//!
 //! Only Windows is implemented. Modules that exist only there (the uninstaller, the legacy tools)
 //! are declared on Windows alone and call `crate::platform::windows` directly.
 
@@ -19,7 +28,7 @@ pub(crate) mod http;
 pub(crate) mod sys;
 pub(crate) mod takeover;
 pub(crate) mod tray;
-// The neutral parts live in the arke-platform crate.
+// The neutral parts, from the arke-platform crate.
 pub(crate) use arke_platform::{error, menu_handler, paths, types};
 #[cfg(windows)]
 pub(crate) mod windows;
@@ -30,7 +39,7 @@ pub(crate) use windows::WinShell as SystemShell;
 
 /// Files a drop or the clipboard stands for that aren't on disk yet (an Outlook attachment, a
 /// browser image, files in a zip folder, #206), read from their source while the drop is handled
-/// and written out on a background thread (`platform/windows/virtual_drop.rs`).
+/// and written out on a background thread (`platform/src/windows/virtual_drop.rs`).
 #[cfg(windows)]
 pub(crate) use windows::virtual_drop::VirtualDrop;
 

@@ -397,7 +397,7 @@ pub(crate) enum AppEvent {
         counts: cloud::CloudCounts,
     },
     /// A "Show in folder" caller selected these items of `dir` through the shell's window list
-    /// (`platform/windows/folder_visit.rs`).
+    /// (`platform/src/windows/folder_visit.rs`).
     ShellSelected {
         dir: PathBuf,
         names: Vec<Arc<str>>,

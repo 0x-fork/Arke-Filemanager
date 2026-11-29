@@ -119,8 +119,8 @@ type PdfRenderCall = (PathBuf, u32, (u32, u32));
 /// A data object for the fake clipboard to hand out.
 struct FakeClipboardData(crate::platform::DropData);
 
-// SAFETY: only ever holds the in-process fake source of `platform/windows/virtual_drop/tests.rs`,
-// which keeps
+// SAFETY: only ever holds the in-process fake source of
+// `platform/src/windows/virtual_drop/tests.rs`, which keeps
 // no thread state of its own and is reference-counted atomically, like any COM object.
 unsafe impl Send for FakeClipboardData {}
 // SAFETY: as above.

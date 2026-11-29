@@ -108,7 +108,7 @@ pub fn lower_io_priority() {
 }
 
 /// Whether heavy background work (rebuilding the search index) is OK now: memory isn't low and
-/// Windows isn't saving energy (`platform/windows/power.rs`). Cheap system query; called from a background
+/// Windows isn't saving energy (`windows/power.rs`). Cheap system query; called from a background
 /// thread.
 pub fn background_work_ok() -> bool {
     use windows::Win32::System::Memory::{

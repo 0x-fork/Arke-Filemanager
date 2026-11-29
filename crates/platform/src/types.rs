@@ -85,7 +85,7 @@ impl Access {
     }
 }
 
-/// A program that has an item open, from the Restart Manager (`platform/windows/inuse.rs`).
+/// A program that has an item open, from the Restart Manager (`windows/inuse.rs`).
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Holder {
     /// Friendly name ("Microsoft Word"), or the program's file name when Windows has none.

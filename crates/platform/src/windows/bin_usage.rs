@@ -92,7 +92,7 @@ impl Rec {
     }
 }
 
-/// A bin item that could be deleted for good to make room (see `platform/windows/bin_evict.rs`).
+/// A bin item that could be deleted for good to make room (see `windows/bin_evict.rs`).
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub(crate) struct Candidate {
     /// Its `$I` record's name.

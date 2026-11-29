@@ -434,7 +434,8 @@ cargo lint                     # clippy, as strict as CI
 | --- | --- |
 | `crates/core` | Platform-independent model: listing, sorting, filtering, search, index |
 | `crates/formats` | File formats for previews and content search: Office, Markdown, EXIF, text encodings, highlighting |
-| `crates/app` | The GPUI app and Windows integration |
+| `crates/app` | The GPUI app, and the Windows code that needs it |
+| `crates/platform` | The operating system layer, without the app: file operations, the shell's menus, drives, the Recycle Bin (Windows only so far) |
 | `crates/ui` | The design system and GPUI widgets: theme, icons, motion, text input, popups |
 | `crates/indexd` | The optional background service (MFT and USN journal) |
 | `crates/notes` | Release notes: the changeset format and the changelogs (the What's new page and xtask) |

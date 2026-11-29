@@ -1,4 +1,6 @@
-//! Windows implementation: known folders, drive letters, ShellExecuteExW, time formatting.
+//! Windows glue: the `Shell` impl (known folders, drive letters, ShellExecuteExW, time formatting)
+//! and the Windows code that needs the app. The rest of the Windows code is arke-platform's
+//! `windows` module, re-exported here so the app names it as before.
 
 pub(crate) mod folder_com;
 pub(crate) mod folder_handler;
@@ -556,7 +558,7 @@ impl Shell for WinShell {
         let com =
             unsafe { CoInitializeEx(None, COINIT_APARTMENTTHREADED | COINIT_DISABLE_OLE1DDE) };
         // The folder view it is opened from, so Photos and the like can step through the folder
-        // in this order (`platform/windows/viewsite.rs`). Packaged apps only: handed a folder view, Windows
+        // in this order (`platform/src/windows/viewsite.rs`). Packaged apps only: handed a folder view, Windows
         // Photo Viewer stays on "Loading..." (#412).
         let site = sort
             .filter(|_| {

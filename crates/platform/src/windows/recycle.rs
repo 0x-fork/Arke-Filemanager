@@ -2,7 +2,7 @@
 //!
 //! Enumerated through the shell (`FOLDERID_RecycleBinFolder`), so name, original location,
 //! deletion time and size come from shell32 itself. Read only; restore and purge live in
-//! `platform/windows/fileops.rs`.
+//! `windows/fileops.rs`.
 
 use std::path::{Path, PathBuf};
 use std::time::{SystemTime, UNIX_EPOCH};

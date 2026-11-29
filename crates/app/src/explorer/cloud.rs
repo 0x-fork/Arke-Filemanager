@@ -13,7 +13,7 @@
 //!   (WPS Cloud) only add a folder's online-only items then (#319). The announcement lasts while
 //!   the pane shows that folder ([`VisitRule`]; [`VisitGuard`] ends it when the pane goes away).
 //!   Folders outside a sync root cost nothing more: the scan reads whether it is one anyway.
-//! - A hint from the shell that the folder's items changed (see `platform/windows/folder_visit.rs`) lists it
+//! - A hint from the shell that the folder's items changed (see `platform/src/windows/folder_visit.rs`) lists it
 //!   again on a background thread, one listing at a time ([`Recheck`]), and reloads only when
 //!   items came or went: placeholders may arrive without a watcher event.
 

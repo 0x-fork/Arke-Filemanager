@@ -101,7 +101,7 @@ features = [
     "Win32_System_Power",
     # `--bench index` reports the process's working set (GetProcessMemoryInfo)
     "Win32_System_ProcessStatus",
-    # The HKEY field in SHELLEXECUTEINFOW, and the folder handler registration (platform/windows/registry.rs)
+    # The HKEY field in SHELLEXECUTEINFOW, and the folder handler registration (folder_handler.rs)
     "Win32_System_Registry",
     # Which programs hold a file that can't be deleted (Restart Manager)
     "Win32_System_RestartManager",
