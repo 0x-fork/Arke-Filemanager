@@ -13,6 +13,8 @@ When gpui-pre is upgraded:
 
 Zed's Windows platform crate (Apache-2.0), unchanged except for:
 
+- `Cargo.toml` `image` features: only `bmp`, `gif`, `jpeg`, `png`, `rayon`, `tiff` and `webp`,
+  as in gpui-pre below.
 - `src/platform.rs` `Platform::drag_threshold`: reports `SM_CXDRAG` and `SM_CYDRAG` (at 96 DPI, so
   logical pixels) for the drag threshold of gpui-pre (see there). Usually 4 px; GPUI's own was 2 px,
   twice as sensitive as File Explorer.
@@ -190,6 +192,14 @@ Zed's Windows platform crate (Apache-2.0), unchanged except for:
 
 Zed's GPUI (Apache-2.0), unchanged except for:
 
+- `Cargo.toml` `image` features: only `bmp`, `gif`, `jpeg`, `png`, `rayon`, `tiff` and `webp`.
+  Upstream also enables `dds`, `exr`, `ff`, `hdr`, `ico`, `pnm`, `qoi` and `tga`, which compiled
+  decoders (`exr` and `qoi` with their own crates) that Arke never reaches: its thumbnails,
+  previews and backdrop are offered for the extensions of the formats in the workspace `image`
+  entry, and GPUI's Windows clipboard yields PNG, JPEG, GIF, SVG or BMP. `ico` is enabled by that workspace entry instead;
+  the variants GPUI names (`image::ImageFormat::Pnm`, `Ico`) exist without their feature, a
+  decode of a format left out just returns an error. The lock file still lists `exr` and `qoi`:
+  the macOS crates ask for them, and the lock covers every target.
 - `src/platform.rs` `Platform::drag_threshold` (default method, 2 px per axis), `src/app.rs`
   `App::drag_threshold`, `src/elements/div.rs` (the check that turns a press into a drag) and
   `src/platform/test/platform.rs`, `src/app/test_context.rs` (`TestAppContext::set_drag_threshold`):
