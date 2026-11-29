@@ -25,7 +25,7 @@ use rust_i18n::t;
 use crate::a11y::A11yExt as _;
 use crate::bench::Bench;
 use crate::explorer::{Explorer, ExplorerEvent, PaneInfo, Services, StartClock, kind_icon};
-use crate::net_dialog::{NetDialog, NetDialogEvent, NetDialogKind};
+use crate::net_dialog::NetDialogKind;
 use crate::palette::{Candidate, Command, LocationPalette, PaletteEvent, Source, Target};
 use crate::settings::{NewTabAction, SettingsStore, TabLayout};
 use crate::shell::WindowRef;
@@ -33,6 +33,7 @@ use crate::splitter::{DragEnd, Splitter};
 use crate::theme::{self, UiFont as _};
 
 mod backup;
+mod dialogs;
 mod home_page;
 pub(crate) mod menuprefs;
 mod nav;
@@ -419,13 +420,8 @@ pub(crate) struct Workspace {
     pub(crate) palette: Option<(Entity<LocationPalette>, Subscription)>,
     /// The dismissed palette fading out (see `motion::Leaving`).
     closing_palette: Option<crate::motion::Leaving<Entity<LocationPalette>>>,
-    /// Network login/connect dialog.
-    net_dialog: Option<NetDialogSlot>,
-    /// An archive's password, asked when extracting it (#346).
-    archive_password: Option<ArchivePasswordSlot>,
-    /// Further archives asking for their password while that dialog is open (several extracted
-    /// at once, #407): asked one after another.
-    archive_password_waiting: Vec<(Entity<Explorer>, crate::archive_password::PasswordAsk)>,
+    /// The network sign-in dialog and the archive password dialog (`dialogs.rs` keeps them).
+    dialogs: dialogs::Dialogs,
     /// The Workspaces panel and the saved workspace this window shows (`saved.rs` keeps it).
     saved: saved::Saved,
     /// The pages open in this window's tabs: Home, Settings, Recycle Bin, What's new
@@ -486,164 +482,7 @@ pub(crate) struct Workspace {
     start_clock: StartClock,
 }
 
-/// Open archive password dialog, and the pane and archive it extracts.
-struct ArchivePasswordSlot {
-    dialog: Entity<crate::archive_password::ArchivePasswordDialog>,
-    view: Entity<Explorer>,
-    archive: PathBuf,
-    here: bool,
-    _events: Subscription,
-}
-
-/// Open network dialog, plus the tab and path to reopen after a successful login.
-struct NetDialogSlot {
-    dialog: Entity<NetDialog>,
-    after: Option<(Entity<Explorer>, PathBuf)>,
-    _events: Subscription,
-}
-
 impl Workspace {
-    /// Opens Arke's network login/connect dialog.
-    pub(crate) fn open_net_dialog(
-        &mut self,
-        kind: NetDialogKind,
-        after: Option<(Entity<Explorer>, PathBuf)>,
-        window: &mut Window,
-        cx: &mut Context<Self>,
-    ) {
-        let shell = Arc::clone(&self.services.shell);
-        let remotes = Arc::clone(&self.services.remotes);
-        let dialog = cx.new(|cx| NetDialog::new(kind, shell, remotes, window, cx));
-        let events = cx.subscribe_in(&dialog, window, Self::on_net_dialog);
-        self.net_dialog = Some(NetDialogSlot {
-            dialog,
-            after,
-            _events: events,
-        });
-        cx.notify();
-    }
-
-    /// Asks for the password of the archive `view` is extracting; that pane then extracts with it.
-    fn ask_password(
-        &mut self,
-        view: &Entity<Explorer>,
-        ask: &crate::archive_password::PasswordAsk,
-        window: &mut Window,
-        cx: &mut Context<Self>,
-    ) {
-        let (view, ask) = (view.clone(), ask.clone());
-        if self.archive_password.is_some() {
-            self.archive_password_waiting.push((view, ask));
-            return;
-        }
-        let name = ask.archive.file_name().map_or_else(
-            || ask.archive.display().to_string(),
-            |n| n.to_string_lossy().into_owned(),
-        );
-        let wrong = ask.wrong;
-        let dialog = cx
-            .new(|cx| crate::archive_password::ArchivePasswordDialog::new(name, wrong, window, cx));
-        let events = cx.subscribe_in(&dialog, window, Self::on_archive_password);
-        self.archive_password = Some(ArchivePasswordSlot {
-            dialog,
-            view,
-            archive: ask.archive,
-            here: ask.here,
-            _events: events,
-        });
-        cx.notify();
-    }
-
-    fn on_archive_password(
-        &mut self,
-        _: &Entity<crate::archive_password::ArchivePasswordDialog>,
-        event: &crate::archive_password::ArchivePasswordEvent,
-        window: &mut Window,
-        cx: &mut Context<Self>,
-    ) {
-        let Some(slot) = self.archive_password.take() else {
-            return;
-        };
-        self.focus_active(window, cx);
-        if let crate::archive_password::ArchivePasswordEvent::Submit(password) = event {
-            let password = password.clone();
-            slot.view.update(cx, |v, cx| {
-                v.extract_archive(slot.archive, slot.here, Some(password), cx);
-            });
-        }
-        if !self.archive_password_waiting.is_empty() {
-            let (view, ask) = self.archive_password_waiting.remove(0);
-            self.ask_password(&view, &ask, window, cx);
-        }
-        cx.notify();
-    }
-
-    #[cfg(test)]
-    pub(crate) fn archive_password_for_test(
-        &self,
-    ) -> Option<Entity<crate::archive_password::ArchivePasswordDialog>> {
-        self.archive_password
-            .as_ref()
-            .map(|slot| slot.dialog.clone())
-    }
-
-    fn on_net_dialog(
-        &mut self,
-        _: &Entity<NetDialog>,
-        event: &NetDialogEvent,
-        window: &mut Window,
-        cx: &mut Context<Self>,
-    ) {
-        let Some(slot) = self.net_dialog.take() else {
-            return;
-        };
-        self.focus_active(window, cx);
-        match event {
-            NetDialogEvent::Closed => {}
-            NetDialogEvent::UseSystemDialog => self.system_drive_dialog(true, window, cx),
-            NetDialogEvent::Connected => {
-                // Reload the sidebar drives and reopen the path in the tab that asked to log in.
-                self.reload_all_places(cx);
-                if let Some((view, path)) = slot.after {
-                    view.update(cx, |v, cx| {
-                        v.navigate(path, arke_core::NavKind::New, cx);
-                    });
-                }
-            }
-            NetDialogEvent::RemoteConnected { place, save } => {
-                let url = place.url.clone();
-                if *save {
-                    let place = place.clone();
-                    SettingsStore::global(cx).update(cx, |s, cx| {
-                        s.update(|st| st.save_remote_place(place), cx);
-                    });
-                } else {
-                    // Signed in again: keep the saved location's key file up to date.
-                    SettingsStore::global(cx).update(cx, |s, cx| {
-                        s.update(
-                            |st| {
-                                if let Some(saved) =
-                                    st.remote_places.iter_mut().find(|p| p.url == place.url)
-                                {
-                                    saved.key_file.clone_from(&place.key_file);
-                                }
-                            },
-                            cx,
-                        );
-                    });
-                }
-                // Reopen where sign-in was asked for (that folder, not just the server), or open
-                // the new location in the active tab.
-                let (view, path) = match slot.after {
-                    Some((view, path)) => (view, reopen_path_after_sign_in(path, &place.url)),
-                    None => (self.active_view().clone(), url),
-                };
-                view.update(cx, |v, cx| v.navigate(path, arke_core::NavKind::New, cx));
-            }
-        }
-        cx.notify();
-    }
-
     /// Rechecks disk space in every tab's sidebar; each tab has its own place list.
     pub(crate) fn refresh_disk_space(&self, cx: &App) {
         for tab in &self.tabs {
@@ -659,11 +498,6 @@ impl Workspace {
                 pane.view.read(cx).reload_places();
             }
         }
-    }
-
-    #[cfg(test)]
-    pub(crate) fn net_dialog_for_test(&self) -> Option<Entity<NetDialog>> {
-        self.net_dialog.as_ref().map(|slot| slot.dialog.clone())
     }
 }
 
@@ -875,9 +709,7 @@ impl Workspace {
             tab_flash: None,
             palette: None,
             closing_palette: None,
-            net_dialog: None,
-            archive_password: None,
-            archive_password_waiting: Vec::new(),
+            dialogs: dialogs::Dialogs::default(),
             saved: saved::Saved::new(saved_workspaces),
             pages: pages::Pages::default(),
             startup: if start_default {
@@ -3402,12 +3234,8 @@ impl Render for Workspace {
             .children(sidebar_menu)
             .children(welcome::welcome_card(window, cx))
             .children(update_page::update_notice(cx))
-            .children(self.net_dialog.as_ref().map(|slot| slot.dialog.clone()))
-            .children(
-                self.archive_password
-                    .as_ref()
-                    .map(|slot| slot.dialog.clone()),
-            )
+            .children(self.dialogs.net())
+            .children(self.dialogs.archive_password())
             .children(self.saved.panel())
             .children(self.palette.as_ref().map(|(palette, _)| {
                 // Ctrl+T: clicking the backdrop closes it.
