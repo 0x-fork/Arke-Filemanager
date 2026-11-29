@@ -2159,10 +2159,11 @@ impl Workspace {
         crate::api::window_state(0, self.active, &self.api_tabs(cx))
     }
 
-    /// Tests: publishes this window's state as window `id` with HWND `hwnd`.
+    /// Tests: publishes this window's state as window `id` with HWND `hwnd`; whether it was
+    /// built again (see [`crate::api::publish`]).
     #[cfg(test)]
-    pub(crate) fn api_publish_for_test(&self, id: u64, hwnd: isize, cx: &App) {
-        crate::api::publish(id, hwnd, self.active, &self.api_tabs(cx));
+    pub(crate) fn api_publish_for_test(&self, id: u64, hwnd: isize, cx: &App) -> bool {
+        crate::api::publish(id, hwnd, self.active, &self.api_tabs(cx))
     }
 
     /// What the integration API reads from each tab and pane.

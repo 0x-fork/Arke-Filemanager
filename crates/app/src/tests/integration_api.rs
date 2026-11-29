@@ -189,6 +189,39 @@ fn the_published_state_follows_the_window(cx: &mut TestAppContext) {
     assert!(api::snapshot(Some(&[hwnd][..])).windows.is_empty());
 }
 
+/// A frame where nothing changed builds nothing: the last key is compared with the panes in
+/// place. Any change to the selection, even one that keeps how many are selected, or another
+/// folder builds the state again.
+#[gpui::test]
+fn an_unchanged_window_is_not_published_again(cx: &mut TestAppContext) {
+    let (ws, cx) = start(cx);
+    // Made up, as above, and not the ones that test uses.
+    let (id, hwnd): (u64, isize) = (u64::MAX - 0x7E58, 0x7E58_A410);
+    let publish = |cx: &mut VisualTestContext| {
+        cx.run_until_parked();
+        ws.update(cx, |ws, cx| ws.api_publish_for_test(id, hwnd, cx))
+    };
+    assert!(publish(cx), "the first time builds the state");
+    assert!(!publish(cx), "nothing changed");
+    let view = ws.update(cx, |ws, _| ws.active_view().clone());
+    let select = |name: &str, cx: &mut VisualTestContext| {
+        view.update(cx, |e, cx| {
+            e.select_in_folder(Path::new(r"C:\work"), vec![Arc::from(name)], cx);
+        });
+    };
+    select("a.txt", cx);
+    assert!(publish(cx), "selected");
+    assert!(!publish(cx), "the same selection");
+    select("b.txt", cx);
+    assert!(publish(cx), "another item, as many selected");
+    view.update(cx, |e, cx| {
+        e.navigate(PathBuf::from(r"C:\other"), NavKind::New, cx);
+    });
+    wait_until(cx, &view, "other", loaded(r"C:\other"));
+    assert!(publish(cx), "another folder");
+    api::forget(id);
+}
+
 #[gpui::test]
 fn open_with_select_selects_once_listed(cx: &mut TestAppContext) {
     let (ws, cx) = start(cx);
