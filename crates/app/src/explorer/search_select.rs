@@ -149,7 +149,7 @@ impl Explorer {
 
     /// Left press on hit `ix`, as in a folder's list (`press_selection` in `explorer.rs`).
     pub(super) fn search_press(&mut self, ix: usize, m: Modifiers, click_count: usize) {
-        self.similar_focus = false;
+        self.similar.unfocus();
         self.click_select = None;
         let Some(keys) = self.search_keys() else {
             return;
@@ -170,7 +170,7 @@ impl Explorer {
         self.search_pick.picked = true;
         self.search_pick.selection.select_only(&keys, ix);
         self.search_cursor = Some(ix);
-        self.similar_focus = false;
+        self.similar.unfocus();
     }
 
     /// Right press on hit `ix`: selects only it unless it is selected already.
@@ -179,7 +179,7 @@ impl Explorer {
             self.search_select_only(ix);
         }
         self.search_cursor = Some(ix);
-        self.similar_focus = false;
+        self.similar.unfocus();
     }
 
     /// Shift+arrows: selects from the anchor to hit `ix`.
@@ -194,7 +194,7 @@ impl Explorer {
         self.adopt_implicit(&keys);
         self.search_pick.selection.extend_to(&keys, ix, false);
         self.search_cursor = Some(ix);
-        self.similar_focus = false;
+        self.similar.unfocus();
         let row = self.search_row_of(ix);
         self.search_scroll
             .scroll_to_item(row, ScrollStrategy::Nearest);
@@ -300,7 +300,7 @@ impl Explorer {
         );
         if let Some(&last) = hits.last() {
             self.search_cursor = Some(last);
-            self.similar_focus = false;
+            self.similar.unfocus();
             selection.set_cursor_name(keys.get(last).map(|e| Arc::clone(&e.name)));
         }
     }

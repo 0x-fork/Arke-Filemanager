@@ -874,14 +874,8 @@ pub(crate) struct Explorer {
     pub(crate) search_cursor: Option<usize>,
     /// What is selected in the search results (#413), with the list's own [`Selection`].
     pub(crate) search_pick: search_select::SearchPick,
-    /// "Similar results" (#396) were opened for this query text; another text closes them.
-    similar_open: Option<String>,
-    /// Nothing in the subfolders matched this query text as typed, so the walk lists similar
-    /// names instead (#396).
-    similar_fallback: Option<String>,
-    /// The keyboard cursor is on the "Similar results" row (`search_cursor` is then `None`: the
-    /// row isn't a hit).
-    similar_focus: bool,
+    /// "Similar results" in the search results (`similar.rs` keeps it).
+    similar: similar::Similar,
     /// Search scope is the whole PC (`search_mode` is also true; results come from the index).
     search_global: bool,
     /// The "this PC" query against the index (`scope.rs` keeps it).
@@ -1238,9 +1232,7 @@ impl Explorer {
             search_gone: Vec::new(),
             search_cursor: None,
             search_pick: search_select::SearchPick::default(),
-            similar_open: None,
-            similar_fallback: None,
-            similar_focus: false,
+            similar: similar::Similar::new(),
             search_global: false,
             pc_query: scope::PcQuery::new(),
             scope_strip_open: false,
@@ -3006,7 +2998,7 @@ impl Explorer {
         }
         self.search_scroll.scroll_to_item(0, ScrollStrategy::Top);
         self.search_cursor = None;
-        self.similar_focus = false;
+        self.similar.unfocus();
     }
 
     fn handle_search(&mut self, results: SearchResults, cx: &mut Context<Self>) {

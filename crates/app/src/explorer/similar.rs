@@ -11,7 +11,7 @@
 //! - The row is a list row, not a hit: the menus, opening and the count in the status bar only see
 //!   hits (so similar results left closed aren't counted). Rows and hits are converted for drawing
 //!   and scrolling only, as with group headers (`explorer/groups.rs`).
-//! - The keyboard stops on it like on a row (`similar_focus`, with no hit under the cursor): Up
+//! - The keyboard stops on it like on a row (`Similar::focus`, with no hit under the cursor): Up
 //!   and Down go through it, Enter and Space open or close it, and the cursor stays on it, so Down
 //!   then goes to the first similar hit. Closed, it is the last stop.
 
@@ -71,6 +71,40 @@ pub(crate) const fn row_of_hit(ix: usize, at: Option<usize>) -> usize {
     }
 }
 
+/// "Similar results"' own state: the query text it was opened for, the text nothing matched as
+/// typed and whether the keyboard cursor is on its row. Only this module reads it; the scope
+/// strip closes it and the search results' keys move off its row.
+pub(super) struct Similar {
+    /// Opened for this query text; another text closes it.
+    open: Option<String>,
+    /// Nothing in the subfolders matched this query text as typed, so the walk lists similar
+    /// names instead (#396).
+    fallback: Option<String>,
+    /// The keyboard cursor is on the row (`search_cursor` is then `None`: the row isn't a hit).
+    focus: bool,
+}
+
+impl Similar {
+    pub(super) const fn new() -> Self {
+        Self {
+            open: None,
+            fallback: None,
+            focus: false,
+        }
+    }
+
+    /// Closed, and no longer listed for a query that matched nothing as typed.
+    pub(super) fn close(&mut self) {
+        self.open = None;
+        self.fallback = None;
+    }
+
+    /// The keyboard cursor left the row.
+    pub(super) const fn unfocus(&mut self) {
+        self.focus = false;
+    }
+}
+
 impl Explorer {
     /// Whether similar results could add anything to the exact ones for the query typed.
     fn query_has_similar(&self) -> bool {
@@ -80,13 +114,13 @@ impl Explorer {
 
     /// Whether the user opened similar results for the query typed.
     pub(super) fn similar_opened(&self) -> bool {
-        self.similar_open.as_deref() == Some(self.query.as_str())
+        self.similar.open.as_deref() == Some(self.query.as_str())
     }
 
     /// How the subfolder search matches names now: as typed, or fuzzily once similar results
     /// were opened or nothing matched as typed.
     pub(super) fn search_names(&self) -> NameMatch {
-        let fallback = self.similar_fallback.as_deref() == Some(self.query.as_str());
+        let fallback = self.similar.fallback.as_deref() == Some(self.query.as_str());
         if self.similar_opened() || fallback {
             NameMatch::Similar
         } else {
@@ -112,7 +146,7 @@ impl Explorer {
         {
             return false;
         }
-        self.similar_fallback = Some(self.query.clone());
+        self.similar.fallback = Some(self.query.clone());
         self.search.set_parsed(self.search_query());
         true
     }
@@ -140,7 +174,7 @@ impl Explorer {
 
     /// Whether the keyboard cursor is on "Similar results" (and the row is there to be on).
     pub(crate) fn similar_focused(&self) -> bool {
-        self.similar_focus
+        self.similar.focus
             && matches!(
                 self.similar_row(),
                 Some((_, SimilarRow::Closed | SimilarRow::Open))
@@ -150,7 +184,7 @@ impl Explorer {
     /// Puts the keyboard cursor on "Similar results": no hit is under it then.
     fn focus_similar_row(&mut self, at: usize, cx: &mut Context<Self>) {
         self.search_cursor = None;
-        self.similar_focus = true;
+        self.similar.focus = true;
         self.search_scroll
             .scroll_to_item(at, ScrollStrategy::Nearest);
         cx.notify();
@@ -230,7 +264,7 @@ impl Explorer {
     pub(crate) fn toggle_similar(&mut self, cx: &mut Context<Self>) {
         match self.similar_row() {
             Some((_, SimilarRow::Closed)) => {
-                self.similar_open = Some(self.query.clone());
+                self.similar.open = Some(self.query.clone());
                 if self.search_global {
                     self.run_global(cx);
                 } else if self.search_root.is_some() {
@@ -238,7 +272,7 @@ impl Explorer {
                 }
             }
             Some((_, SimilarRow::Open)) => {
-                self.similar_open = None;
+                self.similar.open = None;
                 self.drop_similar_hits();
                 if self.search_global {
                     // A query in flight would bring them back.

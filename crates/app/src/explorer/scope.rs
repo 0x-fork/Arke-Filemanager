@@ -273,8 +273,7 @@ impl Explorer {
         let global = scope == Scope::Computer;
         // Similar results open (or shown because nothing matched as typed) in one scope stay
         // closed in another until asked for there.
-        self.similar_open = None;
-        self.similar_fallback = None;
+        self.similar.close();
         if self.search_mode && global != self.search_global {
             // Subfolders <-> this PC: old results can't stay.
             self.search.stop();
