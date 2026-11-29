@@ -87,7 +87,8 @@ impl RingState {
         cx.spawn(async move |this, cx| {
             cx.background_executor().timer(RING_FRAME).await;
             ring.frame_pending.set(false);
-            this.update(cx, |_, cx| cx.notify()).ok();
+            // The view may be closed by now; then there is nothing to draw.
+            let _ = this.update(cx, |_, cx| cx.notify());
         })
         .detach();
     }

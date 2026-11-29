@@ -643,12 +643,12 @@ impl Workspace {
                 cx.stop_propagation();
                 return;
             }
-            weak.update(cx, |this, cx| {
+            // The window may be closing; then there is no menu to close.
+            let _ = weak.update(cx, |this, cx| {
                 if this.sidebar_menu.take().is_some() {
                     cx.notify();
                 }
-            })
-            .ok();
+            });
         });
         // On window activation, recheck visible network folders once. No polling; watchers cover the rest.
         let activation = cx.observe_window_activation(window, |this: &mut Self, window, cx| {

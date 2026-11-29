@@ -60,8 +60,8 @@ impl Workspace {
         let keys = cx.intercept_keystrokes(move |event, _, cx| {
             cx.stop_propagation();
             let key = event.keystroke.clone();
-            this.update(cx, |this, cx| this.shortcut_pressed(&key, cx))
-                .ok();
+            // The page may be closed by now; the key then goes nowhere.
+            let _ = this.update(cx, |this, cx| this.shortcut_pressed(&key, cx));
         });
         page.shortcuts.recording = Some(Recording {
             id,
