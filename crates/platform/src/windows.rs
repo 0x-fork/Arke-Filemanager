@@ -44,7 +44,6 @@ pub mod virtual_drop;
 use std::os::windows::ffi::OsStrExt;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
-use std::time::SystemTime;
 
 use arke_core::wide;
 use windows::Win32::Globalization::{
@@ -316,7 +315,7 @@ pub fn file_in_use(path: &Path) -> bool {
 
 /// Sets all of a file's times to `when`, the creation time included (tests).
 #[cfg(any(test, feature = "test-support"))]
-pub fn set_file_times(path: &Path, when: SystemTime) -> std::io::Result<()> {
+pub fn set_file_times(path: &Path, when: std::time::SystemTime) -> std::io::Result<()> {
     use std::os::windows::fs::FileTimesExt as _;
     let file = std::fs::File::options().write(true).open(path)?;
     let times = std::fs::FileTimes::new()
