@@ -474,7 +474,7 @@ impl Explorer {
         }
         let view = self.view()?;
         let (today, folders_apart) = self.section_basis()?;
-        let cols = self.grid_cols.max(1);
+        let cols = self.measured.grid_cols.max(1);
         let key = (self.sort.column, folders_apart, today.day, cols);
         if let Some(cached) = self
             .sections
@@ -846,7 +846,7 @@ impl Explorer {
             })
             // Full width, and at least as wide as Details rows when they scroll sideways.
             .w_full()
-            .when_some(self.cols, |d, c| d.min_w(c.row))
+            .when_some(self.measured.cols, |d, c| d.min_w(c.row))
             .h(height)
             .px(theme::s_12())
             .flex()

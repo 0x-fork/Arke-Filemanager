@@ -166,7 +166,7 @@ impl Explorer {
     /// Tiles the box (`area`, list content coordinates) reaches into, of `len` items.
     fn marquee_tiles(&self, area: Bounds<Pixels>, len: usize) -> Vec<usize> {
         let (x0, x1, y0, y1) = (area.left(), area.right(), area.top(), area.bottom());
-        let cols = self.grid_cols.max(1);
+        let cols = self.measured.grid_cols.max(1);
         let top = theme::s_4();
         let left = theme::s_8();
         let tile = self.tile();
@@ -217,8 +217,11 @@ impl Explorer {
         // Rows start after the list's left inset and end with the last column (in the column
         // view they span the list); the box has to reach into them.
         let left = theme::list_inset();
-        let overlaps =
-            area.right() >= left && self.cols.is_none_or(|c| area.left() <= left + c.row);
+        let overlaps = area.right() >= left
+            && self
+                .measured
+                .cols
+                .is_none_or(|c| area.left() <= left + c.row);
         if !overlaps || r1 < r0 {
             return Vec::new();
         }
@@ -249,7 +252,7 @@ impl Explorer {
     /// Tests: the sideways scroll the header was drawn at (`None`: no header).
     #[cfg(test)]
     pub(crate) fn header_offset_for_test(&self) -> Option<Pixels> {
-        self.header_x.get()
+        self.measured.header_x.get()
     }
 
     /// Tests: scrolls the list as the wheel would (`top` pixels down from the start).

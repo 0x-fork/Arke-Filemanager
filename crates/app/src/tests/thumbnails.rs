@@ -176,7 +176,7 @@ fn grid_view_loads_thumbnails_and_icons_without_blocking(cx: &mut TestAppContext
     );
 
     // The hung image is still loading; grid keyboard navigation works as usual.
-    view.update(cx, |v, _| assert!(v.grid_cols > 1));
+    view.update(cx, |v, _| assert!(v.measured.grid_cols > 1));
     cx.simulate_keystrokes("home right");
     assert_eq!(view.update(cx, |v, _| v.cursor), Some(1));
     cx.simulate_keystrokes("down");

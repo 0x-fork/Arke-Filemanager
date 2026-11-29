@@ -1378,7 +1378,7 @@ impl Explorer {
     /// Box (device pixels) a PDF page is rendered for: Quick Look's page area, or the pane's
     /// page frame.
     fn pdf_target(&self) -> (u32, u32) {
-        let scale = self.screen.1;
+        let scale = self.measured.screen.1;
         let area = if self.quick_look {
             self.look_pdf_box(scale)
         } else {
@@ -1398,7 +1398,7 @@ impl Explorer {
     fn preview_w(&self) -> Pixels {
         match self.pane.preview_host {
             Some(shared) if self.hosts_shared_preview() => shared.width,
-            _ => self.fit.preview_w,
+            _ => self.measured.fit.preview_w,
         }
     }
 
@@ -1425,7 +1425,7 @@ impl Explorer {
 
     /// Height of the pane's frame for a PDF: page-shaped, but leaving room for the details below.
     fn pdf_frame_h(&self, width: Pixels) -> Pixels {
-        (width * PDF_FRAME_RATIO).min(self.screen.0.height * 0.55)
+        (width * PDF_FRAME_RATIO).min(self.measured.screen.0.height * 0.55)
     }
 
     /// Pixel size of what the body draws as one picture (images, SVG, video thumbnails, a
@@ -1443,7 +1443,7 @@ impl Explorer {
     /// Height of the pane's frame for images and text: the image ratio, but in a pane dragged
     /// wide it stops growing so the name and details stay on screen.
     fn image_frame_h(&self, width: Pixels) -> Pixels {
-        (width / PANE_IMAGE_RATIO).min(self.screen.0.height * 0.45)
+        (width / PANE_IMAGE_RATIO).min(self.measured.screen.0.height * 0.45)
     }
 
     /// Shows page `page` of the PDF on screen: from the cache, or rendered in the background
@@ -2344,9 +2344,9 @@ impl Explorer {
         };
         let room = match self.pane.preview_host {
             Some(shared) if self.hosts_shared_preview() => shared.room,
-            _ => {
-                super::layout::preview_room(&self.fit_input(self.paper_width, self.screen.0.width))
-            }
+            _ => super::layout::preview_room(
+                &self.fit_input(self.measured.paper_width, self.measured.screen.0.width),
+            ),
         };
         let width = (start + from - x).clamp(super::layout::preview_min(), room);
         crate::prefs::set_preview_width(Some(width));
@@ -2464,7 +2464,7 @@ impl Explorer {
 
     /// The side preview (pane or the column view's last column) is on and fits at this width.
     pub(super) fn preview_shown(&self) -> bool {
-        (self.preview_pane || self.columns_active()) && self.fit.preview
+        (self.preview_pane || self.columns_active()) && self.measured.fit.preview
     }
 
     /// Side preview pane (inside the paper, right of the list).
@@ -2488,7 +2488,7 @@ impl Explorer {
         }
         Some(
             self.preview_column(
-                Self::preview_frame(self.fit.preview_w)
+                Self::preview_frame(self.measured.fit.preview_w)
                     .border_l_1()
                     .border_color(theme::line()),
                 cx,
@@ -3915,7 +3915,7 @@ impl Explorer {
     /// Quick Look's image area: the stage between the title and bottom bars. Computed from the
     /// window rather than measured, so the first frame and the PDF render size already match.
     fn look_area(&self) -> gpui::Size<Pixels> {
-        look_stage(self.screen.0)
+        look_stage(self.measured.screen.0)
     }
 
     /// Box a PDF page fits in on the stage (inside the room around it).

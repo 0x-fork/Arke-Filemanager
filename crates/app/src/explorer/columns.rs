@@ -370,7 +370,8 @@ impl Explorer {
         // System icons for .exe/.lnk/.ico like the middle column, loaded after it so they don't
         // compete.
         let images: Vec<Option<Arc<gpui::RenderImage>>> = if self.media_ok(&dir, cx) {
-            let icon_px = crate::media::icon_source_px(f32::from(theme::icon()), self.ui_scale);
+            let icon_px =
+                crate::media::icon_source_px(f32::from(theme::icon()), self.measured.ui_scale);
             let keys: Vec<Option<MediaKey>> = range
                 .clone()
                 .map(|ix| {
@@ -614,7 +615,7 @@ impl Explorer {
     /// pane leaves it. The width is shared by all panes, so one set in a wide pane would otherwise
     /// squeeze the current column to nothing in a split tab or a smaller window.
     pub(super) fn parent_column_drawn(&self) -> Pixels {
-        self.fit_input(self.paper_width, self.screen.0.width)
+        self.fit_input(self.measured.paper_width, self.measured.screen.0.width)
             .parent_w
     }
 
@@ -630,7 +631,7 @@ impl Explorer {
 
     /// Widest `col` may be made in this pane now.
     fn view_column_room(&self, col: ViewColumn) -> Pixels {
-        let input = self.fit_input(self.paper_width, self.screen.0.width);
+        let input = self.fit_input(self.measured.paper_width, self.measured.screen.0.width);
         match col {
             ViewColumn::Parent => layout::parent_room(&input),
             ViewColumn::Current => layout::current_room(&input),

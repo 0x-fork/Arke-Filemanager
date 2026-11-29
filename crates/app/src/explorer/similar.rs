@@ -326,7 +326,7 @@ impl Explorer {
         let shell = div()
             .id(("similar-row", row))
             // As wide as the hit rows: Details rows end with their last column.
-            .map(|d| match self.cols {
+            .map(|d| match self.measured.cols {
                 Some(c) => d.w(c.row).flex_none(),
                 None => d.w_full(),
             })

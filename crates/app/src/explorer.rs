@@ -850,12 +850,8 @@ pub(crate) struct Explorer {
     pub(crate) view_options: viewopts::ViewOptions,
     /// The sort flyout (`sortopts.rs` keeps it).
     pub(crate) sort_options: sortopts::SortOptions,
-    /// Display scale at the last render, for thumbnail decode sizes.
-    ui_scale: f32,
     /// Details view tree: expanded folders and their listings (`explorer/tree.rs`).
     tree: tree::Tree,
-    /// Current grid column count, computed from the width during render.
-    pub(crate) grid_cols: usize,
     pub(crate) media: Entity<MediaStore>,
     /// Parent window (HWND) for file operation dialogs.
     owner: Option<WindowRef>,
@@ -929,26 +925,11 @@ pub(crate) struct Explorer {
     /// The preview pane's and Quick Look's reads, scrolling, zoom and dividers (`preview.rs` keeps
     /// them).
     pub(crate) previewer: preview::Previewer,
-    /// Window size and scale factor at the last render (PDF pages render in device pixels).
-    screen: (gpui::Size<Pixels>, f32),
     /// Cloud sync states of the current folder (`explorer/cloud.rs`).
     pub(crate) cloud: cloud::CloudStates,
-    /// Pane width at the last render; decides whether columns and the filter box collapse.
-    pane_width: Pixels,
-    /// Whether and how wide the preview pane fits at the last render's width.
-    fit: layout::Fit,
-    /// Details (or search results) column geometry at the last render; `None` in the grid and
-    /// the column view.
-    cols: Option<layout::Columns>,
-    /// Sideways scroll the header was drawn at in this render (`None`: no header), to redraw it
-    /// if the list clamps its own.
-    header_x: std::rc::Rc<std::cell::Cell<Option<Pixels>>>,
-    /// Full pane width including the preview pane. The top bar and context bar span it, so it
-    /// decides which buttons collapse.
-    pub(crate) bar_width: Pixels,
-    /// The paper's box: [`Self::bar_width`] without a split tab's shared preview, which the
-    /// rightmost pane's top bar spans but its paper doesn't.
-    paper_width: Pixels,
+    /// The window, pane, preview and column sizes the last render worked out (`view.rs` keeps
+    /// them).
+    pub(crate) measured: view::Measured,
     pub(crate) show_loading: bool,
     pub(crate) error: Option<String>,
     /// Failed on first open: the list shows an error page instead of a toast.
@@ -1168,9 +1149,7 @@ impl Explorer {
             zoom_accum: 0.,
             view_options: viewopts::ViewOptions::new(),
             sort_options: sortopts::SortOptions::new(),
-            ui_scale: 1.,
             tree: tree::Tree::new(settings.read(cx).settings.details_tree),
-            grid_cols: 1,
             media,
             owner: Self::owner_from(window),
             renaming: None,
@@ -1205,20 +1184,8 @@ impl Explorer {
             sel_totals: selection_totals::TotalsCache::default(),
             preview: None,
             previewer: preview::Previewer::new(),
-            screen: (
-                gpui::size(
-                    crate::theme::scaled_px(1280.),
-                    crate::theme::scaled_px(800.),
-                ),
-                1.,
-            ),
             cloud: cloud::CloudStates::default(),
-            pane_width: crate::theme::scaled_px(1000.),
-            fit: layout::Fit::default(),
-            cols: None,
-            header_x: std::rc::Rc::default(),
-            bar_width: crate::theme::scaled_px(1000.),
-            paper_width: crate::theme::scaled_px(1000.),
+            measured: view::Measured::new(),
             show_loading: false,
             error: None,
             failed: None,
@@ -3008,7 +2975,7 @@ impl Explorer {
         let row = if self.grid_active() {
             // Grouped grid scrolls by slot.
             self.grid_groups()
-                .map_or_else(|| ix / self.grid_cols.max(1), |g| g.slot_of(ix))
+                .map_or_else(|| ix / self.measured.grid_cols.max(1), |g| g.slot_of(ix))
         } else {
             // Headers take rows when grouped.
             self.display_row(ix)
@@ -3218,7 +3185,7 @@ impl Explorer {
         let cur = self.current_cursor();
         // Grid view: up/down moves a whole row; page moves a screen of rows.
         let (stride, page) = if self.grid_active() {
-            let cols = self.grid_cols.max(1);
+            let cols = self.measured.grid_cols.max(1);
             let rows =
                 ((window.viewport_size().height - Self::list_chrome()) / self.tile().h).floor();
             (cols, (rows as usize).max(1) * cols)
@@ -4010,7 +3977,7 @@ impl Explorer {
 
         // Scroll metrics count rows; a grid row holds several items.
         let count = if self.grid_active() {
-            self.entry_count().div_ceil(self.grid_cols.max(1))
+            self.entry_count().div_ceil(self.measured.grid_cols.max(1))
         } else {
             self.entry_count()
         };

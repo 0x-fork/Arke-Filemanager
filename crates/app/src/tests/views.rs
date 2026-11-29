@@ -52,7 +52,7 @@ fn icon_sizes_by_keys_and_ctrl_wheel(cx: &mut TestAppContext) {
     assert_eq!(icons_of(&view, cx), (ViewMode::Icons, IconSize::LARGE));
     // Wider tiles mean fewer columns.
     cx.run_until_parked();
-    let large_cols = view.update(cx, |v, _| v.grid_cols);
+    let large_cols = view.update(cx, |v, _| v.measured.grid_cols);
 
     // Wheel up: one stop larger, and the list doesn't scroll.
     let step_up = IconSize::LADDER[IconSize::LADDER
@@ -62,7 +62,7 @@ fn icon_sizes_by_keys_and_ctrl_wheel(cx: &mut TestAppContext) {
         + 1];
     ctrl_wheel(cx, &view, 1.);
     assert_eq!(icons_of(&view, cx), (ViewMode::Icons, step_up));
-    assert!(view.update(cx, |v, _| v.grid_cols) < large_cols);
+    assert!(view.update(cx, |v, _| v.measured.grid_cols) < large_cols);
     assert_eq!(view.update(cx, |v, _| v.list_scroll_for_test().y), px(0.));
     // A fast flick goes all the way, and no further.
     ctrl_wheel(cx, &view, 20.);

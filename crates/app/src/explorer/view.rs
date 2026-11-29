@@ -232,7 +232,7 @@ impl Explorer {
 
     /// Shorter texts in the pane row (in split view or when the pane is narrow).
     pub(super) fn compact_bar(&self) -> bool {
-        self.pane.split || self.bar_width < compact_bar()
+        self.pane.split || self.measured.bar_width < compact_bar()
     }
 
     /// With nothing selected, the pane row's end before the view buttons: the folder's item count
@@ -584,7 +584,7 @@ impl Explorer {
             })
             .collect();
         let labels = peer
-            .filter(|_| self.paper_width >= peer_labels_min())
+            .filter(|_| self.measured.paper_width >= peer_labels_min())
             .map_or(px(0.), |peer| {
                 let name = peer_name(peer);
                 [
@@ -677,7 +677,7 @@ impl Explorer {
         let path = self.path_slot.get();
         if path <= px(0.) {
             let needs = if self.pane.split { 600. } else { 720. };
-            let room = if selecting && self.paper_width < theme::scaled_px(needs) {
+            let room = if selecting && self.measured.paper_width < theme::scaled_px(needs) {
                 0.
             } else {
                 f32::INFINITY
@@ -1002,7 +1002,7 @@ impl Explorer {
         let height = self.row_height();
         // Details rows end with their last column, like the header above (the list is blank past
         // it); the column view's rows span the list.
-        let width = self.cols.map(|c| c.row);
+        let width = self.measured.cols.map(|c| c.row);
         let group = Self::check_group(ix);
         // The row's answer to the drag over it, for its highlight (drawn as a drop target only
         // when the row takes the drop). The row paints before its highlight, so it asks first and
@@ -1209,7 +1209,7 @@ impl Explorer {
             .flex()
             .items_center()
             .gap(layout::col_gap())
-            .map(|d| match self.cols {
+            .map(|d| match self.measured.cols {
                 Some(c) => d.w(c.name).flex_none(),
                 None => d.flex_1().min_w_0(),
             })
@@ -1325,7 +1325,7 @@ impl Explorer {
             } else {
                 theme::icon()
             }),
-            self.ui_scale,
+            self.measured.ui_scale,
         );
         let key = |ix: usize| {
             entries.get(ix).and_then(|e| {
@@ -1365,7 +1365,7 @@ impl Explorer {
         cx: &mut Context<Self>,
     ) -> Vec<AnyElement> {
         let len = self.view().map_or(0, |v| v.len());
-        let cols = self.grid_cols.max(1);
+        let cols = self.measured.grid_cols.max(1);
         let rows: Vec<Range<usize>> = rows
             .map(|r| (r * cols).min(len)..((r + 1) * cols).min(len))
             .collect();
@@ -1517,13 +1517,13 @@ impl Explorer {
     fn grid_list(&mut self, len: usize, focused: bool, cx: &mut Context<Self>) -> AnyElement {
         // Pane width (preview pane already excluded) minus paper margin, list padding and
         // scrollbar.
-        let avail = self.pane_width
+        let avail = self.measured.pane_width
             - layout::paper_margin()
             - theme::s_32()
             - scrollbar_gutter()
             - layout::list_gutter();
         let tile = self.tile();
-        self.grid_cols = ((avail / tile.w).floor() as usize).max(1);
+        self.measured.grid_cols = ((avail / tile.w).floor() as usize).max(1);
         if std::mem::take(&mut self.recenter_grid)
             && let Some(ix) = self.cursor
         {
@@ -1532,7 +1532,7 @@ impl Explorer {
         // Grouped grid counts in cells (a header is one cell, a tile row several), see
         // explorer/groups.rs.
         let (count, item_h) = self.grid_groups().map_or_else(
-            || (len.div_ceil(self.grid_cols), tile.h),
+            || (len.div_ceil(self.measured.grid_cols), tile.h),
             |g| (g.slots.len(), tile.h / super::groups::TILE_SLOTS as f32),
         );
         let list = uniform_list(
@@ -1588,7 +1588,7 @@ impl Explorer {
         list: gpui::UniformList,
         handle: &gpui::UniformListScrollHandle,
     ) -> AnyElement {
-        if self.cols.is_none() {
+        if self.measured.cols.is_none() {
             return self.with_scrollbar(list, handle);
         }
         let list =
@@ -2048,7 +2048,7 @@ impl Explorer {
 
     fn render_list(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let focused = self.list_focus.is_focused(window);
-        self.ui_scale = window.scale_factor();
+        self.measured.ui_scale = window.scale_factor();
         let body = self.list_body(focused, cx);
         let count = if self.search.mode {
             self.search.results.as_ref().map_or(0, |r| r.hits.len())
@@ -2871,6 +2871,53 @@ impl NoticeToast {
             timer: None,
             shown: None,
             closing: None,
+        }
+    }
+}
+
+/// What the last render worked out about the pane's size: the window, the paper, the pane row
+/// and the list, whether the preview pane fits, and the Details columns. Set before each render
+/// (`before_render`, the list and the grid as they are drawn); read by layout, drawing and
+/// hit testing until the next.
+pub(crate) struct Measured {
+    /// Window size and scale factor (PDF pages render in device pixels).
+    pub(super) screen: (gpui::Size<Pixels>, f32),
+    /// The paper's box: [`Self::bar_width`] without a split tab's shared preview, which the
+    /// rightmost pane's top bar spans but its paper doesn't.
+    pub(super) paper_width: Pixels,
+    /// Full pane width including the preview pane. The top bar and context bar span it, so it
+    /// decides which buttons collapse.
+    bar_width: Pixels,
+    /// Whether and how wide the preview pane fits at this width.
+    pub(super) fit: layout::Fit,
+    /// The list's width; decides whether columns and the filter box collapse.
+    pub(super) pane_width: Pixels,
+    /// Details (or search results) column geometry; `None` in the grid and the column view.
+    pub(super) cols: Option<layout::Columns>,
+    /// Sideways scroll the header was drawn at in this render (`None`: no header), to redraw it
+    /// if the list clamps its own.
+    pub(super) header_x: Rc<Cell<Option<Pixels>>>,
+    /// Display scale, for thumbnail decode sizes.
+    pub(super) ui_scale: f32,
+    /// The grid's column count, from its width.
+    pub(crate) grid_cols: usize,
+}
+
+impl Measured {
+    pub(super) fn new() -> Self {
+        Self {
+            screen: (
+                gpui::size(theme::scaled_px(1280.), theme::scaled_px(800.)),
+                1.,
+            ),
+            paper_width: theme::scaled_px(1000.),
+            bar_width: theme::scaled_px(1000.),
+            fit: layout::Fit::default(),
+            pane_width: theme::scaled_px(1000.),
+            cols: None,
+            header_x: Rc::default(),
+            ui_scale: 1.,
+            grid_cols: 1,
         }
     }
 }
@@ -3742,21 +3789,21 @@ impl Explorer {
         }
         self.track_notice_exit(cx);
         self.track_progress_toasts(cx);
-        self.screen = (window.viewport_size(), window.scale_factor());
+        self.measured.screen = (window.viewport_size(), window.scale_factor());
         let window_w = window.viewport_size().width;
         // A split tab's shared preview takes its room first; the panes share the rest.
-        self.paper_width =
+        self.measured.paper_width =
             (window_w - theme::sidebar_width() - self.pane.reserve) * self.pane.share;
-        self.bar_width = self.paper_width
+        self.measured.bar_width = self.measured.paper_width
             + if self.pane.trailing {
                 self.pane.reserve
             } else {
                 px(0.)
             };
-        self.fit = self.compute_fit(self.paper_width, window_w);
-        self.pane_width = self.paper_width
-            - if self.preview_pane && self.fit.preview {
-                self.fit.preview_w
+        self.measured.fit = self.compute_fit(self.measured.paper_width, window_w);
+        self.measured.pane_width = self.measured.paper_width
+            - if self.preview_pane && self.measured.fit.preview {
+                self.measured.fit.preview_w
             } else {
                 px(0.)
             };
@@ -3766,10 +3813,10 @@ impl Explorer {
         let held_name = self
             .details
             .holds_name()
-            .then(|| self.cols.map(|c| c.name))
+            .then(|| self.measured.cols.map(|c| c.name))
             .flatten();
-        self.cols = self.compute_columns(held_name);
-        self.header_x.set(None);
+        self.measured.cols = self.compute_columns(held_name);
+        self.measured.header_x.set(None);
         self.poll_pending_create(cx);
         self.poll_pending_rename(window, cx);
         self.poll_too_big_ask(window, cx);
@@ -3901,7 +3948,10 @@ impl Explorer {
     /// Tests: whether the preview pane fit at the last render, and its width.
     #[cfg(test)]
     pub(crate) fn fit_for_test(&self) -> (bool, f32) {
-        (self.fit.preview, f32::from(self.fit.preview_w))
+        (
+            self.measured.fit.preview,
+            f32::from(self.measured.fit.preview_w),
+        )
     }
 
     /// Space right of the paper: the window margin, and in a split tab's rightmost pane the
@@ -3917,15 +3967,16 @@ impl Explorer {
     /// Tests: the paper's box and the top bar's width at the last render.
     #[cfg(test)]
     pub(crate) const fn widths_for_test(&self) -> (Pixels, Pixels) {
-        (self.paper_width, self.bar_width)
+        (self.measured.paper_width, self.measured.bar_width)
     }
 
     /// Tests: how wide the preview pane may be dragged at the last render.
     #[cfg(test)]
     pub(crate) fn preview_room_for_test(&self) -> f32 {
-        f32::from(layout::preview_room(
-            &self.fit_input(self.paper_width, self.screen.0.width),
-        ))
+        f32::from(layout::preview_room(&self.fit_input(
+            self.measured.paper_width,
+            self.measured.screen.0.width,
+        )))
     }
 
     /// Decides whether the preview pane fits in `bar` (the pane's full width) in a window `window`
@@ -3937,7 +3988,7 @@ impl Explorer {
     /// This pane's narrowest list: a split tab's shared preview narrows before a side gets
     /// narrower than this.
     pub(crate) fn bare_list_width(&self) -> Pixels {
-        layout::bare_list(&self.fit_input(self.paper_width, self.screen.0.width))
+        layout::bare_list(&self.fit_input(self.measured.paper_width, self.measured.screen.0.width))
     }
 
     /// What [`layout::fit`] needs to know about this pane.

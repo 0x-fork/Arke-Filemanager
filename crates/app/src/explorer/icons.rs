@@ -378,7 +378,7 @@ impl Explorer {
 
     /// Decode size for grid thumbnails at the current icon size and display scale.
     pub(crate) fn thumbnail_px(&self) -> u32 {
-        arke_core::thumbs::source_size(f32::from(self.tile().image), self.ui_scale)
+        arke_core::thumbs::source_size(f32::from(self.tile().image), self.measured.ui_scale)
     }
 }
 

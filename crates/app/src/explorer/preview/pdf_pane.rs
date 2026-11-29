@@ -253,7 +253,7 @@ impl Explorer {
         slot: Pixels,
         cx: &mut Context<Self>,
     ) -> Vec<AnyElement> {
-        let scale = self.screen.1;
+        let scale = self.measured.screen.1;
         let target = (device(width, scale), device(slot, scale));
         let generation = self.previewer.generation;
         let shell = Arc::clone(&self.services.shell);

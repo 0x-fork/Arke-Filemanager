@@ -140,7 +140,7 @@ impl Explorer {
             return None;
         };
         Some(layout::columns(
-            self.pane_width - layout::list_chrome(),
+            self.measured.pane_width - layout::list_chrome(),
             crate::prefs::user_width(Col::Name).or(held_name),
             &others,
         ))
@@ -148,7 +148,7 @@ impl Explorer {
 
     /// Width of `col` as laid out now (Name's follows the pane until the user sizes it).
     pub(super) fn column_width(&self, col: Col) -> Pixels {
-        match (col, self.cols) {
+        match (col, self.measured.cols) {
             (Col::Name, Some(cols)) => cols.name,
             _ => crate::prefs::width(col),
         }
@@ -158,7 +158,7 @@ impl Explorer {
     /// Whether the list can still scroll sideways toward its start (`toward_start`) or its end:
     /// only Details columns wider than the pane scroll that way.
     pub(crate) fn can_scroll_sideways(&self, toward_start: bool) -> bool {
-        if self.cols.is_none() {
+        if self.measured.cols.is_none() {
             return false;
         }
         let handle = self.header_list();
@@ -197,7 +197,7 @@ impl Explorer {
             // keeps it running to the pane's right edge while everything fits.
             .border_b_1()
             .border_color(theme::line())
-            .min_w(self.pane_width);
+            .min_w(self.measured.pane_width);
         let row = if self.search.mode {
             // Search results start in relevance order; a click on a header sorts them.
             row.child(
@@ -267,7 +267,7 @@ impl Explorer {
             .child(SideScroll {
                 child: row.into_any_element(),
                 handle: self.header_list(),
-                seen: Rc::clone(&self.header_x),
+                seen: Rc::clone(&self.measured.header_x),
                 content: None,
             })
             // Right-click anywhere on the header, the blank part too: which columns to show.
@@ -288,6 +288,7 @@ impl Explorer {
             handle: self.header_list(),
             seen: Rc::default(),
             content: self
+                .measured
                 .cols
                 .map(|c| c.row + theme::list_inset() + layout::list_gutter()),
         }
@@ -764,7 +765,7 @@ impl Explorer {
         let mut left = self.list_bounds.get().left()
             + theme::list_inset()
             + layout::row_pad_l()
-            + self.header_x.get().unwrap_or_default();
+            + self.measured.header_x.get().unwrap_or_default();
         std::iter::once(Col::Name)
             .chain(self.detail_columns())
             .map(|col| {
@@ -779,7 +780,7 @@ impl Explorer {
     /// Tests: the Details row's width (`None` where rows span the list).
     #[cfg(test)]
     pub(crate) fn row_width_for_test(&self) -> Option<Pixels> {
-        self.cols.map(|c| c.row)
+        self.measured.cols.map(|c| c.row)
     }
 
     /// Tests: header labels left to right, with each sort key's place and direction.
