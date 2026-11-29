@@ -261,15 +261,14 @@ fn parse_args_from(mut it: impl Iterator<Item = std::ffi::OsString>) -> Args {
 /// quote: the argument arrives as `C:"`. The quote is the leftover of that, so it goes and the
 /// backslash comes back.
 fn path_arg(arg: &std::ffi::OsStr) -> PathBuf {
-    use std::os::windows::ffi::{OsStrExt, OsStringExt};
-    let mut units: Vec<u16> = arg.encode_wide().collect();
+    let mut units: Vec<u16> = platform::sys::os_str_to_wide(arg);
     if units.last() == Some(&u16::from(b'"')) {
         units.pop();
         if units.last() != Some(&u16::from(b'\\')) {
             units.push(u16::from(b'\\'));
         }
     }
-    PathBuf::from(std::ffi::OsString::from_wide(&units))
+    PathBuf::from(platform::sys::os_string_from_wide(&units))
 }
 
 impl Args {
@@ -340,10 +339,7 @@ fn main() -> std::process::ExitCode {
                 api::stdin_text(&bytes)
             }
             other => {
-                // SAFETY: GetCommandLineW returns this process's command line, valid for its life.
-                let raw =
-                    unsafe { windows::Win32::System::Environment::GetCommandLineW().to_string() }
-                        .unwrap_or_default();
+                let raw = platform::sys::raw_command_line();
                 api::command_line_request(other.unwrap_or_default(), &raw)
             }
         };
@@ -1799,7 +1795,7 @@ fn start_resident_service(
 fn start_api(cx: &mut App, services: &Services) -> flume::Sender<api::Action> {
     let (tx, rx) = flume::unbounded::<api::Action>();
     let queue = tx.clone();
-    gpui_windows::set_copydata_handler(move |hwnd, request| {
+    platform::sys::serve_window_requests(move |hwnd, request| {
         Some(api::serve(request, api::Target::Window(hwnd), &queue))
     });
     let services = services.clone();
@@ -1929,18 +1925,16 @@ fn api_unavailable() -> Vec<u8> {
 /// Starts Arke in the background (`--background`, no window) for an API request that needs one.
 /// It gets no console handles, so a script reading this command's output isn't held open by it.
 fn start_background_arke() -> bool {
-    use std::os::windows::process::CommandExt as _;
-    /// No console for the new process.
-    const DETACHED_PROCESS: u32 = 0x0000_0008;
     let Ok(exe) = std::env::current_exe() else {
         return false;
     };
-    std::process::Command::new(exe)
+    let mut command = std::process::Command::new(exe);
+    command
         .arg("--background")
         .stdin(std::process::Stdio::null())
         .stdout(std::process::Stdio::null())
-        .stderr(std::process::Stdio::null())
-        .creation_flags(DETACHED_PROCESS)
+        .stderr(std::process::Stdio::null());
+    platform::sys::without_any_console(&mut command)
         .spawn()
         .is_ok()
 }
@@ -2335,15 +2329,14 @@ mod arg_tests {
     #[cfg(windows)]
     #[test]
     fn a_folder_name_that_isnt_unicode_doesnt_stop_startup() {
-        use std::os::windows::ffi::{OsStrExt as _, OsStringExt as _};
         let mut wide: Vec<u16> = r"C:\a".encode_utf16().collect();
         wide.push(0xD800);
-        let folder = std::ffi::OsString::from_wide(&wide);
+        let folder = crate::platform::sys::os_string_from_wide(&wide);
         let flags = text_args_from(["arke.exe".into(), "--api".into(), folder.clone()].into_iter());
         assert_eq!(flags[1], "--api");
         assert_eq!(flags[2], "C:\\a\u{FFFD}");
         let args = parse_args_from([folder].into_iter());
-        let kept: Vec<u16> = args.path.unwrap().as_os_str().encode_wide().collect();
+        let kept: Vec<u16> = crate::platform::sys::os_str_to_wide(args.path.unwrap().as_os_str());
         assert_eq!(kept, wide, "the folder argument is read as it is");
     }
 

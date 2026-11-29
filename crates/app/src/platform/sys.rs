@@ -1,6 +1,10 @@
 //! System queries the rest of Arke makes, one implementation per operating system with the same
 //! signatures (no trait object: tests don't replace these). Grouped as in the port plan.
 
+// The current user's SID as text (`None` when it can't be read)
+#[cfg(windows)]
+pub(crate) use arke_indexd::sec::current_user_sid;
+
 // Locale
 #[cfg(windows)]
 pub(crate) use super::windows::{system_display_locale, text_locale, ui_locale, user_locale_name};
@@ -15,8 +19,14 @@ pub(crate) use super::windows::{
 };
 
 // Arke's own windows
+// Requests other programs send to one of Arke's windows (Windows: `WM_COPYDATA`), answered with
+// the handler's bytes, and Arke's windows front to back (their HWNDs)
+#[cfg(windows)]
+pub(crate) use super::windows::windows_front_to_back;
 #[cfg(windows)]
 pub(crate) use super::windows::{bring_to_front, move_window, restore_window};
+#[cfg(windows)]
+pub(crate) use gpui_windows::set_copydata_handler as serve_window_requests;
 
 // Process and system
 #[cfg(windows)]
@@ -76,7 +86,7 @@ pub(crate) use super::windows::redirection_guard::{
 pub(crate) use super::windows::process::{
     allow_foreground, as_background_helper, cap_working_set, end_with_arke, has_visible_window,
     lift_working_set_cap, set_background_priority, set_memory_priority_low, trim_working_set,
-    without_console,
+    without_any_console, without_console,
 };
 #[cfg(all(windows, test))]
 pub(crate) use super::windows::process::{in_helper_job, process_alive};
@@ -94,9 +104,10 @@ pub(crate) use super::windows::pipe::{
     Listener, ask, listen, process_exe, quit_resident_of, resident_exists, send, serve,
 };
 
-// OS strings as the system's 16-bit units, exactly (protocols, the command line)
+// OS strings as the system's 16-bit units, exactly (protocols, the command line), and the
+// command line as the system passed it
 #[cfg(windows)]
-pub(crate) use super::windows::{os_str_to_wide, os_string_from_wide};
+pub(crate) use super::windows::{os_str_to_wide, os_string_from_wide, raw_command_line};
 
 // Drives and devices coming and going
 #[cfg(windows)]

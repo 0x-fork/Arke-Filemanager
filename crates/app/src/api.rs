@@ -3,8 +3,9 @@
 //! documented in `docs/integration.md`; Arke has no code for any single tool.
 //!
 //! Two channels carry the same JSON:
-//! - `WM_COPYDATA` sent to an `ArkeWindow` (`gpui_windows::set_copydata_handler`). It is answered
-//!   inside the window procedure, where GPUI may be in the middle of anything.
+//! - A message sent to one of Arke's windows (Windows: `WM_COPYDATA` to an `ArkeWindow`, see
+//!   `platform::sys::serve_window_requests`). It is answered inside the window procedure, where
+//!   GPUI may be in the middle of anything.
 //! - `arke.exe --api <json>`, through the single instance pipe (`instance.rs`), answered on the
 //!   pipe thread.
 //!
@@ -87,9 +88,6 @@ pub(crate) const VERSION: u64 = 1;
 /// How long checking that an `open` path exists may take (a share that stopped answering).
 /// Past that the path is taken as it is, and opening it shows what went wrong.
 const PROBE_TIMEOUT: Duration = Duration::from_millis(500);
-
-/// The class of Arke's normal windows (`third_party/gpui-pre-windows`).
-const WINDOW_CLASS: &str = "ArkeWindow";
 
 // ─── Requests
 
@@ -522,7 +520,9 @@ struct Live;
 
 impl Env for Live {
     fn snapshot(&self) -> Snapshot {
-        snapshot(Some(z_order().as_slice()))
+        snapshot(Some(
+            crate::platform::sys::windows_front_to_back().as_slice(),
+        ))
     }
 
     fn probe(&self, path: &Path) -> Probe {
@@ -875,44 +875,6 @@ pub(crate) fn snapshot(order: Option<&[isize]>) -> Snapshot {
         windows.sort_by_key(|w| order.iter().position(|h| *h == w.hwnd));
     }
     Snapshot { windows }
-}
-
-/// This process's `ArkeWindow`s, front to back.
-fn z_order() -> Vec<isize> {
-    use windows::Win32::Foundation::{HWND, LPARAM};
-    use windows::Win32::UI::WindowsAndMessaging::{
-        EnumWindows, GetClassNameW, GetWindowThreadProcessId,
-    };
-    use windows::core::BOOL;
-
-    unsafe extern "system" fn each(hwnd: HWND, lparam: LPARAM) -> BOOL {
-        let mut pid = 0u32;
-        // SAFETY: hwnd comes from EnumWindows; pid is a valid out pointer.
-        unsafe { GetWindowThreadProcessId(hwnd, Some(&raw mut pid)) };
-        if pid != std::process::id() {
-            return BOOL(1);
-        }
-        let mut class = [0u16; 64];
-        // SAFETY: hwnd comes from EnumWindows; class is writable for its length.
-        let len = unsafe { GetClassNameW(hwnd, &mut class) };
-        let ours = usize::try_from(len)
-            .ok()
-            .and_then(|len| class.get(..len))
-            .is_some_and(|name| String::from_utf16_lossy(name) == WINDOW_CLASS);
-        if ours {
-            // SAFETY: lparam is the &mut Vec passed below, valid until EnumWindows returns.
-            let found = unsafe { &mut *(lparam.0 as *mut Vec<isize>) };
-            found.push(hwnd.0 as isize);
-        }
-        BOOL(1)
-    }
-
-    let mut found: Vec<isize> = Vec::new();
-    // SAFETY: the callback only uses the address of `found` while EnumWindows runs.
-    unsafe {
-        let _ = EnumWindows(Some(each), LPARAM((&raw mut found) as isize));
-    }
-    found
 }
 
 // ─── Command line

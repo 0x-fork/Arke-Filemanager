@@ -21,11 +21,19 @@ use windows::core::BOOL;
 /// No console window for a console process.
 const CREATE_NO_WINDOW: u32 = 0x0800_0000;
 const BELOW_NORMAL_PRIORITY_CLASS: u32 = 0x0000_4000;
+/// No console at all for the new process, not even an inherited one.
+const DETACHED_PROCESS: u32 = 0x0000_0008;
 
 /// `command` starts its process without a console window (a debug build of Arke is a console
 /// program).
 pub(crate) fn without_console(command: &mut Command) -> &mut Command {
     command.creation_flags(CREATE_NO_WINDOW)
+}
+
+/// `command` starts its process with no console at all, not even this one's: a script reading this
+/// process's output isn't held open by it.
+pub(crate) fn without_any_console(command: &mut Command) -> &mut Command {
+    command.creation_flags(DETACHED_PROCESS)
 }
 
 /// `command` starts a helper that works in the background (the thumbnail host): no console window,

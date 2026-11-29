@@ -453,6 +453,54 @@ pub(crate) fn windows_version() -> Option<(u32, u32, u32)> {
         .then_some((info.dwMajorVersion, info.dwMinorVersion, info.dwBuildNumber))
 }
 
+/// This process's command line as the system passed it, before it was split into arguments.
+pub(crate) fn raw_command_line() -> String {
+    // SAFETY: GetCommandLineW returns this process's command line, valid for its life.
+    unsafe { windows::Win32::System::Environment::GetCommandLineW().to_string() }
+        .unwrap_or_default()
+}
+
+/// The class of Arke's normal windows (`third_party/gpui-pre-windows`).
+const WINDOW_CLASS: &str = "ArkeWindow";
+
+/// This process's `ArkeWindow`s (their HWNDs), front to back.
+pub(crate) fn windows_front_to_back() -> Vec<isize> {
+    use windows::Win32::Foundation::{HWND, LPARAM};
+    use windows::Win32::UI::WindowsAndMessaging::{
+        EnumWindows, GetClassNameW, GetWindowThreadProcessId,
+    };
+    use windows::core::BOOL;
+
+    unsafe extern "system" fn each(hwnd: HWND, lparam: LPARAM) -> BOOL {
+        let mut pid = 0u32;
+        // SAFETY: hwnd comes from EnumWindows; pid is a valid out pointer.
+        unsafe { GetWindowThreadProcessId(hwnd, Some(&raw mut pid)) };
+        if pid != std::process::id() {
+            return BOOL(1);
+        }
+        let mut class = [0u16; 64];
+        // SAFETY: hwnd comes from EnumWindows; class is writable for its length.
+        let len = unsafe { GetClassNameW(hwnd, &mut class) };
+        let ours = usize::try_from(len)
+            .ok()
+            .and_then(|len| class.get(..len))
+            .is_some_and(|name| String::from_utf16_lossy(name) == WINDOW_CLASS);
+        if ours {
+            // SAFETY: lparam is the &mut Vec passed below, valid until EnumWindows returns.
+            let found = unsafe { &mut *(lparam.0 as *mut Vec<isize>) };
+            found.push(hwnd.0 as isize);
+        }
+        BOOL(1)
+    }
+
+    let mut found: Vec<isize> = Vec::new();
+    // SAFETY: the callback only uses the address of `found` while EnumWindows runs.
+    unsafe {
+        let _ = EnumWindows(Some(each), LPARAM((&raw mut found) as isize));
+    }
+    found
+}
+
 /// `s` as UTF-16 units, exactly (an unpaired surrogate stays as it is).
 pub(crate) fn os_str_to_wide(s: &std::ffi::OsStr) -> Vec<u16> {
     s.encode_wide().collect()
