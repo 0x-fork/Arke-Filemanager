@@ -125,25 +125,25 @@ fn space_goes_to_the_external_preview_program_when_set(cx: &mut TestAppContext) 
 
     cx.simulate_keystrokes("down space");
     assert!(
-        view.update(cx, |v, _| v.quick_look),
+        view.update(cx, |v, _| v.quick_look.open),
         "off: Arke's Quick Look"
     );
     cx.simulate_keystrokes("space");
-    assert!(!view.update(cx, |v, _| v.quick_look));
+    assert!(!view.update(cx, |v, _| v.quick_look.open));
     cx.run_until_parked();
     assert!(runs(&shell).is_empty());
 
     let exe = r"C:\Users\u\AppData\Local\Programs\QuickLook\QuickLook.exe";
     set_programs(cx, "", &format!("\"{exe}\" {{file}}"));
     cx.simulate_keystrokes("space");
-    assert!(!view.update(cx, |v, _| v.quick_look), "on: not Arke's");
+    assert!(!view.update(cx, |v, _| v.quick_look.open), "on: not Arke's");
     wait_runs(cx, &shell, 1);
     let run = (PathBuf::from(exe), r#""C:\q\a b.txt""#.to_owned());
     assert_eq!(runs(&shell), std::slice::from_ref(&run));
     cx.simulate_keystrokes("space");
     wait_runs(cx, &shell, 2);
     assert_eq!(runs(&shell), [run.clone(), run]);
-    assert!(!view.update(cx, |v, _| v.quick_look));
+    assert!(!view.update(cx, |v, _| v.quick_look.open));
 }
 
 /// A preview program that can't be started (its exe is gone) or a setting that can't be read:
@@ -160,19 +160,19 @@ fn space_falls_back_to_quick_look_when_the_preview_program_fails(cx: &mut TestAp
     set_programs(cx, "", r"C:\Gone\viewer.exe {file}");
     cx.simulate_keystrokes("down space");
     wait_runs(cx, &shell, 1);
-    wait_until(cx, &view, "Quick Look opened", |v| v.quick_look);
+    wait_until(cx, &view, "Quick Look opened", |v| v.quick_look.open);
     view.update(cx, |v, _| {
         assert_eq!(v.error, None);
         assert_eq!(v.notice.text, None);
     });
     // Space again closes it, as always.
     cx.simulate_keystrokes("space");
-    assert!(!view.update(cx, |v, _| v.quick_look));
+    assert!(!view.update(cx, |v, _| v.quick_look.open));
 
     // A placeholder the setting doesn't have: Quick Look right away, nothing started.
     set_programs(cx, "", r"C:\Tools\viewer.exe {bogus}");
     cx.simulate_keystrokes("space");
-    assert!(view.update(cx, |v, _| v.quick_look));
+    assert!(view.update(cx, |v, _| v.quick_look.open));
     cx.run_until_parked();
     assert_eq!(runs(&shell).len(), 1);
 }
@@ -219,7 +219,7 @@ fn space_writes_to_the_preview_pipe_without_starting_a_program(cx: &mut TestAppC
     assert_eq!(shell.pipe_writes.lock().clone(), [line.clone(), line]);
     cx.run_until_parked();
     assert!(runs(&shell).is_empty(), "the pipe was there");
-    assert!(!view.update(cx, |v, _| v.quick_look), "not Arke's");
+    assert!(!view.update(cx, |v, _| v.quick_look.open), "not Arke's");
 }
 
 /// No pipe (the program isn't running): its fallback command line starts it, and without one
@@ -247,13 +247,16 @@ fn space_starts_the_fallback_when_the_pipe_is_missing(cx: &mut TestAppContext) {
         [(PathBuf::from(exe), r#""C:\q\a b.txt""#.to_owned())]
     );
     cx.run_until_parked();
-    assert!(!view.update(cx, |v, _| v.quick_look), "the program took it");
+    assert!(
+        !view.update(cx, |v, _| v.quick_look.open),
+        "the program took it"
+    );
 
     // Pipe alone: nothing to start, so Quick Look.
     set_programs(cx, "", PIPE_LINE);
     cx.simulate_keystrokes("space");
     wait_pipe_writes(cx, &shell, 2);
-    wait_until(cx, &view, "Quick Look opened", |v| v.quick_look);
+    wait_until(cx, &view, "Quick Look opened", |v| v.quick_look.open);
     assert_eq!(runs(&shell).len(), 1, "no program to start");
     view.update(cx, |v, _| {
         assert_eq!(v.error, None);

@@ -69,7 +69,7 @@ fn quick_look_buttons_move_and_open(cx: &mut TestAppContext) {
     click(cx, "ql-next-item");
     wait_until(cx, &view, "next item", previewing("a.txt"));
     assert!(
-        view.update(cx, |v, _| v.quick_look),
+        view.update(cx, |v, _| v.quick_look.open),
         "Quick Look stays open"
     );
     assert_eq!(view.update(cx, |v, _| selected_names(v)), ["a.txt"]);
@@ -86,7 +86,7 @@ fn quick_look_buttons_move_and_open(cx: &mut TestAppContext) {
     wait_until(cx, &view, "back on the folder", previewing("sub"));
     click(cx, "ql-open");
     wait_until(cx, &view, "entered", loaded(r"C:\q\sub"));
-    assert!(!view.update(cx, |v, _| v.quick_look));
+    assert!(!view.update(cx, |v, _| v.quick_look.open));
 }
 
 #[gpui::test]
@@ -102,7 +102,7 @@ fn space_opens_quick_look_with_text_preview(cx: &mut TestAppContext) {
     let (view, cx) = setup(cx, fs, Arc::new(FakeShell::default()), r"C:\q");
     wait_until(cx, &view, "load", loaded(r"C:\q"));
     cx.simulate_keystrokes("down space");
-    assert!(view.update(cx, |v, _| v.quick_look));
+    assert!(view.update(cx, |v, _| v.quick_look.open));
     wait_until(cx, &view, "text preview", |v| {
         matches!(
             v.preview.as_ref().map(|p| &p.body),
@@ -131,11 +131,11 @@ fn space_opens_quick_look_with_text_preview(cx: &mut TestAppContext) {
     cx.simulate_keystrokes("up");
     // Esc closes Quick Look first; the selection stays.
     cx.simulate_keystrokes("escape");
-    assert!(!view.update(cx, |v, _| v.quick_look));
+    assert!(!view.update(cx, |v, _| v.quick_look.open));
     assert_eq!(view.update(cx, |v, _| selected_names(v)), ["b.bin"]);
     // During type-to-select, space is part of the name.
     cx.simulate_keystrokes("a space");
-    assert!(!view.update(cx, |v, _| v.quick_look));
+    assert!(!view.update(cx, |v, _| v.quick_look.open));
 }
 
 /// Quick Look owns the wheel while open (the list underneath doesn't scroll), and once it's
@@ -168,7 +168,7 @@ fn quick_look_owns_the_wheel_and_closes_for_good(cx: &mut TestAppContext) {
     );
     // ...but not while Quick Look is open.
     cx.simulate_keystrokes("space");
-    assert!(view.update(cx, |v, _| v.quick_look));
+    assert!(view.update(cx, |v, _| v.quick_look.open));
     cx.run_until_parked();
     let before = scrolled(cx);
     wheel(cx);
@@ -176,27 +176,27 @@ fn quick_look_owns_the_wheel_and_closes_for_good(cx: &mut TestAppContext) {
 
     // Esc closes it; a plain click afterwards only selects.
     cx.simulate_keystrokes("escape");
-    assert!(!view.update(cx, |v, _| v.quick_look));
+    assert!(!view.update(cx, |v, _| v.quick_look.open));
     let row_h = view.update(cx, |v, _| v.row_height());
     let row = |n: f32| list.origin + point(px(80.), row_h * n);
     cx.simulate_click(row(2.5), Modifiers::default());
     assert!(
-        !view.update(cx, |v, _| v.quick_look),
+        !view.update(cx, |v, _| v.quick_look.open),
         "click reopened Quick Look"
     );
 
     // Leaving the folder closes it too, rather than hiding it until the next click.
     cx.simulate_keystrokes("space");
-    assert!(view.update(cx, |v, _| v.quick_look));
+    assert!(view.update(cx, |v, _| v.quick_look.open));
     view.update(cx, |v, cx| {
         v.navigate(PathBuf::from(r"C:\other"), NavKind::New, cx);
     });
     wait_until(cx, &view, "other folder", loaded(r"C:\other"));
-    assert!(!view.update(cx, |v, _| v.quick_look));
+    assert!(!view.update(cx, |v, _| v.quick_look.open));
     cx.simulate_click(row(0.5), Modifiers::default());
     cx.run_until_parked();
     assert!(
-        !view.update(cx, |v, _| v.quick_look),
+        !view.update(cx, |v, _| v.quick_look.open),
         "click reopened Quick Look"
     );
 
@@ -204,7 +204,7 @@ fn quick_look_owns_the_wheel_and_closes_for_good(cx: &mut TestAppContext) {
     cx.update(|window, _| window.activate_window());
     cx.run_until_parked();
     cx.simulate_keystrokes("space");
-    assert!(view.update(cx, |v, _| v.quick_look));
+    assert!(view.update(cx, |v, _| v.quick_look.open));
     cx.deactivate_window();
-    assert!(!view.update(cx, |v, _| v.quick_look));
+    assert!(!view.update(cx, |v, _| v.quick_look.open));
 }

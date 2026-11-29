@@ -30,7 +30,7 @@ fn quick_look_turns_pdf_pages(cx: &mut TestAppContext) {
     let (view, cx) = setup(cx, fs, Arc::clone(&shell), r"C:\p");
     wait_until(cx, &view, "load", loaded(r"C:\p"));
     cx.simulate_keystrokes("down space");
-    assert!(view.update(cx, |v, _| v.quick_look));
+    assert!(view.update(cx, |v, _| v.quick_look.open));
     wait_page(cx, &view, 0);
     // Left/Right, Page Up/Down, Home/End turn pages and stop at the ends.
     cx.simulate_keystrokes("right");

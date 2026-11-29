@@ -217,7 +217,7 @@ fn quick_look_keeps_the_whole_card_for_the_preview(cx: &mut TestAppContext) {
     wait_until(cx, &view, "load", loaded(r"C:\p"));
     cx.simulate_resize(gpui::size(px(1600.), px(1000.)));
     cx.simulate_keystrokes("down space");
-    assert!(view.update(cx, |v, _| v.quick_look));
+    assert!(view.update(cx, |v, _| v.quick_look.open));
     wait_until(cx, &view, "previewed", previewed);
     cx.run_until_parked();
     assert!(cx.debug_bounds("ql-info").is_none(), "no details list");
@@ -312,7 +312,7 @@ fn a_loading_video_shows_the_picture_placeholder_in_the_pane(cx: &mut TestAppCon
 fn a_loading_video_shows_the_picture_placeholder_in_quick_look(cx: &mut TestAppContext) {
     let (view, cx) = video_folder(cx);
     cx.simulate_keystrokes("down space");
-    assert!(view.update(cx, |v, _| v.quick_look));
+    assert!(view.update(cx, |v, _| v.quick_look.open));
     wait_until(cx, &view, "previewed", previewed);
     video_loading(&view, cx);
     let stage = cx.debug_bounds("ql-stage").expect("Quick Look is drawn");

@@ -812,6 +812,17 @@ pub(crate) fn saved_since(shown: &Entry, now: &Entry) -> Saved {
     }
 }
 
+/// Space-bar Quick Look: whether it is open, and its fade out once dismissed. Opened and closed
+/// in this module (`toggle_quick_look`, `close_quick_look`); the rest of the pane asks whether
+/// it is open, and tests see it fading.
+#[derive(Default)]
+pub(crate) struct QuickLook {
+    /// Quick Look is open.
+    pub(crate) open: bool,
+    /// Quick Look was just dismissed and is fading out (see `motion::Leaving`).
+    pub(crate) closing: Option<crate::motion::Leaving<()>>,
+}
+
 /// The preview pane's and Quick Look's own state: the read in flight, the pane's edge and the
 /// boundary under its frame, the scroll positions and scrollbars of both, Quick Look's zoom and
 /// the PDF pages kept. Only this module and its children change it; tests read the scroll
@@ -894,7 +905,7 @@ impl Explorer {
     /// would contradict the status line. Quick Look follows the cursor regardless, since Space on
     /// the cursor item asks for it explicitly.
     fn preview_target(&self) -> Option<(PathBuf, Entry)> {
-        self.item_target(self.quick_look)
+        self.item_target(self.quick_look.open)
     }
 
     /// [`preview_target`](Self::preview_target); `follow_cursor` takes the cursor item even when
@@ -927,7 +938,7 @@ impl Explorer {
     /// Called on every render: when the preview is open and the cursor moved to another item,
     /// schedule a read.
     pub(super) fn sync_preview(&mut self, cx: &mut Context<Self>) {
-        if !(self.quick_look || self.preview_shown() || self.hosts_shared_preview()) {
+        if !(self.quick_look.open || self.preview_shown() || self.hosts_shared_preview()) {
             return;
         }
         let Some((path, entry)) = self.preview_target() else {
@@ -1293,7 +1304,7 @@ impl Explorer {
                 .external_preview,
         );
         // Servers (SFTP, WebDAV) are Arke's own; another program can't read them.
-        let item = (program.is_some() && !self.quick_look)
+        let item = (program.is_some() && !self.quick_look.open)
             .then(|| self.item_target(true))
             .flatten()
             .filter(|(path, _)| !arke_core::remote::is_remote(path));
@@ -1320,7 +1331,7 @@ impl Explorer {
             };
             log::info!("the external preview program did not start, Quick Look: {err}");
             let _ = this.update(cx, |this, cx| {
-                if !this.quick_look {
+                if !this.quick_look.open {
                     this.toggle_quick_look(cx);
                 }
             });
@@ -1331,18 +1342,18 @@ impl Explorer {
     /// Space: toggle Quick Look. Closing fades the card out; the item (and zoom) stay until the
     /// fade is over so the ghost doesn't change under it.
     pub(super) fn toggle_quick_look(&mut self, cx: &mut Context<Self>) {
-        self.quick_look = !self.quick_look;
-        if self.quick_look {
-            self.closing_quick_look = None;
+        self.quick_look.open = !self.quick_look.open;
+        if self.quick_look.open {
+            self.quick_look.closing = None;
         } else {
-            crate::motion::Leaving::start(self, (), |this| &mut this.closing_quick_look, cx);
-            if self.closing_quick_look.is_some() {
+            crate::motion::Leaving::start(self, (), |this| &mut this.quick_look.closing, cx);
+            if self.quick_look.closing.is_some() {
                 cx.spawn(async move |this, cx| {
                     cx.background_executor()
                         .timer(crate::motion::EXIT + std::time::Duration::from_millis(40))
                         .await;
                     let _ = this.update(cx, |this, cx| {
-                        if !this.quick_look {
+                        if !this.quick_look.open {
                             this.after_quick_look(cx);
                         }
                     });
@@ -1368,7 +1379,7 @@ impl Explorer {
 
     /// Closes Quick Look if it's open (navigation, window deactivation, nothing left to show).
     pub(super) fn close_quick_look(&mut self, cx: &mut Context<Self>) {
-        if self.quick_look {
+        if self.quick_look.open {
             self.toggle_quick_look(cx);
         }
     }
@@ -1379,7 +1390,7 @@ impl Explorer {
     /// page frame.
     fn pdf_target(&self) -> (u32, u32) {
         let scale = self.measured.screen.1;
-        let area = if self.quick_look {
+        let area = if self.quick_look.open {
             self.look_pdf_box(scale)
         } else {
             let w = self.pane_frame_w();
@@ -1417,7 +1428,7 @@ impl Explorer {
         }
         let lost_host = self.pane.preview_host.is_some() && info.preview_host.is_none();
         self.pane = info;
-        if lost_host && !self.quick_look && !self.preview_shown() {
+        if lost_host && !self.quick_look.open && !self.preview_shown() {
             self.previewer.drop_read();
             self.set_preview(None, cx);
         }
@@ -1518,7 +1529,7 @@ impl Explorer {
     /// Quick Look on a PDF with several pages (or a presentation with several slides): turn
     /// pages. Returns whether the key was used (otherwise it moves through the list as usual).
     pub(super) fn turn_pdf_page(&mut self, turn: PageTurn, cx: &mut Context<Self>) -> bool {
-        if !self.quick_look {
+        if !self.quick_look.open {
             return false;
         }
         if let Some(used) = self.turn_slide(turn, cx) {
@@ -2483,7 +2494,7 @@ impl Explorer {
     }
 
     pub(super) fn render_preview_pane(&self, cx: &mut Context<Self>) -> Option<AnyElement> {
-        if !self.preview_shown() || self.quick_look {
+        if !self.preview_shown() || self.quick_look.open {
             return None;
         }
         Some(
@@ -2766,8 +2777,8 @@ impl Explorer {
         window: &Window,
         cx: &mut Context<Self>,
     ) -> Option<AnyElement> {
-        let leaving = match &self.closing_quick_look {
-            _ if self.quick_look => None,
+        let leaving = match &self.quick_look.closing {
+            _ if self.quick_look.open => None,
             Some(ghost) => Some(ghost.id("quick-look-leave")),
             None => return None,
         };
@@ -3996,7 +4007,7 @@ impl Explorer {
         window: &Window,
         cx: &mut Context<Self>,
     ) {
-        if !self.quick_look {
+        if !self.quick_look.open {
             cx.propagate();
             return;
         }
@@ -4105,7 +4116,7 @@ impl Explorer {
                     let delta = e.delta.pixel_delta(line);
                     let scale = window.scale_factor();
                     let used = this.update(cx, |this, cx| {
-                        if !this.quick_look {
+                        if !this.quick_look.open {
                             return false;
                         }
                         if e.modifiers.control {

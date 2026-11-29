@@ -869,10 +869,8 @@ pub(crate) struct Explorer {
     pub(crate) preview_cue: crate::motion::Cue,
     /// The user just picked another layout: the list brightens in.
     pub(crate) view_cue: crate::motion::Cue,
-    /// Space-bar Quick Look is open.
-    pub(crate) quick_look: bool,
-    /// Quick Look was just dismissed and is fading out (see `motion::Leaving`).
-    pub(crate) closing_quick_look: Option<crate::motion::Leaving<()>>,
+    /// Space-bar Quick Look, open or fading out (`preview.rs` keeps it).
+    pub(crate) quick_look: preview::QuickLook,
     /// The confirmation dialog, open or fading out (`confirm.rs` keeps it).
     pub(crate) confirm_dialog: confirm::ConfirmDialog,
     /// Items a recycle left because they are too big for the Recycle Bin, waiting to be asked
@@ -1166,8 +1164,7 @@ impl Explorer {
             press: Press::default(),
             preview_cue: crate::motion::Cue::default(),
             view_cue: crate::motion::Cue::default(),
-            quick_look: false,
-            closing_quick_look: None,
+            quick_look: preview::QuickLook::default(),
             confirm_dialog: confirm::ConfirmDialog::new(),
             too_big_ask: None,
             folder_sizes: sizes::FolderSizes::default(),
@@ -3302,7 +3299,7 @@ impl Explorer {
         if self.close_view_options(cx) || self.close_sort_options(cx) {
             return;
         }
-        if self.quick_look {
+        if self.quick_look.open {
             self.toggle_quick_look(cx);
             return;
         }
@@ -3807,7 +3804,7 @@ impl Explorer {
 
     /// Something over the list owns Tab: Quick Look, or an open menu or rename.
     pub(crate) const fn list_keeps_tab(&self) -> bool {
-        self.quick_look || self.context_menu.open.is_some() || self.renaming.is_some()
+        self.quick_look.open || self.context_menu.open.is_some() || self.renaming.is_some()
     }
 
     pub(crate) fn cancel_path_edit(&mut self, window: &mut Window, cx: &mut Context<Self>) {

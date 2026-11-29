@@ -4121,7 +4121,7 @@ impl Explorer {
         // switching sides never shows the other side's item for a frame.
         self.sync_preview(cx);
         let frame = Self::preview_frame(shared.width);
-        let contents = if self.quick_look {
+        let contents = if self.quick_look.open {
             // Quick Look shows the item; the paper stays so neither side moves meanwhile.
             None
         } else if self.preview_shown() {

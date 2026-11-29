@@ -111,14 +111,14 @@ fn ctrl_wheel_zooms_text_in_quick_look(cx: &mut TestAppContext) {
 
     // Esc and Space still close it; reopened, it starts at 100%.
     cx.simulate_keystrokes("escape");
-    assert!(!view.update(cx, |v, _| v.quick_look));
+    assert!(!view.update(cx, |v, _| v.quick_look.open));
     cx.executor().advance_clock(Duration::from_secs(1));
     cx.run_until_parked();
     cx.simulate_keystrokes("space");
-    assert!(view.update(cx, |v, _| v.quick_look));
+    assert!(view.update(cx, |v, _| v.quick_look.open));
     assert!((view.update(cx, |v, _| v.doc_zoom()) - 1.).abs() < f32::EPSILON);
     cx.simulate_keystrokes("space");
-    assert!(!view.update(cx, |v, _| v.quick_look));
+    assert!(!view.update(cx, |v, _| v.quick_look.open));
 }
 
 /// Page and page count of the PDF on screen.

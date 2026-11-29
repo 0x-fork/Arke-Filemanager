@@ -107,12 +107,12 @@ fn quick_look_fades_out_and_keeps_its_item_until_then(cx: &mut TestAppContext) {
 
     cx.simulate_keystrokes("home space");
     cx.run_until_parked();
-    assert!(view.update(cx, |v, _| v.quick_look && v.preview.is_some()));
+    assert!(view.update(cx, |v, _| v.quick_look.open && v.preview.is_some()));
     cx.simulate_keystrokes("escape");
     let (open, ghost, item) = view.update(cx, |v, _| {
         (
-            v.quick_look,
-            v.closing_quick_look.is_some(),
+            v.quick_look.open,
+            v.quick_look.closing.is_some(),
             v.preview.is_some(),
         )
     });
@@ -120,16 +120,18 @@ fn quick_look_fades_out_and_keeps_its_item_until_then(cx: &mut TestAppContext) {
     assert!(item, "the ghost still has its item");
     after_exit(cx);
     let (ghost, item) = view.update(cx, |v, _| {
-        (v.closing_quick_look.is_some(), v.preview.is_some())
+        (v.quick_look.closing.is_some(), v.preview.is_some())
     });
     assert!(!ghost && !item, "both gone after the fade");
 
     cx.simulate_keystrokes("space escape space");
-    let (open, ghost) = view.update(cx, |v, _| (v.quick_look, v.closing_quick_look.is_some()));
+    let (open, ghost) = view.update(cx, |v, _| {
+        (v.quick_look.open, v.quick_look.closing.is_some())
+    });
     assert!(open && !ghost, "reopened: no ghost under it");
     after_exit(cx);
     assert!(
-        view.update(cx, |v, _| v.quick_look && v.preview.is_some()),
+        view.update(cx, |v, _| v.quick_look.open && v.preview.is_some()),
         "the late cleanup leaves an open Quick Look alone"
     );
 }
@@ -300,7 +302,7 @@ fn reduced_motion_leaves_no_ghosts(cx: &mut TestAppContext) {
     cx.simulate_keystrokes("home shift-f10 escape");
     assert_eq!(menu_state(&view, cx), (false, false));
     cx.simulate_keystrokes("space escape");
-    assert!(view.update(cx, |v, _| v.closing_quick_look.is_none()));
+    assert!(view.update(cx, |v, _| v.quick_look.closing.is_none()));
     cx.simulate_keystrokes("ctrl-shift-2");
     assert!(!view.update(cx, |v, _| v.view_cue.live_at(std::time::Instant::now())));
 }
