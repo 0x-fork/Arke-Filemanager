@@ -18,6 +18,7 @@ pub(crate) mod context_menu;
 pub(crate) mod error;
 pub(crate) mod http;
 pub(crate) mod menu_handler;
+pub(crate) mod paths;
 pub(crate) mod sys;
 pub(crate) mod takeover;
 pub(crate) mod tray;

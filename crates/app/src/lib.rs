@@ -78,7 +78,8 @@ mod onboarding;
 mod op_center;
 mod op_queue;
 mod palette;
-mod paths;
+// Where Arke keeps its files; part of the platform layer (`platform/paths.rs`)
+use platform::paths;
 mod place_names;
 mod platform;
 mod prefs;
