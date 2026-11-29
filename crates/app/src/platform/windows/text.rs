@@ -12,18 +12,16 @@ pub(crate) fn decode(bytes: &[u8], page: u32) -> String {
         return String::new();
     }
     let flags = MULTI_BYTE_TO_WIDE_CHAR_FLAGS(0);
-    // SAFETY: pure conversion; the first call gets the length, the second fills a buffer of it.
-    let wide = unsafe {
-        let len = MultiByteToWideChar(page, flags, bytes, None);
-        let Ok(len) = usize::try_from(len) else {
-            return String::from_utf8_lossy(bytes).into_owned();
-        };
-        let mut buf = vec![0u16; len];
-        let n = MultiByteToWideChar(page, flags, bytes, Some(&mut buf));
-        buf.truncate(usize::try_from(n).unwrap_or(0));
-        buf
+    // SAFETY: pure conversion; without a buffer the call only returns the length.
+    let len = unsafe { MultiByteToWideChar(page, flags, bytes, None) };
+    let Ok(len) = usize::try_from(len) else {
+        return String::from_utf8_lossy(bytes).into_owned();
     };
-    String::from_utf16_lossy(&wide)
+    let mut buf = vec![0u16; len];
+    // SAFETY: pure conversion into a buffer of the length asked for.
+    let n = unsafe { MultiByteToWideChar(page, flags, bytes, Some(&mut buf)) };
+    buf.truncate(usize::try_from(n).unwrap_or(0));
+    String::from_utf16_lossy(&buf)
 }
 
 /// `text` in code page `page`; `None` if a character has no place in it.
@@ -33,23 +31,24 @@ pub(crate) fn encode(text: &str, page: u32) -> Option<Vec<u8>> {
         return Some(Vec::new());
     }
     let mut lossy = windows::core::BOOL(0);
-    // SAFETY: pure conversion; the first call gets the length, the second fills a buffer of
-    // it. The flag pointer is valid for the call.
-    unsafe {
-        let len = WideCharToMultiByte(page, 0, &wide, None, PCSTR::null(), None);
-        let len = usize::try_from(len).ok().filter(|&n| n > 0)?;
-        let mut out = vec![0u8; len];
-        let n = WideCharToMultiByte(
+    // SAFETY: pure conversion; without a buffer the call only returns the length.
+    let len = unsafe { WideCharToMultiByte(page, 0, &wide, None, PCSTR::null(), None) };
+    let len = usize::try_from(len).ok().filter(|&n| n > 0)?;
+    let mut out = vec![0u8; len];
+    // SAFETY: pure conversion into a buffer of the length asked for; the flag pointer is valid
+    // for the call.
+    let n = unsafe {
+        WideCharToMultiByte(
             page,
             0,
             &wide,
             Some(&mut out),
             PCSTR::null(),
             Some(&raw mut lossy),
-        );
-        out.truncate(usize::try_from(n).ok()?);
-        (!lossy.as_bool()).then_some(out)
-    }
+        )
+    };
+    out.truncate(usize::try_from(n).ok()?);
+    (!lossy.as_bool()).then_some(out)
 }
 
 /// `@file.dll,-123` read from the file's string table (environment variables expanded); any
