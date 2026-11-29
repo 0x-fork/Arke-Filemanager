@@ -306,7 +306,7 @@ impl PcQuery {
 
 impl Explorer {
     pub(crate) const fn scope(&self) -> Scope {
-        match (self.search_mode, self.search_global) {
+        match (self.search.mode, self.search.global) {
             (false, _) => Scope::Here,
             (true, false) => Scope::Subfolders,
             (true, true) => Scope::Computer,
@@ -318,8 +318,8 @@ impl Explorer {
         if scope == self.scope() {
             // "Subfolders" again while searching one folder ("Search in this folder"): back to
             // the whole folder shown.
-            if scope == Scope::Subfolders && self.search_in.take().is_some() {
-                self.search_root = None;
+            if scope == Scope::Subfolders && self.search.within.take().is_some() {
+                self.search.root = None;
                 self.refresh_placeholders(&rust_i18n::locale(), cx);
                 self.update_search(cx);
                 cx.notify();
@@ -330,19 +330,19 @@ impl Explorer {
         // Similar results open (or shown because nothing matched as typed) in one scope stay
         // closed in another until asked for there.
         self.similar.close();
-        if self.search_mode && global != self.search_global {
+        if self.search.mode && global != self.search.global {
             // Subfolders <-> this PC: old results can't stay.
-            self.search.stop();
-            self.search_root = None;
-            self.search_results = None;
-            self.search_cursor = None;
+            self.search.service.stop();
+            self.search.root = None;
+            self.search.results = None;
+            self.search.cursor = None;
             self.reset_search_pick();
             self.pc_query.task = None;
         }
-        self.search_global = global;
+        self.search.global = global;
         if scope == Scope::Here {
             self.set_search_mode(false, cx);
-        } else if self.search_mode {
+        } else if self.search.mode {
             self.refresh_placeholders(&rust_i18n::locale(), cx);
             self.update_search(cx);
         } else {
@@ -361,9 +361,9 @@ impl Explorer {
     ) {
         let dir = arke_core::remote::canonical(dir);
         let here = self.current_path() == Some(dir.as_path());
-        self.search_in = (!here).then_some(dir);
+        self.search.within = (!here).then_some(dir);
         // Walk again from the new root.
-        self.search_root = None;
+        self.search.root = None;
         if self.scope() == Scope::Subfolders {
             self.refresh_placeholders(&rust_i18n::locale(), cx);
             self.update_search(cx);
@@ -377,7 +377,7 @@ impl Explorer {
     /// The folder "Search in this folder" searches, as its path below the folder shown
     /// (`src\ui`), or its name when it isn't below it.
     pub(crate) fn search_in_name(&self) -> Option<String> {
-        let dir = self.search_in.as_ref()?;
+        let dir = self.search.within.as_ref()?;
         let below = self
             .current_path()
             .and_then(|here| dir.strip_prefix(here).ok())
@@ -399,7 +399,7 @@ impl Explorer {
     /// Tests: search the folders below `dir`, so the chip names it.
     #[cfg(test)]
     pub(crate) fn search_in_for_test(&mut self, dir: PathBuf) {
-        self.search_in = Some(dir);
+        self.search.within = Some(dir);
     }
 
     /// Keep focus in the box after a scope change (without selecting all, so typing doesn't
@@ -657,8 +657,8 @@ impl Explorer {
         });
         let Some(search) = search else {
             self.pc_query.task = None;
-            self.search_results = None;
-            self.search_cursor = None;
+            self.search.results = None;
+            self.search.cursor = None;
             self.reset_search_pick();
             cx.notify();
             return;
@@ -669,7 +669,8 @@ impl Explorer {
                 if this.pc_query.serial != serial || this.scope() != Scope::Computer {
                     return;
                 }
-                let results = this.without_gone(to_results(found, this.search.current_gen()));
+                let results =
+                    this.without_gone(to_results(found, this.search.service.current_gen()));
                 let results = this.arrange_results(results);
                 this.show_search_results(results);
                 cx.notify();
@@ -705,7 +706,7 @@ impl Explorer {
     /// Left side of the context bar (this PC): match count and index status.
     pub(super) fn computer_info(&self, cx: &App) -> Vec<String> {
         let mut parts = Vec::new();
-        if let Some(r) = &self.search_results {
+        if let Some(r) = &self.search.results {
             // The index returns only the top matches, so the total is unknown. Exact and similar
             // matches are capped apart.
             let exact = r.hits.len() - r.similar;
@@ -721,7 +722,8 @@ impl Explorer {
             parts.push(status);
         }
         if self
-            .search_results
+            .search
+            .results
             .as_ref()
             .is_some_and(|r| !r.hits.is_empty())
             && index_incomplete(cx)
@@ -737,7 +739,8 @@ impl Explorer {
     pub(crate) fn shows_building_state(&self, cx: &App) -> bool {
         index_incomplete(cx)
             && self
-                .search_results
+                .search
+                .results
                 .as_ref()
                 .is_none_or(|r| r.hits.is_empty() && !r.searching)
     }
@@ -1215,7 +1218,7 @@ impl Explorer {
             .focus_handle(cx)
             .is_focused(window);
         (
-            self.search_root.as_ref().map(|(root, _)| root.clone()),
+            self.search.root.as_ref().map(|(root, _)| root.clone()),
             focused,
         )
     }

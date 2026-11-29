@@ -781,7 +781,7 @@ impl Explorer {
     /// Full paths of the selection (only visible items while filtering), with their names. In
     /// search mode, the selected results, which may be in different folders.
     pub(super) fn selected_targets(&self) -> Vec<(PathBuf, Arc<str>)> {
-        if self.search_mode {
+        if self.search.mode {
             return self
                 .selected_hits()
                 .into_iter()
@@ -815,7 +815,7 @@ impl Explorer {
         // Marked against the folder shown (where the names come from), so items inside expanded
         // tree folders dim too. Search results may come from several folders: the marks are for
         // the first one's, and only its items are marked.
-        let parent = if self.search_mode {
+        let parent = if self.search.mode {
             targets[0].0.parent().map(PathBuf::from)
         } else {
             self.current_path().map(PathBuf::from)
@@ -823,7 +823,7 @@ impl Explorer {
         .unwrap_or_default();
         let names: HashSet<Arc<str>> = targets
             .iter()
-            .filter(|(path, _)| !self.search_mode || path.parent() == Some(parent.as_path()))
+            .filter(|(path, _)| !self.search.mode || path.parent() == Some(parent.as_path()))
             .map(|(_, n)| Arc::clone(n))
             .collect();
         let files = ClipboardFiles {
@@ -1117,7 +1117,7 @@ impl Explorer {
         let (paths, names): (Vec<_>, Vec<_>) = targets.into_iter().unzip();
         let follow = OpFollowUp {
             dest: self.current_path().map(PathBuf::from),
-            deleted: (!self.search_mode).then_some((names, cursor)),
+            deleted: (!self.search.mode).then_some((names, cursor)),
             announce: recycle.then_some(Announce::Recycled(paths.len())),
             ..OpFollowUp::default()
         };
@@ -1183,7 +1183,7 @@ impl Explorer {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        if self.search_mode {
+        if self.search.mode {
             return;
         }
         let name = self
@@ -1660,7 +1660,7 @@ impl Explorer {
     /// Both steps run in order on one background thread. Ctrl+Z undoes the move and leaves the
     /// empty folder.
     pub(super) fn move_into_new_folder(&mut self, cx: &mut Context<Self>) {
-        if self.search_mode {
+        if self.search.mode {
             return;
         }
         let Some(model) = &self.model else { return };

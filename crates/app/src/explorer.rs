@@ -52,6 +52,7 @@ pub(crate) mod ops;
 mod path_bar;
 mod preview;
 pub(crate) mod scope;
+mod search;
 pub(crate) mod search_select;
 mod selection_totals;
 mod shelf_ops;
@@ -738,7 +739,8 @@ pub(crate) struct Explorer {
     pub(crate) services: Services,
     events_tx: flume::Sender<AppEvent>,
     dir_service: DirService,
-    search: SearchService,
+    /// The search below this folder or across the PC (`search.rs` keeps it).
+    pub(crate) search: search::Search,
     pub(crate) model: Option<DirModel>,
     pending: Option<PendingNav>,
     pub(crate) history: History,
@@ -829,34 +831,12 @@ pub(crate) struct Explorer {
     /// The search panel under the box: its filter menu, keyboard position and whether it is
     /// open (`scope.rs` keeps it).
     panel: scope::SearchPanel,
-    /// Filter box is in subfolder search mode.
-    pub(crate) search_mode: bool,
-    /// Root and include-hidden flag of the running walk. If neither changes, only the query is
-    /// updated.
-    search_root: Option<(PathBuf, bool)>,
-    /// "Search in this folder": the subfolder search walks this folder (below the one shown)
-    /// instead of the folder shown. Cleared when search mode ends.
-    search_in: Option<PathBuf>,
-    pub(crate) search_results: Option<SearchResults>,
-    /// The order a header click chose for the results (#55); `None` keeps the relevance order.
-    /// Ends with search mode.
-    pub(crate) search_sort: Option<arke_core::SearchSort>,
-    /// The hits of `search_results` in relevance order, kept while `search_sort` reorders them
-    /// (a click back to relevance doesn't search again).
-    search_relevance: Option<Arc<Vec<Arc<arke_core::SearchHit>>>>,
-    /// Deleted or moved away since the walk started: the walk doesn't watch for changes, so
-    /// hits at or below these are left out of every result until the next fresh walk.
-    search_gone: Vec<PathBuf>,
-    pub(crate) search_cursor: Option<usize>,
     /// What is selected in the search results (#413), with the list's own [`Selection`].
     pub(crate) search_pick: search_select::SearchPick,
     /// "Similar results" in the search results (`similar.rs` keeps it).
     similar: similar::Similar,
-    /// Search scope is the whole PC (`search_mode` is also true; results come from the index).
-    search_global: bool,
     /// The "this PC" query against the index (`scope.rs` keeps it).
     pc_query: scope::PcQuery,
-    search_scroll: UniformListScrollHandle,
     typeahead: TypeAhead,
     pub(crate) view_mode: ViewMode,
     /// Icon size of the Icons view (`explorer/icons.rs`), remembered per folder with the view.
@@ -1124,7 +1104,7 @@ impl Explorer {
             services,
             events_tx,
             dir_service,
-            search,
+            search: search::Search::new(search),
             model: None,
             pending: None,
             history: History::default(),
@@ -1179,19 +1159,9 @@ impl Explorer {
             filter_task: None,
             content_filter: None,
             panel: scope::SearchPanel::new(cx.focus_handle()),
-            search_mode: false,
-            search_root: None,
-            search_in: None,
-            search_results: None,
-            search_sort: None,
-            search_relevance: None,
-            search_gone: Vec::new(),
-            search_cursor: None,
             search_pick: search_select::SearchPick::default(),
             similar: similar::Similar::new(),
-            search_global: false,
             pc_query: scope::PcQuery::new(),
-            search_scroll: UniformListScrollHandle::new(),
             typeahead: TypeAhead::default(),
             // The grid scroll benchmark starts in large icons.
             view_mode: if grid_bench {
@@ -1932,9 +1902,9 @@ impl Explorer {
         self.folder_sizes.invalidate();
         self.reload(cx);
         self.parent_relist();
-        if self.search_mode {
+        if self.search.mode {
             // Refresh also rewalks subfolders.
-            self.search_root = None;
+            self.search.root = None;
             self.update_search(cx);
         }
     }
@@ -2287,7 +2257,7 @@ impl Explorer {
 
     /// Remembers the sole selected item when `removed` takes it out of the list.
     fn note_vanished_selection(&mut self, removed: &[Arc<str>]) {
-        if self.search_mode || self.selection.len() != 1 {
+        if self.search.mode || self.selection.len() != 1 {
             return;
         }
         if let Some(name) = self.selection.names().next()
@@ -2709,7 +2679,7 @@ impl Explorer {
     }
 
     fn is_filtering(&self) -> bool {
-        !self.search_mode && !self.query.trim().is_empty()
+        !self.search.mode && !self.query.trim().is_empty()
     }
 
     fn ensure_filtered(&mut self, cx: &mut Context<Self>) {
@@ -2809,13 +2779,13 @@ impl Explorer {
             }
             InputEvent::Confirm => {
                 // On "Similar results": opens or closes them.
-                if self.search_mode && self.similar_focused() {
+                if self.search.mode && self.similar_focused() {
                     self.toggle_similar(cx);
                     return;
                 }
                 // Enter opens the item under the cursor, or the first one if there's no cursor.
-                let ix = if self.search_mode {
-                    self.search_cursor
+                let ix = if self.search.mode {
+                    self.search.cursor
                 } else {
                     self.cursor
                 }
@@ -2844,7 +2814,7 @@ impl Explorer {
     }
 
     fn on_query_changed(&mut self, cx: &mut Context<Self>) {
-        if self.search_mode {
+        if self.search.mode {
             self.update_search(cx);
         } else {
             self.ensure_filtered(cx);
@@ -2880,25 +2850,16 @@ impl Explorer {
     }
 
     fn set_search_mode(&mut self, on: bool, cx: &mut Context<Self>) {
-        if self.search_mode == on {
+        if self.search.mode == on {
             return;
         }
-        self.search_mode = on;
+        self.search.mode = on;
         self.refresh_placeholders(&rust_i18n::locale(), cx);
         if on {
             self.update_search(cx);
         } else {
-            self.search.stop();
-            self.search_root = None;
-            self.search_in = None;
-            self.search_results = None;
-            self.search_sort = None;
-            self.search_relevance = None;
-            self.search_gone.clear();
-            self.search_cursor = None;
+            self.search.end();
             self.reset_search_pick();
-            // Back to "this folder": the next search starts with subfolders.
-            self.search_global = false;
             self.pc_query.cancel();
         }
         self.ensure_filtered(cx);
@@ -2911,22 +2872,25 @@ impl Explorer {
     fn update_search(&mut self, cx: &mut Context<Self>) {
         // A new query starts a new selection.
         self.reset_search_pick();
-        if self.search_global {
+        if self.search.global {
             self.run_global(cx);
             return;
         }
         if self.nothing_to_search() {
             // No query means no walk; keep an existing walk so typing again doesn't restart it.
-            self.search_results = None;
-            self.search_cursor = None;
-            if self.search_root.is_some() {
-                self.search.set_query("", crate::platform::sys::clock());
+            self.search.results = None;
+            self.search.cursor = None;
+            if self.search.root.is_some() {
+                self.search
+                    .service
+                    .set_query("", crate::platform::sys::clock());
             }
             cx.notify();
             return;
         }
         let Some(root) = self
-            .search_in
+            .search
+            .within
             .clone()
             .or_else(|| self.current_path().map(Path::to_path_buf))
         else {
@@ -2935,28 +2899,30 @@ impl Explorer {
         let key = (root.clone(), self.show_hidden);
         // Names as typed first; similar ones once asked for (#396, `explorer/similar.rs`).
         let query = self.search_query();
-        if self.search_root.as_ref() == Some(&key) {
-            self.search.set_parsed(query);
+        if self.search.root.as_ref() == Some(&key) {
+            self.search.service.set_parsed(query);
         } else {
-            self.search.start_parsed(root, self.show_hidden, query);
-            self.search_root = Some(key);
-            self.search_gone.clear();
+            self.search
+                .service
+                .start_parsed(root, self.show_hidden, query);
+            self.search.root = Some(key);
+            self.search.gone.clear();
         }
-        self.search_scroll.scroll_to_item(0, ScrollStrategy::Top);
-        self.search_cursor = None;
+        self.search.scroll.scroll_to_item(0, ScrollStrategy::Top);
+        self.search.cursor = None;
         self.similar.unfocus();
     }
 
     fn handle_search(&mut self, results: SearchResults, cx: &mut Context<Self>) {
-        if !self.search_mode
-            || self.search_global
-            || results.generation != self.search.current_gen()
+        if !self.search.mode
+            || self.search.global
+            || results.generation != self.search.service.current_gen()
         {
             return;
         }
         if self.fall_back_to_similar(&results) {
-            self.search_results = None;
-            self.search_cursor = None;
+            self.search.results = None;
+            self.search.cursor = None;
             self.reset_search_pick();
             cx.notify();
             return;
@@ -2970,9 +2936,9 @@ impl Explorer {
     /// Fresh results in the order the header chose (they arrive in relevance order). Sorting a
     /// few thousand hits takes about a millisecond, and only happens once a header was clicked.
     pub(super) fn arrange_results(&mut self, mut results: SearchResults) -> SearchResults {
-        self.search_relevance = None;
-        if let Some(sort) = self.search_sort {
-            self.search_relevance = Some(Arc::clone(&results.hits));
+        self.search.relevance = None;
+        if let Some(sort) = self.search.sort {
+            self.search.relevance = Some(Arc::clone(&results.hits));
             results.hits = Arc::new(similar::sort_hits(&results.hits, results.similar, sort));
         }
         results
@@ -2986,34 +2952,37 @@ impl Explorer {
         column: arke_core::SearchColumn,
         cx: &mut Context<Self>,
     ) {
-        self.search_sort = arke_core::SearchSort::after_click(self.search_sort, column);
-        let Some(results) = self.search_results.as_mut() else {
+        self.search.sort = arke_core::SearchSort::after_click(self.search.sort, column);
+        let Some(results) = self.search.results.as_mut() else {
             cx.notify();
             return;
         };
         let at = self
-            .search_cursor
+            .search
+            .cursor
             .and_then(|ix| results.hits.get(ix).cloned());
         let relevance = self
-            .search_relevance
+            .search
+            .relevance
             .take()
             .unwrap_or_else(|| Arc::clone(&results.hits));
-        match self.search_sort {
+        match self.search.sort {
             Some(sort) => {
                 results.hits = Arc::new(similar::sort_hits(&relevance, results.similar, sort));
-                self.search_relevance = Some(relevance);
+                self.search.relevance = Some(relevance);
             }
             None => results.hits = relevance,
         }
         if let Some(hit) = at
             && let Some(ix) = results.hits.iter().position(|h| Arc::ptr_eq(h, &hit))
         {
-            self.search_cursor = Some(ix);
+            self.search.cursor = Some(ix);
             let row = self.search_row_of(ix);
-            self.search_scroll
+            self.search
+                .scroll
                 .scroll_to_item(row, ScrollStrategy::Nearest);
         } else {
-            self.search_scroll.scroll_to_item(0, ScrollStrategy::Top);
+            self.search.scroll.scroll_to_item(0, ScrollStrategy::Top);
         }
         cx.notify();
     }
@@ -3021,14 +2990,15 @@ impl Explorer {
     /// Whether the hit (below `root`) was deleted or moved away.
     fn hit_gone(&self, root: &Path, hit: &arke_core::SearchHit) -> bool {
         let path = root.join(&*hit.rel);
-        self.search_gone
+        self.search
+            .gone
             .iter()
             .any(|g| arke_core::path::is_same_or_inside(&path, g))
     }
 
-    /// `results` without hits that were deleted or moved away (see `search_gone`).
+    /// `results` without hits that were deleted or moved away (see `Search::gone`).
     pub(crate) fn without_gone(&self, mut results: SearchResults) -> SearchResults {
-        if self.search_gone.is_empty() {
+        if self.search.gone.is_empty() {
             return results;
         }
         let gone = |hit: &arke_core::SearchHit| self.hit_gone(&results.root, hit);
@@ -3057,27 +3027,28 @@ impl Explorer {
     /// Items an operation deleted or moved away leave the search results now, and stay out of
     /// later results of the same walk.
     pub(crate) fn forget_search_hits(&mut self, removed: &[PathBuf], cx: &mut Context<Self>) {
-        if removed.is_empty() || !self.search_mode {
+        if removed.is_empty() || !self.search.mode {
             return;
         }
-        self.search_gone.extend(removed.iter().cloned());
-        if let Some(results) = self.search_results.take() {
+        self.search.gone.extend(removed.iter().cloned());
+        if let Some(results) = self.search.results.take() {
             let results = self.without_gone(results);
             // The relevance order loses them too.
-            if let Some(relevance) = self.search_relevance.take() {
+            if let Some(relevance) = self.search.relevance.take() {
                 let kept: Vec<_> = relevance
                     .iter()
                     .filter(|hit| !self.hit_gone(&results.root, hit))
                     .cloned()
                     .collect();
-                self.search_relevance = Some(Arc::new(kept));
+                self.search.relevance = Some(Arc::new(kept));
             }
             let len = results.hits.len();
-            self.search_cursor = self
-                .search_cursor
+            self.search.cursor = self
+                .search
+                .cursor
                 .filter(|_| len > 0)
                 .map(|ix| ix.min(len.saturating_sub(1)));
-            self.search_results = Some(results);
+            self.search.results = Some(results);
             self.sync_search_pick();
         }
         cx.notify();
@@ -3128,7 +3099,7 @@ impl Explorer {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        let next = if self.search_mode {
+        let next = if self.search.mode {
             scope::Scope::Here
         } else {
             scope::Scope::Subfolders
@@ -3156,12 +3127,12 @@ impl Explorer {
     /// Down in the filter box: focus the list and select the first item (or keep the cursor).
     fn filter_to_list(&mut self, _: &SelectNext, window: &mut Window, cx: &mut Context<Self>) {
         window.focus(&self.list_focus, cx);
-        if self.search_mode && self.similar_focused() {
+        if self.search.mode && self.similar_focused() {
             cx.notify();
             return;
         }
-        let ix = if self.search_mode {
-            self.search_cursor
+        let ix = if self.search.mode {
+            self.search.cursor
         } else {
             self.cursor
         }
@@ -3177,16 +3148,16 @@ impl Explorer {
 
     /// Length of the displayed list (filter or search results).
     fn list_len(&self) -> usize {
-        if self.search_mode {
-            self.search_results.as_ref().map_or(0, |r| r.hits.len())
+        if self.search.mode {
+            self.search.results.as_ref().map_or(0, |r| r.hits.len())
         } else {
             self.view().map_or(0, |v| v.len())
         }
     }
 
     const fn current_cursor(&self) -> Option<usize> {
-        if self.search_mode {
-            self.search_cursor
+        if self.search.mode {
+            self.search.cursor
         } else {
             self.cursor
         }
@@ -3202,10 +3173,11 @@ impl Explorer {
             return;
         }
         let ix = ix.min(len - 1);
-        if self.search_mode {
+        if self.search.mode {
             self.search_select_only(ix);
             let row = self.search_row_of(ix);
-            self.search_scroll
+            self.search
+                .scroll
                 .scroll_to_item(row, ScrollStrategy::Nearest);
         } else if let Some(view) = self.view() {
             // Arrow keys never land in a collapsed section; type to select and the like open it.
@@ -3223,7 +3195,7 @@ impl Explorer {
         if self.renaming.is_some() {
             return;
         }
-        if self.search_mode {
+        if self.search.mode {
             self.search_extend(ix, cx);
             return;
         }
@@ -3240,7 +3212,7 @@ impl Explorer {
     }
 
     fn grid_active(&self) -> bool {
-        self.view_mode == ViewMode::Icons && !self.search_mode
+        self.view_mode == ViewMode::Icons && !self.search.mode
     }
 
     /// Scrolls to item `ix` (converted to a row in grid view).
@@ -3416,7 +3388,7 @@ impl Explorer {
             self.show_hidden = show_hidden;
             self.reload(cx);
             self.parent_relist();
-            if self.search_mode {
+            if self.search.mode {
                 self.update_search(cx);
             }
         }
@@ -3442,7 +3414,7 @@ impl Explorer {
     /// Where `step` goes, skipping the items of collapsed sections.
     fn target(&self, step: Step, window: &Window) -> usize {
         let to = self.target_unchecked(step, window);
-        if !self.sections.any_collapsed() || self.search_mode {
+        if !self.sections.any_collapsed() || self.search.mode {
             return to;
         }
         let forward = matches!(
@@ -3558,7 +3530,7 @@ impl Explorer {
     }
 
     fn select_all(&mut self, _: &SelectAll, _: &mut Window, cx: &mut Context<Self>) {
-        if self.search_mode {
+        if self.search.mode {
             self.search_select_all();
             cx.notify();
             return;
@@ -3571,7 +3543,7 @@ impl Explorer {
     }
 
     fn toggle_cursor(&mut self, _: &ToggleCursor, _: &mut Window, cx: &mut Context<Self>) {
-        if self.search_mode {
+        if self.search.mode {
             self.search_toggle_cursor();
             cx.notify();
         } else if let (Some(ix), Some(view)) = (self.cursor, self.view()) {
@@ -3589,7 +3561,7 @@ impl Explorer {
             self.toggle_quick_look(cx);
             return;
         }
-        if !self.query.is_empty() || self.search_mode {
+        if !self.query.is_empty() || self.search.mode {
             self.reset_filter(cx);
             self.resolve_cursor();
         } else {
@@ -3600,7 +3572,7 @@ impl Explorer {
 
     fn open_selected(&mut self, _: &OpenSelected, _: &mut Window, cx: &mut Context<Self>) {
         // "Similar results" isn't an item: Enter opens or closes them.
-        if self.search_mode && self.similar_focused() {
+        if self.search.mode && self.similar_focused() {
             self.toggle_similar(cx);
             return;
         }
@@ -3635,20 +3607,20 @@ impl Explorer {
 
     /// Shift+Enter (search results): goes to the item's folder and selects it.
     fn open_location(&mut self, _: &OpenLocation, _: &mut Window, cx: &mut Context<Self>) {
-        if let Some(ix) = self.search_cursor {
+        if let Some(ix) = self.search.cursor {
             self.open_hit_location(ix, cx);
         }
     }
 
     fn search_hit(&self, ix: Option<usize>) -> Option<Arc<SearchHit>> {
-        let results = self.search_results.as_ref()?;
+        let results = self.search.results.as_ref()?;
         results.hits.get(ix?).cloned()
     }
 
     /// Full path of list item `ix` and whether it's a folder.
     fn path_at(&self, ix: usize) -> Option<(PathBuf, bool)> {
-        if self.search_mode {
-            let results = self.search_results.as_ref()?;
+        if self.search.mode {
+            let results = self.search.results.as_ref()?;
             let hit = results.hits.get(ix)?;
             Some((results.root.join(&*hit.rel), hit.entry.is_dir_like()))
         } else {
@@ -3719,7 +3691,7 @@ impl Explorer {
             && event.click_count == 1
             && !event.first_mouse
             && !(m.control || m.shift || m.alt || m.platform)
-            && !self.search_mode
+            && !self.search.mode
             && self.renaming.is_none()
             && !crate::prefs::single_click()
             && self.selection.len() == 1
@@ -3728,7 +3700,7 @@ impl Explorer {
         {
             self.press.rename = Some(entry.name);
         }
-        if self.search_mode {
+        if self.search.mode {
             self.search_press(ix, m, event.click_count);
         } else if let Some(view) = self.view() {
             self.press.narrow_to = None;
@@ -3803,7 +3775,7 @@ impl Explorer {
                 this.press.rename_wait = None;
                 // Search results can't be renamed; a search may have started meanwhile.
                 if this.renaming.is_none()
-                    && !this.search_mode
+                    && !this.search.mode
                     && this.list_focus.is_focused(window)
                     && this.selection.len() == 1
                     && this.selection.contains(&name)
@@ -3831,7 +3803,7 @@ impl Explorer {
             || m.shift
             || m.alt
             || m.platform
-            || self.search_mode
+            || self.search.mode
             || self.renaming.is_some()
             || self.marquee.is_some()
             || cx.has_active_drag()
@@ -3891,7 +3863,7 @@ impl Explorer {
             || m.shift
             || m.alt
             || m.platform
-            || self.search_mode
+            || self.search.mode
             || self.renaming.is_some()
             || self.marquee.is_some()
             || cx.has_active_drag()
@@ -3972,7 +3944,7 @@ impl Explorer {
 
     /// A click without a drag inside a multi-selection: only item `ix` stays selected.
     pub(super) fn narrow_selection_to(&mut self, ix: usize) {
-        if self.search_mode {
+        if self.search.mode {
             self.search_select_only(ix);
         } else if let Some(view) = self.view() {
             self.selection.select_only(&view, ix);
@@ -4012,7 +3984,7 @@ impl Explorer {
         if text.is_empty() || text.chars().any(char::is_control) {
             return;
         }
-        if text == " " && self.search_mode && self.similar_focused() {
+        if text == " " && self.search.mode && self.similar_focused() {
             self.toggle_similar(cx);
             cx.stop_propagation();
             return;
@@ -4022,7 +3994,7 @@ impl Explorer {
             cx.stop_propagation();
             return;
         }
-        if self.search_mode || self.is_filtering() {
+        if self.search.mode || self.is_filtering() {
             return;
         }
         // The list on screen, so a match inside an expanded folder lands on its own row.
@@ -4331,7 +4303,7 @@ impl Focusable for Explorer {
 impl Drop for Explorer {
     fn drop(&mut self) {
         self.dir_service.cancel();
-        self.search.stop();
+        self.search.service.stop();
     }
 }
 

@@ -769,7 +769,7 @@ impl Explorer {
     /// Paths dragged when starting from item `ix`: the whole selection if it's selected, else just
     /// that item.
     pub(crate) fn drag_paths(&self, ix: usize) -> Vec<PathBuf> {
-        if self.search_mode {
+        if self.search.mode {
             return self
                 .search_drag_items(ix)
                 .into_iter()
@@ -792,7 +792,7 @@ impl Explorer {
 
     /// [`Self::drag_paths`] if every one is a folder.
     pub(crate) fn drag_folders(&self, ix: usize) -> Option<Vec<PathBuf>> {
-        if self.search_mode {
+        if self.search.mode {
             let dragged = self.search_drag_items(ix);
             return (!dragged.is_empty() && dragged.iter().all(|(_, is_dir)| *is_dir))
                 .then(|| dragged.into_iter().map(|(p, _)| p).collect());
@@ -835,7 +835,7 @@ impl Explorer {
         };
         // Thumbnails and per-file icons only on local disks, like the list. Elsewhere use type
         // icons without reading the file.
-        let entry = (!self.search_mode)
+        let entry = (!self.search.mode)
             .then(|| self.view().and_then(|v| v.get(ix).cloned()))
             .flatten();
         let dir = job.request.path.parent().map(Path::to_path_buf);
@@ -853,7 +853,7 @@ impl Explorer {
     }
 
     fn drag_kind(&self, ix: usize) -> FileKind {
-        if self.search_mode {
+        if self.search.mode {
             return self.search_hit(Some(ix)).map_or(FileKind::Other, |hit| {
                 arke_core::filetype::file_kind(&hit.entry)
             });

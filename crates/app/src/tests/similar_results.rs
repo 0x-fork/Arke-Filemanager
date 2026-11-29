@@ -89,7 +89,7 @@ fn whole_pc_lists_names_as_typed_and_similar_ones_on_request(cx: &mut TestAppCon
     );
     view.update(cx, |v, _| {
         assert_eq!(v.similar_row(), Some((1, SimilarRow::Open)));
-        assert_eq!(v.search_results.as_ref().map(|r| r.similar), Some(2));
+        assert_eq!(v.search.results.as_ref().map(|r| r.similar), Some(2));
         assert_eq!(v.search_row_count(), 4);
     });
     assert_eq!(shown_count(&view, cx), tn!("info.matched", 3));
@@ -115,7 +115,7 @@ fn whole_pc_lists_names_as_typed_and_similar_ones_on_request(cx: &mut TestAppCon
     view.update(cx, |v, _| {
         assert_eq!(final_hits(v), [exact]);
         assert_eq!(v.similar_row(), Some((1, SimilarRow::Closed)));
-        assert_eq!(v.search_cursor, Some(0));
+        assert_eq!(v.search.cursor, Some(0));
     });
     assert_eq!(shown_count(&view, cx), tn!("info.matched", 1));
     // Closed stays closed when the results come in again (the index changed).
@@ -152,7 +152,8 @@ fn whole_pc_shows_similar_names_when_none_match_as_typed(cx: &mut TestAppContext
     cx.simulate_input("'");
     view.update(cx, |v, _| assert_eq!(v.query, "'validrive"));
     wait_until(cx, &view, "no similar names", |v| {
-        v.search_results
+        v.search
+            .results
             .as_ref()
             .is_some_and(|r| r.hits.is_empty() && !r.searching)
     });
@@ -190,7 +191,7 @@ fn subfolder_search_lists_similar_names_after_exact_ones(cx: &mut TestAppContext
     });
     view.update(cx, |v, _| {
         assert_eq!(v.similar_row(), Some((1, SimilarRow::Open)));
-        assert_eq!(v.search_results.as_ref().map(|r| r.similar), Some(1));
+        assert_eq!(v.search.results.as_ref().map(|r| r.similar), Some(1));
     });
     assert_eq!(fs.read_dir_calls(), listed, "opening didn't walk again");
 
@@ -247,7 +248,7 @@ fn the_similar_results_row_is_a_keyboard_stop(cx: &mut TestAppContext) {
         final_hits(v).len() == 2 && v.similar_row() == Some((2, SimilarRow::Closed))
     });
     let at = |view: &Entity<Explorer>, cx: &mut VisualTestContext| {
-        view.update(cx, |v, _| (v.search_cursor, v.similar_focused()))
+        view.update(cx, |v, _| (v.search.cursor, v.similar_focused()))
     };
 
     // From the box into the list, onto the first hit; then the second, then the row.

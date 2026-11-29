@@ -1387,7 +1387,8 @@ fn finished_jobs(cx: &mut VisualTestContext) -> Vec<(String, bool)> {
 }
 
 fn final_hits(v: &Explorer) -> Vec<String> {
-    v.search_results
+    v.search
+        .results
         .as_ref()
         .filter(|r| !r.searching)
         .map_or_default(|r| r.hits.iter().map(|h| h.rel.to_string()).collect())

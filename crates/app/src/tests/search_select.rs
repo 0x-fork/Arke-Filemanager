@@ -123,7 +123,7 @@ fn ctrl_a_selects_every_result(cx: &mut TestAppContext) {
     let (view, cx) = search(cx, same_names(), Arc::default(), "report", 3);
     let hits = view.update(cx, |v, _| final_hits(v));
     // The sort kept the cursor on the hit that came first.
-    let cursor = view.update(cx, |v, _| v.search_cursor).expect("a hit");
+    let cursor = view.update(cx, |v, _| v.search.cursor).expect("a hit");
     assert_eq!(selected(&view, cx), [hits[cursor].clone()]);
 
     cx.simulate_keystrokes("down ctrl-a");
@@ -358,7 +358,7 @@ fn double_click_on_location_opens_the_folder(cx: &mut TestAppContext) {
     click(cx, r"location:docs\plan.txt", Modifiers::none());
     cx.run_until_parked();
     assert!(
-        view.update(cx, |v, _| v.search_mode),
+        view.update(cx, |v, _| v.search.mode),
         "a click only selects"
     );
     assert_eq!(selected(&view, cx), [r"docs\plan.txt"]);
@@ -368,7 +368,7 @@ fn double_click_on_location_opens_the_folder(cx: &mut TestAppContext) {
     wait_shell("opened", || !shell.opened.lock().is_empty());
     assert_eq!(*shell.opened.lock(), [PathBuf::from(r"C:\s\docs\plan.txt")]);
     assert!(
-        view.update(cx, |v, _| v.search_mode),
+        view.update(cx, |v, _| v.search.mode),
         "still in the results"
     );
     past_double_click_time(cx);
@@ -376,7 +376,7 @@ fn double_click_on_location_opens_the_folder(cx: &mut TestAppContext) {
     double_click(cx, r"location:docs\plan.txt");
     wait_until(cx, &view, "the hit's folder", loaded(r"C:\s\docs"));
     view.update(cx, |v, _| {
-        assert!(!v.search_mode);
+        assert!(!v.search.mode);
         assert_eq!(selected_name(v).as_deref(), Some("plan.txt"));
     });
     assert_eq!(shell.opened.lock().len(), 1, "the file didn't open again");

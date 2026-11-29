@@ -317,7 +317,7 @@ impl Explorer {
     /// Before each render: once the current folder is listed, look up what is known and hand
     /// what isn't to the worker (the ones on screen, selected, or all when sorting by size).
     pub(super) fn sync_folder_sizes(&mut self, cx: &mut Context<Self>) {
-        let on = enabled(cx) && !self.search_mode;
+        let on = enabled(cx) && !self.search.mode;
         let shown = self.model.as_ref().map(|m| m.path.as_path());
         // Folder changed (or turned off): drop the previous folder's sizes, or same-named
         // subfolders would show wrong values.

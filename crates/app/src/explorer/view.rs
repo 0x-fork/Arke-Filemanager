@@ -109,7 +109,7 @@ impl Explorer {
         cx: &mut Context<Self>,
     ) -> impl IntoElement {
         let focused = state == layout::SearchBox::Typing;
-        let active = !self.query.is_empty() || self.search_mode;
+        let active = !self.query.is_empty() || self.search.mode;
         let collapsed = width <= theme::h_ctl();
         // Not in use but holding text: it shows from its start and ends in "…"; the tooltip has
         // all of it.
@@ -275,7 +275,7 @@ impl Explorer {
     fn render_folder_buttons(&self, compact: bool, cx: &mut Context<Self>) -> impl IntoElement {
         // A server's share list takes no new items.
         let loaded = self.model.is_some() && !lists_shares(self.current_path());
-        let can_paste = loaded && !self.search_mode && self.services.shell.clipboard_has_files();
+        let can_paste = loaded && !self.search.mode && self.services.shell.clipboard_has_files();
         div()
             .relative()
             .child(slot_probe(&self.row_slots.rest))
@@ -296,7 +296,7 @@ impl Explorer {
             })
             // Regular button, not accent: new folder isn't common enough to be the loudest thing on
             // screen.
-            .when(loaded && !self.search_mode, |d| {
+            .when(loaded && !self.search.mode, |d| {
                 d.child(action_button(
                     "new-folder",
                     Icon::FolderPlus,
@@ -329,7 +329,7 @@ impl Explorer {
             .gap(theme::s_4())
             .when(fold.tools_more(), |d| d.child(more_button("row-more", cx)))
             // Search results keep their own order (relevance, or their headers).
-            .when(!self.search_mode && !fold.sort_folded(), |d| {
+            .when(!self.search.mode && !fold.sort_folded(), |d| {
                 d.child(self.render_sort_options(window, cx))
             })
             .when(switcher, |d| d.child(self.render_view_switcher(window, cx)))
@@ -665,7 +665,7 @@ impl Explorer {
             }),
             view: f32::from(view),
             // As wide as the view options button, and a gap.
-            sort: if self.search_mode {
+            sort: if self.search.mode {
                 0.
             } else {
                 f32::from(view + theme::s_4())
@@ -858,7 +858,7 @@ impl Explorer {
     /// to that folder, which is where it sits (#260): dropped on the folder's own file, a file
     /// stays put instead of moving up a level. Other files take none (the list's folder does).
     pub(super) fn drop_dir(&self, ix: usize) -> Option<(PathBuf, bool)> {
-        if self.search_mode {
+        if self.search.mode {
             return None;
         }
         let model = self.model.as_ref()?;
@@ -878,11 +878,11 @@ impl Explorer {
     /// Info on the left of the context bar (replaces the old status bar).
     pub(crate) fn info_parts(&self, cx: &App) -> Vec<String> {
         let mut parts: Vec<String> = Vec::new();
-        if self.search_global {
+        if self.search.global {
             return self.computer_info(cx);
         }
-        if self.search_mode {
-            if let Some(r) = &self.search_results {
+        if self.search.mode {
+            if let Some(r) = &self.search.results {
                 let mut s = tn!("info.matched", r.matched as usize).into_owned();
                 if r.matched as usize > MAX_HITS {
                     s.push_str(&t!("info.showing_first", count = format_count(MAX_HITS)));
@@ -972,7 +972,7 @@ impl Explorer {
 
     /// Screen reader name of the file list: the folder shown, or the search.
     fn list_a11y_label(&self) -> String {
-        if self.search_mode {
+        if self.search.mode {
             return if self.scope() == super::scope::Scope::Computer {
                 t!("filter.computer_placeholder").into_owned()
             } else {
@@ -1782,11 +1782,11 @@ impl Explorer {
         focused: bool,
         cx: &mut Context<Self>,
     ) -> Vec<AnyElement> {
-        let Some(results) = self.search_results.clone() else {
+        let Some(results) = self.search.results.clone() else {
             return Vec::new();
         };
         let shell = Arc::clone(&self.services.shell);
-        let cursor = self.search_cursor;
+        let cursor = self.search.cursor;
         // "Search in this folder": locations start at that folder, below the folder shown.
         let base = self.search_in_name().map(PathBuf::from);
         // "Similar results" (#396) is a row between hits, not a hit.
@@ -1948,13 +1948,13 @@ impl Explorer {
                 .child(text)
                 .into_any_element()
         };
-        if self.search_global
+        if self.search.global
             && let Some(placeholder) = self.computer_placeholder(cx)
         {
             return placeholder;
         }
-        if self.search_mode {
-            match &self.search_results {
+        if self.search.mode {
+            match &self.search.results {
                 _ if self.nothing_to_search() => message(self.search_prompt().into()),
                 Some(r) if r.hits.is_empty() && !r.searching => {
                     self.no_match_state(t!("list.no_match").into_owned(), None, cx)
@@ -1967,13 +1967,13 @@ impl Explorer {
                             this.render_search_rows(range, focused, cx)
                         }),
                     )
-                    .track_scroll(&self.search_scroll)
+                    .track_scroll(&self.search.scroll)
                     // A sideways swipe is back or forward (#70), not a scroll down the list.
                     .map(sideways_is_not_down)
                     .pl(theme::list_inset())
                     .pr(theme::s_8() + layout::list_gutter())
                     .flex_1();
-                    self.with_scrollbars(list, &self.search_scroll)
+                    self.with_scrollbars(list, &self.search.scroll)
                 }
                 None => message(t!("list.searching").to_string().into()),
             }
@@ -2050,8 +2050,8 @@ impl Explorer {
         let focused = self.list_focus.is_focused(window);
         self.ui_scale = window.scale_factor();
         let body = self.list_body(focused, cx);
-        let count = if self.search_mode {
-            self.search_results.as_ref().map_or(0, |r| r.hits.len())
+        let count = if self.search.mode {
+            self.search.results.as_ref().map_or(0, |r| r.hits.len())
         } else {
             self.view().map_or(0, |v| v.len())
         };
@@ -3837,10 +3837,10 @@ impl Render for Explorer {
                                     // PC" has no results (off, no text, still building).
                                     .when(
                                         self.failed.is_none()
-                                            && (self.search_mode
+                                            && (self.search.mode
                                                 || self.view_mode == ViewMode::Details)
-                                            && !(self.search_global
-                                                && self.search_results.is_none()),
+                                            && !(self.search.global
+                                                && self.search.results.is_none()),
                                         |d| d.child(self.render_header(cx)),
                                     )
                                     .child(self.render_list_appearing(window, cx)),
@@ -3945,10 +3945,10 @@ impl Explorer {
         let mut input = layout::FitInput {
             bar,
             window,
-            details: self.view_mode == ViewMode::Details && !self.search_mode,
+            details: self.view_mode == ViewMode::Details && !self.search.mode,
             checkboxes: self.show_checkboxes,
             columns_view: self.columns_active(),
-            search: self.search_mode,
+            search: self.search.mode,
             // A split tab's preview pane is drawn once for the tab, not by each side.
             wants_preview: (self.preview_pane && !self.pane.split) || self.columns_active(),
             preview_user: crate::prefs::preview_width(),
@@ -3959,9 +3959,9 @@ impl Explorer {
                 // Search results always show modified and size.
                 let on = match col {
                     crate::prefs::Col::Modified | crate::prefs::Col::Size => {
-                        col.shown() || self.search_mode
+                        col.shown() || self.search.mode
                     }
-                    crate::prefs::Col::Created => col.shown() && !self.search_mode,
+                    crate::prefs::Col::Created => col.shown() && !self.search.mode,
                     _ => col.shown(),
                 };
                 on.then(|| crate::prefs::width(col))

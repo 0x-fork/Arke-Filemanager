@@ -98,7 +98,7 @@ fn search_subfolders_and_open_location(cx: &mut TestAppContext) {
         loaded(r"C:\proj\src\deep"),
     );
     view.update(cx, |v, _| {
-        assert!(!v.search_mode, "changing folders should leave search");
+        assert!(!v.search.mode, "changing folders should leave search");
         assert!(v.query.is_empty());
         assert_eq!(selected_name(v).as_deref(), Some("report_gen.rs"));
     });
@@ -117,14 +117,15 @@ fn search_with_hung_subfolder_streams_partial_results(cx: &mut TestAppContext) {
     cx.dispatch_action(FocusSearch);
     cx.simulate_input("target");
     wait_until(cx, &view, "partial results", |v| {
-        v.search_results
+        v.search
+            .results
             .as_ref()
             .is_some_and(|r| r.searching && r.hits.len() == 1)
     });
     // Can leave immediately while still searching.
     cx.simulate_keystrokes("escape");
     view.update(cx, |v, _| {
-        assert!(!v.search_mode);
+        assert!(!v.search.mode);
         assert_eq!(view_names(v).len(), 2);
     });
     fs.release_all();
@@ -187,7 +188,7 @@ fn filter_chips_and_content_search(cx: &mut TestAppContext) {
         final_hits(v).len() == 2
     });
     let lines: Vec<String> = view.update(cx, |v, _| {
-        let mut lines: Vec<String> = v.search_results.as_ref().map_or_default(|r| {
+        let mut lines: Vec<String> = v.search.results.as_ref().map_or_default(|r| {
             r.hits
                 .iter()
                 .filter_map(|h| h.snippet.as_deref().map(str::to_string))
@@ -270,7 +271,7 @@ fn content_search_finds_text_inside_documents(cx: &mut TestAppContext) {
         final_hits(v).len() == 2
     });
     let mut found: Vec<(String, String)> = view.update(cx, |v, _| {
-        v.search_results.as_ref().map_or_default(|r| {
+        v.search.results.as_ref().map_or_default(|r| {
             r.hits
                 .iter()
                 .map(|h| {
@@ -556,14 +557,14 @@ fn search_box_scopes_reach_the_whole_computer(cx: &mut TestAppContext) {
     cx.simulate_keystrokes("tab");
     cx.simulate_keystrokes("right");
     wait_until(cx, &view, "nothing found in subfolders", |v| {
-        v.scope() == Scope::Subfolders && v.search_results.as_ref().is_some_and(|r| !r.searching)
+        v.scope() == Scope::Subfolders && v.search.results.as_ref().is_some_and(|r| !r.searching)
     });
     view.update(cx, |v, _| assert!(final_hits(v).is_empty()));
     cx.simulate_keystrokes("right");
     view.update(cx, |v, _| {
         assert_eq!(v.scope(), Scope::Computer);
         assert_eq!(v.query, "quarterly");
-        assert!(v.search_results.is_none(), "index not enabled yet");
+        assert!(v.search.results.is_none(), "index not enabled yet");
     });
     // Left goes back, Right forward again; typing goes on into the box, Esc closes the panel.
     cx.simulate_keystrokes("left");
@@ -837,7 +838,7 @@ fn whole_pc_results_say_when_the_index_is_still_being_built(cx: &mut TestAppCont
     cx.simulate_input("late");
     search(cx);
     wait_until(cx, &view, "searched", |v| {
-        v.search_results.as_ref().is_some_and(|r| !r.searching)
+        v.search.results.as_ref().is_some_and(|r| !r.searching)
     });
     let (parts, building) = state(cx);
     assert!(building);

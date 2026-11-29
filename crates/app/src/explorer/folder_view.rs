@@ -241,7 +241,7 @@ impl Explorer {
 
     /// The user picked a view or sort: remember it for the folder shown.
     pub(super) fn remember_folder_view(&mut self, cx: &mut Context<Self>) {
-        if !self.folder_view.enabled || self.search_mode {
+        if !self.folder_view.enabled || self.search.mode {
             return;
         }
         // Picked while a folder is still opening: it's meant for that folder
@@ -310,7 +310,7 @@ impl Explorer {
             // unless the user already picked something here
             if self.folder_view.enabled
                 && !self.folder_view.applied
-                && !self.search_mode
+                && !self.search.mode
                 && let Some(path) = self.display_path().map(Path::to_path_buf)
             {
                 if let Some(view) = store.update(cx, |s, _| s.lookup(&path)) {
@@ -339,7 +339,7 @@ impl Explorer {
         if !self.folder_view.enabled
             || self.folder_view.applied
             || self.folder_view.downloads
-            || self.search_mode
+            || self.search.mode
             || self.view_mode == ViewMode::Columns
         {
             return;

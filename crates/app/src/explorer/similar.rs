@@ -80,7 +80,7 @@ pub(super) struct Similar {
     /// Nothing in the subfolders matched this query text as typed, so the walk lists similar
     /// names instead (#396).
     fallback: Option<String>,
-    /// The keyboard cursor is on the row (`search_cursor` is then `None`: the row isn't a hit).
+    /// The keyboard cursor is on the row (`search.cursor` is then `None`: the row isn't a hit).
     focus: bool,
 }
 
@@ -147,13 +147,13 @@ impl Explorer {
             return false;
         }
         self.similar.fallback = Some(self.query.clone());
-        self.search.set_parsed(self.search_query());
+        self.search.service.set_parsed(self.search_query());
         true
     }
 
     /// The extra row of the results on screen, with its list row; `None` when there is none.
     pub(crate) fn similar_row(&self) -> Option<(usize, SimilarRow)> {
-        let results = self.search_results.as_ref().filter(|_| self.search_mode)?;
+        let results = self.search.results.as_ref().filter(|_| self.search.mode)?;
         let exact = results.hits.len().saturating_sub(results.similar);
         if exact == 0 {
             return (results.similar > 0).then_some((0, SimilarRow::Only));
@@ -183,9 +183,10 @@ impl Explorer {
 
     /// Puts the keyboard cursor on "Similar results": no hit is under it then.
     fn focus_similar_row(&mut self, at: usize, cx: &mut Context<Self>) {
-        self.search_cursor = None;
+        self.search.cursor = None;
         self.similar.focus = true;
-        self.search_scroll
+        self.search
+            .scroll
             .scroll_to_item(at, ScrollStrategy::Nearest);
         cx.notify();
     }
@@ -219,7 +220,7 @@ impl Explorer {
         window: &Window,
         cx: &mut Context<Self>,
     ) -> bool {
-        if !self.search_mode || matches!(step, Step::Left | Step::Right) {
+        if !self.search.mode || matches!(step, Step::Left | Step::Right) {
             return false;
         }
         let Some((at, SimilarRow::Closed | SimilarRow::Open)) = self.similar_row() else {
@@ -229,7 +230,7 @@ impl Explorer {
         let current = if self.similar_focused() {
             Some(at)
         } else {
-            self.search_cursor.map(|ix| row_of_hit(ix, Some(at)))
+            self.search.cursor.map(|ix| row_of_hit(ix, Some(at)))
         };
         let page = self.page_rows(window);
         let to = match step {
@@ -250,7 +251,7 @@ impl Explorer {
 
     /// Rows in the results list: the hits and the extra row.
     pub(crate) fn search_row_count(&self) -> usize {
-        let hits = self.search_results.as_ref().map_or(0, |r| r.hits.len());
+        let hits = self.search.results.as_ref().map_or(0, |r| r.hits.len());
         hits + usize::from(self.similar_row().is_some())
     }
 
@@ -265,20 +266,20 @@ impl Explorer {
         match self.similar_row() {
             Some((_, SimilarRow::Closed)) => {
                 self.similar.open = Some(self.query.clone());
-                if self.search_global {
+                if self.search.global {
                     self.run_global(cx);
-                } else if self.search_root.is_some() {
-                    self.search.set_parsed(self.search_query());
+                } else if self.search.root.is_some() {
+                    self.search.service.set_parsed(self.search_query());
                 }
             }
             Some((_, SimilarRow::Open)) => {
                 self.similar.open = None;
                 self.drop_similar_hits();
-                if self.search_global {
+                if self.search.global {
                     // A query in flight would bring them back.
                     self.pc_query.cancel();
-                } else if self.search_root.is_some() {
-                    self.search.set_parsed(self.search_query());
+                } else if self.search.root.is_some() {
+                    self.search.service.set_parsed(self.search_query());
                 }
             }
             Some((_, SimilarRow::Only)) | None => return,
@@ -288,7 +289,7 @@ impl Explorer {
 
     /// Takes the similar hits off the results on screen (closing them needs no search).
     fn drop_similar_hits(&mut self) {
-        let Some(results) = self.search_results.as_mut() else {
+        let Some(results) = self.search.results.as_mut() else {
             return;
         };
         if results.similar == 0 {
@@ -299,11 +300,11 @@ impl Explorer {
         results.matched = u32::try_from(exact).unwrap_or(u32::MAX);
         results.similar = 0;
         // The relevance order has the exact ones first too.
-        if let Some(relevance) = self.search_relevance.take() {
+        if let Some(relevance) = self.search.relevance.take() {
             let kept = relevance[..exact.min(relevance.len())].to_vec();
-            self.search_relevance = Some(Arc::new(kept));
+            self.search.relevance = Some(Arc::new(kept));
         }
-        self.search_cursor = self.search_cursor.and_then(|ix| {
+        self.search.cursor = self.search.cursor.and_then(|ix| {
             if ix < exact {
                 Some(ix)
             } else {

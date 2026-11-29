@@ -1497,7 +1497,7 @@ impl Explorer {
             return;
         }
         window.focus(&self.list_focus, cx);
-        if self.search_mode {
+        if self.search.mode {
             self.search_right_press(ix);
         } else if let Some(view) = self.view()
             && let Some(entry) = view.get(ix)
@@ -1510,7 +1510,7 @@ impl Explorer {
         // The menu opens on release (`right_press_released`), so the press can still become a
         // right-button drag. It is made now, so what it reads from Windows is under way (#278).
         self.note_right_press(event.position, cx);
-        if !self.search_mode {
+        if !self.search.mode {
             self.make_early_menu(event.modifiers.shift, cx);
         }
     }
@@ -1525,7 +1525,7 @@ impl Explorer {
         if self.renaming.is_some() || self.model.is_none() {
             return;
         }
-        if !self.search_mode {
+        if !self.search.mode {
             self.selection.clear();
         }
         self.open_context_menu(event.position, window, cx);
@@ -1564,7 +1564,7 @@ impl Explorer {
     /// `None` if any isn't in a cloud folder, for search results, or on a Windows without the
     /// Cloud Files API (`cldapi.dll`).
     fn cloud_state(&self, targets: &[(PathBuf, bool)]) -> Option<bool> {
-        if self.search_mode
+        if self.search.mode
             || targets.is_empty()
             || !crate::platform::sys::cloud_files_available()
             || !targets.iter().all(|(p, _)| self.in_cloud(p))
@@ -1580,7 +1580,7 @@ impl Explorer {
     }
 
     pub(super) fn menu_targets(&self) -> Vec<(PathBuf, bool)> {
-        if self.search_mode {
+        if self.search.mode {
             return self.selected_hit_items();
         }
         let (Some(model), Some(view)) = (self.model.as_ref(), self.view()) else {
@@ -1749,7 +1749,7 @@ impl Explorer {
         // The background menu has "Sort by" anyway, and while searching there is no Sort.
         let from_more = std::mem::take(&mut self.row_fold.menu_from_more);
         let row = self.row_fold.row.filter(|_| from_more);
-        if row.is_some_and(|row| row.sort_folded()) && !self.search_mode && !targets.is_empty() {
+        if row.is_some_and(|row| row.sort_folded()) && !self.search.mode && !targets.is_empty() {
             add_rows(
                 &mut entries,
                 vec![MenuEntry::Separator, self.sort_submenu()],
@@ -1970,7 +1970,7 @@ impl Explorer {
                 self.view_submenu(),
             ];
             // Search results keep their own order (relevance, or their headers).
-            if !self.search_mode {
+            if !self.search.mode {
                 entries.push(self.sort_submenu());
             }
             entries.extend([
@@ -2112,7 +2112,7 @@ impl Explorer {
             ));
         }
         // Search results may span folders, so compress is only offered in the normal list.
-        if !self.search_mode {
+        if !self.search.mode {
             entries.push(MenuEntry::Separator);
             let zip = menu_name(&format!(
                 "{}.zip",
@@ -2236,7 +2236,7 @@ impl Explorer {
                         action(
                             lab("rename", t!("menu.rename")),
                             C::Rename,
-                            !self.search_mode,
+                            !self.search.mode,
                         ),
                         action(lab("delete", t!("menu.delete")), C::Delete, true),
                     ])
@@ -2949,7 +2949,7 @@ impl Explorer {
 
     /// Whether the menu target `path` is a symlink or junction (from the listing, no I/O).
     fn target_is_link(&self, path: &std::path::Path) -> bool {
-        if self.search_mode {
+        if self.search.mode {
             return self
                 .selected_hits()
                 .iter()
@@ -3633,7 +3633,7 @@ impl Explorer {
                     self.scroll_to_cursor = Some(gpui::ScrollStrategy::Nearest);
                     self.resolve_cursor();
                     // Named in the render, where focus can be checked once it is listed (#409).
-                    if !self.search_mode {
+                    if !self.search.mode {
                         self.awaited.rename_archive(Arc::from(name.as_str()));
                     }
                 }

@@ -900,14 +900,14 @@ impl Explorer {
     /// [`preview_target`](Self::preview_target); `follow_cursor` takes the cursor item even when
     /// it isn't selected (Quick Look).
     fn item_target(&self, follow_cursor: bool) -> Option<(PathBuf, Entry)> {
-        if self.search_mode {
+        if self.search.mode {
             // The hit under the cursor, while it is selected (or asked for).
             let ix = self.current_cursor()?;
             let hit = self.search_hit(Some(ix))?;
             if !follow_cursor && !self.hit_selected(ix, &hit) {
                 return None;
             }
-            let root = &self.search_results.as_ref()?.root;
+            let root = &self.search.results.as_ref()?.root;
             return Some((root.join(&*hit.rel), hit.entry.clone()));
         }
         let model = self.model.as_ref()?;
@@ -1698,7 +1698,7 @@ impl Explorer {
             theme::text_subtle()
         };
         // In search results the item's folder isn't the one on screen: its location goes there.
-        let reveal = self.search_mode;
+        let reveal = self.search.mode;
         let rows = self.preview_details(preview);
         div()
             .flex()
@@ -2470,7 +2470,7 @@ impl Explorer {
     /// Side preview pane (inside the paper, right of the list).
     /// What the preview pane shows, for screen readers: the item's name and details.
     pub(super) fn preview_a11y_description(&self) -> Option<String> {
-        if self.selection.len() > 1 && !self.search_mode {
+        if self.selection.len() > 1 && !self.search.mode {
             return Some(tn!("preview.selected", self.selection.len()).into_owned());
         }
         let preview = self.preview.as_ref()?;
@@ -2516,7 +2516,7 @@ impl Explorer {
     )]
     pub(super) fn preview_column(&self, pane: gpui::Div, cx: &mut Context<Self>) -> AnyElement {
         // Several selected: previewing the cursor item means little, show a summary instead.
-        if self.selection.len() > 1 && !self.search_mode {
+        if self.selection.len() > 1 && !self.search.mode {
             return self.selection_summary(pane);
         }
         let Some(preview) = &self.preview else {
@@ -3136,7 +3136,7 @@ impl Explorer {
                     })
                     // In the folder itself the item is already selected behind the card; in search
                     // results, go to it.
-                    .when(self.search_mode, |d| {
+                    .when(self.search.mode, |d| {
                         d.child(super::ghost_button(
                             "ql-reveal",
                             crate::assets::Icon::Folder,

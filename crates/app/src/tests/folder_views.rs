@@ -313,7 +313,7 @@ fn search_results_record_nothing(cx: &mut TestAppContext) {
     cx.dispatch_action(FocusSearch);
     cx.simulate_input("report");
     wait_until(cx, &view, "search results", |v| final_hits(v).len() == 1);
-    assert!(view.update(cx, |v, _| v.search_mode));
+    assert!(view.update(cx, |v, _| v.search.mode));
     view.update(cx, |v, cx| v.set_sort(by_size_descending(), cx));
     assert_eq!(remembered_count(cx), 0);
 }

@@ -98,7 +98,7 @@ impl Explorer {
     pub(crate) fn tree_active(&self) -> bool {
         self.tree.enabled
             && self.view_mode == ViewMode::Details
-            && !self.search_mode
+            && !self.search.mode
             && !self.is_filtering()
     }
 

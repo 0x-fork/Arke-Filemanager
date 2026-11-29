@@ -778,7 +778,7 @@ static WINDOWS: Mutex<BTreeMap<u64, Published>> = Mutex::new(BTreeMap::new());
 
 /// The pane is showing search results.
 fn searching(explorer: &Explorer) -> bool {
-    explorer.search_mode && !explorer.query.trim().is_empty()
+    explorer.search.mode && !explorer.query.trim().is_empty()
 }
 
 fn location_of(pane: &PaneInput<'_>) -> Location {
@@ -807,7 +807,8 @@ fn search_root(explorer: &Explorer) -> Option<&Path> {
     match explorer.scope() {
         Scope::Computer => None,
         Scope::Here | Scope::Subfolders => explorer
-            .search_results
+            .search
+            .results
             .as_ref()
             .map(|r| r.root.as_path())
             .or_else(|| explorer.display_path()),
@@ -842,13 +843,14 @@ fn entries_key(explorer: &Explorer) -> (u64, u64) {
 fn search_key(explorer: &Explorer) -> Option<SearchKey> {
     let pick = &explorer.search_pick;
     explorer
-        .search_results
+        .search
+        .results
         .as_ref()
         .filter(|_| searching(explorer))
         .map(|r| {
             (
                 Arc::as_ptr(&r.hits) as usize,
-                explorer.search_cursor,
+                explorer.search.cursor,
                 pick.picked,
                 pick.selection.revision(),
             )

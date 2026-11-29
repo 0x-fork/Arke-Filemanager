@@ -139,7 +139,7 @@ impl ColumnView {
 
 impl Explorer {
     pub(super) fn columns_active(&self) -> bool {
-        self.view_mode == ViewMode::Columns && !self.search_mode
+        self.view_mode == ViewMode::Columns && !self.search.mode
     }
 
     /// Called on every render: in column view, list the parent after a folder change. Nothing to
@@ -150,7 +150,7 @@ impl Explorer {
             self.column_view.parent = None;
             return;
         }
-        if self.search_mode {
+        if self.search.mode {
             return;
         }
         let Some(level) = self.current_path().and_then(parent_level) else {

@@ -39,8 +39,8 @@ pub(crate) type ListBounds = Rc<Cell<Bounds<Pixels>>>;
 impl Explorer {
     /// The list the marquee is over: the search results, or the folder's.
     const fn marquee_list(&self) -> &UniformListScrollHandle {
-        if self.search_mode {
-            &self.search_scroll
+        if self.search.mode {
+            &self.search.scroll
         } else {
             &self.scroll
         }
@@ -62,7 +62,7 @@ impl Explorer {
         }
         let additive = event.modifiers.control;
         // Click on empty space clears the selection, like Explorer.
-        let base = if self.search_mode {
+        let base = if self.search.mode {
             self.search_marquee_base(additive)
         } else {
             if !additive {
@@ -135,7 +135,7 @@ impl Explorer {
             point(a.x.max(b.x), a.y.max(b.y)),
         );
         let base = marquee.base.clone();
-        if self.search_mode {
+        if self.search.mode {
             self.apply_search_marquee(area, base);
             return;
         }

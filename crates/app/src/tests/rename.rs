@@ -452,5 +452,5 @@ fn click_to_rename_not_in_search_results(cx: &mut TestAppContext) {
         past_double_click_time(cx);
     }
     assert_eq!(renaming(&view, cx), None);
-    assert!(view.update(cx, |v, _| v.search_mode));
+    assert!(view.update(cx, |v, _| v.search.mode));
 }

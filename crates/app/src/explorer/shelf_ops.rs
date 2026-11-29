@@ -13,7 +13,7 @@ use crate::shelf::ShelfStore;
 impl Explorer {
     /// Selected items (or search results) with whether each is a folder.
     fn shelf_targets(&self) -> Vec<(PathBuf, bool)> {
-        if self.search_mode {
+        if self.search.mode {
             return self.selected_hit_items();
         }
         let (Some(model), Some(view)) = (self.model.as_ref(), self.view()) else {
@@ -90,7 +90,7 @@ impl Explorer {
     /// Paths dragged from item `ix` (see `drag_paths`) with whether each is a folder. Read from
     /// the list shown, so nested rows of the Details tree (named by relative path) count too.
     pub(crate) fn drag_items(&self, ix: usize) -> Vec<(PathBuf, bool)> {
-        if self.search_mode {
+        if self.search.mode {
             return self.search_drag_items(ix);
         }
         let (Some(model), Some(view)) = (self.model.as_ref(), self.view()) else {

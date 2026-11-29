@@ -128,7 +128,7 @@ impl Explorer {
     /// grid and the column view, whose rows span the list). `held_name` keeps an automatic Name
     /// width as it is (see `before_render`).
     pub(super) fn compute_columns(&self, held_name: Option<Pixels>) -> Option<layout::Columns> {
-        let others: Vec<Pixels> = if self.search_mode {
+        let others: Vec<Pixels> = if self.search.mode {
             vec![
                 theme::col_location(),
                 crate::prefs::modified_width(),
@@ -171,8 +171,8 @@ impl Explorer {
     }
 
     fn header_list(&self) -> gpui::ScrollHandle {
-        let handle = if self.search_mode {
-            &self.search_scroll
+        let handle = if self.search.mode {
+            &self.search.scroll
         } else {
             &self.scroll
         };
@@ -198,7 +198,7 @@ impl Explorer {
             .border_b_1()
             .border_color(theme::line())
             .min_w(self.pane_width);
-        let row = if self.search_mode {
+        let row = if self.search.mode {
             // Search results start in relevance order; a click on a header sorts them.
             row.child(
                 self.name_header(
@@ -271,7 +271,7 @@ impl Explorer {
                 content: None,
             })
             // Right-click anywhere on the header, the blank part too: which columns to show.
-            .when(!self.search_mode, |d| {
+            .when(!self.search.mode, |d| {
                 d.on_mouse_down(
                     MouseButton::Right,
                     cx.listener(|this, e: &MouseDownEvent, window, cx| {
@@ -305,7 +305,7 @@ impl Explorer {
                 .flex()
                 .items_center()
                 .gap(layout::col_gap())
-                .when(self.show_checkboxes && !self.search_mode, |d| {
+                .when(self.show_checkboxes && !self.search.mode, |d| {
                     d.child(self.header_checkbox(cx))
                 })
                 .child(div().w(self.name_lead_width()).flex_none())
@@ -324,7 +324,7 @@ impl Explorer {
         label: String,
         cx: &mut Context<Self>,
     ) -> gpui::Stateful<gpui::Div> {
-        let active = self.search_sort.filter(|s| s.column == column);
+        let active = self.search.sort.filter(|s| s.column == column);
         let label: SharedString = label.into();
         div()
             .id(("search-header", column as usize))
@@ -494,7 +494,7 @@ impl Explorer {
             text_width(window, text, size, weight)
         };
         let text_w = |text: &str, size: Pixels| measure(text, size, gpui::FontWeight::NORMAL);
-        let widths = if self.search_mode {
+        let widths = if self.search.mode {
             self.search_cell_widths(col, &text_w)?
         } else {
             self.detail_cell_widths(col, &text_w)?
@@ -518,7 +518,7 @@ impl Explorer {
     /// chevron at `depth`, and the icon, each with its gap.
     pub(super) fn name_lead(&self, depth: Option<u16>) -> Pixels {
         let mut w = theme::icon() + layout::col_gap();
-        if self.show_checkboxes && !self.search_mode {
+        if self.show_checkboxes && !self.search.mode {
             w += theme::icon() + layout::col_gap();
         }
         if let Some(depth) = depth {
@@ -598,11 +598,11 @@ impl Explorer {
         col: Col,
         text_w: &dyn Fn(&str, Pixels) -> Pixels,
     ) -> Option<Vec<Pixels>> {
-        let results = self.search_results.as_ref()?;
+        let results = self.search.results.as_ref()?;
         let mut widths = Vec::new();
         // "Similar results" is a row of its own (`explorer/similar.rs`), not a hit.
         let similar = self.similar_row().map(|(at, _)| at);
-        for row in self.rows_on_screen(&self.search_scroll) {
+        for row in self.rows_on_screen(&self.search.scroll) {
             let Some(ix) = super::similar::hit_at_row(row, similar) else {
                 continue;
             };
@@ -685,7 +685,7 @@ impl Explorer {
     /// Before each render: with the Link target column on, read the targets of links in a new or
     /// changed listing on a background thread.
     pub(super) fn sync_link_targets(&mut self) {
-        if !Col::LinkTarget.shown() || self.view_mode != ViewMode::Details || self.search_mode {
+        if !Col::LinkTarget.shown() || self.view_mode != ViewMode::Details || self.search.mode {
             return;
         }
         let Some(model) = &self.model else { return };

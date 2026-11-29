@@ -1155,7 +1155,7 @@ fn search_results_sort_by_header_clicks(cx: &mut TestAppContext) {
     );
     // The sort ends with the search: a new one starts in relevance order again.
     cx.simulate_keystrokes("escape");
-    view.update(cx, |v, _| assert!(v.search_sort.is_none()));
+    view.update(cx, |v, _| assert!(v.search.sort.is_none()));
 }
 
 /// #286, #499: grouped by a date, folders go into the section of their date. Newest first they

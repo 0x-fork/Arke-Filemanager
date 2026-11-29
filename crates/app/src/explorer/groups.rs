@@ -463,13 +463,13 @@ impl Explorer {
     pub(super) fn grouping(&self) -> bool {
         self.group_rows
             && self.view_mode == ViewMode::Details
-            && !self.search_mode
+            && !self.search.mode
             && !self.columns_active()
     }
 
     /// Grouped grid layout, or `None` when not grouping.
     pub(crate) fn grid_groups(&self) -> Option<Rc<GridGroups>> {
-        if !(self.group_rows && self.view_mode == ViewMode::Icons && !self.search_mode) {
+        if !(self.group_rows && self.view_mode == ViewMode::Icons && !self.search.mode) {
             return None;
         }
         let view = self.view()?;

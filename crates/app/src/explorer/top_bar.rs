@@ -117,7 +117,7 @@ impl Explorer {
             return SearchBox::Typing;
         }
         SearchBox::Idle {
-            text: !self.query.is_empty() || self.search_mode,
+            text: !self.query.is_empty() || self.search.mode,
         }
     }
 
@@ -383,7 +383,7 @@ impl Explorer {
             .is_some();
         // How the row fits (#388, #474, #528), decided once: the path bar collapses levels only
         // when the row says so.
-        let selecting = !self.search_mode && !self.selection.is_empty();
+        let selecting = !self.search.mode && !self.selection.is_empty();
         let fold = self.row_layout(selecting, window, cx);
         self.row_fold.row = Some(fold);
         // A narrow path bar (as laid out on the last frame) keeps only the current folder.

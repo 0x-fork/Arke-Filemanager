@@ -43,7 +43,7 @@ impl Explorer {
     /// The hits as entries named by `rel`, which `Selection`'s index arguments refer to. Made
     /// again only when the hits changed (Arc clones: a few ms for 100k hits).
     fn search_keys(&mut self) -> Option<Arc<Vec<Entry>>> {
-        let hits = &self.search_results.as_ref()?.hits;
+        let hits = &self.search.results.as_ref()?.hits;
         if let Some((of, keys)) = &self.search_pick.keys
             && Arc::ptr_eq(of, hits)
         {
@@ -72,13 +72,14 @@ impl Explorer {
         if self.search_pick.picked {
             self.search_pick.selection.contains(&hit.rel)
         } else {
-            self.search_cursor == Some(ix)
+            self.search.cursor == Some(ix)
         }
     }
 
     /// Hit `ix` is selected (`false` past the end).
     fn hit_ix_selected(&self, ix: usize) -> bool {
-        self.search_results
+        self.search
+            .results
             .as_ref()
             .and_then(|r| r.hits.get(ix))
             .is_some_and(|hit| self.hit_selected(ix, hit))
@@ -89,19 +90,19 @@ impl Explorer {
         if self.search_pick.picked {
             self.search_pick.selection.len()
         } else {
-            usize::from(self.search_hit(self.search_cursor).is_some())
+            usize::from(self.search_hit(self.search.cursor).is_some())
         }
     }
 
     /// The selected hits in list order, with their full paths.
     pub(crate) fn selected_hits(&self) -> Vec<(PathBuf, Arc<SearchHit>)> {
-        let Some(results) = self.search_results.as_ref() else {
+        let Some(results) = self.search.results.as_ref() else {
             return Vec::new();
         };
         let at = |hit: &Arc<SearchHit>| (results.root.join(&*hit.rel), Arc::clone(hit));
         if !self.search_pick.picked {
             return self
-                .search_hit(self.search_cursor)
+                .search_hit(self.search.cursor)
                 .map(|h| at(&h))
                 .into_iter()
                 .collect();
@@ -142,7 +143,7 @@ impl Explorer {
         }
         self.search_pick.picked = true;
         self.search_pick.selection = Selection::default();
-        if let Some(ix) = self.search_cursor {
+        if let Some(ix) = self.search.cursor {
             self.search_pick.selection.select_only(keys, ix);
         }
     }
@@ -158,7 +159,7 @@ impl Explorer {
         if super::press_selection(&mut self.search_pick.selection, &keys, ix, m, click_count) {
             self.press.narrow_to = Some(ix);
         }
-        self.search_cursor = Some(ix);
+        self.search.cursor = Some(ix);
     }
 
     /// Selects only hit `ix` (arrow keys, a click inside a multi-selection, a right-click
@@ -169,7 +170,7 @@ impl Explorer {
         };
         self.search_pick.picked = true;
         self.search_pick.selection.select_only(&keys, ix);
-        self.search_cursor = Some(ix);
+        self.search.cursor = Some(ix);
         self.similar.unfocus();
     }
 
@@ -178,7 +179,7 @@ impl Explorer {
         if !self.hit_ix_selected(ix) {
             self.search_select_only(ix);
         }
-        self.search_cursor = Some(ix);
+        self.search.cursor = Some(ix);
         self.similar.unfocus();
     }
 
@@ -193,10 +194,11 @@ impl Explorer {
         let ix = ix.min(last);
         self.adopt_implicit(&keys);
         self.search_pick.selection.extend_to(&keys, ix, false);
-        self.search_cursor = Some(ix);
+        self.search.cursor = Some(ix);
         self.similar.unfocus();
         let row = self.search_row_of(ix);
-        self.search_scroll
+        self.search
+            .scroll
             .scroll_to_item(row, ScrollStrategy::Nearest);
         cx.notify();
     }
@@ -212,7 +214,7 @@ impl Explorer {
 
     /// Ctrl+Space: the hit under the cursor in or out of the selection.
     pub(super) fn search_toggle_cursor(&mut self) {
-        let (Some(ix), Some(keys)) = (self.search_cursor, self.search_keys()) else {
+        let (Some(ix), Some(keys)) = (self.search.cursor, self.search_keys()) else {
             return;
         };
         self.adopt_implicit(&keys);
@@ -223,14 +225,14 @@ impl Explorer {
     /// selection the user made keeps the hits that are still there.
     pub(super) fn show_search_results(&mut self, results: SearchResults) {
         let len = results.hits.len();
-        self.search_cursor = match self.search_cursor {
+        self.search.cursor = match self.search.cursor {
             _ if len == 0 => None,
             Some(ix) => Some(ix.min(len - 1)),
             // On "Similar results" (just opened): it stays there.
             None if self.similar_focused() => None,
             None => Some(0),
         };
-        self.search_results = Some(results);
+        self.search.results = Some(results);
         self.sync_search_pick();
     }
 
@@ -251,21 +253,21 @@ impl Explorer {
             return;
         }
         let selection = &mut self.search_pick.selection;
-        if let Some(ix) = selection.cursor_index(&keys, self.search_cursor) {
-            self.search_cursor = Some(ix);
+        if let Some(ix) = selection.cursor_index(&keys, self.search.cursor) {
+            self.search.cursor = Some(ix);
             return;
         }
         let Some(last) = keys.len().checked_sub(1) else {
-            self.search_cursor = None;
+            self.search.cursor = None;
             return;
         };
-        let ix = self.search_cursor.unwrap_or(0).min(last);
+        let ix = self.search.cursor.unwrap_or(0).min(last);
         if selection.is_empty() {
             selection.select_only(&keys, ix);
         } else {
             selection.set_cursor_name(Some(Arc::clone(&keys[ix].name)));
         }
-        self.search_cursor = Some(ix);
+        self.search.cursor = Some(ix);
     }
 
     /// A marquee starts on empty space: without Ctrl the selection is cleared. Returns the
@@ -277,7 +279,7 @@ impl Explorer {
         self.adopt_implicit(&keys);
         if !additive {
             self.search_pick.selection.clear();
-            self.search_cursor = None;
+            self.search.cursor = None;
         }
         self.search_pick.selection.names().cloned().collect()
     }
@@ -299,7 +301,7 @@ impl Explorer {
             ),
         );
         if let Some(&last) = hits.last() {
-            self.search_cursor = Some(last);
+            self.search.cursor = Some(last);
             self.similar.unfocus();
             selection.set_cursor_name(keys.get(last).map(|e| Arc::clone(&e.name)));
         }
@@ -315,14 +317,14 @@ impl Explorer {
     /// The row's press: whether it landed on hit `ix`'s Location. Remembered for the release in
     /// single-click mode.
     pub(super) fn take_location_press(&mut self, ix: usize) -> bool {
-        let on = self.search_pick.location_pressed.take() == Some(ix) && self.search_mode;
+        let on = self.search_pick.location_pressed.take() == Some(ix) && self.search.mode;
         self.search_pick.location_click = on.then_some(ix);
         on
     }
 
     /// Single-click mode, released on hit `ix`: whether the press was on its Location.
     pub(super) fn take_location_click(&mut self, ix: usize) -> bool {
-        self.search_pick.location_click.take() == Some(ix) && self.search_mode
+        self.search_pick.location_click.take() == Some(ix) && self.search.mode
     }
 
     /// Goes to hit `ix`'s folder and selects it there (Shift+Enter, a double-click on its
@@ -331,7 +333,7 @@ impl Explorer {
         let Some(hit) = self.search_hit(Some(ix)) else {
             return;
         };
-        let Some(root) = self.search_results.as_ref().map(|r| r.root.clone()) else {
+        let Some(root) = self.search.results.as_ref().map(|r| r.root.clone()) else {
             return;
         };
         let path = root.join(&*hit.rel);
