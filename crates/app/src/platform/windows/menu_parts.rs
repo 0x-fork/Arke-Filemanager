@@ -536,7 +536,7 @@ mod leftovers {
     use std::collections::{BTreeMap, HashSet};
     use std::ffi::c_void;
 
-    use windows::Win32::Foundation::{CloseHandle, HANDLE, HMODULE};
+    use windows::Win32::Foundation::{HANDLE, HMODULE};
     use windows::Win32::System::Diagnostics::ToolHelp::{
         CreateToolhelp32Snapshot, TH32CS_SNAPTHREAD, THREADENTRY32, Thread32First, Thread32Next,
     };
@@ -545,6 +545,7 @@ mod leftovers {
         GetModuleFileNameW, GetModuleHandleExW,
     };
     use windows::Win32::System::Threading::{OpenThread, THREAD_QUERY_INFORMATION};
+    use windows::core::Owned;
 
     use super::*;
 
@@ -562,47 +563,48 @@ mod leftovers {
     fn threads() -> HashSet<u32> {
         let me = std::process::id();
         let mut out = HashSet::new();
-        // SAFETY: snapshot of all threads; closed below.
+        // SAFETY: snapshot of all threads; no pointers.
         let Ok(snap) = (unsafe { CreateToolhelp32Snapshot(TH32CS_SNAPTHREAD, 0) }) else {
             return out;
         };
+        // SAFETY: CreateToolhelp32Snapshot returned a new handle that only this function holds.
+        let snap = unsafe { Owned::new(snap) };
         let mut entry = THREADENTRY32 {
             dwSize: size_of::<THREADENTRY32>() as u32,
             ..Default::default()
         };
         // SAFETY: entry.dwSize is set.
-        let mut ok = unsafe { Thread32First(snap, &raw mut entry) }.is_ok();
+        let mut ok = unsafe { Thread32First(*snap, &raw mut entry) }.is_ok();
         while ok {
             if entry.th32OwnerProcessID == me {
                 out.insert(entry.th32ThreadID);
             }
             // SAFETY: as above.
-            ok = unsafe { Thread32Next(snap, &raw mut entry) }.is_ok();
+            ok = unsafe { Thread32Next(*snap, &raw mut entry) }.is_ok();
         }
-        // SAFETY: opened above.
-        let _ = unsafe { CloseHandle(snap) };
         out
     }
 
     /// The module a thread started in (its Win32 start address).
     fn start_module(id: u32) -> String {
-        // SAFETY: plain calls; the handle is closed below.
+        // SAFETY: plain call; no pointers.
         let Ok(thread) = (unsafe { OpenThread(THREAD_QUERY_INFORMATION, false, id) }) else {
             return "?".into();
         };
+        // SAFETY: OpenThread returned a new handle that only this function holds.
+        let thread = unsafe { Owned::new(thread) };
         let mut start: usize = 0;
         // SAFETY: class 9 (ThreadQuerySetWin32StartAddress) writes one pointer.
         let status = unsafe {
             NtQueryInformationThread(
-                thread,
+                *thread,
                 9,
                 (&raw mut start).cast(),
                 size_of::<usize>() as u32,
                 std::ptr::null_mut(),
             )
         };
-        // SAFETY: opened above.
-        let _ = unsafe { CloseHandle(thread) };
+        drop(thread);
         if status != 0 {
             return "?".into();
         }
