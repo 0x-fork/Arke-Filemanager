@@ -7,6 +7,7 @@
 use std::borrow::Cow;
 use std::io::Write;
 
+use arke_core::wide;
 use windows::Win32::Networking::WinHttp::{
     WINHTTP_ACCESS_TYPE_AUTOMATIC_PROXY, WINHTTP_ACCESS_TYPE_NAMED_PROXY, WINHTTP_ADDREQ_FLAG_ADD,
     WINHTTP_FLAG_SECURE, WINHTTP_OPEN_REQUEST_FLAGS, WINHTTP_QUERY_CONTENT_LENGTH,
@@ -37,10 +38,6 @@ impl Drop for Handle {
         // SAFETY: returned by WinHttpOpen/Connect/OpenRequest and not yet closed.
         let _ = unsafe { WinHttpCloseHandle(self.0) };
     }
-}
-
-fn wide(s: &str) -> Vec<u16> {
-    s.encode_utf16().chain(std::iter::once(0)).collect()
 }
 
 /// A URL taken apart for WinHTTP.
@@ -211,7 +208,7 @@ impl Session {
     /// Connects to `url`'s host and opens `method` for its path (nothing is sent yet).
     pub fn exchange(&self, url: &Url<'_>, method: &str) -> windows::core::Result<Exchange> {
         let host = wide(url.host);
-        let path = wide(&url.path);
+        let path = wide(&*url.path);
         let method = wide(method);
         // The handles are owned by Handle and closed in reverse creation order (Exchange drops
         // the request first).

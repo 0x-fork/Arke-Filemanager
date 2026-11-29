@@ -18,6 +18,7 @@ use std::cell::RefCell;
 use std::collections::HashMap;
 use std::path::PathBuf;
 
+use arke_core::wide;
 use windows::Win32::Foundation::{HANDLE, HWND, LPARAM, LRESULT, WPARAM};
 use windows::Win32::Storage::FileSystem::{
     CreateFileW, FILE_FLAG_BACKUP_SEMANTICS, FILE_SHARE_DELETE, FILE_SHARE_READ, FILE_SHARE_WRITE,
@@ -139,10 +140,6 @@ fn root(letter: char) -> PathBuf {
     PathBuf::from(format!("{letter}:\\"))
 }
 
-fn wide(s: &str) -> Vec<u16> {
-    s.encode_utf16().chain(std::iter::once(0)).collect()
-}
-
 struct Volume {
     /// Unregistered on drop, before `handle` is closed (fields drop in this order).
     notify: Option<Owned<HDEVNOTIFY>>,
@@ -170,7 +167,7 @@ impl Watcher {
         if letter.eq_ignore_ascii_case(&system) {
             return false;
         }
-        let path = wide(&format!("{letter}:\\"));
+        let path = wide(format!("{letter}:\\"));
         // SAFETY: path is NUL-terminated; only reads mount information.
         let kind = unsafe { GetDriveTypeW(PCWSTR(path.as_ptr())) };
         matches!(kind, DRIVE_REMOVABLE | DRIVE_FIXED | DRIVE_CDROM)
@@ -179,7 +176,7 @@ impl Watcher {
     /// Opens a query-only handle to the drive root and registers it. `None` when the drive has
     /// no medium or can't be opened.
     fn open(&self, letter: char) -> Option<(Owned<HANDLE>, Owned<HDEVNOTIFY>)> {
-        let path = wide(&format!("{letter}:\\"));
+        let path = wide(format!("{letter}:\\"));
         // SAFETY: path is NUL-terminated; no access rights are asked for, so this neither needs
         // admin rights nor reads anything.
         let handle = unsafe {

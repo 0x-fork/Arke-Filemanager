@@ -22,7 +22,6 @@
 //! way File Explorer runs it, the selection dropped on that item's drop target. Removable drives
 //! follow, as in File Explorer.
 
-use std::ffi::OsStr;
 use std::path::{Path, PathBuf};
 
 use windows::Win32::Foundation::{E_NOTIMPL, HWND};
@@ -47,7 +46,7 @@ use super::{Pidls, clean_label, fill_single, menu_directory, parse_pidls, read_l
 use crate::error::PlatformError;
 use crate::menu_handler::{HandlerKind, MenuHandler};
 use crate::types::{ShellMenu, ShellMenuEntry};
-use crate::windows::fileops::wide;
+use arke_core::wide;
 use windows::Win32::Foundation::{E_FAIL, POINTL};
 use windows::Win32::Storage::FileSystem::{
     FILE_FLAGS_AND_ATTRIBUTES, GetDriveTypeW, GetLogicalDrives,
@@ -167,7 +166,7 @@ fn command(
     background: bool,
     handler: &MenuHandler,
 ) -> Result<(IContextMenu, Vec<ShellMenuEntry>), PlatformError> {
-    let text = wide(OsStr::new(&handler.clsid));
+    let text = wide(&handler.clsid);
     // SAFETY: NUL-terminated.
     let clsid = unsafe { CLSIDFromString(PCWSTR(text.as_ptr())) }?;
     // SAFETY: plain COM creation on this STA thread. Packaged classes are found by COM itself.
@@ -357,7 +356,7 @@ fn indirect(text: &str) -> String {
     if !text.starts_with('@') {
         return text.to_string();
     }
-    let source = wide(OsStr::new(text));
+    let source = wide(text);
     let mut out = vec![0u16; 512];
     // SAFETY: source is NUL-terminated; the output buffer is ours.
     match unsafe { SHLoadIndirectString(PCWSTR(source.as_ptr()), &mut out, None) } {
@@ -373,7 +372,7 @@ fn indirect(text: &str) -> String {
 fn icon_of(spec: &str) -> Option<arke_core::thumbs::Thumbnail> {
     let (path, index) = split_icon_spec(spec)?;
     let path = expand_env(&path);
-    let text = wide(OsStr::new(&path));
+    let text = wide(&path);
     // SAFETY: plain metric query.
     let side = u32::try_from(unsafe { GetSystemMetrics(SM_CXSMICON) })
         .unwrap_or(16)
@@ -481,7 +480,7 @@ fn run_verb(
     folder: &Path,
     owner: HWND,
 ) -> windows::core::Result<()> {
-    let class = wide(OsStr::new(class));
+    let class = wide(class);
     let mut key = HKEY::default();
     // SAFETY: class is NUL-terminated; the key is closed by the Owned below.
     unsafe {
@@ -496,11 +495,7 @@ fn run_verb(
     .ok()?;
     // SAFETY: RegOpenKeyExW just opened this key for us; Owned closes it once, after the call.
     let key = unsafe { Owned::new(key) };
-    let (verb, file, folder) = (
-        wide(OsStr::new(verb)),
-        wide(file.as_os_str()),
-        wide(folder.as_os_str()),
-    );
+    let (verb, file, folder) = (wide(verb), wide(file.as_os_str()), wide(folder.as_os_str()));
     let mut info = SHELLEXECUTEINFOW {
         cbSize: u32::try_from(size_of::<SHELLEXECUTEINFOW>()).unwrap_or_default(),
         // NOASYNC: the menu thread may end right after.
@@ -680,7 +675,7 @@ fn send_to_targets(folder: &Path) -> Vec<(String, PathBuf)> {
     }
     // In the display language's order, as File Explorer sorts them (by strokes on zh-TW).
     out.sort_by(|(a, _), (b, _)| {
-        let (a, b) = (wide(OsStr::new(a)), wide(OsStr::new(b)));
+        let (a, b) = (wide(a), wide(b));
         // SAFETY: both NUL-terminated.
         unsafe { StrCmpLogicalW(PCWSTR(a.as_ptr()), PCWSTR(b.as_ptr())) }.cmp(&0)
     });

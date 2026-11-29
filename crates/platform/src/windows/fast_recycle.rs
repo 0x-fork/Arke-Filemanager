@@ -40,7 +40,6 @@
 use std::collections::HashSet;
 use std::fs;
 use std::io::Write as _;
-use std::os::windows::ffi::OsStrExt;
 use std::os::windows::fs::MetadataExt;
 use std::path::{Path, PathBuf};
 use std::sync::LazyLock;
@@ -967,7 +966,7 @@ pub(crate) fn notify_bins(bins: &[&Path]) {
 /// Tells the shell `event` happened at `path` (fast copy reports its new items with it too).
 pub(crate) fn send(event: windows::Win32::UI::Shell::SHCNE_ID, path: &Path) {
     use windows::Win32::UI::Shell::{SHCNF_FLUSHNOWAIT, SHCNF_PATHW, SHChangeNotify};
-    let wide: Vec<u16> = path.as_os_str().encode_wide().chain(Some(0)).collect();
+    let wide = arke_core::wide(path);
     // SAFETY: a NUL-terminated path that outlives the call.
     unsafe {
         SHChangeNotify(
@@ -1016,7 +1015,7 @@ pub(crate) fn head(bytes: &[u8]) -> Option<Head> {
 
 /// The `$I` bytes for an item of `size` bytes deleted at `deleted` (FILETIME) from `path`.
 pub(crate) fn encode(version: i64, size: u64, deleted: i64, path: &Path) -> Vec<u8> {
-    let path: Vec<u16> = path.as_os_str().encode_wide().chain(Some(0)).collect();
+    let path = arke_core::wide(path);
     let mut out = Vec::with_capacity(28 + path.len() * 2);
     out.extend_from_slice(&version.to_le_bytes());
     out.extend_from_slice(&size.to_le_bytes());

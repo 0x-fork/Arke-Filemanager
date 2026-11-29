@@ -2342,7 +2342,7 @@ mod tests {
         let dir = tmp_dir.path().to_path_buf();
         std::fs::write(dir.join("a.txt"), "a").unwrap();
         let parse = |path: &Path| {
-            let name: Vec<u16> = path.as_os_str().encode_wide().chain(Some(0)).collect();
+            let name = arke_core::wide(path);
             let mut raw = std::ptr::null_mut();
             // SAFETY: NUL-terminated name; raw receives an allocated list.
             unsafe { SHParseDisplayName(PCWSTR(name.as_ptr()), None, &raw mut raw, 0, None) }
@@ -2775,7 +2775,7 @@ mod tests {
         let tmp_dir = tempfile::tempdir().unwrap();
         let dir = tmp_dir.path().to_path_buf();
         std::fs::write(dir.join("a.txt"), "a").unwrap();
-        let name: Vec<u16> = dir.as_os_str().encode_wide().chain(Some(0)).collect();
+        let name = arke_core::wide(&dir);
         let mut raw = std::ptr::null_mut();
         // SAFETY: NUL-terminated name; raw receives an allocated list.
         unsafe { SHParseDisplayName(PCWSTR(name.as_ptr()), None, &raw mut raw, 0, None) }.unwrap();
@@ -2824,7 +2824,7 @@ mod tests {
         };
         assert_ne!(notify, 0);
         let send = |path: &Path| {
-            let wide: Vec<u16> = path.as_os_str().encode_wide().chain(Some(0)).collect();
+            let wide = arke_core::wide(path);
             let flags = SHCNF_FLAGS(SHCNF_PATHW.0 | SHCNF_FLUSHNOWAIT.0);
             // SAFETY: a NUL-terminated path for the call.
             unsafe {
@@ -2952,7 +2952,7 @@ mod tests {
             });
         });
         let set_attributes = |path: &Path, attributes: FILE_FLAGS_AND_ATTRIBUTES| {
-            let wide: Vec<u16> = path.as_os_str().encode_wide().chain(Some(0)).collect();
+            let wide = arke_core::wide(path);
             // SAFETY: a NUL-terminated path for the call.
             unsafe { SetFileAttributesW(PCWSTR(wide.as_ptr()), attributes) }.unwrap();
         };

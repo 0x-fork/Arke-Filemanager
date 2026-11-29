@@ -102,24 +102,25 @@ fn push_field(out: &mut Vec<u16>, field: &[u16]) {
     out.push(0);
 }
 
-fn wide(s: &str) -> Vec<u16> {
+/// `s` in UTF-16, without a NUL: [`push_field`] ends each field.
+fn utf16(s: &str) -> Vec<u16> {
     s.encode_utf16().collect()
 }
 
 pub(crate) fn encode(req: &Request) -> Vec<u8> {
     let mut w = Vec::new();
     match req {
-        Request::Quit => push_field(&mut w, &wide("quit")),
+        Request::Quit => push_field(&mut w, &utf16("quit")),
         Request::Search(text) => {
-            push_field(&mut w, &wide("search"));
-            push_field(&mut w, &wide(text));
+            push_field(&mut w, &utf16("search"));
+            push_field(&mut w, &utf16(text));
         }
         Request::Api(json) => {
-            push_field(&mut w, &wide("api"));
-            push_field(&mut w, &wide(json));
+            push_field(&mut w, &utf16("api"));
+            push_field(&mut w, &utf16(json));
         }
         Request::Select { folder, items } => {
-            push_field(&mut w, &wide("select"));
+            push_field(&mut w, &utf16("select"));
             push_field(
                 &mut w,
                 &crate::platform::sys::os_str_to_wide(folder.as_os_str()),
@@ -132,7 +133,7 @@ pub(crate) fn encode(req: &Request) -> Vec<u8> {
             }
         }
         Request::Open(open) => {
-            push_field(&mut w, &wide("open"));
+            push_field(&mut w, &utf16("open"));
             let path: Vec<u16> = open
                 .path
                 .as_ref()
@@ -144,20 +145,20 @@ pub(crate) fn encode(req: &Request) -> Vec<u8> {
                 Some(BenchMode::Scroll) => "scroll",
                 Some(BenchMode::ScrollGrid) => "scroll-grid",
             };
-            push_field(&mut w, &wide(bench));
+            push_field(&mut w, &utf16(bench));
             let out: Vec<u16> = open
                 .bench_out
                 .as_ref()
                 .map_or_default(|p| crate::platform::sys::os_str_to_wide(p.as_os_str()));
             push_field(&mut w, &out);
-            push_field(&mut w, &wide(&open.launched_unix_ms.to_string()));
+            push_field(&mut w, &utf16(&open.launched_unix_ms.to_string()));
             let page = match open.page {
                 None => "",
                 Some(Page::Home) => "home",
                 Some(Page::RecycleBin) => "recycle",
             };
-            push_field(&mut w, &wide(page));
-            push_field(&mut w, &wide(if open.new_window { "new" } else { "" }));
+            push_field(&mut w, &utf16(page));
+            push_field(&mut w, &utf16(if open.new_window { "new" } else { "" }));
         }
     }
     w.iter().flat_map(|u| u.to_le_bytes()).collect()
@@ -339,7 +340,7 @@ mod tests {
         let fields = ["open", r"C:\work", "", "", "5", ""];
         let old: Vec<u8> = fields
             .iter()
-            .flat_map(|f| wide(f).into_iter().chain([0]))
+            .flat_map(|f| utf16(f).into_iter().chain([0]))
             .flat_map(u16::to_le_bytes)
             .collect();
         let Some(Request::Open(open)) = decode(&old) else {
@@ -406,7 +407,7 @@ mod tests {
         assert_eq!(decode(&encode(&Request::Quit)[..1]), None);
         assert_eq!(
             decode(
-                &wide("nope\0")
+                &utf16("nope\0")
                     .iter()
                     .flat_map(|u| u.to_le_bytes())
                     .collect::<Vec<_>>()

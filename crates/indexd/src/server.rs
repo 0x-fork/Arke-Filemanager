@@ -18,6 +18,7 @@ use std::time::{Duration, Instant};
 use crate::proto::{self, Reply, Request, VERSION};
 use crate::sec::{OwnedHandle, SecurityDescriptor, is_plain_sid, token_user_sid};
 use arke_core::journal::Cursor;
+use arke_core::wide;
 use windows::Win32::Foundation::{ERROR_PIPE_CONNECTED, HANDLE, INVALID_HANDLE_VALUE};
 use windows::Win32::Security::{RevertToSelf, SECURITY_ATTRIBUTES, TOKEN_QUERY};
 use windows::Win32::Storage::FileSystem::{
@@ -78,10 +79,6 @@ pub(crate) struct Server {
     /// Tests only: profile folders of identified clients.
     #[cfg(test)]
     seen_profiles: Mutex<Vec<Option<PathBuf>>>,
-}
-
-fn wide(s: &str) -> Vec<u16> {
-    s.encode_utf16().chain(std::iter::once(0)).collect()
 }
 
 impl Server {
@@ -738,7 +735,7 @@ mod tests {
     /// A listing stops reading the MFT once the client has closed the pipe.
     #[test]
     fn a_closed_client_is_noticed() {
-        let name = wide(&test_pipe("gone"));
+        let name = wide(test_pipe("gone"));
         // SAFETY: name is NUL-terminated; default security.
         let server = OwnedHandle(unsafe {
             CreateNamedPipeW(

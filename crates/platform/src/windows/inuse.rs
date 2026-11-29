@@ -12,7 +12,6 @@
 //! Only reads: nothing is closed or stopped. Can take a moment (it walks the folder), so call
 //! from a background thread.
 
-use std::os::windows::ffi::OsStrExt;
 use std::path::{Path, PathBuf};
 
 use windows::Win32::Foundation::{ERROR_MORE_DATA, FILETIME, HANDLE, WIN32_ERROR};
@@ -51,10 +50,7 @@ impl Session {
         files: &[PathBuf],
         processes: &[RM_UNIQUE_PROCESS],
     ) -> Result<(), windows::core::Error> {
-        let wide: Vec<Vec<u16>> = files
-            .iter()
-            .map(|p| p.as_os_str().encode_wide().chain(Some(0)).collect())
-            .collect();
+        let wide: Vec<Vec<u16>> = files.iter().map(arke_core::wide).collect();
         let names: Vec<PCWSTR> = wide.iter().map(|w| PCWSTR(w.as_ptr())).collect();
         // SAFETY: names point into `wide`, which outlives the call; slices carry their lengths.
         unsafe {
@@ -199,7 +195,7 @@ fn pids_using(path: &Path) -> Vec<u32> {
     use windows::Win32::System::IO::IO_STATUS_BLOCK;
     const STATUS_INFO_LENGTH_MISMATCH: i32 = 0xC000_0004_u32.cast_signed();
 
-    let wide: Vec<u16> = path.as_os_str().encode_wide().chain(Some(0)).collect();
+    let wide = arke_core::wide(path);
     // SAFETY: wide is NUL-terminated; attributes-only access with full sharing disturbs no one.
     let Ok(handle) = (unsafe {
         CreateFileW(

@@ -438,7 +438,7 @@ impl Waiter {
         flags: FILE_FLAGS_AND_ATTRIBUTES,
         code: u32,
     ) -> windows::core::Result<Self> {
-        let name: Vec<u16> = path.encode_utf16().chain(std::iter::once(0)).collect();
+        let name = arke_core::wide(path);
         // SAFETY: name is a NUL-terminated UTF-16 string valid for the call.
         let handle = unsafe {
             CreateFileW(

@@ -156,7 +156,7 @@ pub(super) fn drop_effect_bytes(cut: bool) -> Vec<u8> {
 
 /// `FileNameW`: one NUL-terminated wide path.
 pub(super) fn file_name_bytes(path: &std::path::Path) -> Vec<u8> {
-    super::wide(path.as_os_str())
+    arke_core::wide(path.as_os_str())
         .iter()
         .flat_map(|u| u.to_le_bytes())
         .collect()
@@ -224,7 +224,7 @@ fn ids_for_paths(paths: &[PathBuf]) -> Option<Vec<u8>> {
     }
     let mut pidls = Pidls(Vec::with_capacity(paths.len() + 1));
     for path in paths {
-        let name = super::wide(path.as_os_str());
+        let name = arke_core::wide(path.as_os_str());
         let mut pidl = std::ptr::null_mut();
         // SAFETY: name is NUL-terminated; pidl is an out variable, owned by Pidls on success.
         unsafe { SHParseDisplayName(PCWSTR(name.as_ptr()), None, &raw mut pidl, 0, None) }.ok()?;

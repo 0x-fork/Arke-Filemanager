@@ -40,7 +40,7 @@ pub fn send_line(pipe: &str, line: &str, busy_wait: Duration) -> io::Result<()> 
                     ));
                 }
                 let ms = u32::try_from(left.as_millis()).unwrap_or(u32::MAX).max(1);
-                let name: Vec<u16> = pipe.encode_utf16().chain(Some(0)).collect();
+                let name = arke_core::wide(pipe);
                 // Ignored: the loop tries to open the pipe again either way, until the deadline.
                 // SAFETY: name is a NUL-terminated UTF-16 string valid for the call.
                 let _ = unsafe { WaitNamedPipeW(PCWSTR(name.as_ptr()), ms) };
@@ -79,7 +79,7 @@ mod tests {
     /// A server that takes one connection on `pipe` and returns every byte it reads. It has
     /// created the pipe when this returns.
     fn serve_once(pipe: &str) -> std::thread::JoinHandle<Vec<u8>> {
-        let name: Vec<u16> = pipe.encode_utf16().chain(Some(0)).collect();
+        let name = arke_core::wide(pipe);
         let (ready_tx, ready_rx) = flume::bounded(1);
         let server = std::thread::spawn(move || {
             // SAFETY: name is a NUL-terminated UTF-16 string valid for the call.

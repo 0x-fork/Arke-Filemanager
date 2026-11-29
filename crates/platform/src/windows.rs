@@ -46,6 +46,7 @@ use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::time::SystemTime;
 
+use arke_core::wide;
 use windows::Win32::Globalization::{
     GetUserDefaultLocaleName, GetUserDefaultUILanguage, LCIDToLocaleName,
 };
@@ -63,11 +64,6 @@ use crate::types::WindowRef;
 
 /// `GetDriveTypeW`: a fixed disk.
 const DRIVE_FIXED: u32 = 3;
-
-/// `s` as a NUL-terminated UTF-16 string, for the system's `W` functions.
-fn wide(s: &std::ffi::OsStr) -> Vec<u16> {
-    s.encode_wide().chain(std::iter::once(0)).collect()
-}
 
 /// Lowers this thread's I/O, CPU and memory priority so index builds don't compete for the disk.
 pub fn lower_io_priority() {
@@ -162,9 +158,9 @@ pub fn run_elevated(exe: &Path, args: &str) -> Result<u32, ElevateError> {
     use windows::Win32::UI::WindowsAndMessaging::SW_HIDE;
     use windows::core::Owned;
     debug_assert!(!arke_core::fs::is_ui_thread());
-    let verb = wide(std::ffi::OsStr::new("runas"));
+    let verb = wide("runas");
     let file = wide(exe.as_os_str());
-    let params = wide(std::ffi::OsStr::new(args));
+    let params = wide(args);
     // SAFETY: initializes STA on this background thread; ShellExecuteEx needs COM.
     let com = unsafe { CoInitializeEx(None, COINIT_APARTMENTTHREADED | COINIT_DISABLE_OLE1DDE) };
     let mut info = SHELLEXECUTEINFOW {
@@ -562,7 +558,7 @@ fn is_language(lower: &str, code: &str) -> bool {
 /// The device behind a drive letter (`\Device\Floppy0`, `\Device\HarddiskVolume3`...), from the
 /// DOS device table only: no drive is touched. A `subst` drive maps to `\??\` plus its folder.
 pub fn dos_device(letter: char) -> Option<String> {
-    let name = wide(std::ffi::OsStr::new(&format!("{letter}:")));
+    let name = wide(format!("{letter}:"));
     let mut buf = [0u16; 512];
     // SAFETY: name is NUL-terminated; buf outlives the call and its length is passed.
     let len = unsafe { QueryDosDeviceW(PCWSTR(name.as_ptr()), Some(&mut buf)) } as usize;
@@ -579,7 +575,7 @@ pub fn fixed_drive_roots() -> Vec<PathBuf> {
         .filter(|i| mask & (1 << i) != 0)
         .map(|i| format!("{}:\\", char::from(b'A' + i)))
         .filter(|root| {
-            let w = wide(std::ffi::OsStr::new(root));
+            let w = wide(root);
             // SAFETY: w is a NUL-terminated "X:\" wide string; reads the recorded drive type only.
             (unsafe { GetDriveTypeW(PCWSTR(w.as_ptr())) }) == DRIVE_FIXED
         })
@@ -595,7 +591,7 @@ pub fn network_drive_roots() -> Vec<PathBuf> {
         .filter(|i| mask & (1 << i) != 0)
         .map(|i| format!("{}:\\", char::from(b'A' + i)))
         .filter(|root| {
-            let w = wide(std::ffi::OsStr::new(root));
+            let w = wide(root);
             // SAFETY: w is a NUL-terminated "X:\" wide string; reads the recorded drive type only.
             (unsafe { GetDriveTypeW(PCWSTR(w.as_ptr())) }) == 4
         })
@@ -620,7 +616,7 @@ pub fn is_network_path(path: &Path) -> bool {
 pub fn reg_subkeys(root: windows::Win32::System::Registry::HKEY, key: &str) -> Vec<String> {
     use windows::Win32::System::Registry::{HKEY, KEY_READ, RegEnumKeyExW, RegOpenKeyExW};
     use windows::core::Owned;
-    let name = wide(std::ffi::OsStr::new(key));
+    let name = wide(key);
     let mut handle = HKEY::default();
     // SAFETY: name is NUL-terminated; the handle is closed by the Owned below.
     let opened =
@@ -662,10 +658,7 @@ pub fn read_reg_dword(
     value: &str,
 ) -> Option<u32> {
     use windows::Win32::System::Registry::{RRF_RT_REG_DWORD, RegGetValueW};
-    let (key, value) = (
-        wide(std::ffi::OsStr::new(key)),
-        wide(std::ffi::OsStr::new(value)),
-    );
+    let (key, value) = (wide(key), wide(value));
     let mut data = 0u32;
     let mut bytes = 4u32;
     // SAFETY: names are NUL-terminated; data is the 4-byte buffer RRF_RT_REG_DWORD needs.
@@ -693,10 +686,7 @@ pub fn read_reg_string(
     use windows::Win32::System::Registry::{
         RRF_NOEXPAND, RRF_RT_REG_EXPAND_SZ, RRF_RT_REG_SZ, RegGetValueW,
     };
-    let (key, value) = (
-        wide(std::ffi::OsStr::new(key)),
-        wide(std::ffi::OsStr::new(value)),
-    );
+    let (key, value) = (wide(key), wide(value));
     let flags = RRF_RT_REG_SZ | RRF_RT_REG_EXPAND_SZ | RRF_NOEXPAND;
     let mut bytes = 0u32;
     // SAFETY: both names are NUL-terminated; this call only reads the size.

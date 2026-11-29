@@ -13,6 +13,7 @@
 use std::sync::OnceLock;
 use std::sync::atomic::{AtomicBool, AtomicIsize, AtomicU32, Ordering};
 
+use arke_core::wide;
 use windows::Win32::Foundation::{HWND, LPARAM, LRESULT, POINT, WPARAM};
 use windows::Win32::System::LibraryLoader::GetModuleHandleW;
 use windows::Win32::UI::Shell::{
@@ -224,7 +225,6 @@ fn show_menu(hwnd: HWND) {
         return;
     };
     let labels = labels(UPDATE.lock().as_deref());
-    let wide = |text: &str| -> Vec<u16> { text.encode_utf16().chain([0]).collect() };
     let open = wide(&labels.open);
     let takeover = wide(&labels.takeover);
     let quit = wide(&labels.quit);

@@ -764,7 +764,7 @@ fn free_name(path: &Path) -> PathBuf {
 
 /// An Outlook message (`.msg`) and the like: a compound file copied from the source's storage.
 fn write_storage(path: &Path, source: &IStorage) -> windows::core::Result<()> {
-    let wide: Vec<u16> = path.as_os_str().encode_wide_null();
+    let wide = arke_core::wide(path);
     let mut created: *mut std::ffi::c_void = std::ptr::null_mut();
     // SAFETY: `wide` is a null-terminated path; `created` receives an IStorage, owned below.
     unsafe {
@@ -785,17 +785,6 @@ fn write_storage(path: &Path, source: &IStorage) -> windows::core::Result<()> {
     unsafe { source.CopyTo(None, None, &target) }?;
     // SAFETY: the target is live; the copy is committed before it is released.
     unsafe { target.Commit(STGC_DEFAULT.0 as u32) }
-}
-
-trait EncodeWideNull {
-    fn encode_wide_null(&self) -> Vec<u16>;
-}
-
-impl EncodeWideNull for std::ffi::OsStr {
-    fn encode_wide_null(&self) -> Vec<u16> {
-        use std::os::windows::ffi::OsStrExt as _;
-        self.encode_wide().chain(std::iter::once(0)).collect()
-    }
 }
 
 /// The times the descriptor gave, where it gave them.

@@ -31,8 +31,9 @@ use windows::Win32::UI::WindowsAndMessaging::{GetIconInfo, ICONINFO};
 use windows::core::{Interface, Owned, PCWSTR, w};
 
 use crate::types::DragImage;
-use crate::windows::fileops::{Com, wide};
+use crate::windows::fileops::Com;
 use crate::windows::icons::{file_icon, icon_pixels};
+use arke_core::wide;
 
 /// Longest side of the image, about what Explorer uses.
 const SIDE: u32 = 96;
@@ -229,7 +230,7 @@ fn shell_type_name(ext: &str) -> Option<String> {
         static COM: Option<Com> = Com::init().ok();
     }
     COM.with(|_| ());
-    let name = wide(std::ffi::OsStr::new(&format!("x.{ext}")));
+    let name = wide(format!("x.{ext}"));
     let mut info = SHFILEINFOW::default();
     // SAFETY: name is NUL-terminated; info is a correctly sized out struct. With
     // USEFILEATTRIBUTES the file is not accessed.
@@ -271,12 +272,12 @@ mod registry {
     };
     use windows::core::{Owned, PCWSTR};
 
-    use crate::windows::fileops::wide;
+    use arke_core::wide;
 
     /// Text of `value` (`None`: the default value) of `key` under `root`.
     fn string(root: HKEY, key: &str, value: Option<&str>) -> Option<String> {
-        let key = wide(std::ffi::OsStr::new(key));
-        let value = value.map(|v| wide(std::ffi::OsStr::new(v)));
+        let key = wide(key);
+        let value = value.map(wide);
         let mut buf = vec![0u16; 520];
         let mut bytes = u32::try_from(buf.len() * 2).ok()?;
         // SAFETY: key and value are NUL-terminated; buf has `bytes` writable bytes; a string
@@ -317,7 +318,7 @@ mod registry {
 
     /// Whether `HKEY_CLASSES_ROOT\<key>` exists.
     pub(super) fn classes_key_exists(key: &str) -> bool {
-        let key = wide(std::ffi::OsStr::new(key));
+        let key = wide(key);
         let mut handle = HKEY::default();
         // SAFETY: key is NUL-terminated; handle is a valid out pointer; opened for reading only
         // and closed right away.

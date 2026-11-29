@@ -15,6 +15,7 @@ use std::time::{Duration, Instant};
 
 use crate::proto::SERVICE_NAME;
 use crate::sec::{SecurityDescriptor, is_plain_sid};
+use arke_core::wide;
 use windows::Win32::Foundation::{ERROR_SERVICE_DOES_NOT_EXIST, ERROR_SERVICE_NOT_ACTIVE, HANDLE};
 use windows::Win32::Security::DACL_SECURITY_INFORMATION;
 use windows::Win32::System::Com::CoTaskMemFree;
@@ -49,10 +50,6 @@ impl Handle {
         // SAFETY: the caller hands over sole ownership of an open handle.
         Self(unsafe { Owned::new(handle) })
     }
-}
-
-fn wide(s: &str) -> Vec<u16> {
-    s.encode_utf16().chain(std::iter::once(0)).collect()
 }
 
 /// Why installing or removing the service failed. Display is the text printed by the CLI.
@@ -406,7 +403,7 @@ pub(crate) fn install(user: &str) -> Result<(), InstallError> {
         })?;
     }
 
-    let command = wide(&command_line(&target, &allowed));
+    let command = wide(command_line(&target, &allowed));
     let name = wide(SERVICE_NAME);
     let display = wide(DISPLAY_NAME);
     let service = if let Some(service) = existing {

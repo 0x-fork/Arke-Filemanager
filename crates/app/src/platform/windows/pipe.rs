@@ -41,7 +41,7 @@ fn pipe_name() -> Vec<u16> {
     let user = std::env::var("USERNAME").unwrap_or_default();
     let profile = if cfg!(debug_assertions) { "-dbg" } else { "" };
     let name = format!(r"\\.\pipe\arke{profile}.{session}.{user}");
-    name.encode_utf16().chain(std::iter::once(0)).collect()
+    arke_core::wide(name)
 }
 
 /// Owns a pipe HANDLE, closed on drop.

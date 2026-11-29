@@ -11,6 +11,7 @@ use std::collections::HashMap;
 use std::io::Write;
 use std::time::{Duration, SystemTime};
 
+use arke_core::wide;
 use windows::Win32::Devices::PortableDevices::{
     E_WPD_DEVICE_NOT_OPEN, IPortableDevice, IPortableDeviceContent, IPortableDeviceKeyCollection,
     IPortableDeviceManager, IPortableDeviceProperties, IPortableDeviceValues, PortableDeviceFTM,
@@ -545,10 +546,6 @@ impl Drop for Open {
         // SAFETY: closes the device this struct opened.
         let _ = unsafe { self.device.Close() };
     }
-}
-
-fn wide(s: &str) -> Vec<u16> {
-    s.encode_utf16().chain(std::iter::once(0)).collect()
 }
 
 /// A WPD failure as what the user should know.

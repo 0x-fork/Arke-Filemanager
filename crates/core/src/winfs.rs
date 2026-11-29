@@ -19,6 +19,7 @@
 //!   round trip to a file server per few hundred entries instead of a few dozen).
 //! - [`is_network`]: whether a path is on a file server, from the drive type Windows records.
 
+use crate::wide;
 use std::collections::HashMap;
 use std::ffi::OsString;
 use std::io;
@@ -109,10 +110,6 @@ pub(crate) fn allocated_size(path: &Path) -> Option<u64> {
         return None;
     }
     Some((u64::from(high) << 32) | u64::from(low))
-}
-
-fn wide(path: &Path) -> Vec<u16> {
-    path.as_os_str().encode_wide().chain(Some(0)).collect()
 }
 
 /// Where a watch sends what it reads.
@@ -871,7 +868,7 @@ pub(crate) fn read_dir(dir: &Path) -> Option<io::Result<crate::fs::DirIter>> {
             "path contains a NUL character",
         )));
     }
-    let pattern = wide(&dir.join("*"));
+    let pattern = wide(dir.join("*"));
     if pattern.len() > FIND_PATTERN_MAX + 1 {
         return None;
     }
@@ -1113,7 +1110,7 @@ pub(crate) fn listed_name(path: &Path) -> Option<OsString> {
 
 /// Lists `dir` for a folder size walk (see [`crate::fs::Fs::scan_sizes`]).
 pub(crate) fn scan_sizes(dir: &Path, each: &mut dyn FnMut(SizeItem)) -> io::Result<()> {
-    let pattern = wide(&dir.join("*"));
+    let pattern = wide(dir.join("*"));
     let mut data = WIN32_FIND_DATAW::default();
     // SAFETY: `pattern` is NUL-terminated; `data` is a WIN32_FIND_DATAW as FindExInfoBasic wants.
     let find = unsafe {

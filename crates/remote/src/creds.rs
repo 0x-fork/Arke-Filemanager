@@ -2,6 +2,8 @@
 //! when the user ticks "Remember". Never in settings or any file of Arke's.
 
 use arke_core::remote::RemoteUrl;
+#[cfg(windows)]
+use arke_core::wide;
 
 /// Where remembered secrets live.
 pub trait SecretStore: Send + Sync + 'static {
@@ -51,7 +53,7 @@ pub fn forget_all() -> windows::core::Result<usize> {
         CRED_ENUMERATE_FLAGS, CRED_TYPE_GENERIC, CREDENTIALW, CredDeleteW, CredEnumerateW, CredFree,
     };
     use windows::core::PCWSTR;
-    let filter = wide(&format!("{TARGET_PREFIX}*"));
+    let filter = wide(format!("{TARGET_PREFIX}*"));
     let mut count = 0u32;
     let mut list: *mut *mut CREDENTIALW = std::ptr::null_mut();
     // SAFETY: filter is NUL-terminated; on success `list` points to `count` entries freed below.
@@ -102,11 +104,6 @@ pub fn forget_all() -> windows::core::Result<usize> {
 #[cfg(windows)]
 pub struct CredentialManager;
 
-#[cfg(windows)]
-fn wide(s: &str) -> Vec<u16> {
-    s.encode_utf16().chain(std::iter::once(0)).collect()
-}
-
 /// `len` items at `ptr`, or none when `ptr` is null or `len` is 0.
 ///
 /// Credential Manager hands back a null `CredentialBlob` for an empty secret, and
@@ -132,7 +129,7 @@ impl SecretStore for CredentialManager {
             CRED_TYPE_GENERIC, CREDENTIALW, CredFree, CredReadW,
         };
         use windows::core::PCWSTR;
-        let target = wide(&target_name(url));
+        let target = wide(target_name(url));
         let mut found: *mut CREDENTIALW = std::ptr::null_mut();
         // SAFETY: target is NUL-terminated; on success `found` points to a buffer we free below.
         unsafe {
@@ -181,7 +178,7 @@ impl SecretStore for CredentialManager {
         };
         use windows::core::PWSTR;
         let Some(user) = &url.user else { return };
-        let mut target = wide(&target_name(url));
+        let mut target = wide(target_name(url));
         let mut name = wide(user);
         let mut blob: Vec<u8> = secret.encode_utf16().flat_map(u16::to_le_bytes).collect();
         let credential = CREDENTIALW {
@@ -209,7 +206,7 @@ impl SecretStore for CredentialManager {
         if self.load(url).is_none() {
             return;
         }
-        let target = wide(&target_name(url));
+        let target = wide(target_name(url));
         // Logged, not returned: forgetting is a best effort, as saving is.
         // SAFETY: target is NUL-terminated.
         let deleted = unsafe { CredDeleteW(PCWSTR(target.as_ptr()), CRED_TYPE_GENERIC, None) };

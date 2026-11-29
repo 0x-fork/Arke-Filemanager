@@ -14,6 +14,7 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::{Duration, Instant};
 
 use arke_core::journal::{Cursor, Journal, JournalCallback, JournalEvent, ListSink};
+use arke_core::wide;
 use windows::Win32::Foundation::{
     ERROR_FILE_NOT_FOUND, ERROR_PIPE_BUSY, ERROR_SERVICE_ALREADY_RUNNING, GENERIC_READ,
 };
@@ -43,10 +44,6 @@ const LIST_NEXT_TIMEOUT: Duration = Duration::from_secs(30);
 /// While waiting for a batch, how often the sink is asked (with an empty batch) whether it still
 /// wants the listing, so a caller that has stopped needn't wait for the service to read the MFT.
 const LIST_ASK_EVERY: Duration = Duration::from_millis(100);
-
-fn wide(s: &str) -> Vec<u16> {
-    s.encode_utf16().chain(std::iter::once(0)).collect()
-}
 
 /// In development, connect to a service run with `arke-indexd console` (`ARKE_INDEXD_PIPE`).
 /// Ignored in release so nobody can redirect Arke to another pipe; the server isn't verified then.
@@ -110,7 +107,7 @@ pub fn product_version(path: &Path) -> Option<String> {
     // characters for strings and bytes for the translation table, so both read `len` units at
     // most and stop at the buffer's end.
     let query = |key: &str| -> Option<Vec<u16>> {
-        let key: Vec<u16> = key.encode_utf16().chain(std::iter::once(0)).collect();
+        let key = wide(key);
         let mut value: *mut std::ffi::c_void = std::ptr::null_mut();
         let mut len = 0u32;
         // SAFETY: data holds the version resource read above; key is NUL-terminated; the out

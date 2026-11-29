@@ -692,8 +692,8 @@ fn message_box(text: &str, ask: bool, warning: bool) -> bool {
         MB_YESNO, MessageBoxW,
     };
     use windows::core::PCWSTR;
-    let text: Vec<u16> = text.encode_utf16().chain(std::iter::once(0)).collect();
-    let title: Vec<u16> = "Arke".encode_utf16().chain(std::iter::once(0)).collect();
+    let text = arke_core::wide(text);
+    let title = arke_core::wide("Arke");
     let mut style = MB_SETFOREGROUND;
     style |= if ask { MB_YESNO | MB_DEFBUTTON2 } else { MB_OK };
     style |= if ask || warning {

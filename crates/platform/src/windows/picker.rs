@@ -31,7 +31,8 @@ use windows::core::PCWSTR;
 use crate::error::PlatformError;
 use crate::types::PickRequest;
 use crate::types::WindowRef;
-use crate::windows::fileops::{Com, wide};
+use crate::windows::fileops::Com;
+use arke_core::wide;
 
 /// Starts arke.exe as a one-shot file dialog: no window of its own, no tray, no settings.
 pub const PICK_ARG: &str = "--pick-file";

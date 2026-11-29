@@ -88,7 +88,7 @@ struct Pidl(*mut ITEMIDLIST);
 
 impl Pidl {
     fn parse(path: &Path) -> windows::core::Result<Self> {
-        let name = crate::windows::fileops::wide(path.as_os_str());
+        let name = arke_core::wide(path.as_os_str());
         let mut raw = std::ptr::null_mut();
         // SAFETY: name is NUL-terminated; raw receives a list owned by the returned Pidl.
         unsafe { SHParseDisplayName(PCWSTR(name.as_ptr()), None, &raw mut raw, 0, None) }?;

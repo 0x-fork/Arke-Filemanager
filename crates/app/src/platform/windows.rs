@@ -8,11 +8,11 @@ pub(crate) mod pipe;
 mod remote_clip;
 
 use rust_i18n::t;
-use std::os::windows::ffi::OsStrExt;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::time::{SystemTime, UNIX_EPOCH};
 
+use arke_core::wide;
 use windows::Win32::Foundation::{FILETIME, HINSTANCE, SYSTEMTIME};
 use windows::Win32::Storage::FileSystem::{
     GetDiskFreeSpaceExW, GetDriveTypeW, GetLogicalDrives, GetVolumeInformationW,
@@ -64,10 +64,6 @@ const DRIVE_CDROM: u32 = 5;
 
 #[derive(Default)]
 pub(crate) struct WinShell;
-
-fn wide(s: &std::ffi::OsStr) -> Vec<u16> {
-    s.encode_wide().chain(std::iter::once(0)).collect()
-}
 
 /// OFFLINE, RECALL_ON_OPEN, RECALL_ON_DATA_ACCESS: the content is in the cloud.
 const NOT_ON_DEVICE: u32 = 0x1000 | 0x4_0000 | 0x40_0000;
@@ -192,7 +188,7 @@ fn set_shortcut(path: &std::path::Path, on: bool, args: &str) -> Result<(), Shel
     let exe_w = wide(exe.as_os_str());
     let dir_w = exe.parent().map(|d| wide(d.as_os_str()));
     let path_w = wide(path.as_os_str());
-    let args_w = wide(std::ffi::OsStr::new(args));
+    let args_w = wide(args);
     // SAFETY: COM is initialized on this thread. ShellLink is a built-in Windows component, not a
     // third-party extension.
     let link: IShellLinkW = unsafe { CoCreateInstance(&ShellLink, None, CLSCTX_INPROC_SERVER) }?;
@@ -403,7 +399,7 @@ fn handler_progid(path: &Path) -> Option<String> {
     use windows::core::PWSTR;
     debug_assert!(!arke_core::fs::is_ui_thread());
     let ext = path.extension()?;
-    let assoc = wide(&std::ffi::OsString::from(format!(
+    let assoc = wide(std::ffi::OsString::from(format!(
         ".{}",
         ext.to_string_lossy()
     )));
@@ -490,7 +486,7 @@ impl Shell for WinShell {
             }
             let letter = char::from(b'A' + i);
             let root = format!("{letter}:\\");
-            let root_w = wide(std::ffi::OsStr::new(&root));
+            let root_w = wide(&root);
             // SAFETY: root_w is NUL-terminated. GetDriveTypeW reads local mount info only.
             let drive_type = unsafe { GetDriveTypeW(PCWSTR(root_w.as_ptr())) };
             // Floppy drives are listed like Explorer does, disk or not, and never read: asking a
@@ -627,7 +623,7 @@ impl Shell for WinShell {
         if !input.contains('%') {
             return input;
         }
-        let src = wide(std::ffi::OsStr::new(&input));
+        let src = wide(&input);
         let mut buf = vec![0u16; 1024];
         // SAFETY: src is NUL-terminated and buf is writable. Reads this process's environment only.
         let n = unsafe { ExpandEnvironmentStringsW(PCWSTR(src.as_ptr()), Some(&mut buf)) } as usize;
@@ -1294,7 +1290,7 @@ impl Shell for WinShell {
         use windows::core::PWSTR;
         debug_assert!(!arke_core::fs::is_ui_thread());
         let ext = path.extension()?;
-        let assoc = wide(&std::ffi::OsString::from(format!(
+        let assoc = wide(std::ffi::OsString::from(format!(
             ".{}",
             ext.to_string_lossy()
         )));
@@ -1674,8 +1670,8 @@ pub(crate) fn restore_window(window: WindowRef) {
 pub(crate) fn open_in_explorer(target: &str) -> bool {
     use windows::Win32::UI::Shell::SEE_MASK_FLAG_NO_UI;
     use windows::Win32::UI::WindowsAndMessaging::SW_SHOWNORMAL;
-    let file = wide(std::ffi::OsStr::new("explorer.exe"));
-    let params = wide(std::ffi::OsStr::new(&format!("\"{target}\"")));
+    let file = wide("explorer.exe");
+    let params = wide(format!("\"{target}\""));
     // Ignored: ShellExecuteEx is tried either way, and its result is what is returned.
     // SAFETY: initializes STA on this thread; ShellExecuteEx needs COM. The process ends soon after,
     // so there is no matching CoUninitialize.
@@ -1968,8 +1964,8 @@ fn open_as(
     owner: Option<windows::Win32::Foundation::HWND>,
 ) -> windows::core::Result<()> {
     use windows::Win32::UI::Shell::{SEE_MASK_CLASSNAME, SEE_MASK_FLAG_NO_UI};
-    let verb = wide(std::ffi::OsStr::new("openas"));
-    let class = wide(std::ffi::OsStr::new("Unknown"));
+    let verb = wide("openas");
+    let class = wide("Unknown");
     let file = wide(path.as_os_str());
     let mut info = SHELLEXECUTEINFOW {
         cbSize: size_of::<SHELLEXECUTEINFOW>() as u32,
@@ -2010,8 +2006,8 @@ fn open_with_dialog(
 
 /// Starts `program` in `dir` via ShellExecuteEx, which resolves PATH and app execution aliases.
 fn shell_execute(program: &str, args: &str, dir: &Path) -> Result<(), ShellError> {
-    let file = wide(std::ffi::OsStr::new(program));
-    let params = wide(std::ffi::OsStr::new(args));
+    let file = wide(program);
+    let params = wide(args);
     let directory = wide(dir.as_os_str());
     let mut info = SHELLEXECUTEINFOW {
         cbSize: size_of::<SHELLEXECUTEINFOW>() as u32,
@@ -2249,7 +2245,7 @@ fn pinned_cloud_folders() -> Vec<crate::cloud_places::Pinned> {
 fn reg_key_exists(root: windows::Win32::System::Registry::HKEY, key: &str) -> bool {
     use windows::Win32::System::Registry::{HKEY, KEY_READ, RegOpenKeyExW};
     use windows::core::Owned;
-    let name = wide(std::ffi::OsStr::new(key));
+    let name = wide(key);
     let mut handle = HKEY::default();
     // SAFETY: name is NUL-terminated; the handle is closed right away.
     let opened =
@@ -2264,7 +2260,7 @@ fn reg_key_exists(root: windows::Win32::System::Registry::HKEY, key: &str) -> bo
 /// `%USERPROFILE%\x` and the like, expanded.
 fn expand_env(text: &str) -> String {
     use windows::Win32::System::Environment::ExpandEnvironmentStringsW;
-    let src = wide(std::ffi::OsStr::new(text));
+    let src = wide(text);
     let mut buf = vec![0u16; 1024];
     // SAFETY: src is NUL-terminated; buf is writable for its length.
     let len = unsafe { ExpandEnvironmentStringsW(PCWSTR(src.as_ptr()), Some(&mut buf)) } as usize;

@@ -271,7 +271,7 @@ mod reg {
     };
     use windows::core::PCWSTR;
 
-    use crate::windows::fileops::wide;
+    use arke_core::wide;
 
     pub(super) fn subkeys(key: &str) -> Vec<String> {
         crate::windows::reg_subkeys(HKEY_CLASSES_ROOT, key)
@@ -310,10 +310,7 @@ mod reg {
     }
 
     fn exists(root: HKEY, key: &str, name: &str) -> bool {
-        let (key, name) = (
-            wide(std::ffi::OsStr::new(key)),
-            wide(std::ffi::OsStr::new(name)),
-        );
+        let (key, name) = (wide(key), wide(name));
         // SAFETY: both names are NUL-terminated; only the value's presence is asked.
         unsafe {
             RegGetValueW(

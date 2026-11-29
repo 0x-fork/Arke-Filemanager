@@ -607,7 +607,7 @@ impl IStream_Impl for RemoteStream_Impl {
 
 /// `text` as a wide string in task memory, for the caller to free; null if there is no memory.
 fn task_string(text: &str) -> PWSTR {
-    let wide: Vec<u16> = text.encode_utf16().chain(std::iter::once(0)).collect();
+    let wide = arke_core::wide(text);
     // SAFETY: allocates room for the whole string; the caller frees it.
     let ptr = unsafe { CoTaskMemAlloc(wide.len() * 2) }.cast::<u16>();
     if ptr.is_null() {

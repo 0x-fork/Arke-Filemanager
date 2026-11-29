@@ -10,12 +10,13 @@
 //! call only from background threads.
 
 use std::ffi::OsString;
-use std::os::windows::ffi::{OsStrExt, OsStringExt};
+use std::os::windows::ffi::OsStringExt;
 use std::path::{Path, PathBuf};
 use std::rc::Rc;
 use std::sync::Arc;
 use std::time::Duration;
 
+use arke_core::wide;
 use windows::Win32::Foundation::{
     ERROR_CANCELLED, GlobalFree, HANDLE, HGLOBAL, HWND, POINT, RPC_E_CHANGED_MODE,
 };
@@ -57,10 +58,6 @@ pub const DROPEFFECT_COPY: u32 = 1;
 /// `DROPEFFECT_MOVE`, as the drop effect format holds it.
 pub const DROPEFFECT_MOVE: u32 = 2;
 const DROPEFFECT_LINK: u32 = 4;
-
-pub(crate) fn wide(s: &std::ffi::OsStr) -> Vec<u16> {
-    s.encode_wide().chain(std::iter::once(0)).collect()
-}
 
 pub(crate) fn message(err: &windows::core::Error) -> String {
     let msg = err.message();
@@ -1099,7 +1096,7 @@ fn undo_with(
             // SAFETY: COM is initialized on this thread.
             let fo: IFileOperation = unsafe { CoCreateInstance(&FileOperation, None, CLSCTX_ALL) }?;
             for item in items {
-                let w = wide(std::ffi::OsStr::new(&item.now));
+                let w = wide(&item.now);
                 // SAFETY: w is a NUL-terminated wide string that outlives the call.
                 let now = unsafe {
                     SHCreateItemFromParsingName::<_, _, IShellItem>(PCWSTR(w.as_ptr()), None)
@@ -1110,7 +1107,7 @@ fn undo_with(
                         name: item.name.clone(),
                     }
                 })?;
-                let name = wide(std::ffi::OsStr::new(&item.name));
+                let name = wide(&item.name);
                 // SAFETY: valid interfaces and a live wide string; no per-item sink.
                 unsafe {
                     fo.MoveItem(
@@ -1290,19 +1287,19 @@ fn run(
             }
         }
         FileOp::Rename { path, new_name } => {
-            let name = wide(std::ffi::OsStr::new(new_name));
+            let name = wide(new_name);
             // SAFETY: a valid interface and a live wide string; no per-item sink.
             unsafe { fo.RenameItem(&shell_item(path)?, PCWSTR(name.as_ptr()), None) }?;
         }
         FileOp::RenameMany { items } => {
             for (path, new_name) in items {
-                let name = wide(std::ffi::OsStr::new(new_name));
+                let name = wide(new_name);
                 // SAFETY: a valid interface and a live wide string; no per-item sink.
                 unsafe { fo.RenameItem(&shell_item(path)?, PCWSTR(name.as_ptr()), None) }?;
             }
         }
         FileOp::NewFolder { parent, name } => {
-            let name = wide(std::ffi::OsStr::new(name));
+            let name = wide(name);
             // SAFETY: a valid interface and a live wide string; no template, no per-item sink.
             unsafe {
                 fo.NewItem(
@@ -1315,7 +1312,7 @@ fn run(
             }?;
         }
         FileOp::NewFile { parent, name } => {
-            let name = wide(std::ffi::OsStr::new(name));
+            let name = wide(name);
             // SAFETY: a valid interface and a live wide string; no template, no per-item sink.
             unsafe {
                 fo.NewItem(
@@ -2108,7 +2105,7 @@ pub fn render_clipboard_on_quit() {
 
 /// Puts `text` on the clipboard.
 pub fn set_clipboard_text(text: &str) -> Result<(), PlatformError> {
-    let units: Vec<u16> = text.encode_utf16().chain(std::iter::once(0)).collect();
+    let units = wide(text);
     let bytes: Vec<u8> = units.iter().flat_map(|u| u.to_le_bytes()).collect();
     let mut mem = Global::new(&bytes)?;
     let window = MessageWindow::new()?;
@@ -3086,7 +3083,9 @@ mod tests {
         );
 
         let dir = make(&sb, "legacy");
-        let from: Vec<u16> = dir.as_os_str().encode_wide().chain([0, 0]).collect();
+        // A list of one path: the list ends with a second NUL.
+        let mut from = wide(&dir);
+        from.push(0);
         let mut op = windows::Win32::UI::Shell::SHFILEOPSTRUCTW {
             wFunc: windows::Win32::UI::Shell::FO_DELETE,
             pFrom: PCWSTR(from.as_ptr()),

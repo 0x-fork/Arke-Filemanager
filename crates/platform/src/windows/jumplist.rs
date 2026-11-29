@@ -7,6 +7,7 @@
 use std::collections::HashSet;
 use std::path::{Path, PathBuf};
 
+use arke_core::wide;
 use windows::Win32::Storage::EnhancedStorage::PKEY_Title;
 use windows::Win32::System::Com::StructuredStorage::{
     PROPVARIANT, PROPVARIANT_0, PROPVARIANT_0_0, PROPVARIANT_0_0_0,
@@ -23,11 +24,6 @@ use windows::core::{Interface, PCWSTR, PWSTR};
 /// Max entries per category; Windows shows only about ten by default anyway.
 const MAX_PER_CATEGORY: usize = 8;
 
-fn wide(s: &std::ffi::OsStr) -> Vec<u16> {
-    use std::os::windows::ffi::OsStrExt;
-    s.encode_wide().chain(std::iter::once(0)).collect()
-}
-
 /// Shortcut arguments: the quoted folder path.
 fn args_for(folder: &Path) -> String {
     format!("\"{}\"", folder.display())
@@ -43,7 +39,7 @@ fn title_for(folder: &Path) -> String {
 
 /// VT_LPWSTR PROPVARIANT. The string is CoTaskMemAlloc'd and freed by PropVariantClear on drop.
 fn string_variant(text: &str) -> Option<PROPVARIANT> {
-    let units: Vec<u16> = text.encode_utf16().chain(std::iter::once(0)).collect();
+    let units = wide(text);
     let bytes = units.len() * 2;
     // SAFETY: allocates `bytes`, fully written below and then owned by the PROPVARIANT.
     let ptr = unsafe { CoTaskMemAlloc(bytes) }.cast::<u16>();
@@ -84,14 +80,14 @@ unsafe fn link(
     let exe_w = wide(exe.as_os_str());
     // SAFETY: a COM call on the link made above; the string outlives it.
     unsafe { link.SetPath(PCWSTR(exe_w.as_ptr())) }.ok()?;
-    let args_w = wide(std::ffi::OsStr::new(args));
+    let args_w = wide(args);
     // SAFETY: as above.
     unsafe { link.SetArguments(PCWSTR(args_w.as_ptr())) }.ok()?;
-    let tip_w = wide(std::ffi::OsStr::new(tip));
+    let tip_w = wide(tip);
     // Ignored: a link without its tooltip works the same.
     // SAFETY: as above.
     let _ = unsafe { link.SetDescription(PCWSTR(tip_w.as_ptr())) };
-    let icon_w = wide(std::ffi::OsStr::new(icon.0));
+    let icon_w = wide(icon.0);
     // Ignored: a link without its icon shows the exe's.
     // SAFETY: as above.
     let _ = unsafe { link.SetIconLocation(PCWSTR(icon_w.as_ptr()), icon.1) };
@@ -186,14 +182,14 @@ pub fn update(
         (added > 0).then(|| col.cast().ok()).flatten()
     };
     if let Some(arr) = category(pinned, &[]) {
-        let name = wide(std::ffi::OsStr::new(labels.pinned));
+        let name = wide(labels.pinned);
         // A removed entry makes the whole category fail. They are skipped above; if it
         // still fails, the category is left out.
         // SAFETY: as above; name outlives the call.
         let _ = unsafe { list.AppendCategory(PCWSTR(name.as_ptr()), &arr) };
     }
     if let Some(arr) = category(recent, pinned) {
-        let name = wide(std::ffi::OsStr::new(labels.recent));
+        let name = wide(labels.recent);
         // Ignored: as above, a category that fails is left out.
         // SAFETY: as above; name outlives the call.
         let _ = unsafe { list.AppendCategory(PCWSTR(name.as_ptr()), &arr) };

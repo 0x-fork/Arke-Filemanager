@@ -9,12 +9,13 @@
 use crate::error::NetError;
 use crate::types::WindowRef;
 use std::ffi::OsString;
-use std::os::windows::ffi::{OsStrExt, OsStringExt};
+use std::os::windows::ffi::OsStringExt;
 use std::path::{Path, PathBuf};
 
 use std::time::Duration;
 
 use arke_core::net::{NetProbe, Reach, Share};
+use arke_core::wide;
 use windows::Win32::Foundation::{HWND, WIN32_ERROR};
 use windows::Win32::NetworkManagement::WNet::{
     NETRESOURCEW, RESOURCETYPE_DISK, WNetConnectionDialog, WNetDisconnectDialog, WNetGetConnectionW,
@@ -57,10 +58,6 @@ fn no_mpr() -> NetError {
     NetError::Os(windows::core::Error::from_hresult(WIN32_ERROR(MOD_NOT_FOUND).to_hresult()).into())
 }
 
-fn wide(s: &std::ffi::OsStr) -> Vec<u16> {
-    s.encode_wide().chain(std::iter::once(0)).collect()
-}
-
 /// Resolves `host` with `GetAddrInfoW`. The standard library's resolver hands the name to the
 /// ANSI `getaddrinfo`, which reads it in the system code page: a computer named in Chinese never
 /// resolved, and its shares were reported unreachable while Windows reached them fine (#262).
@@ -79,7 +76,7 @@ pub(crate) fn resolve_wide(host: &str) -> std::io::Result<Vec<std::net::IpAddr>>
             log::debug!("WinSock did not start: error {started}");
         }
     });
-    let name = wide(std::ffi::OsStr::new(host));
+    let name = wide(host);
     let mut found: *mut ADDRINFOW = std::ptr::null_mut();
     // SAFETY: name is NUL-terminated; found receives a list freed below.
     let status =
@@ -155,7 +152,7 @@ fn server_shares(server: &str) -> std::io::Result<Vec<Share>> {
             MOD_NOT_FOUND.cast_signed(),
         ));
     }
-    let name = wide(std::ffi::OsStr::new(&format!(r"\\{server}")));
+    let name = wide(format!(r"\\{server}"));
     let mut shares = Vec::new();
     let mut resume = 0u32;
     loop {
@@ -242,14 +239,14 @@ fn drive_target(letter: char) -> Option<(PathBuf, bool)> {
     if !mpr() {
         return None;
     }
-    let root = wide(std::ffi::OsStr::new(&format!("{letter}:\\")));
+    let root = wide(format!("{letter}:\\"));
     // SAFETY: root is NUL-terminated and outlives the call; only queries the drive type.
     let connected = match unsafe { GetDriveTypeW(PCWSTR(root.as_ptr())) } {
         DRIVE_REMOTE => true,
         DRIVE_NO_ROOT_DIR => false,
         _ => return None,
     };
-    let local = wide(std::ffi::OsStr::new(&format!("{letter}:")));
+    let local = wide(format!("{letter}:"));
     let mut buf = vec![0u16; 1024];
     let mut len = buf.len() as u32;
     // SAFETY: local is NUL-terminated; buf holds at least len u16s; len is a valid pointer.
@@ -294,7 +291,7 @@ fn reconnect_drive(letter: char) -> std::io::Result<()> {
             MOD_NOT_FOUND.cast_signed(),
         ));
     }
-    let device = wide(std::ffi::OsStr::new(&format!("{letter}:")));
+    let device = wide(format!("{letter}:"));
     // SAFETY: device is NUL-terminated and outlives the call; no owner window, no UI.
     let result = unsafe {
         WNetRestoreSingleConnectionW(HWND::default(), PCWSTR(device.as_ptr()), false.into())
@@ -331,8 +328,8 @@ fn explorer_custom_label(unc: &str) -> Option<String> {
         r"Software\Microsoft\Windows\CurrentVersion\Explorer\MountPoints2\{}",
         unc.replace('\\', "#")
     );
-    let key = wide(std::ffi::OsStr::new(&key));
-    let value = wide(std::ffi::OsStr::new("_LabelFromReg"));
+    let key = wide(&key);
+    let value = wide("_LabelFromReg");
     let mut buf = vec![0u16; 256];
     let mut bytes = (buf.len() * 2) as u32;
     // SAFETY: key and value are NUL-terminated; buf has `bytes` writable bytes; bytes is a valid pointer. Read-only.
@@ -387,9 +384,7 @@ pub fn connect(request: &crate::types::NetConnect) -> Result<(), NetError> {
         |server| PathBuf::from(format!(r"\\{server}\IPC$")),
     );
     let mut remote = wide(target.as_os_str());
-    let mut local = request
-        .drive
-        .map(|letter| wide(std::ffi::OsStr::new(&format!("{letter}:"))));
+    let mut local = request.drive.map(|letter| wide(format!("{letter}:")));
     let resource = NETRESOURCEW {
         // IPC$ is not a disk share.
         dwType: if server.is_some() {
@@ -403,14 +398,11 @@ pub fn connect(request: &crate::types::NetConnect) -> Result<(), NetError> {
             .map_or(PWSTR::null(), |l| PWSTR(l.as_mut_ptr())),
         ..Default::default()
     };
-    let user = request
-        .credentials
-        .as_ref()
-        .map(|(user, _)| wide(std::ffi::OsStr::new(user)));
+    let user = request.credentials.as_ref().map(|(user, _)| wide(user));
     let mut password = request
         .credentials
         .as_ref()
-        .map(|(_, password)| wide(std::ffi::OsStr::new(password)));
+        .map(|(_, password)| wide(password));
     // SAFETY: resource and all strings are valid for the call; null user/password means the
     // current identity.
     let result = unsafe {
@@ -458,8 +450,8 @@ fn remember(share: &Path, user: &str, password: &str) {
     else {
         return;
     };
-    let mut target = wide(std::ffi::OsStr::new(server));
-    let mut name = wide(std::ffi::OsStr::new(user));
+    let mut target = wide(server);
+    let mut name = wide(user);
     let mut blob: Vec<u8> = password.encode_utf16().flat_map(u16::to_le_bytes).collect();
     let credential = CREDENTIALW {
         Type: CRED_TYPE_DOMAIN_PASSWORD,
@@ -485,7 +477,7 @@ pub fn disconnect(drive: &Path) -> Result<(), NetError> {
         return Err(no_mpr());
     }
     let text = drive.to_string_lossy();
-    let name = wide(std::ffi::OsStr::new(text.trim_end_matches('\\')));
+    let name = wide(text.trim_end_matches('\\'));
     // SAFETY: name is a NUL-terminated wide string. Flags 0 leave the reconnect-at-logon
     // setting alone; force is false.
     let result =

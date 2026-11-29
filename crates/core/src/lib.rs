@@ -139,6 +139,8 @@ pub mod typeahead;
 pub mod verify;
 pub mod watches;
 #[cfg(windows)]
+mod wide;
+#[cfg(windows)]
 mod winfs;
 
 pub use entry::{Entry, EntryKind};
@@ -153,3 +155,5 @@ pub use sort::{
     sort_search_hits,
 };
 pub use typeahead::TypeAhead;
+#[cfg(windows)]
+pub use wide::wide;

@@ -5,6 +5,7 @@
 //! runs unless the user turned on "Open folders in Arke" or ran `arke --restore-explorer`.
 
 use arke_core::folder_handler::{CLASSES, Error, RegValue, Registry};
+use arke_core::wide;
 use windows::Win32::Foundation::{ERROR_FILE_NOT_FOUND, ERROR_PATH_NOT_FOUND, ERROR_SUCCESS};
 use windows::Win32::System::Registry::{
     HKEY, HKEY_CURRENT_USER, KEY_READ, KEY_WRITE, REG_OPEN_CREATE_OPTIONS, REG_VALUE_TYPE,
@@ -15,10 +16,6 @@ use windows::core::{Owned, PCWSTR};
 
 /// `HKEY_CURRENT_USER`, through the Win32 API.
 pub struct UserRegistry;
-
-fn wide(text: &str) -> Vec<u16> {
-    text.encode_utf16().chain(std::iter::once(0)).collect()
-}
 
 fn allowed(key: &str) -> Result<(), Error> {
     let prefix = format!(r"{CLASSES}\");

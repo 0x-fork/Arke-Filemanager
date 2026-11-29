@@ -23,7 +23,6 @@
 //! Same-volume renames move no bytes, so none are counted, as with the engine.
 
 use std::collections::{HashMap, HashSet};
-use std::os::windows::ffi::OsStrExt;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::Ordering;
 
@@ -265,8 +264,8 @@ fn notify(renamed: &[Renamed], dest: &Path) {
 
 /// `SHChangeNotify` for `event` on `path` (and the new path of a rename).
 fn send(event: windows::Win32::UI::Shell::SHCNE_ID, path: &Path, new: Option<&Path>) {
+    use arke_core::wide;
     use windows::Win32::UI::Shell::{SHCNF_FLUSHNOWAIT, SHCNF_PATHW, SHChangeNotify};
-    let wide = |p: &Path| -> Vec<u16> { p.as_os_str().encode_wide().chain(Some(0)).collect() };
     let (first, second) = (wide(path), new.map(wide));
     // SAFETY: NUL-terminated paths that outlive the call.
     unsafe {

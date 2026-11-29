@@ -62,7 +62,7 @@ use crate::menu_handler::{HandlerKind, MenuHandler};
 use crate::types::Access;
 use crate::types::WindowRef;
 use crate::types::{ShellMenu, ShellMenuEntry, tidy_separators};
-use crate::windows::fileops::wide;
+use arke_core::wide;
 
 /// Registry and packaged-app commands read on their own (#278).
 mod one;
@@ -923,13 +923,13 @@ fn build_handler(
         let _ = unsafe { ILRemoveLastID(Some(folder_pidl)) };
         Some(items_object(paths, &pidls.0[..paths.len()], owner)?)
     };
-    let clsid_text = wide(std::ffi::OsStr::new(&handler.clsid));
+    let clsid_text = wide(&handler.clsid);
     // SAFETY: NUL-terminated.
     let clsid = unsafe { CLSIDFromString(PCWSTR(clsid_text.as_ptr())) }?;
     // SAFETY: plain COM creation on this STA thread.
     let init: IShellExtInit =
         unsafe { CoCreateInstance(&raw const clsid, None, CLSCTX_INPROC_SERVER) }?;
-    let key_name = wide(std::ffi::OsStr::new(&handler.key));
+    let key_name = wide(&handler.key);
     let mut key = HKEY::default();
     // SAFETY: key_name is NUL-terminated; the key is closed by the Owned below.
     let opened = unsafe {

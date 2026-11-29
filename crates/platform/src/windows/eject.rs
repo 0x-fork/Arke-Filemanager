@@ -8,6 +8,7 @@
 use crate::error::EjectError;
 use std::path::Path;
 
+use arke_core::wide;
 use windows::Win32::Devices::DeviceAndDriverInstallation::{
     CM_Get_Parent, CM_Request_Device_EjectW, CR_SUCCESS, DIGCF_DEVICEINTERFACE, DIGCF_PRESENT,
     PNP_VETO_TYPE, PNP_VetoTypeUnknown, SP_DEVICE_INTERFACE_DATA,
@@ -33,10 +34,6 @@ const DRIVE_FIXED: u32 = 3;
 const DRIVE_CDROM: u32 = 5;
 /// `STORAGE_DEVICE_NUMBER::DeviceType` for optical drives.
 const FILE_DEVICE_CD_ROM: u32 = 2;
-
-fn wide(s: &str) -> Vec<u16> {
-    s.encode_utf16().chain(std::iter::once(0)).collect()
-}
 
 /// Query-only handle, closed on drop. Without read/write access it needs no admin rights and
 /// doesn't block the eject.
@@ -159,7 +156,7 @@ pub fn is_ejectable(root: &Path) -> bool {
     let Some(c) = letter(root) else {
         return false;
     };
-    let path = wide(&format!("{c}:\\"));
+    let path = wide(format!("{c}:\\"));
     // SAFETY: path is NUL-terminated; only queries the drive type.
     match unsafe { GetDriveTypeW(PCWSTR(path.as_ptr())) } {
         DRIVE_REMOVABLE | DRIVE_CDROM => true,

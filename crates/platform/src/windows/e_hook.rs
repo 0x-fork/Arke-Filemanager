@@ -19,6 +19,7 @@
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, OnceLock};
 
+use arke_core::wide;
 use parking_lot::Mutex;
 use windows::Win32::Foundation::{ERROR_SUCCESS, HANDLE, LPARAM, LRESULT, WAIT_FAILED, WPARAM};
 use windows::Win32::System::LibraryLoader::GetModuleHandleW;
@@ -55,7 +56,7 @@ pub fn direct_launch_active() -> bool {
     // Ignored: on failure session stays 0 and the lookup just misses.
     // SAFETY: valid out pointer.
     let _ = unsafe { ProcessIdToSessionId(pid, &raw mut session) };
-    let key = wide(&format!(
+    let key = wide(format!(
         r"Software\Microsoft\Windows\CurrentVersion\Explorer\SessionInfo\{session}\DirectLaunchHandlers"
     ));
     let value = wide("microsoft.windows.explorer");
@@ -73,10 +74,6 @@ pub fn direct_launch_active() -> bool {
         )
     };
     code == ERROR_SUCCESS
-}
-
-fn wide(text: &str) -> Vec<u16> {
-    text.encode_utf16().chain(std::iter::once(0)).collect()
 }
 
 /// What the hook does with one key event.
