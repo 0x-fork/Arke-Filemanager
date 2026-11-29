@@ -872,9 +872,8 @@ pub(crate) struct Explorer {
     /// The only selected item, taken out of the list by a change (an editor's save that deletes the
     /// file first) and when: if it comes back under the name soon, it is selected again (#434).
     vanished_selection: Option<(Arc<str>, Instant)>,
-    pub(crate) ops_running: usize,
-    /// Progress of the running file operation (drawn by Arke) and which operation it is.
-    pub(crate) op_progress: Option<(Arc<crate::shell::OpProgress>, &'static str)>,
+    /// File operations running in this tab and their progress (`ops.rs` keeps them).
+    pub(crate) running: ops::Running,
     /// Progress center dropdown in the top bar is open.
     pub(crate) ops_open: bool,
     /// It was just dismissed and is fading out (see `motion::Leaving`).
@@ -1160,8 +1159,7 @@ impl Explorer {
             archive_line: menu::next_archive_line(),
             awaited: ops::Awaited::new(),
             vanished_selection: None,
-            ops_running: 0,
-            op_progress: None,
+            running: ops::Running::default(),
             ops_open: false,
             closing_ops: None,
             notice: None,

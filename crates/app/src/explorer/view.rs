@@ -2327,9 +2327,9 @@ impl Explorer {
                 )],
             ));
         }
-        if self.ops_running > 0 {
+        if self.running.count() > 0 {
             if ToastDelays::shown(cx, view, OPS_TOAST) {
-                if let Some((progress, verb)) = &self.op_progress {
+                if let Some((progress, verb)) = &self.running.progress {
                     toasts.push(Self::op_toast(progress, verb, cx));
                 } else {
                     toasts.push(toast(
@@ -2398,7 +2398,7 @@ impl Explorer {
     /// The notice toast as drawn now: its text and whether it offers Undo. Only shown while no
     /// operation runs (the progress toast takes its place).
     fn shown_notice(&self, cx: &App) -> Option<(String, bool)> {
-        let notice = self.notice.as_ref().filter(|_| self.ops_running == 0)?;
+        let notice = self.notice.as_ref().filter(|_| self.running.count() == 0)?;
         let undo = self
             .notice_undo
             .as_ref()
@@ -2427,7 +2427,7 @@ impl Explorer {
 
     /// Starts the delay of the progress toasts when a job begins and forgets it when the job ends.
     fn track_progress_toasts(&mut self, cx: &mut Context<Self>) {
-        ToastDelays::track(cx, OPS_TOAST, self.ops_running > 0);
+        ToastDelays::track(cx, OPS_TOAST, self.running.count() > 0);
         ToastDelays::track(cx, EXTRACT_TOAST, !self.extract_jobs.is_empty());
     }
 

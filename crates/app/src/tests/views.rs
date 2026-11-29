@@ -483,7 +483,7 @@ fn tree_rows_feed_the_shelf_drags_and_redo(cx: &mut TestAppContext) {
 
     // Recycle alpha\a1.txt, undo, redo: the redo recycles the same nested file.
     cx.simulate_keystrokes("down delete");
-    wait_until(cx, &view, "recycled", |v| v.ops_running == 0);
+    wait_until(cx, &view, "recycled", |v| v.running.count() == 0);
     let recycle = FileOp::Delete {
         paths: vec![PathBuf::from(r"C:\t\alpha\a1.txt")],
         recycle: true,
@@ -491,10 +491,10 @@ fn tree_rows_feed_the_shelf_drags_and_redo(cx: &mut TestAppContext) {
     assert_eq!(shell.ops(), std::slice::from_ref(&recycle));
     cx.simulate_keystrokes("ctrl-z");
     wait_shell("undo", || shell.undone.lock().len() == 1);
-    wait_until(cx, &view, "undo done", |v| v.ops_running == 0);
+    wait_until(cx, &view, "undo done", |v| v.running.count() == 0);
     cx.simulate_keystrokes("ctrl-y");
     wait_shell("redo", || shell.ops().len() == 2);
-    wait_until(cx, &view, "redo done", |v| v.ops_running == 0);
+    wait_until(cx, &view, "redo done", |v| v.running.count() == 0);
     assert_eq!(shell.ops(), [recycle.clone(), recycle]);
 }
 
@@ -666,7 +666,7 @@ fn tree_folder_menu_creates_inside_nested_folders(cx: &mut TestAppContext) {
     });
     cx.simulate_input("notes.md");
     cx.simulate_keystrokes("enter");
-    wait_until(cx, &view, "renamed", |v| v.ops_running == 0);
+    wait_until(cx, &view, "renamed", |v| v.running.count() == 0);
     assert_eq!(
         shell.ops()[1..],
         [

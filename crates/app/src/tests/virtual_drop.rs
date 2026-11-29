@@ -64,7 +64,7 @@ fn virtual_files_dropped_on_a_folder_land_there(cx: &mut TestAppContext) {
     ]);
     drop_virtual(cx, &view, source.data());
     wait_until(cx, &view, "drop done", |v| {
-        v.ops_running == 0 && !shell.ops().is_empty()
+        v.running.count() == 0 && !shell.ops().is_empty()
     });
 
     let ops = shell.ops();
@@ -122,7 +122,7 @@ fn one_virtual_file_dropped_is_one_item_done(cx: &mut TestAppContext) {
     let source = FakeSource::new(vec![FakeItem::stream("big.iso", 3000)]);
     drop_virtual(cx, &view, source.data());
     wait_until(cx, &view, "drop done", |v| {
-        v.ops_running == 0 && !shell.ops().is_empty()
+        v.running.count() == 0 && !shell.ops().is_empty()
     });
     let (finished, done) = cx.update(|_, cx| {
         let job = OpCenter::jobs(cx)
@@ -150,7 +150,7 @@ fn a_virtual_drop_with_nothing_in_it_says_so(cx: &mut TestAppContext) {
     wait_until(cx, &view, "error", |v| v.error.is_some());
     view.update(cx, |v, _| {
         assert_eq!(v.error.as_deref(), Some(&*t!("ops.virtual_none")));
-        assert_eq!(v.ops_running, 0);
+        assert_eq!(v.running.count(), 0);
     });
     assert!(shell.ops().is_empty());
 }
@@ -186,7 +186,7 @@ fn virtual_files_on_the_clipboard_are_pasted(cx: &mut TestAppContext) {
     assert!(shell.clipboard_has_files(), "Paste is offered");
     cx.simulate_keystrokes("ctrl-v");
     wait_until(cx, &view, "paste done", |v| {
-        v.ops_running == 0 && !shell.ops().is_empty()
+        v.running.count() == 0 && !shell.ops().is_empty()
     });
 
     let ops = shell.ops();
@@ -240,7 +240,7 @@ fn files_on_disk_are_pasted_before_virtual_ones(cx: &mut TestAppContext) {
     ));
     cx.simulate_keystrokes("ctrl-v");
     wait_until(cx, &view, "paste done", |v| {
-        v.ops_running == 0 && !shell.ops().is_empty()
+        v.running.count() == 0 && !shell.ops().is_empty()
     });
     assert_eq!(
         shell.ops(),
@@ -268,7 +268,7 @@ fn virtual_files_on_the_clipboard_that_cant_be_read_show_the_error(cx: &mut Test
         let error = v.error.as_deref().unwrap();
         assert!(error.contains(&*t!("ops.virtual_none")), "{error}");
         assert!(!error.contains(&*t!("clip.empty")), "{error}");
-        assert_eq!(v.ops_running, 0);
+        assert_eq!(v.running.count(), 0);
     });
     assert!(shell.ops().is_empty());
 }

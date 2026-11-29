@@ -47,7 +47,7 @@ pub(super) fn start_paste<'a>(
     });
     wait_until(cx, &view, "load q2", loaded(r"C:\q2"));
     cx.simulate_keystrokes("ctrl-v");
-    wait_until(cx, &view, "paste running", |v| v.ops_running == 1);
+    wait_until(cx, &view, "paste running", |v| v.running.count() == 1);
     wait_shell("copy started", || !shell.ops().is_empty());
     (view, cx)
 }
@@ -64,7 +64,7 @@ fn a_quick_copy_shows_no_toast_at_any_point(cx: &mut TestAppContext) {
     assert!(!progress_toast(cx), "still within the delay");
 
     release.send(()).unwrap();
-    wait_until(cx, &view, "copy done", |v| v.ops_running == 0);
+    wait_until(cx, &view, "copy done", |v| v.running.count() == 0);
     // Past the mark: the timer must not bring the toast back for a finished copy.
     cx.executor().advance_clock(TOAST_DELAY * 2);
     assert!(!progress_toast(cx));
@@ -98,7 +98,7 @@ fn a_long_operation_shows_the_progress_toast_after_two_seconds(cx: &mut TestAppC
     assert!(progress_toast(cx), "shown at the mark");
 
     release.send(()).unwrap();
-    wait_until(cx, &view, "copy done", |v| v.ops_running == 0);
+    wait_until(cx, &view, "copy done", |v| v.running.count() == 0);
     assert!(!progress_toast(cx), "gone with the operation");
     assert!(!notice_toast(cx), "no 'done' toast");
     view.update(cx, |v, _| assert_eq!(v.notice, None));
@@ -118,7 +118,7 @@ fn recycling_still_offers_undo(cx: &mut TestAppContext) {
 
     cx.simulate_keystrokes("down delete");
     wait_until(cx, &view, "recycled", |v| {
-        v.ops_running == 0 && names(v).is_empty() && v.notice.is_some()
+        v.running.count() == 0 && names(v).is_empty() && v.notice.is_some()
     });
     view.update(cx, |v, _| {
         assert_eq!(v.notice.as_deref(), Some(&*tn!("notice.recycled", 1)));
@@ -131,7 +131,7 @@ fn recycling_still_offers_undo(cx: &mut TestAppContext) {
 
     click_drawn(cx, "toast-notice-action-0");
     wait_until(cx, &view, "undone", |v| {
-        v.ops_running == 0 && !shell.undone.lock().is_empty()
+        v.running.count() == 0 && !shell.undone.lock().is_empty()
     });
     // The undo itself is quiet.
     assert!(!notice_toast(cx));
@@ -152,7 +152,7 @@ fn a_permanent_delete_shows_no_toast(cx: &mut TestAppContext) {
 
     cx.simulate_keystrokes("down shift-delete enter");
     wait_until(cx, &view, "deleted", |v| {
-        v.ops_running == 0 && names(v).is_empty()
+        v.running.count() == 0 && names(v).is_empty()
     });
     assert!(!notice_toast(cx));
     view.update(cx, |v, _| assert_eq!(v.notice, None));
@@ -177,7 +177,7 @@ fn a_failed_operation_still_shows_its_error(cx: &mut TestAppContext) {
 
     cx.simulate_keystrokes("down delete");
     wait_until(cx, &view, "failed", |v| {
-        v.ops_running == 0 && v.error.is_some()
+        v.running.count() == 0 && v.error.is_some()
     });
     cx.run_until_parked();
     assert!(
@@ -201,18 +201,18 @@ fn undo_and_redo_are_quiet_but_say_when_nothing_happens(cx: &mut TestAppContext)
 
     cx.simulate_keystrokes("down delete");
     wait_until(cx, &view, "recycled", |v| {
-        v.ops_running == 0 && names(v).is_empty()
+        v.running.count() == 0 && names(v).is_empty()
     });
     cx.simulate_keystrokes("ctrl-z");
     wait_until(cx, &view, "undone", |v| {
-        v.ops_running == 0 && !shell.undone.lock().is_empty()
+        v.running.count() == 0 && !shell.undone.lock().is_empty()
     });
     assert!(!notice_toast(cx), "no 'undone' toast");
     view.update(cx, |v, _| assert_eq!(v.notice, None));
 
     cx.simulate_keystrokes("ctrl-y");
     wait_shell_in(cx, "redo ran", || shell.ops().len() == 2);
-    wait_until(cx, &view, "redone", |v| v.ops_running == 0);
+    wait_until(cx, &view, "redone", |v| v.running.count() == 0);
     assert!(!notice_toast(cx), "no 'redone' toast");
     view.update(cx, |v, _| assert_eq!(v.notice, None));
 

@@ -93,7 +93,7 @@ fn copy_cut_paste_through_clipboard(cx: &mut TestAppContext) {
     wait_until(cx, &view, "load b", loaded(r"C:\b"));
     cx.simulate_keystrokes("ctrl-v");
     wait_until(cx, &view, "paste done", |v| {
-        v.ops_running == 0 && !shell.ops().is_empty()
+        v.running.count() == 0 && !shell.ops().is_empty()
     });
     assert_eq!(
         shell.ops(),
@@ -214,7 +214,7 @@ fn failed_delete_names_the_program_and_retries_only_what_failed(cx: &mut TestApp
 
     cx.simulate_keystrokes("ctrl-a delete");
     wait_until(cx, &view, "partial delete", |v| {
-        v.ops_running == 0 && v.error.is_some() && names(v) == ["locked.docx"]
+        v.running.count() == 0 && v.error.is_some() && names(v) == ["locked.docx"]
     });
     let retry = FileOp::Delete {
         paths: vec![locked],
@@ -256,7 +256,7 @@ fn failed_delete_names_the_program_and_retries_only_what_failed(cx: &mut TestApp
     shell.fail_delete.lock().clear();
     cx.update(|window, cx| view.update(cx, |v, cx| v.run_error_action(window, cx)));
     wait_until(cx, &view, "retried", |v| {
-        v.ops_running == 0 && names(v).is_empty()
+        v.running.count() == 0 && names(v).is_empty()
     });
     assert_eq!(shell.ops().last(), Some(&retry));
     view.update(cx, |v, _| {
@@ -338,7 +338,7 @@ fn deleting_where_there_is_no_recycle_bin_asks_first(cx: &mut TestAppContext) {
     });
     cx.simulate_keystrokes("enter");
     wait_until(cx, &view, "both deleted", |v| {
-        v.ops_running == 0 && names(v).is_empty()
+        v.running.count() == 0 && names(v).is_empty()
     });
     let mut ops = shell.ops();
     for op in &mut ops {
@@ -374,7 +374,7 @@ fn deleting_a_search_hit_removes_it_from_the_results(cx: &mut TestAppContext) {
     cx.simulate_keystrokes("down");
     cx.dispatch_action(DeleteFiles);
     wait_until(cx, &view, "hit removed", |v| {
-        v.ops_running == 0 && final_hits(v).len() == 1
+        v.running.count() == 0 && final_hits(v).len() == 1
     });
     assert_eq!(
         shell.ops(),
@@ -406,7 +406,7 @@ fn ctrl_z_undoes_the_last_file_op_but_not_in_text_boxes(cx: &mut TestAppContext)
 
     cx.simulate_keystrokes("down down delete");
     wait_until(cx, &view, "delete", |v| {
-        names(v) == ["a.txt"] && v.ops_running == 0
+        names(v) == ["a.txt"] && v.running.count() == 0
     });
 
     // Ctrl+Z in the filter box belongs to the input and doesn't undo file operations.
@@ -416,7 +416,7 @@ fn ctrl_z_undoes_the_last_file_op_but_not_in_text_boxes(cx: &mut TestAppContext)
 
     cx.simulate_keystrokes("escape ctrl-z");
     wait_until(cx, &view, "undo", |v| {
-        v.ops_running == 0 && !shell.undone.lock().is_empty()
+        v.running.count() == 0 && !shell.undone.lock().is_empty()
     });
     assert_eq!(
         *shell.undone.lock(),
@@ -462,7 +462,7 @@ fn recycling_offers_undo_on_the_notice_and_in_the_progress_center(cx: &mut TestA
 
     cx.simulate_keystrokes("down down delete");
     wait_until(cx, &view, "recycle", |v| {
-        names(v) == ["a.txt"] && v.ops_running == 0 && v.notice.is_some()
+        names(v) == ["a.txt"] && v.running.count() == 0 && v.notice.is_some()
     });
     let undo_id = view.update(cx, |v, _| {
         assert_eq!(v.notice.as_deref(), Some(&*tn!("notice.recycled", 1)));
@@ -491,10 +491,10 @@ fn recycling_offers_undo_on_the_notice_and_in_the_progress_center(cx: &mut TestA
     cx.simulate_input("c");
     cx.simulate_keystrokes("enter");
     wait_shell("rename", || shell.ops().len() == 2);
-    wait_until(cx, &view, "rename recorded", |v| v.ops_running == 0);
+    wait_until(cx, &view, "rename recorded", |v| v.running.count() == 0);
     view.update(cx, |v, cx| v.undo_op(undo_id, cx));
     wait_until(cx, &view, "undo", |v| {
-        v.ops_running == 0 && v.notice.as_deref() != Some(&*tn!("notice.recycled", 1))
+        v.running.count() == 0 && v.notice.as_deref() != Some(&*tn!("notice.recycled", 1))
     });
     assert_eq!(
         *shell.undone.lock(),
@@ -792,11 +792,11 @@ fn ctrl_y_redoes_the_last_undo_until_something_new_happens(cx: &mut TestAppConte
 
     cx.simulate_keystrokes("down down delete");
     wait_until(cx, &view, "recycle", |v| {
-        v.ops_running == 0 && names(v) == ["a.txt"]
+        v.running.count() == 0 && names(v) == ["a.txt"]
     });
     cx.simulate_keystrokes("ctrl-z");
     wait_shell("undo", || shell.undone.lock().len() == 1);
-    wait_until(cx, &view, "undo done", |v| v.ops_running == 0);
+    wait_until(cx, &view, "undo done", |v| v.running.count() == 0);
     // The finished undo offers Redo in the progress center.
     let redo_offered = cx.update(|_, cx| {
         crate::op_center::OpCenter::jobs(cx)
@@ -809,26 +809,26 @@ fn ctrl_y_redoes_the_last_undo_until_something_new_happens(cx: &mut TestAppConte
     // Ctrl+Y recycles b.txt again (only what the original operation did).
     cx.simulate_keystrokes("ctrl-y");
     wait_shell("redo", || shell.ops().len() == 2);
-    wait_until(cx, &view, "redo done", |v| v.ops_running == 0);
+    wait_until(cx, &view, "redo done", |v| v.running.count() == 0);
     assert_eq!(shell.ops(), [recycle_b.clone(), recycle_b]);
     // A finished redo says nothing: it is in the operation center.
     view.update(cx, |v, _| assert_eq!(v.notice, None));
     // The redo is itself undoable, and Ctrl+Shift+Z redoes again after that.
     cx.simulate_keystrokes("ctrl-z");
     wait_shell("second undo", || shell.undone.lock().len() == 2);
-    wait_until(cx, &view, "second undo done", |v| v.ops_running == 0);
+    wait_until(cx, &view, "second undo done", |v| v.running.count() == 0);
     cx.simulate_keystrokes("ctrl-shift-z");
     wait_shell("second redo", || shell.ops().len() == 3);
-    wait_until(cx, &view, "second redo done", |v| v.ops_running == 0);
+    wait_until(cx, &view, "second redo done", |v| v.running.count() == 0);
 
     // Undo once more, then do something new: the redo is gone.
     cx.simulate_keystrokes("ctrl-z");
     wait_shell("third undo", || shell.undone.lock().len() == 3);
-    wait_until(cx, &view, "third undo done", |v| v.ops_running == 0);
+    wait_until(cx, &view, "third undo done", |v| v.running.count() == 0);
     assert!(cx.update(|_, cx| crate::explorer::RedoStack::last(cx).is_some()));
     cx.simulate_keystrokes("ctrl-shift-n");
     wait_shell("new file", || shell.ops().len() == 4);
-    wait_until(cx, &view, "new file done", |v| v.ops_running == 0);
+    wait_until(cx, &view, "new file done", |v| v.running.count() == 0);
     assert!(cx.update(|_, cx| crate::explorer::RedoStack::last(cx).is_none()));
 }
 

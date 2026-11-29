@@ -223,7 +223,7 @@ fn copy_and_delete_a_selection_from_two_folders(cx: &mut TestAppContext) {
 
     cx.simulate_keystrokes("delete");
     wait_until(cx, &view, "both deleted", |v| {
-        v.ops_running == 0 && final_hits(v) == ["report_top.txt"]
+        v.running.count() == 0 && final_hits(v) == ["report_top.txt"]
     });
     let deleted: Vec<PathBuf> = shell
         .ops()
@@ -242,7 +242,7 @@ fn copy_and_delete_a_selection_from_two_folders(cx: &mut TestAppContext) {
 
     cx.simulate_keystrokes("ctrl-z");
     wait_until(cx, &view, "undo", |v| {
-        v.ops_running == 0 && !shell.undone.lock().is_empty()
+        v.running.count() == 0 && !shell.undone.lock().is_empty()
     });
     let undone = shell.undone.lock().clone();
     let [Undo::PutBack(items)] = undone.as_slice() else {

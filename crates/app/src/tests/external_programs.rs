@@ -51,7 +51,7 @@ fn paste_one(view: &Entity<Explorer>, cx: &mut VisualTestContext, shell: &FakeSh
     let started = (shell.ops().len(), runs(shell).len());
     cx.simulate_keystrokes("ctrl-v");
     wait_until(cx, view, "paste done", |v| {
-        v.ops_running == 0 && (shell.ops().len(), runs(shell).len()) != started
+        v.running.count() == 0 && (shell.ops().len(), runs(shell).len()) != started
     });
 }
 

@@ -49,7 +49,7 @@ fn settle(
     let deadline = Instant::now() + Duration::from_secs(120);
     loop {
         cx.run_until_parked();
-        if view.update(cx, |v, _| v.ops_running == 0 && pred(v)) {
+        if view.update(cx, |v, _| v.running.count() == 0 && pred(v)) {
             return;
         }
         assert!(Instant::now() < deadline, "timed out waiting for: {what}");

@@ -73,7 +73,11 @@ fn the_progress_toast_keeps_its_text_on_one_line(cx: &mut TestAppContext) {
     let (view, cx) = super::quiet_toasts::start_paste(cx, &shell);
     // A count this long doesn't fit beside Cancel.
     view.update(cx, |v, cx| {
-        let (progress, _) = v.op_progress.as_ref().expect("the paste reports progress");
+        let (progress, _) = v
+            .running
+            .progress
+            .as_ref()
+            .expect("the paste reports progress");
         progress.done.store(10u64.pow(18), Ordering::Relaxed);
         cx.notify();
     });
@@ -97,5 +101,5 @@ fn the_progress_toast_keeps_its_text_on_one_line(cx: &mut TestAppContext) {
     );
 
     release.send(()).unwrap();
-    wait_until(cx, &view, "copy done", |v| v.ops_running == 0);
+    wait_until(cx, &view, "copy done", |v| v.running.count() == 0);
 }

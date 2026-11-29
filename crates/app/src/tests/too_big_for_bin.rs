@@ -34,7 +34,7 @@ fn recycle_all<'a>(
 
     cx.simulate_keystrokes("ctrl-a delete");
     wait_until(cx, &view, "recycled, and Arke asks", |v| {
-        v.ops_running == 0 && v.confirm_title().is_some() && names(v) == left
+        v.running.count() == 0 && v.confirm_title().is_some() && names(v) == left
     });
     let ops = shell.ops();
     assert!(
@@ -73,7 +73,7 @@ fn too_big_for_the_bin_asks_then_deletes_just_that_permanently(cx: &mut TestAppC
 
     cx.simulate_keystrokes("enter");
     wait_until(cx, &view, "deleted permanently", |v| {
-        v.ops_running == 0 && names(v).is_empty()
+        v.running.count() == 0 && names(v).is_empty()
     });
     let ops = shell.ops();
     assert_eq!(ops.len(), 2, "{ops:?}");
@@ -137,7 +137,7 @@ fn too_big_and_in_use_ask_for_one_and_report_the_other(cx: &mut TestAppContext) 
 
     cx.simulate_keystrokes("enter");
     wait_until(cx, &view, "big one deleted permanently", |v| {
-        v.ops_running == 0 && names(v) == ["locked.docx"]
+        v.running.count() == 0 && names(v) == ["locked.docx"]
     });
     let ops = shell.ops();
     assert_eq!(ops.len(), 2, "{ops:?}");

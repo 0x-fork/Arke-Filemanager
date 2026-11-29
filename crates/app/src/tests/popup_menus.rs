@@ -806,7 +806,7 @@ fn shift_click_on_the_menus_delete_button_asks_to_delete_permanently(cx: &mut Te
     click_menu_delete(&view, cx, Modifiers::shift());
     cx.simulate_keystrokes("space");
     wait_until(cx, &view, "purged", |v| {
-        v.ops_running == 0 && names(v).is_empty()
+        v.running.count() == 0 && names(v).is_empty()
     });
     assert_eq!(
         shell.ops(),
@@ -828,7 +828,7 @@ fn a_plain_click_on_the_menus_delete_button_recycles(cx: &mut TestAppContext) {
     wait_until(cx, &view, "load", loaded(r"C:\m"));
     click_menu_delete(&view, cx, Modifiers::none());
     wait_until(cx, &view, "recycled", |v| {
-        v.ops_running == 0 && names(v).is_empty()
+        v.running.count() == 0 && names(v).is_empty()
     });
     assert_eq!(
         shell.ops(),

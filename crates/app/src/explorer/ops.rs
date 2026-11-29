@@ -321,6 +321,35 @@ pub(crate) struct PendingCreate {
     row: Option<Arc<str>>,
 }
 
+/// This tab's file operations running now, and the progress of the latest one. The progress
+/// goes when the last one finishes.
+#[derive(Default)]
+pub(crate) struct Running {
+    count: usize,
+    /// Progress of the running file operation (drawn by Arke) and which operation it is.
+    pub(crate) progress: Option<(Arc<crate::shell::OpProgress>, &'static str)>,
+}
+
+impl Running {
+    /// How many are running.
+    pub(crate) const fn count(&self) -> usize {
+        self.count
+    }
+
+    /// One more started.
+    const fn start(&mut self) {
+        self.count += 1;
+    }
+
+    /// One finished.
+    fn finish(&mut self) {
+        self.count = self.count.saturating_sub(1);
+        if self.count == 0 {
+            self.progress = None;
+        }
+    }
+}
+
 /// What file operations wait to see in the listing: an item to rename once it shows up (a new
 /// folder or file, a finished archive), a "New folder…" on a folder item waiting for that
 /// folder's listing, and deleted items to be gone before the one at their place is selected.
@@ -886,7 +915,7 @@ impl Explorer {
         let shell = Arc::clone(&self.services.shell);
         let env = self.job_env(true, cx);
         let tx = self.events_tx.clone();
-        self.ops_running += 1;
+        self.running.start();
         let (job, progress) = self.track_op("op.paste", None, true, cx);
         spawn_thread("paste", move || {
             let mut follow = OpFollowUp {
@@ -1034,7 +1063,7 @@ impl Explorer {
         };
         let env = self.job_env(true, cx);
         let tx = self.events_tx.clone();
-        self.ops_running += 1;
+        self.running.start();
         let (job, progress) = self.track_op(op.verb(), op.subject(), true, cx);
         spawn_thread("transfer", move || {
             let verb = op.verb();
@@ -1067,7 +1096,7 @@ impl Explorer {
     ) {
         let env = self.job_env(true, cx);
         let tx = self.events_tx.clone();
-        self.ops_running += 1;
+        self.running.start();
         let (job, progress) = self.track_op("op.copy", drop.subject(), true, cx);
         spawn_thread("virtual drop", move || {
             let _com = crate::platform::sys::drop_thread();
@@ -1699,7 +1728,7 @@ impl Explorer {
         let env = self.job_env(false, cx);
         let tx = self.events_tx.clone();
         let owner = self.owner;
-        self.ops_running += 1;
+        self.running.start();
         self.notice = None;
         let (job, progress) = self.track_op(mv.verb(), mv.subject(), mv.listed(), cx);
         spawn_thread("move-to-new-folder", move || {
@@ -1844,7 +1873,7 @@ impl Explorer {
         };
         let env = self.job_env(false, cx);
         let tx = self.events_tx.clone();
-        self.ops_running += 1;
+        self.running.start();
         self.notice = None;
         // Progress center shows "Undo <name> and N more".
         let (job, progress) = self.track_op("op.undo", undo_subject(&entry.undo), true, cx);
@@ -1881,7 +1910,7 @@ impl Explorer {
         } else {
             (None, Arc::new(crate::shell::OpProgress::default()))
         };
-        self.op_progress = Some((Arc::clone(&progress), verb));
+        self.running.progress = Some((Arc::clone(&progress), verb));
         (job, progress)
     }
 
@@ -1928,7 +1957,7 @@ impl Explorer {
     pub(super) fn run_op(&mut self, op: FileOp, follow: OpFollowUp, cx: &mut Context<Self>) {
         let env = self.job_env(false, cx);
         let tx = self.events_tx.clone();
-        self.ops_running += 1;
+        self.running.start();
         self.notice = None;
         let (job, progress) = self.track_op(op.verb(), op.subject(), op.listed(), cx);
         spawn_thread("file-op", move || {
@@ -1968,10 +1997,7 @@ impl Explorer {
         follow: OpFollowUp,
         cx: &mut Context<Self>,
     ) {
-        self.ops_running = self.ops_running.saturating_sub(1);
-        if self.ops_running == 0 {
-            self.op_progress = None;
-        }
+        self.running.finish();
         // Delete, copy and move change free space, so refresh the sidebar capacity bars.
         self.refresh_disk_space();
         // Shelf items may have been moved or deleted.

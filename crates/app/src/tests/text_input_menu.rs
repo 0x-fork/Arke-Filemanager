@@ -766,5 +766,5 @@ fn ctrl_shift_v_in_the_file_list_does_not_paste_files(cx: &mut TestAppContext) {
     cx.simulate_keystrokes("ctrl-shift-v");
     cx.run_until_parked();
     assert!(view.update(cx, |v, _| !v.editing_path && v.renaming.is_none()));
-    assert_eq!(view.update(cx, |v, _| v.ops_running), 0);
+    assert_eq!(view.update(cx, |v, _| v.running.count()), 0);
 }
