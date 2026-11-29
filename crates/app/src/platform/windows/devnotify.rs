@@ -18,7 +18,7 @@ use std::cell::RefCell;
 use std::collections::HashMap;
 use std::path::PathBuf;
 
-use windows::Win32::Foundation::{CloseHandle, HANDLE, HWND, LPARAM, LRESULT, WPARAM};
+use windows::Win32::Foundation::{HANDLE, HWND, LPARAM, LRESULT, WPARAM};
 use windows::Win32::Storage::FileSystem::{
     CreateFileW, FILE_FLAG_BACKUP_SEMANTICS, FILE_SHARE_DELETE, FILE_SHARE_READ, FILE_SHARE_WRITE,
     GetDriveTypeW, GetLogicalDrives, OPEN_EXISTING,
@@ -32,10 +32,9 @@ use windows::Win32::UI::WindowsAndMessaging::{
     DEVICE_NOTIFY_WINDOW_HANDLE, DefWindowProcW, DispatchMessageW, GUID_IO_VOLUME_DISMOUNT,
     GUID_IO_VOLUME_DISMOUNT_FAILED, GUID_IO_VOLUME_LOCK, GUID_IO_VOLUME_LOCK_FAILED,
     GUID_IO_VOLUME_MOUNT, GUID_IO_VOLUME_UNLOCK, GetMessageW, HDEVNOTIFY, MSG, RegisterClassW,
-    RegisterDeviceNotificationW, UnregisterDeviceNotification, WM_DEVICECHANGE, WNDCLASSW,
-    WS_EX_TOOLWINDOW, WS_POPUP,
+    RegisterDeviceNotificationW, WM_DEVICECHANGE, WNDCLASSW, WS_EX_TOOLWINDOW, WS_POPUP,
 };
-use windows::core::{PCWSTR, w};
+use windows::core::{Owned, PCWSTR, w};
 
 const DRIVE_REMOVABLE: u32 = 2;
 const DRIVE_FIXED: u32 = 3;
@@ -137,8 +136,9 @@ fn wide(s: &str) -> Vec<u16> {
 }
 
 struct Volume {
-    handle: Option<HANDLE>,
-    notify: Option<HDEVNOTIFY>,
+    /// Unregistered on drop, before `handle` is closed (fields drop in this order).
+    notify: Option<Owned<HDEVNOTIFY>>,
+    handle: Option<Owned<HANDLE>>,
     state: VolState,
 }
 
@@ -170,7 +170,7 @@ impl Watcher {
 
     /// Opens a query-only handle to the drive root and registers it. `None` when the drive has
     /// no medium or can't be opened.
-    fn open(&self, letter: char) -> Option<(HANDLE, HDEVNOTIFY)> {
+    fn open(&self, letter: char) -> Option<(Owned<HANDLE>, Owned<HDEVNOTIFY>)> {
         let path = wide(&format!("{letter}:\\"));
         // SAFETY: path is NUL-terminated; no access rights are asked for, so this neither needs
         // admin rights nor reads anything.
@@ -186,10 +186,13 @@ impl Watcher {
             )
         }
         .ok()?;
+        // SAFETY: CreateFileW returned a new handle that only this function holds; closed here
+        // when it can't be registered, else by the Volume it goes into.
+        let handle = unsafe { Owned::new(handle) };
         let filter = DEV_BROADCAST_HANDLE {
             dbch_size: u32::try_from(size_of::<DEV_BROADCAST_HANDLE>()).unwrap_or(0),
             dbch_devicetype: DBT_DEVTYP_HANDLE.0,
-            dbch_handle: handle,
+            dbch_handle: *handle,
             ..DEV_BROADCAST_HANDLE::default()
         };
         // SAFETY: hwnd is this thread's window; filter is a valid DEV_BROADCAST_HANDLE that lives
@@ -202,11 +205,12 @@ impl Watcher {
             )
         };
         match notify {
-            Ok(notify) => Some((handle, notify)),
+            Ok(notify) => {
+                // SAFETY: a new registration that only the Volume it goes into holds.
+                Some((handle, unsafe { Owned::new(notify) }))
+            }
             Err(err) => {
                 log::info!("{letter}: not registered for removal notices: {err}");
-                // SAFETY: handle was opened above and is not used elsewhere.
-                let _ = unsafe { CloseHandle(handle) };
                 None
             }
         }
@@ -220,8 +224,8 @@ impl Watcher {
             self.volumes.insert(
                 letter,
                 Volume {
-                    handle: Some(handle),
                     notify: Some(notify),
+                    handle: Some(handle),
                     state: VolState::Open,
                 },
             );
@@ -231,7 +235,7 @@ impl Watcher {
     fn letter_of(&self, notify: HDEVNOTIFY) -> Option<char> {
         self.volumes
             .iter()
-            .find(|(_, v)| v.notify == Some(notify))
+            .find(|(_, v)| v.notify.as_deref() == Some(&notify))
             .map(|(letter, _)| *letter)
     }
 
@@ -245,10 +249,8 @@ impl Watcher {
         for step in steps {
             match step {
                 Step::Release => {
-                    if let Some(handle) = volume.handle.take() {
-                        // SAFETY: our own handle, closed once.
-                        let _ = unsafe { CloseHandle(handle) };
-                    }
+                    // Closes our own handle (the registration stays, for the notices to come).
+                    volume.handle = None;
                     let closed = arke_core::watches::release_volume(&root(letter));
                     log::info!("{letter}: closed {closed} watchers");
                 }
@@ -256,10 +258,8 @@ impl Watcher {
                     let _ = self.events.send(DriveEvent::Leaving(root(letter)));
                 }
                 Step::Rearm => {
-                    if let Some(notify) = volume.notify.take() {
-                        // SAFETY: registered by `open` and not yet unregistered.
-                        let _ = unsafe { UnregisterDeviceNotification(notify) };
-                    }
+                    // Unregisters; `open` below registers the new handle.
+                    volume.notify = None;
                     let opened = arke_core::watches::rearm_volume(&root(letter));
                     log::info!("{letter}: reopened {opened} watchers");
                 }
@@ -286,16 +286,8 @@ impl Watcher {
     }
 
     fn forget(&mut self, letter: char) {
-        if let Some(volume) = self.volumes.remove(&letter) {
-            if let Some(notify) = volume.notify {
-                // SAFETY: registered by `open` and not yet unregistered.
-                let _ = unsafe { UnregisterDeviceNotification(notify) };
-            }
-            if let Some(handle) = volume.handle {
-                // SAFETY: our own handle, closed once.
-                let _ = unsafe { CloseHandle(handle) };
-            }
-        }
+        // Dropping the volume unregisters it and closes its handle.
+        self.volumes.remove(&letter);
         arke_core::watches::forget_volume(&root(letter));
     }
 }
