@@ -24,10 +24,9 @@
 //! messages, until the process exits).
 
 use std::cell::RefCell;
-use std::ffi::c_void;
 use std::path::{Path, PathBuf};
-use std::sync::OnceLock;
 use std::sync::atomic::{AtomicU64, Ordering};
+use std::sync::{Arc, OnceLock};
 use std::time::Duration;
 
 use windows::Win32::Foundation::{HANDLE, HWND, LPARAM, LRESULT, POINT, WPARAM};
@@ -231,17 +230,27 @@ fn urgent_waiting() -> bool {
 struct MenuThread {
     tx: flume::Sender<Request>,
     /// Auto-reset event, set after every request. The thread sleeps on it and on its message
-    /// queue together, so it wakes only when there is something to do.
-    wake: isize,
+    /// queue together, so it wakes only when there is something to do. Shared with the thread:
+    /// a part thread may handle its release and end before the `SetEvent` that follows the
+    /// request, so the event is closed only once both sides are done with it.
+    wake: Arc<WakeEvent>,
 }
+
+/// A menu thread's wake event, closed on drop.
+struct WakeEvent(Owned<HANDLE>);
+
+// SAFETY: an event handle may be set, waited on and closed from any thread.
+unsafe impl Send for WakeEvent {}
+// SAFETY: as above; setting and waiting need no exclusive access.
+unsafe impl Sync for WakeEvent {}
 
 impl MenuThread {
     fn send(&self, request: Request) -> Result<(), ShellError> {
         self.tx
             .send(request)
             .map_err(|_hung_up| ShellError::MenuThreadGone)?;
-        // SAFETY: the event was created with the thread and is never closed.
-        let woken = unsafe { SetEvent(HANDLE(self.wake as *mut c_void)) };
+        // SAFETY: the event lives as long as `self.wake`, which this holds.
+        let woken = unsafe { SetEvent(*self.wake.0) };
         // Logged: the thread then sleeps on until a message comes, and the request waits.
         if let Err(err) = woken {
             log::warn!("cannot wake the menu thread: {err}");
@@ -252,22 +261,18 @@ impl MenuThread {
 
 impl MenuThread {
     /// Starts a menu thread. A `part` thread holds one extension's menu and ends once that is
-    /// released; it closes its event then, so nothing may be sent to it after the release.
+    /// released; a request sent to it after the release finds the queue gone.
     fn spawn(name: &str, part: bool) -> Option<Self> {
-        // SAFETY: an unnamed auto-reset event; the whole-menu thread keeps it for the life of
-        // the process, a part thread closes it when it ends.
+        // SAFETY: an unnamed auto-reset event.
         let wake = unsafe { CreateEventW(None, false, false, PCWSTR::null()) }.ok()?;
-        let wake = wake.0 as isize;
+        // SAFETY: CreateEventW returned a new handle that only this holds; closed when the
+        // thread and the sender side have both let go of it.
+        let wake = Arc::new(WakeEvent(unsafe { Owned::new(wake) }));
         let (tx, rx) = flume::unbounded::<Request>();
+        let thread_wake = Arc::clone(&wake);
         std::thread::Builder::new()
             .name(name.into())
-            .spawn(move || {
-                // SAFETY: created above, and a part thread's own: Owned closes it once, when the
-                // thread ends. The sender side was dropped before the release that ended the
-                // loop, so nothing sets it any more.
-                let _close = part.then(|| unsafe { Owned::new(HANDLE(wake as *mut c_void)) });
-                run(&rx, wake, part);
-            })
+            .spawn(move || run(&rx, &thread_wake, part))
             .ok()?;
         Some(Self { tx, wake })
     }
@@ -453,7 +458,7 @@ pub(crate) fn release(session: u64) {
     }
 }
 
-fn run(rx: &flume::Receiver<Request>, wake: isize, part: bool) {
+fn run(rx: &flume::Receiver<Request>, wake: &WakeEvent, part: bool) {
     // OleInitialize rather than CoInitialize: Copy/Cut commands use the OLE clipboard.
     // SAFETY: per-thread init, paired with OleUninitialize via OleGuard.
     if unsafe { OleInitialize(None) }.is_err() {
@@ -463,7 +468,7 @@ fn run(rx: &flume::Receiver<Request>, wake: isize, part: bool) {
     let Some(window) = create_owner_window() else {
         return;
     };
-    let wake = HANDLE(wake as *mut c_void);
+    let wake = *wake.0;
     INBOX.with(|inbox| inbox.borrow_mut().rx = Some(rx.clone()));
     loop {
         #[cfg(test)]
@@ -490,7 +495,7 @@ fn run(rx: &flume::Receiver<Request>, wake: isize, part: bool) {
         // messages after a command), with no timeout. A request sent after the queue was found
         // empty has already set the event, so the wait returns at once. Ignored: whatever ended
         // the wait, the loop looks at the requests and the messages again.
-        // SAFETY: `wake` is a valid event handle for the life of the process.
+        // SAFETY: `wake` is a valid event handle while this thread runs (it holds a share).
         let _ = unsafe {
             MsgWaitForMultipleObjectsEx(Some(&[wake]), INFINITE, QS_ALLINPUT, MWMO_INPUTAVAILABLE)
         };
