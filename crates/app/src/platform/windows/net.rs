@@ -74,8 +74,12 @@ pub(crate) fn resolve_wide(host: &str) -> std::io::Result<Vec<std::net::IpAddr>>
     static STARTED: std::sync::Once = std::sync::Once::new();
     STARTED.call_once(|| {
         let mut data = WSADATA::default();
+        // Logged, not returned: when WinSock didn't start, GetAddrInfoW fails and says so.
         // SAFETY: data is a valid out pointer. WinSock stays started for the process.
-        let _ = unsafe { WSAStartup(0x0202, &raw mut data) };
+        let started = unsafe { WSAStartup(0x0202, &raw mut data) };
+        if started != 0 {
+            log::debug!("WinSock did not start: error {started}");
+        }
     });
     let name = wide(std::ffi::OsStr::new(host));
     let mut found: *mut ADDRINFOW = std::ptr::null_mut();
@@ -87,22 +91,26 @@ pub(crate) fn resolve_wide(host: &str) -> std::io::Result<Vec<std::net::IpAddr>>
     }
     let mut ips = Vec::new();
     let mut at = found;
-    // SAFETY: walks the list GetAddrInfoW returned; each ai_addr matches its ai_family.
-    unsafe {
-        while let Some(info) = at.as_ref() {
-            if info.ai_family == i32::from(AF_INET.0) && !info.ai_addr.is_null() {
-                let addr = info.ai_addr.cast::<SOCKADDR_IN>().read_unaligned();
-                ips.push(std::net::IpAddr::from(
-                    addr.sin_addr.S_un.S_addr.to_ne_bytes(),
-                ));
-            } else if info.ai_family == i32::from(AF_INET6.0) && !info.ai_addr.is_null() {
-                let addr = info.ai_addr.cast::<SOCKADDR_IN6>().read_unaligned();
-                ips.push(std::net::IpAddr::from(addr.sin6_addr.u.Byte));
-            }
-            at = info.ai_next;
+    // SAFETY: `at` is null or a node of the list GetAddrInfoW returned, allocated until it is
+    // freed below.
+    while let Some(info) = unsafe { at.as_ref() } {
+        if info.ai_family == i32::from(AF_INET.0) && !info.ai_addr.is_null() {
+            // SAFETY: the ai_addr of an AF_INET entry points at a SOCKADDR_IN.
+            let addr = unsafe { info.ai_addr.cast::<SOCKADDR_IN>().read_unaligned() };
+            // SAFETY: every variant of this union is the same four bytes, all of them valid.
+            let ip = unsafe { addr.sin_addr.S_un.S_addr };
+            ips.push(std::net::IpAddr::from(ip.to_ne_bytes()));
+        } else if info.ai_family == i32::from(AF_INET6.0) && !info.ai_addr.is_null() {
+            // SAFETY: the ai_addr of an AF_INET6 entry points at a SOCKADDR_IN6.
+            let addr = unsafe { info.ai_addr.cast::<SOCKADDR_IN6>().read_unaligned() };
+            // SAFETY: every variant of this union is the same sixteen bytes, all of them valid.
+            let ip = unsafe { addr.sin6_addr.u.Byte };
+            ips.push(std::net::IpAddr::from(ip));
         }
-        FreeAddrInfoW(Some(found));
+        at = info.ai_next;
     }
+    // SAFETY: found is the list GetAddrInfoW returned; nothing points into it after this.
+    unsafe { FreeAddrInfoW(Some(found)) };
     Ok(ips)
 }
 
@@ -500,13 +508,12 @@ pub(crate) fn drive_dialog(owner: Option<WindowRef>, map: bool) -> Result<bool, 
         return Err(no_mpr());
     }
     let owner = owner.map_or_else(HWND::default, |h| HWND(h.raw() as *mut _));
-    // SAFETY: owner is the Arke window or null; the call returns once the dialog closes.
-    let result = unsafe {
-        if map {
-            WNetConnectionDialog(owner, RESOURCETYPE_DISK.0)
-        } else {
-            WNetDisconnectDialog(Some(owner), RESOURCETYPE_DISK.0)
-        }
+    let result = if map {
+        // SAFETY: owner is the Arke window or null; the call returns once the dialog closes.
+        unsafe { WNetConnectionDialog(owner, RESOURCETYPE_DISK.0) }
+    } else {
+        // SAFETY: as above.
+        unsafe { WNetDisconnectDialog(Some(owner), RESOURCETYPE_DISK.0) }
     };
     match result.0 {
         0 => Ok(true),
