@@ -7,7 +7,8 @@
 
 use rust_i18n::t;
 use std::collections::HashSet;
-use std::path::{Path, PathBuf};
+use std::ffi::OsString;
+use std::path::{Component, Path, PathBuf};
 use std::sync::Arc;
 
 use arke_core::Selection;
@@ -1130,7 +1131,7 @@ impl Explorer {
         // those permanently, so say so and ask first, like a permanent delete.
         let (paths, no_bin): (Vec<PathBuf>, Vec<PathBuf>) = if recycle {
             let shell = Arc::clone(&self.services.shell);
-            paths.into_iter().partition(|p| shell.has_recycle_bin(p))
+            split_by_recycle_bin(paths, |p| shell.has_recycle_bin(p))
         } else {
             (paths, Vec::new())
         };
@@ -2088,6 +2089,31 @@ impl Explorer {
     }
 }
 
+/// Splits `paths` into those whose deletion can go to the Recycle Bin and those Windows would
+/// delete permanently, asking `has_bin` once per drive or share instead of once per item. The
+/// answer depends only on the path's root, and asking reads drive info and the registry on the
+/// UI thread, which for a few thousand selected items was a noticeable wait after Delete. Paths
+/// without a root (relative ones) are asked one by one.
+fn split_by_recycle_bin(
+    paths: Vec<PathBuf>,
+    has_bin: impl Fn(&Path) -> bool,
+) -> (Vec<PathBuf>, Vec<PathBuf>) {
+    // A few drives at most: a list beats hashing.
+    let mut roots: Vec<(OsString, bool)> = Vec::new();
+    paths.into_iter().partition(|path| {
+        let Some(Component::Prefix(prefix)) = path.components().next() else {
+            return has_bin(path.as_path());
+        };
+        let root = prefix.as_os_str();
+        if let Some(&(_, bin)) = roots.iter().find(|(r, _)| r.as_os_str() == root) {
+            return bin;
+        }
+        let bin = has_bin(path.as_path());
+        roots.push((root.to_os_string(), bin));
+        bin
+    })
+}
+
 /// First name and item count of an undo, for the progress center title.
 fn undo_subject(undo: &Undo) -> Option<(String, usize)> {
     let first = match undo {
@@ -2103,6 +2129,41 @@ fn undo_subject(undo: &Undo) -> Option<(String, usize)> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn the_recycle_bin_is_asked_about_once_per_drive() {
+        let asked = std::cell::RefCell::new(Vec::new());
+        let has_bin = |p: &Path| {
+            asked.borrow_mut().push(p.to_path_buf());
+            !p.starts_with(r"D:\") && !p.starts_with(r"\\server\share")
+        };
+        let paths: Vec<PathBuf> = [
+            r"C:\a\1",
+            r"D:\x",
+            r"C:\a\2",
+            r"\\server\share\y",
+            r"D:\z",
+            r"C:\b\3",
+            "relative",
+            r"\\server\share\w",
+        ]
+        .map(PathBuf::from)
+        .into();
+        let (bin, no_bin) = split_by_recycle_bin(paths, has_bin);
+        assert_eq!(
+            bin,
+            [r"C:\a\1", r"C:\a\2", r"C:\b\3", "relative"].map(PathBuf::from)
+        );
+        assert_eq!(
+            no_bin,
+            [r"D:\x", r"\\server\share\y", r"D:\z", r"\\server\share\w"].map(PathBuf::from)
+        );
+        assert_eq!(
+            asked.into_inner(),
+            [r"C:\a\1", r"D:\x", r"\\server\share\y", "relative"].map(PathBuf::from),
+            "once per drive or share, and for each path without one"
+        );
+    }
 
     #[test]
     fn copies_pair_with_their_sources_in_order_or_by_name() {
