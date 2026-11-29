@@ -7,11 +7,11 @@
 
 use std::path::PathBuf;
 
-use crate::platform::types::{ItemFailure, OsError};
+use crate::types::{ItemFailure, OsError};
 
 /// Why a platform call failed.
 #[derive(Debug, thiserror::Error)]
-pub(crate) enum PlatformError {
+pub enum PlatformError {
     /// A system call failed; the system's text for it.
     #[error("{0}")]
     Os(#[from] OsError),
@@ -141,7 +141,7 @@ fn stopped(partial: Option<&str>, failed: &[ItemFailure]) -> String {
 
 /// Why connecting to, disconnecting or mapping a network share failed.
 #[derive(Debug, thiserror::Error)]
-pub(crate) enum NetError {
+pub enum NetError {
     /// Access denied, wrong password, logon failure or unknown user name.
     #[error("the user name or password is wrong")]
     BadLogin,
@@ -161,7 +161,7 @@ pub(crate) enum NetError {
 
 /// Why a drive could not be ejected.
 #[derive(Debug, thiserror::Error)]
-pub(crate) enum EjectError {
+pub enum EjectError {
     /// The path is not a drive root.
     #[error("only drives can be ejected")]
     NotDrive,

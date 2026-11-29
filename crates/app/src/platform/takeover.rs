@@ -8,27 +8,7 @@
 //! windows (`takeover.rs`), a Win+E hook (`e_hook.rs`) and a stand-in shell window that collects
 //! what a "Show in folder" caller selects (`openinfolder.rs`).
 
-use arke_core::takeover::Target;
-
-/// A folder to show in Arke.
-pub(crate) struct OpenRequest {
-    pub(crate) target: Target,
-    /// File names to select (items directly in the folder).
-    pub(crate) select: Vec<String>,
-    /// Thread of the Explorer window being replaced; it owns the foreground until it goes.
-    pub(crate) explorer_thread: u32,
-    /// From the early path (#285): File Explorer's launcher was ended, no window to replace. The
-    /// tab it opens is marked, and a File Explorer window on the same target that comes anyway
-    /// (the launcher had handed it over already) shows in that tab while it still shows it.
-    pub(crate) early: bool,
-    /// From the early path, on the network: nobody looked whether the folder is there. Arke checks
-    /// it off the UI thread first, answers `false` when it is not a folder it can list (File
-    /// Explorer then gets it back), and opens nothing once `reply` is no longer awaited (no answer
-    /// in time: File Explorer has it already).
-    pub(crate) unchecked: bool,
-    /// Answered `true` once Arke has a window for it; Explorer's window is closed only then.
-    pub(crate) reply: flume::Sender<bool>,
-}
+pub(crate) use arke_platform::takeover::OpenRequest;
 
 // The watcher for the system file manager's new windows; requests arrive on its channel.
 #[cfg(windows)]

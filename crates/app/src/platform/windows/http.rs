@@ -6,17 +6,9 @@
 
 use std::io::Write;
 
-use arke_remote::http::{Session, Url, error_text, split_url};
+use arke_remote::http::{Session, Url, split_url};
 
 use crate::platform::http::HttpError;
-
-/// A WinHTTP call failed (no network, TLS, proxy, timeout, ...): its text, which the system
-/// message table doesn't have for WinHTTP's own codes.
-impl From<windows::core::Error> for HttpError {
-    fn from(error: windows::core::Error) -> Self {
-        Self::System(error_text(&error))
-    }
-}
 
 /// `url` taken apart; only `https://` is accepted.
 fn https_url(url: &str) -> Result<Url<'_>, HttpError> {

@@ -6,6 +6,7 @@ members = [
     "crates/app",
     "crates/indexd",
     "crates/notes",
+    "crates/platform",
     "crates/remote",
     "crates/ui",
     "tools/genfiles",
@@ -28,6 +29,7 @@ arke-core = { path = "crates/core" }
 arke-formats = { path = "crates/formats" }
 arke-indexd = { path = "crates/indexd" }
 arke-notes = { path = "crates/notes" }
+arke-platform = { path = "crates/platform" }
 arke-remote = { path = "crates/remote" }
 arke-ui = { path = "crates/ui" }
 

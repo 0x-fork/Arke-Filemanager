@@ -24,20 +24,18 @@ use windows::core::{PCWSTR, PWSTR};
 
 const DRIVE_REMOTE: u32 = 4;
 
-impl NetError {
-    /// Maps a WNet result code to an error.
-    fn from_code(code: WIN32_ERROR) -> Self {
-        match code.0 {
-            // Access denied, bad password, logon failure, bad user name.
-            5 | 86 | 1326 | 2202 => Self::BadLogin,
-            // Already connected to this server with different credentials.
-            1219 => Self::Conflict,
-            // Network path or share name not found.
-            53 | 67 => Self::NotFound,
-            // Drive letter already in use.
-            85 => Self::LetterUsed,
-            _ => Self::Os(windows::core::Error::from_hresult(code.to_hresult()).into()),
-        }
+/// Maps a WNet result code to an error.
+fn net_error(code: WIN32_ERROR) -> NetError {
+    match code.0 {
+        // Access denied, bad password, logon failure, bad user name.
+        5 | 86 | 1326 | 2202 => NetError::BadLogin,
+        // Already connected to this server with different credentials.
+        1219 => NetError::Conflict,
+        // Network path or share name not found.
+        53 | 67 => NetError::NotFound,
+        // Drive letter already in use.
+        85 => NetError::LetterUsed,
+        _ => NetError::Os(windows::core::Error::from_hresult(code.to_hresult()).into()),
     }
 }
 /// Name resolution budget; past this, fall through to the normal directory listing wait.
@@ -433,7 +431,7 @@ pub(crate) fn connect(request: &crate::platform::types::NetConnect) -> Result<()
             request.share.display(),
             result.0
         );
-        return Err(NetError::from_code(result));
+        return Err(net_error(result));
     }
     if request.remember
         && let Some((user, password)) = &request.credentials

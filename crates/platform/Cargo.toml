@@ -1,0 +1,28 @@
+[package]
+name = "arke-platform"
+description = "Arke's operating system layer: what the app asks of the system (file operations, the shell's menus, drives, the Recycle Bin, ...), behind neutral types"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish.workspace = true
+
+# Doc comments here are prose, not examples: no doctests.
+[lib]
+doctest = false
+
+[dependencies]
+arke-core.workspace = true
+arke-remote.workspace = true
+flume.workspace = true
+log.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+thiserror.workspace = true
+
+# Only the Windows layer exists so far (`windows.rs`); Linux and macOS will add theirs beside it.
+[target.'cfg(windows)'.dependencies.windows]
+workspace = true
+
+[lints]
+workspace = true

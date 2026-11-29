@@ -16,83 +16,83 @@
 use std::path::PathBuf;
 
 /// The folder name under each root.
-pub(crate) const APP_DIR: &str = "Arke";
+pub const APP_DIR: &str = "Arke";
 
 /// `%APPDATA%` itself (the roaming profile), for what lives outside Arke's folder, like the
 /// Start menu shortcuts.
-pub(crate) fn roaming_root() -> Option<PathBuf> {
+pub fn roaming_root() -> Option<PathBuf> {
     std::env::var_os("APPDATA").map(PathBuf::from)
 }
 
 /// `%LOCALAPPDATA%` itself, for what lives outside Arke's folder, like other programs'
 /// install folders.
-pub(crate) fn local_root() -> Option<PathBuf> {
+pub fn local_root() -> Option<PathBuf> {
     std::env::var_os("LOCALAPPDATA").map(PathBuf::from)
 }
 
 /// `%APPDATA%\Arke`.
-pub(crate) fn roaming_dir() -> Option<PathBuf> {
+pub fn roaming_dir() -> Option<PathBuf> {
     roaming_root().map(|root| root.join(APP_DIR))
 }
 
 /// `%LOCALAPPDATA%\Arke`.
-pub(crate) fn local_dir() -> Option<PathBuf> {
+pub fn local_dir() -> Option<PathBuf> {
     local_root().map(|root| root.join(APP_DIR))
 }
 
 /// `%APPDATA%\Arke\<name>`: a file next to the settings.
-pub(crate) fn roaming_file(name: &str) -> Option<PathBuf> {
+pub fn roaming_file(name: &str) -> Option<PathBuf> {
     roaming_dir().map(|dir| dir.join(name))
 }
 
 /// `%LOCALAPPDATA%\Arke\<name>`.
-pub(crate) fn local_file(name: &str) -> Option<PathBuf> {
+pub fn local_file(name: &str) -> Option<PathBuf> {
     local_dir().map(|dir| dir.join(name))
 }
 
 /// `%APPDATA%\Arke\settings.json`.
-pub(crate) fn settings_file() -> Option<PathBuf> {
+pub fn settings_file() -> Option<PathBuf> {
     roaming_file("settings.json")
 }
 
 /// `%APPDATA%\Arke\known_hosts`: the SFTP host keys the user trusted.
-pub(crate) fn known_hosts_file() -> Option<PathBuf> {
+pub fn known_hosts_file() -> Option<PathBuf> {
     roaming_file("known_hosts")
 }
 
 /// `%LOCALAPPDATA%\Arke\arke.log`.
-pub(crate) fn log_file() -> Option<PathBuf> {
+pub fn log_file() -> Option<PathBuf> {
     local_file("arke.log")
 }
 
 /// `%LOCALAPPDATA%\Arke\index.bin`: the search index kept between runs.
-pub(crate) fn index_cache_file() -> Option<PathBuf> {
+pub fn index_cache_file() -> Option<PathBuf> {
     local_file("index.bin")
 }
 
 /// `%LOCALAPPDATA%\Arke\menu-icons.bin`: the pinned menu commands' pictures.
-pub(crate) fn menu_icons_file() -> Option<PathBuf> {
+pub fn menu_icons_file() -> Option<PathBuf> {
     local_file("menu-icons.bin")
 }
 
 /// `%LOCALAPPDATA%\Arke\thumbs`: the thumbnail disk cache.
-pub(crate) fn thumbs_dir() -> Option<PathBuf> {
+pub fn thumbs_dir() -> Option<PathBuf> {
     local_file("thumbs")
 }
 
 /// `%LOCALAPPDATA%\Arke\updates`: downloaded updates.
-pub(crate) fn updates_dir() -> Option<PathBuf> {
+pub fn updates_dir() -> Option<PathBuf> {
     local_file("updates")
 }
 
 /// `%LOCALAPPDATA%\Arke\bin-usage`: the recycle bin usage records.
-pub(crate) fn bin_usage_dir() -> Option<PathBuf> {
+pub fn bin_usage_dir() -> Option<PathBuf> {
     local_file("bin-usage")
 }
 
 /// `%TEMP%\Arke\remote`: where remote files are downloaded to. Always has a value (the temp
 /// folder falls back to the Windows folder).
-pub(crate) fn remote_cache_dir() -> PathBuf {
+pub fn remote_cache_dir() -> PathBuf {
     std::env::temp_dir().join(APP_DIR).join("remote")
 }
 
