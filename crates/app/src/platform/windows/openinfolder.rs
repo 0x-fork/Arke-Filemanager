@@ -304,8 +304,10 @@ mod com {
             let unknown: IUnknown = self.to_interface();
             // SAFETY: riid and ppv are valid; QueryInterface fills ppv on success.
             let found = unsafe { unknown.query(riid, ppv) }.ok();
-            // SAFETY: riid was checked above; service may be null.
-            let (service, iid) = unsafe { (service.as_ref().copied(), *riid) };
+            // SAFETY: service is null or points to a GUID supplied by the caller for this call.
+            let service = unsafe { service.as_ref() }.copied();
+            // SAFETY: riid was checked for null above and points to the caller's GUID.
+            let iid = unsafe { *riid };
             log::debug!(
                 "shell window: QueryService({service:?}, {iid:?}): {}",
                 if found.is_ok() { "ok" } else { "not supported" }
@@ -453,20 +455,23 @@ mod com {
             if item.is_null() || flags & wanted == 0 {
                 return Ok(());
             }
-            // SAFETY: item is a valid child item id list for the call; the combined list is
-            // freed below.
-            let path = unsafe {
-                let full = ILCombine(Some(self.folder.0.cast_const()), Some(item));
-                if full.is_null() {
-                    return Err(windows::Win32::Foundation::E_OUTOFMEMORY.into());
-                }
-                let shell_item: Res<IShellItem> = SHCreateItemFromIDList(full);
-                CoTaskMemFree(Some(full.cast_const().cast()));
-                let name = shell_item?.GetDisplayName(SIGDN_FILESYSPATH)?;
-                let path = name.to_string().ok().map(PathBuf::from);
-                CoTaskMemFree(Some(name.0.cast_const().cast()));
-                path
-            };
+            // SAFETY: the folder's list is owned by self and item is a valid child item id list
+            // for the call; the combined list is freed below.
+            let full = unsafe { ILCombine(Some(self.folder.0.cast_const()), Some(item)) };
+            if full.is_null() {
+                return Err(windows::Win32::Foundation::E_OUTOFMEMORY.into());
+            }
+            // SAFETY: full is a valid absolute item id list; the item keeps its own copy.
+            let shell_item: Res<IShellItem> = unsafe { SHCreateItemFromIDList(full) };
+            // SAFETY: ILCombine allocated full with the COM allocator; it is not used after this.
+            unsafe { CoTaskMemFree(Some(full.cast_const().cast())) };
+            let shell_item = shell_item?;
+            // SAFETY: plain call on a valid shell item; the name is freed below.
+            let name = unsafe { shell_item.GetDisplayName(SIGDN_FILESYSPATH) }?;
+            // SAFETY: GetDisplayName returned a NUL-terminated string.
+            let path = unsafe { name.to_string() }.ok().map(PathBuf::from);
+            // SAFETY: the shell allocated name with the COM allocator; it is not used after this.
+            unsafe { CoTaskMemFree(Some(name.0.cast_const().cast())) };
             log::info!("shell window: item selected (flags {flags:#x}): {path:?}");
             if let Some(path) = path {
                 self.shared.items.lock().push(path);
@@ -543,23 +548,26 @@ fn folder_locations(name: PCWSTR) -> windows::core::Result<Vec<Pidl>> {
     // SAFETY: name is NUL-terminated; raw receives an allocated item id list.
     unsafe { SHParseDisplayName(name, None, &raw mut raw, 0, None) }?;
     let mut out = vec![Pidl(raw)];
-    // SAFETY: plain shell calls; the parsed list is owned by the Pidl that wraps it.
-    unsafe {
-        if let Ok(desktop) = SHGetDesktopFolder() {
-            let mut raw = std::ptr::null_mut();
-            let parsed = desktop.ParseDisplayName(
+    // SAFETY: plain shell call.
+    if let Ok(desktop) = unsafe { SHGetDesktopFolder() } {
+        let mut raw = std::ptr::null_mut();
+        // SAFETY: name is NUL-terminated; raw receives an allocated item id list, owned by the
+        // Pidl that wraps it below.
+        let parsed = unsafe {
+            desktop.ParseDisplayName(
                 HWND::default(),
                 None::<&IBindCtx>,
                 name,
                 None,
                 &raw mut raw,
                 std::ptr::null_mut(),
-            );
-            if parsed.is_ok() && !raw.is_null() {
-                let other = Pidl(raw);
-                if !ILIsEqual(out[0].0.cast_const(), other.0.cast_const()).as_bool() {
-                    out.push(other);
-                }
+            )
+        };
+        if parsed.is_ok() && !raw.is_null() {
+            let other = Pidl(raw);
+            // SAFETY: both lists are valid and owned by their Pidl for the call.
+            if !unsafe { ILIsEqual(out[0].0.cast_const(), other.0.cast_const()) }.as_bool() {
+                out.push(other);
             }
         }
     }
@@ -582,17 +590,20 @@ fn register(
     shared: &Arc<Shared>,
 ) -> windows::core::Result<Registration> {
     let class = windows::core::w!("ArkeShellWindow");
-    // SAFETY: registers a window class of this module; the window procedure is defined above.
+    // SAFETY: the module handle of this executable; not freed.
+    let instance = unsafe { GetModuleHandleW(None) }?;
+    let wc = WNDCLASSW {
+        lpfnWndProc: Some(window_proc),
+        hInstance: instance.into(),
+        lpszClassName: class,
+        ..Default::default()
+    };
+    // Registering twice (a second window or folder in this process) fails harmlessly.
+    // SAFETY: registers a window class of this module; the window procedure is defined above and
+    // the class name is a static string.
+    unsafe { RegisterClassW(&raw const wc) };
+    // SAFETY: the class was registered above (now or by an earlier window); the strings are static.
     let hwnd = unsafe {
-        let instance = GetModuleHandleW(None)?;
-        let wc = WNDCLASSW {
-            lpfnWndProc: Some(window_proc),
-            hInstance: instance.into(),
-            lpszClassName: class,
-            ..Default::default()
-        };
-        // Registering twice (a second window or folder in this process) fails harmlessly.
-        RegisterClassW(&raw const wc);
         CreateWindowExW(
             WS_EX_TOOLWINDOW | WS_EX_NOACTIVATE | WINDOW_EX_STYLE(0),
             class,
@@ -606,11 +617,11 @@ fn register(
             None,
             Some(instance.into()),
             None,
-        )?
-    };
+        )
+    }?;
     let cloak: i32 = 1;
     // SAFETY: cloaks our own window; the attribute value outlives the call.
-    let _ = unsafe {
+    let cloaked = unsafe {
         DwmSetWindowAttribute(
             hwnd,
             DWMWA_CLOAK,
@@ -618,6 +629,10 @@ fn register(
             size_of::<i32>() as u32,
         )
     };
+    // The window is never shown, so an uncloaked one still stays invisible; worth a note only.
+    if let Err(err) = cloaked {
+        log::debug!("shell window: cloaking the window failed: {err}");
+    }
     let stand_in: IWebBrowserApp = StandIn {
         hwnd,
         folder: Pidl({
@@ -637,18 +652,16 @@ fn register(
         )
     }?;
     let empty = VARIANT::default();
-    // SAFETY: valid interface and variants for the calls.
-    let (pending, cookie) = unsafe {
-        let pending = windows.RegisterPending(
-            GetCurrentThreadId().cast_signed(),
-            &raw const variant,
-            &raw const empty,
-            SWC_BROWSER,
-        )?;
-        let cookie = windows.Register(&dispatch, hwnd.0 as i32, SWC_BROWSER)?;
-        windows.OnNavigate(cookie, &raw const variant)?;
-        (pending, cookie)
-    };
+    // SAFETY: plain call, no arguments.
+    let thread = unsafe { GetCurrentThreadId() }.cast_signed();
+    // SAFETY: valid interface; the variants outlive the call.
+    let pending = unsafe {
+        windows.RegisterPending(thread, &raw const variant, &raw const empty, SWC_BROWSER)
+    }?;
+    // SAFETY: valid interface; the list keeps its own reference to the dispatch object.
+    let cookie = unsafe { windows.Register(&dispatch, hwnd.0 as i32, SWC_BROWSER) }?;
+    // SAFETY: valid interface; the variant outlives the call.
+    unsafe { windows.OnNavigate(cookie, &raw const variant) }?;
     Ok(Registration {
         hwnd,
         _stand_in: stand_in,
@@ -686,18 +699,17 @@ fn register_and_wait(folder: &std::path::Path) -> windows::core::Result<Vec<Path
         registrations.len()
     );
 
-    // SAFETY: thread timers, so WM_TIMER arrives in this thread's queue.
-    let (lifetime, tick) = unsafe {
-        (
-            SetTimer(
-                None,
-                0,
-                u32::try_from(LIFETIME.as_millis()).unwrap_or(3000),
-                None,
-            ),
-            SetTimer(None, 0, 50, None),
+    // SAFETY: a thread timer, so WM_TIMER arrives in this thread's queue.
+    let lifetime = unsafe {
+        SetTimer(
+            None,
+            0,
+            u32::try_from(LIFETIME.as_millis()).unwrap_or(3000),
+            None,
         )
     };
+    // SAFETY: a thread timer, so WM_TIMER arrives in this thread's queue.
+    let tick = unsafe { SetTimer(None, 0, 50, None) };
     let mut msg = MSG::default();
     loop {
         // SAFETY: msg is a valid out pointer; blocks until a message arrives.
@@ -713,22 +725,33 @@ fn register_and_wait(folder: &std::path::Path) -> windows::core::Result<Vec<Path
                 break;
             }
         }
+        // The result only says whether a character message was posted; nothing to do either way.
         // SAFETY: msg came from GetMessageW.
-        unsafe {
-            let _ = TranslateMessage(&raw const msg);
-            DispatchMessageW(&raw const msg);
-        }
+        let _ = unsafe { TranslateMessage(&raw const msg) };
+        // SAFETY: msg came from GetMessageW.
+        unsafe { DispatchMessageW(&raw const msg) };
     }
-    // SAFETY: undoes what was set up above; revoking a cookie twice is harmless.
-    unsafe {
-        let _ = KillTimer(None, lifetime);
-        let _ = KillTimer(None, tick);
-        for r in &registrations {
-            let _ = windows.Revoke(r.cookie);
-            if r.pending != r.cookie {
-                let _ = windows.Revoke(r.pending);
+    // Best-effort cleanup: the thread ends right after, which takes its timers with it.
+    // SAFETY: a thread timer set above.
+    let _ = unsafe { KillTimer(None, lifetime) };
+    // SAFETY: a thread timer set above.
+    let _ = unsafe { KillTimer(None, tick) };
+    for r in &registrations {
+        // A registration left behind would point the shell's window list at a dead window, so a
+        // failure is logged; revoking a cookie twice is harmless.
+        // SAFETY: valid interface; the cookie came from Register.
+        if let Err(err) = unsafe { windows.Revoke(r.cookie) } {
+            log::debug!("shell window: revoking the registration failed: {err}");
+        }
+        if r.pending != r.cookie {
+            // SAFETY: valid interface; the cookie came from RegisterPending.
+            if let Err(err) = unsafe { windows.Revoke(r.pending) } {
+                log::debug!("shell window: revoking the pending registration failed: {err}");
             }
-            let _ = DestroyWindow(r.hwnd);
+        }
+        // SAFETY: the window was created on this thread by register.
+        if let Err(err) = unsafe { DestroyWindow(r.hwnd) } {
+            log::debug!("shell window: destroying the window failed: {err}");
         }
     }
     drop(registrations);
