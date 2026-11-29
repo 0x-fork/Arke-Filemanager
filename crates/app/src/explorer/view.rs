@@ -278,7 +278,7 @@ impl Explorer {
         let can_paste = loaded && !self.search_mode && self.services.shell.clipboard_has_files();
         div()
             .relative()
-            .child(slot_probe(&self.rest_slot))
+            .child(slot_probe(&self.row_slots.rest))
             .flex()
             .min_w_0()
             .items_center()
@@ -643,7 +643,7 @@ impl Explorer {
             Info::Folder {
                 // Laid out rounded up to whole pixels, and the gap after it.
                 count: f32::from(text.ceil() + theme::s_4()),
-                rest: f32::from(self.rest_slot.get()),
+                rest: f32::from(self.row_slots.rest.get()),
             }
         };
         // Synchronized browsing and compare (the last pane of a split tab): 28 px each, 4 apart,
@@ -684,7 +684,7 @@ impl Explorer {
             };
             return fold::row_layout(room, 0., &parts);
         }
-        let (info, tools) = (self.info_slot.get(), self.tools_slot.get());
+        let (info, tools) = (self.row_slots.info.get(), self.row_slots.tools.get());
         let need = self
             .path_full_width(window)
             .max(super::top_bar::path_compact_below());
@@ -694,7 +694,7 @@ impl Explorer {
         // Once per change: the row draws on every hover.
         let seen = (path, info, tools, need, layout);
         if log::log_enabled!(target: "arke::fold", log::Level::Debug)
-            && self.fold_logged.replace(Some(seen)) != Some(seen)
+            && self.row_slots.logged.replace(Some(seen)) != Some(seen)
         {
             let (info_width, tools_width) = parts.widths(&layout);
             log::debug!(
@@ -720,8 +720,8 @@ impl Explorer {
         format!(
             "path slot {:?}, info {:?}, tools {:?}; {:?}",
             self.path_slot.get(),
-            self.info_slot.get(),
-            self.tools_slot.get(),
+            self.row_slots.info.get(),
+            self.row_slots.tools.get(),
             self.row_fold,
         )
     }
@@ -730,13 +730,13 @@ impl Explorer {
     /// [`Self::row_layout`], drawing once more when it changed, as the path bar's slot does
     /// (they change together, so this adds no frame of its own).
     fn info_probe(&self) -> impl IntoElement + use<> {
-        slot_probe(&self.info_slot)
+        slot_probe(&self.row_slots.info)
     }
 
     /// Records the width of the view tools that fold ("⋯", Sort, the view switcher or button) for
     /// [`Self::row_layout`], as [`Self::info_probe`] does.
     fn tools_probe(&self) -> impl IntoElement + use<> {
-        slot_probe(&self.tools_slot)
+        slot_probe(&self.row_slots.tools)
     }
 
     /// The selection's "⋯" or the view tools' was pressed: the menu it opens has what the row
@@ -2871,6 +2871,38 @@ fn open_selection_menu(
         let _ = this.update(cx, |this, cx| {
             this.open_more_menu(at, window, cx);
         });
+    }
+}
+
+/// Path slot, info and tools widths, the path's whole width, and the layout last logged for the
+/// pane row.
+type FoldLogged = (f32, f32, f32, f32, RowLayout);
+
+/// What the pane row measured of itself on the last frame, for [`Explorer::row_layout`]: the
+/// widths of its info, of its view tools and of what never folds, and the layout last logged.
+/// Only this module reads or changes it.
+pub(super) struct RowSlots {
+    /// Width of the item count or selection actions. With the path bar's slot it is the room the
+    /// path bar and the selection share (#388).
+    info: super::path_bar::SlotWidth,
+    /// Width of the view tools that fold ("⋯", Sort, the view switcher or button): part of the
+    /// room the row shares out (#474).
+    tools: super::path_bar::SlotWidth,
+    /// Width of what of the folder's info never folds (paste, new folder, the comparison's
+    /// chip): the item count beside it hides when the row is short (#474).
+    rest: super::path_bar::SlotWidth,
+    /// What the row's layout was last logged with (`arke::fold` at debug level, #528).
+    logged: Cell<Option<FoldLogged>>,
+}
+
+impl RowSlots {
+    pub(super) fn new() -> Self {
+        Self {
+            info: super::path_bar::SlotWidth::default(),
+            tools: super::path_bar::SlotWidth::default(),
+            rest: super::path_bar::SlotWidth::default(),
+            logged: Cell::new(None),
+        }
     }
 }
 

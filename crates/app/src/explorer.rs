@@ -729,10 +729,6 @@ impl RowFold {
     }
 }
 
-/// Path slot, info and tools widths, the path's whole width, and the layout last logged for the
-/// pane row.
-type FoldLogged = (f32, f32, f32, f32, fold::RowLayout);
-
 #[expect(
     clippy::struct_excessive_bools,
     reason = "UI flags are independent (editing path, loading, show hidden, ...) and don't fit a state machine"
@@ -823,17 +819,8 @@ pub(crate) struct Explorer {
     list_bounds: marquee::ListBounds,
     /// Width of the title bar slot the path bar fills.
     path_slot: path_bar::SlotWidth,
-    /// Width of the pane row's item count or selection actions (last frame). With
-    /// [`Self::path_slot`] it is the room the path bar and the selection share (#388).
-    info_slot: path_bar::SlotWidth,
-    /// Width of the pane row's view tools that fold ("⋯", Sort, the view switcher or button) on
-    /// the last frame: part of the room the row shares out (#474).
-    tools_slot: path_bar::SlotWidth,
-    /// Width of what of the folder's info never folds (paste, new folder, the comparison's chip)
-    /// on the last frame: the item count beside it hides when the row is short (#474).
-    rest_slot: path_bar::SlotWidth,
-    /// What the pane row's layout was last logged with (`arke::fold` at debug level, #528).
-    fold_logged: std::cell::Cell<Option<FoldLogged>>,
+    /// What the pane row measured of itself on the last frame (`view.rs` keeps it).
+    row_slots: view::RowSlots,
     /// Where the pane row's folded Sort went (#474).
     pub(crate) row_fold: RowFold,
     /// The title row's search box width and the press-to-drag on the path bar.
@@ -1232,10 +1219,7 @@ impl Explorer {
             row_pressed: false,
             list_bounds: marquee::ListBounds::default(),
             path_slot: path_bar::SlotWidth::default(),
-            info_slot: path_bar::SlotWidth::default(),
-            tools_slot: path_bar::SlotWidth::default(),
-            rest_slot: path_bar::SlotWidth::default(),
-            fold_logged: std::cell::Cell::new(None),
+            row_slots: view::RowSlots::new(),
             row_fold: RowFold::default(),
             top_row: top_bar::TopRow::default(),
             toolbar: toolbar::ToolbarKeys::new(cx.focus_handle()),
