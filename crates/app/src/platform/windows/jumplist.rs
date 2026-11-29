@@ -78,24 +78,31 @@ unsafe fn link(
     tip: &str,
     icon: (&str, i32),
 ) -> Option<IShellLinkW> {
-    // SAFETY: COM is initialized per the contract; wide strings outlive each call.
-    unsafe {
-        let link: IShellLinkW = CoCreateInstance(&ShellLink, None, CLSCTX_INPROC_SERVER).ok()?;
-        let exe_w = wide(exe.as_os_str());
-        link.SetPath(PCWSTR(exe_w.as_ptr())).ok()?;
-        let args_w = wide(std::ffi::OsStr::new(args));
-        link.SetArguments(PCWSTR(args_w.as_ptr())).ok()?;
-        let tip_w = wide(std::ffi::OsStr::new(tip));
-        let _ = link.SetDescription(PCWSTR(tip_w.as_ptr()));
-        let icon_w = wide(std::ffi::OsStr::new(icon.0));
-        let _ = link.SetIconLocation(PCWSTR(icon_w.as_ptr()), icon.1);
-        let store: IPropertyStore = link.cast().ok()?;
-        let value = string_variant(title)?;
-        let key = PKEY_Title;
-        store.SetValue(&raw const key, &raw const value).ok()?;
-        store.Commit().ok()?;
-        Some(link)
-    }
+    // SAFETY: COM is initialized per the contract.
+    let link: IShellLinkW =
+        unsafe { CoCreateInstance(&ShellLink, None, CLSCTX_INPROC_SERVER) }.ok()?;
+    let exe_w = wide(exe.as_os_str());
+    // SAFETY: a COM call on the link made above; the string outlives it.
+    unsafe { link.SetPath(PCWSTR(exe_w.as_ptr())) }.ok()?;
+    let args_w = wide(std::ffi::OsStr::new(args));
+    // SAFETY: as above.
+    unsafe { link.SetArguments(PCWSTR(args_w.as_ptr())) }.ok()?;
+    let tip_w = wide(std::ffi::OsStr::new(tip));
+    // Ignored: a link without its tooltip works the same.
+    // SAFETY: as above.
+    let _ = unsafe { link.SetDescription(PCWSTR(tip_w.as_ptr())) };
+    let icon_w = wide(std::ffi::OsStr::new(icon.0));
+    // Ignored: a link without its icon shows the exe's.
+    // SAFETY: as above.
+    let _ = unsafe { link.SetIconLocation(PCWSTR(icon_w.as_ptr()), icon.1) };
+    let store: IPropertyStore = link.cast().ok()?;
+    let value = string_variant(title)?;
+    let key = PKEY_Title;
+    // SAFETY: a COM call on the link's property store; key and value outlive it.
+    unsafe { store.SetValue(&raw const key, &raw const value) }.ok()?;
+    // SAFETY: a COM call on the link's property store.
+    unsafe { store.Commit() }.ok()?;
+    Some(link)
 }
 
 /// Arguments of entries the user removed; these must not be added back.
@@ -105,17 +112,17 @@ unsafe fn link(
 unsafe fn removed_args(removed: &IObjectArray) -> HashSet<String> {
     let mut out = HashSet::new();
     // SAFETY: COM is initialized per the contract; `removed` is a valid interface.
-    unsafe {
-        let count = removed.GetCount().unwrap_or(0);
-        for i in 0..count {
-            let Ok(link) = removed.GetAt::<IShellLinkW>(i) else {
-                continue;
-            };
-            let mut buf = [0u16; 1024];
-            if link.GetArguments(&mut buf).is_ok() {
-                let end = buf.iter().position(|&u| u == 0).unwrap_or(buf.len());
-                out.insert(String::from_utf16_lossy(&buf[..end]));
-            }
+    let count = unsafe { removed.GetCount() }.unwrap_or(0);
+    for i in 0..count {
+        // SAFETY: as above; `i` is below the count.
+        let Ok(link) = (unsafe { removed.GetAt::<IShellLinkW>(i) }) else {
+            continue;
+        };
+        let mut buf = [0u16; 1024];
+        // SAFETY: a COM call on a link from the array; buf is writable for the call.
+        if unsafe { link.GetArguments(&mut buf) }.is_ok() {
+            let end = buf.iter().position(|&u| u == 0).unwrap_or(buf.len());
+            out.insert(String::from_utf16_lossy(&buf[..end]));
         }
     }
     out
@@ -129,69 +136,87 @@ pub(crate) fn update(
     let exe = std::env::current_exe()?;
     let _com = crate::platform::windows::fileops::Com::init()?;
     let folder_icon = (r"%SystemRoot%\System32\imageres.dll", 3);
-    // SAFETY: COM is initialized; all interfaces are created and used on this thread.
-    unsafe {
-        let list: ICustomDestinationList =
-            CoCreateInstance(&DestinationList, None, CLSCTX_INPROC_SERVER)?;
-        let mut slots = 0u32;
-        let removed: IObjectArray = list.BeginList(&raw mut slots)?;
-        let skip = removed_args(&removed);
-        let category = |items: &[PathBuf], exclude: &[PathBuf]| -> Option<IObjectArray> {
-            let col: IObjectCollection =
-                CoCreateInstance(&EnumerableObjectCollection, None, CLSCTX_INPROC_SERVER).ok()?;
-            let mut added = 0;
-            for folder in items {
-                if added >= MAX_PER_CATEGORY {
-                    break;
-                }
-                let args = args_for(folder);
-                if skip.contains(&args) || exclude.contains(folder) {
-                    continue;
-                }
-                let tip = folder.display().to_string();
-                if let Some(link) = link(&exe, &args, &title_for(folder), &tip, folder_icon) {
-                    let _ = col.AddObject(&link);
-                    added += 1;
-                }
+    // Every COM call below runs on this thread, where COM is initialized; all interfaces are
+    // created and used here.
+    // SAFETY: as above.
+    let list: ICustomDestinationList =
+        unsafe { CoCreateInstance(&DestinationList, None, CLSCTX_INPROC_SERVER) }?;
+    let mut slots = 0u32;
+    // SAFETY: as above; slots is a valid out pointer.
+    let removed: IObjectArray = unsafe { list.BeginList(&raw mut slots) }?;
+    // SAFETY: as above.
+    let skip = unsafe { removed_args(&removed) };
+    let category = |items: &[PathBuf], exclude: &[PathBuf]| -> Option<IObjectArray> {
+        // SAFETY: as above.
+        let col: IObjectCollection =
+            unsafe { CoCreateInstance(&EnumerableObjectCollection, None, CLSCTX_INPROC_SERVER) }
+                .ok()?;
+        let mut added = 0;
+        for folder in items {
+            if added >= MAX_PER_CATEGORY {
+                break;
             }
-            (added > 0).then(|| col.cast().ok()).flatten()
-        };
-        if let Some(arr) = category(pinned, &[]) {
-            let name = wide(std::ffi::OsStr::new(&*rust_i18n::t!("jumplist.pinned")));
-            // A removed entry makes the whole category fail. They are skipped above; if it
-            // still fails, the category is left out.
-            let _ = list.AppendCategory(PCWSTR(name.as_ptr()), &arr);
+            let args = args_for(folder);
+            if skip.contains(&args) || exclude.contains(folder) {
+                continue;
+            }
+            let tip = folder.display().to_string();
+            // SAFETY: as above.
+            let made = unsafe { link(&exe, &args, &title_for(folder), &tip, folder_icon) };
+            if let Some(link) = made {
+                // Ignored: the entry is left out; the rest of the list still goes in.
+                // SAFETY: as above.
+                let _ = unsafe { col.AddObject(&link) };
+                added += 1;
+            }
         }
-        if let Some(arr) = category(recent, pinned) {
-            let name = wide(std::ffi::OsStr::new(&*rust_i18n::t!("jumplist.recent")));
-            let _ = list.AppendCategory(PCWSTR(name.as_ptr()), &arr);
-        }
-        // Task: new window (handed to the running instance when Arke stays resident), a window
-        // even in single window mode.
-        let tasks: IObjectCollection =
-            CoCreateInstance(&EnumerableObjectCollection, None, CLSCTX_INPROC_SERVER)?;
-        let exe_icon = exe.display().to_string();
-        let title = rust_i18n::t!("tray.open").into_owned();
-        let args = crate::instance::NEW_WINDOW_ARG;
-        if let Some(new_window) = link(&exe, args, &title, &title, (&exe_icon, 0)) {
-            let _ = tasks.AddObject(&new_window);
-        }
-        let tasks: IObjectArray = tasks.cast()?;
-        let _ = list.AddUserTasks(&tasks);
-        Ok(list.CommitList()?)
+        (added > 0).then(|| col.cast().ok()).flatten()
+    };
+    if let Some(arr) = category(pinned, &[]) {
+        let name = wide(std::ffi::OsStr::new(&*rust_i18n::t!("jumplist.pinned")));
+        // A removed entry makes the whole category fail. They are skipped above; if it
+        // still fails, the category is left out.
+        // SAFETY: as above; name outlives the call.
+        let _ = unsafe { list.AppendCategory(PCWSTR(name.as_ptr()), &arr) };
     }
+    if let Some(arr) = category(recent, pinned) {
+        let name = wide(std::ffi::OsStr::new(&*rust_i18n::t!("jumplist.recent")));
+        // Ignored: as above, a category that fails is left out.
+        // SAFETY: as above; name outlives the call.
+        let _ = unsafe { list.AppendCategory(PCWSTR(name.as_ptr()), &arr) };
+    }
+    // Task: new window (handed to the running instance when Arke stays resident), a window
+    // even in single window mode.
+    // SAFETY: as above.
+    let tasks: IObjectCollection =
+        unsafe { CoCreateInstance(&EnumerableObjectCollection, None, CLSCTX_INPROC_SERVER) }?;
+    let exe_icon = exe.display().to_string();
+    let title = rust_i18n::t!("tray.open").into_owned();
+    let args = crate::instance::NEW_WINDOW_ARG;
+    // SAFETY: as above.
+    let made = unsafe { link(&exe, args, &title, &title, (&exe_icon, 0)) };
+    if let Some(new_window) = made {
+        // Ignored: the list goes in without the task.
+        // SAFETY: as above.
+        let _ = unsafe { tasks.AddObject(&new_window) };
+    }
+    let tasks: IObjectArray = tasks.cast()?;
+    // Ignored: the list goes in without its tasks.
+    // SAFETY: as above.
+    let _ = unsafe { list.AddUserTasks(&tasks) };
+    // SAFETY: as above.
+    Ok(unsafe { list.CommitList() }?)
 }
 
 /// Removes Arke's jump list (uninstall). Call from a background thread; initializes COM.
 pub(crate) fn clear() -> Result<(), crate::shell::ShellError> {
     let _com = crate::platform::windows::fileops::Com::init()?;
-    // SAFETY: COM is initialized; the list is created and used on this thread. `None` means this
-    // process's own app id, which for Arke is derived from its exe path.
-    unsafe {
-        let list: ICustomDestinationList =
-            CoCreateInstance(&DestinationList, None, CLSCTX_INPROC_SERVER)?;
-        Ok(list.DeleteList(PCWSTR::null())?)
-    }
+    // SAFETY: COM is initialized; the list is created and used on this thread.
+    let list: ICustomDestinationList =
+        unsafe { CoCreateInstance(&DestinationList, None, CLSCTX_INPROC_SERVER) }?;
+    // SAFETY: as above. `None` means this process's own app id, which for Arke is derived from
+    // its exe path.
+    Ok(unsafe { list.DeleteList(PCWSTR::null()) }?)
 }
 
 #[cfg(test)]
