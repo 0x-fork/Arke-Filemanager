@@ -88,12 +88,7 @@ pub fn product_version(path: &Path) -> Option<String> {
     use windows::Win32::Storage::FileSystem::{
         GetFileVersionInfoSizeW, GetFileVersionInfoW, VerQueryValueW,
     };
-    let name: Vec<u16> = path
-        .as_os_str()
-        .to_string_lossy()
-        .encode_utf16()
-        .chain(std::iter::once(0))
-        .collect();
+    let name: Vec<u16> = arke_core::wide(path);
     // SAFETY: name is NUL-terminated and valid for the call.
     let size = unsafe { GetFileVersionInfoSizeW(PCWSTR(name.as_ptr()), None) };
     if size == 0 {

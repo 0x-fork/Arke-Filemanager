@@ -209,10 +209,7 @@ impl Volume {
     ) -> windows::core::Result<Self> {
         let letter = drive_letter(root)
             .ok_or_else(|| windows::core::Error::from_hresult(ERROR_INVALID_NAME.to_hresult()))?;
-        let name: Vec<u16> = format!(r"\\.\{letter}:")
-            .encode_utf16()
-            .chain(std::iter::once(0))
-            .collect();
+        let name: Vec<u16> = arke_core::wide(format!(r"\\.\{letter}:"));
         // SAFETY: name is a NUL-terminated UTF-16 string valid for the call.
         let handle = unsafe {
             CreateFileW(
@@ -597,12 +594,7 @@ pub(crate) fn strip_verbatim(path: &Path) -> Option<PathBuf> {
 pub fn journal_size(root: &Path) -> Option<(u64, u64)> {
     drive_letter(root)?;
     // Opening the root with attribute access is enough to query; opening `\\.\C:` needs admin.
-    let name: Vec<u16> = root
-        .as_os_str()
-        .to_string_lossy()
-        .encode_utf16()
-        .chain(std::iter::once(0))
-        .collect();
+    let name: Vec<u16> = arke_core::wide(root);
     // SAFETY: name is NUL-terminated and valid for the call.
     let handle = unsafe {
         CreateFileW(
@@ -825,11 +817,7 @@ pub(crate) mod tests {
 
     /// Journal ID and next USN of the volume holding `root`, without admin.
     fn journal_of(root: &Path) -> (u64, i64) {
-        let name: Vec<u16> = root
-            .to_string_lossy()
-            .encode_utf16()
-            .chain(std::iter::once(0))
-            .collect();
+        let name: Vec<u16> = arke_core::wide(root);
         // SAFETY: as in journal_size.
         let handle = unsafe {
             CreateFileW(

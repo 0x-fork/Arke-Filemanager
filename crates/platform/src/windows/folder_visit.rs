@@ -59,7 +59,6 @@ use std::cell::{Cell, RefCell};
 use std::collections::HashMap;
 use std::ffi::c_void;
 use std::mem::ManuallyDrop;
-use std::os::windows::ffi::OsStrExt;
 use std::path::{Path, PathBuf};
 use std::rc::Rc;
 use std::sync::atomic::{AtomicBool, AtomicU32, Ordering};
@@ -2072,11 +2071,7 @@ fn announce(hwnd: HWND, visit: FolderVisit, running: &Arc<Running>) -> windows::
             dir.display()
         );
     }
-    let name: Vec<u16> = dir
-        .as_os_str()
-        .encode_wide()
-        .chain(std::iter::once(0))
-        .collect();
+    let name: Vec<u16> = arke_core::wide(&dir);
     let mut raw = std::ptr::null_mut();
     // SAFETY: name is NUL-terminated; raw receives an allocated item id list. Parsing names the
     // folder only.
@@ -2263,10 +2258,7 @@ mod tests {
 
     #[test]
     fn a_folder_location_is_a_file_url() {
-        let name: Vec<u16> = r"C:\Cloud Drive\a b"
-            .encode_utf16()
-            .chain(std::iter::once(0))
-            .collect();
+        let name: Vec<u16> = arke_core::wide(r"C:\Cloud Drive\a b");
         let url = file_url(&name);
         assert!(url.starts_with("file:///"), "{url}");
         assert!(url.to_lowercase().contains("cloud%20drive"), "{url}");

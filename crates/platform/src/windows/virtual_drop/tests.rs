@@ -379,11 +379,7 @@ fn message_storage() -> IStorage {
         std::process::id(),
         std::thread::current().id()
     ));
-    let wide: Vec<u16> = path
-        .to_string_lossy()
-        .encode_utf16()
-        .chain(std::iter::once(0))
-        .collect();
+    let wide: Vec<u16> = arke_core::wide(path);
     let mut raw = std::ptr::null_mut();
     // SAFETY: `wide` is a null-terminated path; `raw` receives an IStorage.
     unsafe {
@@ -1224,11 +1220,7 @@ fn storage_items_are_saved_as_compound_files() {
     assert!(out.failed.is_none(), "{:?}", out.failed);
     let saved = stage.join("Re_ hello.msg");
     assert_eq!(out.top, std::slice::from_ref(&saved));
-    let wide: Vec<u16> = saved
-        .to_string_lossy()
-        .encode_utf16()
-        .chain(std::iter::once(0))
-        .collect();
+    let wide: Vec<u16> = arke_core::wide(saved);
     // SAFETY: a null-terminated path.
     assert!(unsafe { StgIsStorageFile(PCWSTR(wide.as_ptr())) }.is_ok());
 }

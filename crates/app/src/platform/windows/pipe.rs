@@ -455,10 +455,7 @@ mod tests {
 
     /// Each test uses its own pipe name so it never touches a running Arke.
     fn test_pipe(tag: &str) -> Vec<u16> {
-        format!(r"\\.\pipe\arke-test.{tag}.{}", std::process::id())
-            .encode_utf16()
-            .chain(std::iter::once(0))
-            .collect()
+        arke_core::wide(format!(r"\\.\pipe\arke-test.{tag}.{}", std::process::id()))
     }
 
     fn open_req(ms: u64) -> Request {

@@ -706,12 +706,7 @@ fn register(
 }
 
 fn register_and_wait(folder: &std::path::Path) -> windows::core::Result<Vec<PathBuf>> {
-    use std::os::windows::ffi::OsStrExt;
-    let name: Vec<u16> = folder
-        .as_os_str()
-        .encode_wide()
-        .chain(std::iter::once(0))
-        .collect();
+    let name: Vec<u16> = arke_core::wide(folder);
     let locations = folder_locations(PCWSTR(name.as_ptr()))?;
     // SAFETY: standard COM activation of the shell's window list.
     let windows: IShellWindows =

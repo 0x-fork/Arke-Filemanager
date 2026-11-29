@@ -328,11 +328,7 @@ fn zip_folder_items_are_taken_like_a_drop() {
     }
     let data_of = |inner: &str| -> IDataObject {
         let path = zip_path.join(inner);
-        let wide: Vec<u16> = path
-            .to_string_lossy()
-            .encode_utf16()
-            .chain(std::iter::once(0))
-            .collect();
+        let wide: Vec<u16> = arke_core::wide(&path);
         // SAFETY: a null-terminated parsing name.
         let item: IShellItem =
             unsafe { SHCreateItemFromParsingName(::windows::core::PCWSTR(wide.as_ptr()), None) }
