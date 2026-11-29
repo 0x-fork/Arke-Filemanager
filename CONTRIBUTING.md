@@ -32,8 +32,8 @@ tests and `cargo deny`. Run the same checks locally with `typos` and `cargo shea
 
 Lints are set once in the workspace `Cargo.toml` (`clippy::pedantic` on, with a short list of
 documented exceptions) and the rest of clippy's configuration in `clippy.toml` (std's locks are
-disallowed in favor of `parking_lot`). `todo!`, `dbg!`, `println!` and unsafe blocks without a
-`// SAFETY:` comment fail the build. A lint exception in code is `#[expect(..., reason = "...")]`,
+disallowed in favor of `parking_lot`). `todo!`, `dbg!`, `println!`, `mod.rs` files and unsafe
+blocks without a `// SAFETY:` comment or with more than one unsafe operation fail the build. A lint exception in code is `#[expect(..., reason = "...")]`,
 not `#[allow]`, so one the code no longer needs is reported. Comments explain why, not what.
 
 Commit messages follow [Conventional Commits](https://www.conventionalcommits.org):
@@ -69,6 +69,10 @@ Ground rules for the code:
   translated words, the version) is passed in, and the text users see for its errors is the app's
   (`crates/app/src/shell.rs`). Only the glue that needs the app stays in
   `crates/app/src/platform/`.
+- `render` only draws: no system calls, no file writes, and no copy of the state built only to
+  compare it with the last frame's (compare a revision or the fields in place).
+- How the crates depend on each other, the shared helpers to use instead of a new copy, and what
+  the source checks enforce: [docs/architecture.md](docs/architecture.md).
 - Code, comments, log messages and tests are in English.
 
 ## Releases
