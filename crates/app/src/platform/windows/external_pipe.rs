@@ -41,6 +41,7 @@ pub(crate) fn send_line(pipe: &str, line: &str, busy_wait: Duration) -> io::Resu
                 }
                 let ms = u32::try_from(left.as_millis()).unwrap_or(u32::MAX).max(1);
                 let name: Vec<u16> = pipe.encode_utf16().chain(Some(0)).collect();
+                // Ignored: the loop tries to open the pipe again either way, until the deadline.
                 // SAFETY: name is a NUL-terminated UTF-16 string valid for the call.
                 let _ = unsafe { WaitNamedPipeW(PCWSTR(name.as_ptr()), ms) };
             }
@@ -55,11 +56,13 @@ pub(crate) fn send_line(pipe: &str, line: &str, busy_wait: Duration) -> io::Resu
 mod tests {
     use std::sync::atomic::{AtomicU32, Ordering};
 
-    use windows::Win32::Foundation::{CloseHandle, INVALID_HANDLE_VALUE};
+    use windows::Win32::Foundation::INVALID_HANDLE_VALUE;
     use windows::Win32::Storage::FileSystem::{PIPE_ACCESS_INBOUND, ReadFile};
     use windows::Win32::System::Pipes::{
         ConnectNamedPipe, CreateNamedPipeW, PIPE_READMODE_BYTE, PIPE_TYPE_BYTE, PIPE_WAIT,
     };
+
+    use windows::core::Owned;
 
     use super::*;
 
@@ -93,23 +96,24 @@ mod tests {
                 )
             };
             assert!(handle != INVALID_HANDLE_VALUE, "pipe created");
+            // SAFETY: CreateNamedPipeW returned a new handle that only this thread holds.
+            let handle = unsafe { Owned::new(handle) };
             ready_tx.send(()).expect("the test is waiting");
             // A client that connected first makes this fail with ERROR_PIPE_CONNECTED: fine.
             // SAFETY: handle is a valid pipe HANDLE; synchronous mode needs no OVERLAPPED.
-            let _ = unsafe { ConnectNamedPipe(handle, None) };
+            let _ = unsafe { ConnectNamedPipe(*handle, None) };
             let mut got = Vec::new();
             let mut buf = [0u8; 256];
             loop {
                 let mut read = 0u32;
                 // SAFETY: buf is writable for the call; read is a valid out pointer.
-                let ok = unsafe { ReadFile(handle, Some(&mut buf), Some(&raw mut read), None) };
+                let ok = unsafe { ReadFile(*handle, Some(&mut buf), Some(&raw mut read), None) };
                 if ok.is_err() || read == 0 {
                     break;
                 }
                 got.extend_from_slice(&buf[..read as usize]);
             }
-            // SAFETY: handle is open and not used again.
-            let _ = unsafe { CloseHandle(handle) };
+            drop(handle);
             got
         });
         ready_rx.recv().expect("the server is up");
