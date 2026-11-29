@@ -210,11 +210,13 @@ fn enforced() -> bool {
     // PROCESS_MITIGATION_REDIRECTION_TRUST_POLICY is one DWORD of flags: EnforceRedirectionTrust
     // is bit 0, AuditRedirectionTrust bit 1.
     let mut flags = 0u32;
-    // SAFETY: GetCurrentProcess returns a pseudo handle that needs no closing; the buffer is the
-    // u32 above, and the length passed is its size.
+    // SAFETY: GetCurrentProcess returns a pseudo handle that needs no closing.
+    let process = unsafe { GetCurrentProcess() };
+    // SAFETY: `process` is this process's pseudo handle; the buffer is the u32 above, and the
+    // length passed is its size.
     let read = unsafe {
         GetProcessMitigationPolicy(
-            GetCurrentProcess(),
+            process,
             ProcessRedirectionTrustPolicy,
             (&raw mut flags).cast(),
             size_of::<u32>(),
@@ -246,7 +248,8 @@ pub(crate) fn relaunch() -> Result<(), String> {
     // SAFETY: `command_line` is a valid NUL-terminated string (above), copied right away.
     let parameters = relaunch_parameters(unsafe { command_line.as_wide() });
     // The new copy is started by the shell: let it take the foreground this copy may have.
-    // SAFETY: no pointers; at worst it fails, which only means its window may open behind.
+    // Ignored: at worst it fails, which only means its window may open behind.
+    // SAFETY: no pointers.
     let _ = unsafe { AllowSetForegroundWindow(ASFW_ANY) };
     // On a thread of its own, so COM on the main thread is left as gpui expects to find it.
     let thread = std::thread::Builder::new()
@@ -287,29 +290,39 @@ fn run_in_shell(file: &[u16], parameters: &[u16], dir: &[u16]) -> windows_core::
     };
     use windows::Win32::UI::WindowsAndMessaging::SW_SHOWNORMAL;
     use windows_core::{BSTR, Interface};
-    // SAFETY: COM calls on this thread (COM initialized by the caller) on interfaces it got here;
-    // each result is checked with `?` before it is used. The variants, BSTR strings and `hwnd` outlive the
-    // calls that read them, and the interfaces are released when they go out of scope.
-    unsafe {
-        let shell_windows: IShellWindows = CoCreateInstance(&ShellWindows, None, CLSCTX_ALL)?;
-        // The desktop (CSIDL_DESKTOP, 0) among the shell's windows.
-        let location = VARIANT::from(0i32);
-        let root = VARIANT::default();
-        let mut hwnd = 0i32;
-        let desktop: IDispatch = shell_windows.FindWindowSW(
+    // Every call below is a COM call on this thread (COM initialized by the caller) on an
+    // interface it got here; each result is checked with `?` before it is used, and the
+    // interfaces are released when they go out of scope.
+    // SAFETY: as above.
+    let shell_windows: IShellWindows =
+        unsafe { CoCreateInstance(&ShellWindows, None, CLSCTX_ALL) }?;
+    // The desktop (CSIDL_DESKTOP, 0) among the shell's windows.
+    let location = VARIANT::from(0i32);
+    let root = VARIANT::default();
+    let mut hwnd = 0i32;
+    // SAFETY: as above; the variants and `hwnd` outlive the call.
+    let desktop: IDispatch = unsafe {
+        shell_windows.FindWindowSW(
             &raw const location,
             &raw const root,
             SWC_DESKTOP,
             &raw mut hwnd,
             SWFO_NEEDDISPATCH,
-        )?;
-        let provider: IServiceProvider = desktop.cast()?;
-        let browser: IShellBrowser = provider.QueryService(&SID_STopLevelBrowser)?;
-        let view: IShellView = browser.QueryActiveShellView()?;
-        let item: IDispatch = view.GetItemObject(SVGIO_BACKGROUND)?;
-        let background: IShellFolderViewDual = item.cast()?;
-        let application: IDispatch = background.Application()?;
-        let shell: IShellDispatch2 = application.cast()?;
+        )
+    }?;
+    let provider: IServiceProvider = desktop.cast()?;
+    // SAFETY: as above.
+    let browser: IShellBrowser = unsafe { provider.QueryService(&SID_STopLevelBrowser) }?;
+    // SAFETY: as above.
+    let view: IShellView = unsafe { browser.QueryActiveShellView() }?;
+    // SAFETY: as above.
+    let item: IDispatch = unsafe { view.GetItemObject(SVGIO_BACKGROUND) }?;
+    let background: IShellFolderViewDual = item.cast()?;
+    // SAFETY: as above.
+    let application: IDispatch = unsafe { background.Application() }?;
+    let shell: IShellDispatch2 = application.cast()?;
+    // SAFETY: as above; the BSTR strings and variants outlive the call.
+    unsafe {
         shell.ShellExecute(
             &BSTR::from_wide(file),
             &VARIANT::from(BSTR::from_wide(parameters)),
