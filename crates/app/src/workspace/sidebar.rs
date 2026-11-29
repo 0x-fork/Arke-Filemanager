@@ -1491,7 +1491,7 @@ impl Workspace {
             look: None,
         };
         // Over this row, or over the "Pinned" heading (first in the list).
-        let mark = match (self.pin_shown, self.pin_mark) {
+        let mark = match (self.pin_target.slot(), self.pin_target.mark()) {
             (Some(_), Some(m)) if m.area == PinArea::List && m.ix == ix => {
                 Some(pindrop::insertion_mark(false, m.before))
             }
@@ -1671,7 +1671,8 @@ impl Workspace {
         // favorite or folder dragged over it goes in last in the list, just above it.
         if recycle_pinned && !list_hidden {
             let end = pinned.len();
-            let marked = self.pin_shown == Some(PinSlot::List(end)) && self.pin_mark.is_none();
+            let marked = self.pin_target.slot() == Some(PinSlot::List(end))
+                && self.pin_target.mark().is_none();
             pinned_rows.push(
                 div()
                     .id("recycle-drop")
@@ -1720,7 +1721,7 @@ impl Workspace {
                     // itself shows it (one mark, where it lands).
                     .when(
                         (collapsed || (pinned.is_empty() && !recycle_pinned))
-                            && self.pin_shown == Some(PinSlot::List(0)),
+                            && self.pin_target.slot() == Some(PinSlot::List(0)),
                         |d| d.child(pindrop::insertion_mark(false, false)),
                     )
                     .on_drag_move(cx.listener(|this, e: &DragMoveEvent<DraggedTab>, _, cx| {

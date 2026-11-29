@@ -54,6 +54,33 @@ struct ExternalCheck {
 /// checked and keeps showing the insertion marks.
 const CHECK_CAP: usize = 64;
 
+/// Where dragged folders would be added to the sidebar and the insertion mark shown for it, as of
+/// this frame. Only this module sets it, once a frame ([`PinTarget::update`]); the sidebar reads
+/// it to draw the marks.
+#[derive(Default)]
+pub(super) struct PinTarget {
+    slot: Option<PinSlot>,
+    mark: Option<Mark>,
+}
+
+impl PinTarget {
+    /// Takes where the drag is this frame.
+    pub(super) fn update(&mut self, window: &Window, cx: &App) {
+        self.slot = current(window, cx);
+        self.mark = current_mark(window, cx);
+    }
+
+    /// Where dragged folders would be added, if anywhere.
+    pub(super) const fn slot(&self) -> Option<PinSlot> {
+        self.slot
+    }
+
+    /// Where the insertion mark shows, if one does.
+    pub(super) const fn mark(&self) -> Option<Mark> {
+        self.mark
+    }
+}
+
 /// Where the insertion mark goes: item `ix` of `area`, at its start (`before`) or end.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(super) struct Mark {
@@ -127,7 +154,7 @@ pub(crate) fn current(window: &Window, cx: &App) -> Option<PinSlot> {
 }
 
 /// Where the insertion mark shows this frame.
-pub(super) fn current_mark(window: &Window, cx: &App) -> Option<Mark> {
+fn current_mark(window: &Window, cx: &App) -> Option<Mark> {
     fresh(window, cx).and_then(|(_, mark)| mark)
 }
 
@@ -446,8 +473,11 @@ impl Workspace {
         cx: &mut Context<Self>,
     ) -> Option<(AnyElement, bool)> {
         // One sign at a time: at a tile's edge the insertion mark says where it goes.
-        let marked =
-            self.pin_shown.is_some() && self.pin_mark.is_some_and(|m| m.area == PinArea::Tiles);
+        let marked = self.pin_target.slot().is_some()
+            && self
+                .pin_target
+                .mark()
+                .is_some_and(|m| m.area == PinArea::Tiles);
         // A favorite dragged from the list: the tiles show it can go up there from the start of
         // the drag, not only once it is over them (it becomes a tile on entering one).
         // Only one that started in the list: a tile dragged down into the list leaves the tiles
@@ -459,7 +489,7 @@ impl Workspace {
         if !(over_tiles(cx) || from_list) || marked {
             return None;
         }
-        let hot = self.pin_shown == Some(PinSlot::Tile(count));
+        let hot = self.pin_target.slot() == Some(PinSlot::Tile(count));
         let slot = PinSlot::Tile(count);
         // A favorite from the list is one already: it moves up, not in.
         let label = if from_list {

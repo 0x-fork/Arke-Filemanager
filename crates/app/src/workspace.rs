@@ -449,9 +449,9 @@ pub(crate) struct Workspace {
     tab_layout: Rc<std::cell::RefCell<tabmove::TabLayoutCache>>,
     /// Dragging a pinned folder; an empty list needs a drop target.
     dragging_pin: bool,
-    /// Where dragged folders would be added to the sidebar, as of this frame (`pindrop.rs`).
-    pin_shown: Option<crate::settings::PinSlot>,
-    pin_mark: Option<pindrop::Mark>,
+    /// Where dragged folders would be added to the sidebar, as of this frame (`pindrop.rs` keeps
+    /// it).
+    pin_target: pindrop::PinTarget,
     /// The shelf's items are shown in the sidebar.
     shelf_open: bool,
     /// The full sidebar open over the collapsed one (`rail.rs` keeps it).
@@ -895,8 +895,7 @@ impl Workspace {
             tab_drag: tabdrag::TabDrag::default(),
             tab_layout: Rc::default(),
             dragging_pin: false,
-            pin_shown: None,
-            pin_mark: None,
+            pin_target: pindrop::PinTarget::default(),
             shelf_open: false,
             peek: rail::Peek::default(),
             sidebar_ui: rail::SidebarUi::default(),
@@ -3189,8 +3188,7 @@ impl Render for Workspace {
         self.after_drag(cx);
         self.tab_drag.frame();
         self.tab_layout.borrow_mut().clear();
-        self.pin_shown = pindrop::current(window, cx);
-        self.pin_mark = pindrop::current_mark(window, cx);
+        self.pin_target.update(window, cx);
         self.sync_locks(cx);
         self.sync_panes(cx);
         self.settings_follow_navigation(cx);
