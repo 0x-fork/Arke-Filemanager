@@ -69,6 +69,7 @@ mod frame_probe;
 mod global_search;
 mod home;
 mod instance;
+#[cfg(windows)]
 mod legacy_tools;
 mod localized;
 mod media;
@@ -87,11 +88,10 @@ mod platform;
 // (`crate::win`, `crate::win_fileops`, ...).
 #[cfg(windows)]
 use platform::windows::{
-    self as win, dll as win_dll, e_hook as win_e_hook, elevation, fileops as win_fileops,
-    folder_com as win_folder_com, http as win_http, jumplist as win_jumplist, menu as win_menu,
-    menu_parts as win_menu_parts, openinfolder as win_openinfolder, picker as win_picker,
-    redirection_guard, registry as win_registry, takeover as win_takeover,
-    virtual_drop as win_virtual_drop,
+    dll as win_dll, e_hook as win_e_hook, fileops as win_fileops, folder_com as win_folder_com,
+    http as win_http, menu as win_menu, menu_parts as win_menu_parts,
+    openinfolder as win_openinfolder, picker as win_picker, registry as win_registry,
+    takeover as win_takeover, virtual_drop as win_virtual_drop,
 };
 mod prefs;
 mod press_guard;
@@ -110,6 +110,7 @@ mod shell_host;
 mod spring;
 mod thumb_host;
 mod tray;
+#[cfg(windows)]
 mod uninstall;
 mod update;
 mod update_quiet;
@@ -238,7 +239,7 @@ fn parse_args_from(mut it: impl Iterator<Item = std::ffi::OsString>) -> Args {
             }
             // Started again without RedirectionGuard (`platform/windows/redirection_guard.rs`):
             // nothing to do.
-            Some(redirection_guard::RELAUNCHED_ARG) => {}
+            Some(platform::sys::RELAUNCHED_ARG) => {}
             // Just updated: the old process's pid follows (already waited for at the start of
             // app_main).
             Some(update::AFTER_UPDATE_ARG) => {
@@ -325,6 +326,7 @@ fn main() -> std::process::ExitCode {
         return arke_indexd::cli::run(args[2..].to_vec(), Some(INDEXD_ARG));
     }
     // Before app_main: no log file (it would hold %LOCALAPPDATA%\Arke open), residency or window.
+    #[cfg(windows)]
     if args.get(1).map(String::as_str) == Some(uninstall::ARG) {
         rust_i18n::set_locale(&platform::sys::ui_locale());
         return uninstall::run_cli(&args[2..]);
@@ -462,7 +464,7 @@ fn app_main(mut args: Args) {
     // opens a window or takes over residency, which the new copy does instead. Not when COM started
     // this copy (`-Embedding`): COM waits for this process to register its class, so a copy
     // started elsewhere would leave the caller waiting.
-    if !args.embedding && redirection_guard::restart_unguarded() {
+    if !args.embedding && platform::sys::restart_unguarded() {
         crashlog::flush(Duration::from_millis(200));
         return;
     }
@@ -472,13 +474,13 @@ fn app_main(mut args: Args) {
     // (`platform/windows/elevation.rs`). Not when COM started this copy, for the same reason as
     // above (and COM doesn't start it elevated: its class is per user).
     let admin = if args.embedding {
-        elevation::Plan::Normal
+        platform::sys::ElevationPlan::Normal
     } else {
-        elevation::plan()
+        platform::sys::elevation_plan()
     };
-    let elevated = admin != elevation::Plan::Normal;
+    let elevated = admin != platform::sys::ElevationPlan::Normal;
     let relaunch_tried = elevated && !instance::resident_exists();
-    if relaunch_tried && elevation::start_unelevated(admin) {
+    if relaunch_tried && platform::sys::start_unelevated(admin) {
         crashlog::flush(Duration::from_millis(200));
         return;
     }
@@ -525,7 +527,7 @@ fn app_main(mut args: Args) {
             outcome if elevated => {
                 // Closes the pipe first, so the new copy can become the resident Arke.
                 drop(outcome);
-                if !relaunch_tried && elevation::start_unelevated(admin) {
+                if !relaunch_tried && platform::sys::start_unelevated(admin) {
                     crashlog::flush(Duration::from_millis(200));
                     return;
                 }
@@ -2375,7 +2377,7 @@ mod arg_tests {
     /// The copy started again without RedirectionGuard reads its arguments like the first one.
     #[test]
     fn the_relaunch_marker_is_not_a_path() {
-        use crate::redirection_guard::RELAUNCHED_ARG;
+        use crate::platform::sys::RELAUNCHED_ARG;
         let args = parse(&[RELAUNCHED_ARG]);
         assert!(args.path.is_none() && args.page.is_none() && !args.new_window);
         let args = parse(&[RELAUNCHED_ARG, r"D:\work", "--new-window"]);

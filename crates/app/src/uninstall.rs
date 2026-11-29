@@ -122,15 +122,15 @@ impl Machine {
         // A shortcut that is missing or starts this exe is this copy's to remove.
         let ours = |link: PathBuf| {
             !link.exists()
-                || crate::win::read_shortcut(&link)
+                || crate::platform::windows::read_shortcut(&link)
                     .is_some_and(|(target, _)| crate::instance::same_file(&target, &exe))
         };
         let start_menu_ours = appdata
             .as_ref()
-            .is_none_or(|a| ours(crate::win::start_menu_shortcut(a)));
+            .is_none_or(|a| ours(crate::platform::windows::start_menu_shortcut(a)));
         let startup_ours = appdata
             .as_ref()
-            .is_none_or(|a| ours(crate::win::autostart_shortcut(a)));
+            .is_none_or(|a| ours(crate::platform::windows::autostart_shortcut(a)));
         Some(Self {
             others: other_copies(&exe),
             ours: Ours {
@@ -162,7 +162,7 @@ pub(crate) fn other_copies(exe: &Path) -> Vec<PathBuf> {
     let mut candidates: Vec<PathBuf> = [HKEY_CURRENT_USER, HKEY_LOCAL_MACHINE]
         .into_iter()
         .filter_map(|root| {
-            crate::win::read_reg_string(root, SETUP_UNINSTALL_KEY, "InstallLocation")
+            crate::platform::windows::read_reg_string(root, SETUP_UNINSTALL_KEY, "InstallLocation")
         })
         .map(|dir| PathBuf::from(dir).join("arke.exe"))
         .collect();
@@ -303,12 +303,12 @@ pub(crate) fn plan(m: &Machine, keep_settings: bool) -> Vec<Step> {
         if !m.setup {
             steps.push(Step::DeleteShortcut(
                 Shortcut::StartMenu,
-                crate::win::start_menu_shortcut(appdata),
+                crate::platform::windows::start_menu_shortcut(appdata),
             ));
         }
         steps.push(Step::DeleteShortcut(
             Shortcut::Startup,
-            crate::win::autostart_shortcut(appdata),
+            crate::platform::windows::autostart_shortcut(appdata),
         ));
     }
     if !m.sandbox {
@@ -351,13 +351,13 @@ fn plan_with_other_copy(m: &Machine, other: &Path) -> Vec<Step> {
         if !m.setup && m.ours.start_menu {
             steps.push(Step::DeleteShortcut(
                 Shortcut::StartMenu,
-                crate::win::start_menu_shortcut(appdata),
+                crate::platform::windows::start_menu_shortcut(appdata),
             ));
         }
         if m.ours.startup {
             steps.push(Step::DeleteShortcut(
                 Shortcut::Startup,
-                crate::win::autostart_shortcut(appdata),
+                crate::platform::windows::autostart_shortcut(appdata),
             ));
         }
     }
@@ -574,11 +574,13 @@ fn run_step(step: &Step, exe: &Path) -> Outcome {
                 ),
             }
         }
-        Step::RemoveService => match crate::win::run_elevated(exe, "--indexd uninstall") {
-            Ok(0) => Outcome::Done(None),
-            Ok(code) => Outcome::Failed(t!("uninstall.exit_code", code = code).into_owned()),
-            Err(err) => Outcome::Failed(err.to_string()),
-        },
+        Step::RemoveService => {
+            match crate::platform::windows::run_elevated(exe, "--indexd uninstall") {
+                Ok(0) => Outcome::Done(None),
+                Ok(code) => Outcome::Failed(t!("uninstall.exit_code", code = code).into_owned()),
+                Err(err) => Outcome::Failed(err.to_string()),
+            }
+        }
         Step::RestoreFolderHandler { settings } => {
             if let Err(err) = crate::folder_handler::restore_folder_handler() {
                 return Outcome::Failed(err.to_string());
@@ -595,7 +597,7 @@ fn run_step(step: &Step, exe: &Path) -> Outcome {
             if !path.exists() {
                 return Outcome::Skipped(t!("uninstall.none").into_owned());
             }
-            crate::win::remove_shortcut(path)
+            crate::platform::windows::remove_shortcut(path)
                 .map_or_else(|e| io_error(&e), |()| Outcome::Done(None))
         }
         Step::ForgetPasswords => match arke_remote::creds::forget_all() {
@@ -603,7 +605,7 @@ fn run_step(step: &Step, exe: &Path) -> Outcome {
             Ok(n) => Outcome::Done(Some(tn!("uninstall.passwords_removed", n).into_owned())),
             Err(err) => Outcome::Failed(err.to_string()),
         },
-        Step::ClearJumpList => crate::win_jumplist::clear()
+        Step::ClearJumpList => crate::platform::windows::jumplist::clear()
             .map_or_else(|e| Outcome::Failed(e.to_string()), |()| Outcome::Done(None)),
         Step::DeleteData(folder) | Step::DeleteSettings(folder) => delete_folder(folder),
         Step::KeepSettings(_) | Step::KeepExe(_) | Step::LeaveToSetup | Step::KeepShared(_) => {

@@ -56,6 +56,18 @@ pub(crate) use super::windows::before_quit;
 #[cfg(windows)]
 pub(crate) use super::windows::fast_recycle::warm_up as warm_up_recycle_bin;
 
+// Arke's process: how it was started. A copy started with rights or restrictions the desktop's
+// programs don't have (Windows: as administrator alone, or with the RedirectionGuard an installer
+// passed on) starts again through the desktop shell; `RELAUNCHED_ARG` marks that copy.
+#[cfg(windows)]
+pub(crate) use super::windows::elevation::{
+    Plan as ElevationPlan, plan as elevation_plan, start_unelevated,
+};
+#[cfg(windows)]
+pub(crate) use super::windows::redirection_guard::{
+    RELAUNCHED_ARG, remembered_policy as remembered_redirection_policy, restart_unguarded,
+};
+
 // Drives and devices coming and going
 #[cfg(windows)]
 pub(crate) use super::windows::devnotify::start as watch_drives;

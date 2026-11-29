@@ -68,7 +68,7 @@ pub(crate) fn plan() -> Plan {
     if !is_elevated() {
         return Plan::Normal;
     }
-    let plan = decide(true, crate::redirection_guard::relaunched(), shell());
+    let plan = decide(true, super::redirection_guard::relaunched(), shell());
     if plan == Plan::Normal {
         log::info!("running as administrator like the desktop shell: starting as usual");
     }
@@ -81,7 +81,7 @@ pub(crate) fn plan() -> Plan {
 pub(crate) fn start_unelevated(plan: Plan) -> bool {
     match plan {
         Plan::Normal => false,
-        Plan::Relaunch => match crate::redirection_guard::relaunch() {
+        Plan::Relaunch => match super::redirection_guard::relaunch() {
             Ok(()) => {
                 log::info!("started as administrator: started again through the desktop shell");
                 true

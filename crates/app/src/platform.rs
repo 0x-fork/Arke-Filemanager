@@ -7,8 +7,8 @@
 //! - [`sys`], for system queries tests don't need to replace (the UI language, double-click time,
 //!   drive roots...): plain functions, built once per operating system with the same signatures.
 //!
-//! Only Windows is implemented. Modules that exist only there (the uninstaller, the legacy tools,
-//! the folder handler) call `crate::win` directly.
+//! Only Windows is implemented. Modules that exist only there (the uninstaller, the legacy tools)
+//! are declared on Windows alone and call `crate::platform::windows` directly.
 
 pub(crate) mod sys;
 #[cfg(windows)]
