@@ -113,9 +113,8 @@ pub(crate) fn has_visible_window() -> bool {
 /// Memory priority low (or normal) and EcoQoS on (or left to Windows) for the whole process.
 pub(crate) fn set_background_priority(background: bool) {
     use windows::Win32::System::Threading::{
-        GetCurrentProcess, PROCESS_POWER_THROTTLING_CURRENT_VERSION,
-        PROCESS_POWER_THROTTLING_EXECUTION_SPEED, PROCESS_POWER_THROTTLING_STATE,
-        ProcessPowerThrottling, SetProcessInformation,
+        PROCESS_POWER_THROTTLING_CURRENT_VERSION, PROCESS_POWER_THROTTLING_EXECUTION_SPEED,
+        PROCESS_POWER_THROTTLING_STATE, ProcessPowerThrottling, SetProcessInformation,
     };
     set_memory_priority_low(background);
     // Control 0 with state 0 hands the decision back to Windows (its default).
@@ -150,8 +149,8 @@ pub(crate) fn set_background_priority(background: bool) {
 /// low-priority pages first. Costs nothing while memory is plentiful.
 pub(crate) fn set_memory_priority_low(low: bool) {
     use windows::Win32::System::Threading::{
-        GetCurrentProcess, MEMORY_PRIORITY_INFORMATION, MEMORY_PRIORITY_LOW,
-        MEMORY_PRIORITY_NORMAL, ProcessMemoryPriority, SetProcessInformation,
+        MEMORY_PRIORITY_INFORMATION, MEMORY_PRIORITY_LOW, MEMORY_PRIORITY_NORMAL,
+        ProcessMemoryPriority, SetProcessInformation,
     };
     let memory = MEMORY_PRIORITY_INFORMATION {
         MemoryPriority: if low {
