@@ -16,22 +16,23 @@
 //! The hook runs on its own thread with a message loop (Windows calls it from there) and does
 //! nothing slow: it posts the request to the UI and returns.
 
-use std::sync::atomic::{AtomicBool, AtomicU32, Ordering};
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, OnceLock};
 
 use parking_lot::Mutex;
-use windows::Win32::Foundation::{ERROR_SUCCESS, LPARAM, LRESULT, WPARAM};
+use windows::Win32::Foundation::{ERROR_SUCCESS, HANDLE, LPARAM, LRESULT, WAIT_FAILED, WPARAM};
 use windows::Win32::System::LibraryLoader::GetModuleHandleW;
 use windows::Win32::System::Registry::{HKEY_CURRENT_USER, RRF_RT_ANY, RegGetValueW};
 use windows::Win32::System::RemoteDesktop::ProcessIdToSessionId;
-use windows::Win32::System::Threading::{GetCurrentProcessId, GetCurrentThreadId};
+use windows::Win32::System::Threading::{CreateEventW, GetCurrentProcessId, INFINITE, SetEvent};
 use windows::Win32::UI::Input::KeyboardAndMouse::{
     GetAsyncKeyState, INPUT, INPUT_0, INPUT_KEYBOARD, KEYBD_EVENT_FLAGS, KEYBDINPUT,
     KEYEVENTF_KEYUP, SendInput, VIRTUAL_KEY,
 };
 use windows::Win32::UI::WindowsAndMessaging::{
-    CallNextHookEx, GetMessageW, HC_ACTION, KBDLLHOOKSTRUCT, MSG, PostThreadMessageW,
-    SetWindowsHookExW, WH_KEYBOARD_LL, WM_KEYDOWN, WM_QUIT, WM_SYSKEYDOWN,
+    CallNextHookEx, HC_ACTION, KBDLLHOOKSTRUCT, MSG, MWMO_INPUTAVAILABLE,
+    MsgWaitForMultipleObjectsEx, PM_REMOVE, PeekMessageW, QS_ALLINPUT, SetWindowsHookExW,
+    WH_KEYBOARD_LL, WM_KEYDOWN, WM_SYSKEYDOWN,
 };
 use windows::core::{Owned, PCWSTR};
 
@@ -130,42 +131,54 @@ fn target() -> &'static Mutex<Option<flume::Sender<()>>> {
 
 /// The running hook; dropping it removes the hook and ends its thread.
 pub(crate) struct Hook {
-    thread_id: Arc<AtomicU32>,
     stopped: Arc<AtomicBool>,
+    /// Set on drop. The hook thread sleeps on it and on its message queue together, so stopping
+    /// doesn't depend on a message posted to a queue that may be full. Shared with the thread,
+    /// so it stays open until both are done with it.
+    stop: Arc<StopEvent>,
 }
+
+/// The hook thread's stop event (manual reset), closed on drop.
+struct StopEvent(Owned<HANDLE>);
+
+// SAFETY: an event handle may be set, waited on and closed from any thread.
+unsafe impl Send for StopEvent {}
+// SAFETY: as above; setting and waiting need no exclusive access.
+unsafe impl Sync for StopEvent {}
 
 impl Hook {
     /// Installs the hook on a new thread; each Win+E arrives on `tx`.
     pub(crate) fn start(tx: flume::Sender<()>) -> Option<Self> {
+        // SAFETY: an unnamed manual-reset event, not set.
+        let event = unsafe { CreateEventW(None, true, false, PCWSTR::null()) }.ok()?;
+        // SAFETY: CreateEventW returned a new handle that only this holds; closed when the
+        // thread and the Hook have both let go of it.
+        let stop = Arc::new(StopEvent(unsafe { Owned::new(event) }));
         *target().lock() = Some(tx);
-        let thread_id = Arc::new(AtomicU32::new(0));
         let stopped = Arc::new(AtomicBool::new(false));
-        let (id, flag) = (Arc::clone(&thread_id), Arc::clone(&stopped));
+        let (event, flag) = (Arc::clone(&stop), Arc::clone(&stopped));
         std::thread::Builder::new()
             .name("win-e-hook".into())
-            .spawn(move || run(&id, &flag))
+            .spawn(move || run(&event, &flag))
             .ok()?;
-        Some(Self { thread_id, stopped })
+        Some(Self { stopped, stop })
     }
 }
 
 impl Drop for Hook {
     fn drop(&mut self) {
+        // Stored first: the thread looks at it each time it wakes, whatever woke it.
         self.stopped.store(true, Ordering::SeqCst);
         *target().lock() = None;
-        let id = self.thread_id.load(Ordering::SeqCst);
-        if id != 0 {
-            // Logged only: there is nothing else to try, and the hook stays until Arke exits.
-            // SAFETY: posts WM_QUIT to our own hook thread, which unhooks and exits.
-            let posted = unsafe { PostThreadMessageW(id, WM_QUIT, WPARAM(0), LPARAM(0)) };
-            if let Err(err) = posted {
-                log::debug!("Win+E hook: could not ask its thread to stop: {err}");
-            }
+        // SAFETY: the event lives as long as `self.stop`, which this holds.
+        if let Err(err) = unsafe { SetEvent(*self.stop.0) } {
+            // The thread still stops at the next key press or message it wakes for.
+            log::debug!("Win+E hook: could not wake its thread to stop: {err}");
         }
     }
 }
 
-fn run(thread_id: &AtomicU32, stopped: &AtomicBool) {
+fn run(stop: &StopEvent, stopped: &AtomicBool) {
     // SAFETY: the module handle of our own exe; the procedure lives in it for the whole run.
     let module = unsafe { GetModuleHandleW(None) }.ok();
     // SAFETY: `on_key` matches HOOKPROC and stays valid; the hook is removed below on this thread.
@@ -181,13 +194,34 @@ fn run(thread_id: &AtomicU32, stopped: &AtomicBool) {
     // SAFETY: the hook was just installed and only this thread holds it; it is removed on this
     // thread, where it was installed.
     let hook = unsafe { Owned::new(hook) };
-    // SAFETY: plain Win32 call.
-    thread_id.store(unsafe { GetCurrentThreadId() }, Ordering::SeqCst);
     log::info!("Win+E hook: on (Windows sends Win+E straight to File Explorer here)");
-    if !stopped.load(Ordering::SeqCst) {
-        let mut msg = MSG::default();
-        // SAFETY: standard message loop on this thread; it ends with WM_QUIT from `Hook::drop`.
-        while unsafe { GetMessageW(&raw mut msg, None, 0, 0) }.0 > 0 {}
+    let stop = *stop.0;
+    let mut msg = MSG::default();
+    // Whether a failed wait was logged already.
+    let mut wait_failed = false;
+    // `Hook::drop` sets `stopped` before the event, so a drop at any point is seen here: before
+    // the first wait, or when the set event ends one.
+    while !stopped.load(Ordering::SeqCst) {
+        // Windows calls `on_key` from inside PeekMessageW. Nothing on this thread has a window,
+        // so the messages themselves need no dispatching.
+        // SAFETY: msg is a valid out pointer; reads this thread's own queue.
+        while unsafe { PeekMessageW(&raw mut msg, None, 0, 0, PM_REMOVE) }.as_bool() {}
+        // Sleeps until a key event or a message arrives, or the event is set.
+        // SAFETY: `stop` is a valid event handle while this thread runs (it holds a share).
+        let waited = unsafe {
+            MsgWaitForMultipleObjectsEx(Some(&[stop]), INFINITE, QS_ALLINPUT, MWMO_INPUTAVAILABLE)
+        };
+        if waited == WAIT_FAILED {
+            // A failed wait returns at once: look every 30 ms instead of spinning.
+            if !wait_failed {
+                wait_failed = true;
+                log::warn!(
+                    "Win+E hook: waiting failed, polling instead: {}",
+                    windows::core::Error::from_thread()
+                );
+            }
+            std::thread::sleep(std::time::Duration::from_millis(30));
+        }
     }
     // Removes the hook.
     drop(hook);
