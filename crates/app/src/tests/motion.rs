@@ -218,14 +218,14 @@ fn notices_fade_out_when_they_go_away(cx: &mut TestAppContext) {
     wait_until(cx, &view, "load", loaded(r"C:\n"));
     let set = |cx: &mut VisualTestContext, notice: Option<&str>| {
         view.update(cx, |v, cx| {
-            v.notice = notice.map(str::to_owned);
+            v.notice.text = notice.map(str::to_owned);
             cx.notify();
         });
         cx.run_until_parked();
     };
     let ghost = |cx: &mut VisualTestContext| {
         view.update(cx, |v, _| {
-            v.notice_toast.closing.as_ref().map(|g| g.value.0.clone())
+            v.notice.toast.closing.as_ref().map(|g| g.value.0.clone())
         })
     };
     set(cx, Some("Copied 3 items"));

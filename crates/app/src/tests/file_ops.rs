@@ -85,7 +85,7 @@ fn copy_cut_paste_through_clipboard(cx: &mut TestAppContext) {
     );
     // Copying to the clipboard is quiet: nothing to look at, so no toast.
     cx.run_until_parked();
-    assert_eq!(view.update(cx, |v, _| v.notice.clone()), None);
+    assert_eq!(view.update(cx, |v, _| v.notice.text.clone()), None);
 
     view.update(cx, |v, cx| {
         v.navigate(PathBuf::from(r"C:\b"), NavKind::New, cx);
@@ -261,7 +261,7 @@ fn failed_delete_names_the_program_and_retries_only_what_failed(cx: &mut TestApp
     assert_eq!(shell.ops().last(), Some(&retry));
     view.update(cx, |v, _| {
         assert_eq!(v.error, None);
-        assert_eq!(v.notice.as_deref(), Some(&*tn!("notice.recycled", 1)));
+        assert_eq!(v.notice.text.as_deref(), Some(&*tn!("notice.recycled", 1)));
     });
 
     // Undo goes back one step at a time: the retried file, then exactly the two that went the
@@ -427,7 +427,7 @@ fn ctrl_z_undoes_the_last_file_op_but_not_in_text_boxes(cx: &mut TestAppContext)
         }])]
     );
     // A finished undo says nothing: it is in the operation center.
-    view.update(cx, |v, _| assert_eq!(v.notice, None));
+    view.update(cx, |v, _| assert_eq!(v.notice.text, None));
     // Undo is listed in the progress center too.
     let undo = t!("op.undo");
     let jobs = finished_jobs(cx);
@@ -442,7 +442,7 @@ fn ctrl_z_undoes_the_last_file_op_but_not_in_text_boxes(cx: &mut TestAppContext)
     cx.run_until_parked();
     assert_eq!(shell.undone.lock().len(), 1);
     view.update(cx, |v, _| {
-        assert_eq!(v.notice.as_deref(), Some(&*t!("undo.nothing")));
+        assert_eq!(v.notice.text.as_deref(), Some(&*t!("undo.nothing")));
     });
 }
 
@@ -462,12 +462,12 @@ fn recycling_offers_undo_on_the_notice_and_in_the_progress_center(cx: &mut TestA
 
     cx.simulate_keystrokes("down down delete");
     wait_until(cx, &view, "recycle", |v| {
-        names(v) == ["a.txt"] && v.running.count() == 0 && v.notice.is_some()
+        names(v) == ["a.txt"] && v.running.count() == 0 && v.notice.text.is_some()
     });
     let undo_id = view.update(cx, |v, _| {
-        assert_eq!(v.notice.as_deref(), Some(&*tn!("notice.recycled", 1)));
-        let (text, id) = v.notice_undo.clone().expect("the notice offers Undo");
-        assert_eq!(Some(text), v.notice.clone());
+        assert_eq!(v.notice.text.as_deref(), Some(&*tn!("notice.recycled", 1)));
+        let (text, id) = v.notice.undo.clone().expect("the notice offers Undo");
+        assert_eq!(Some(text), v.notice.text.clone());
         id
     });
     // Listed as moved to the Recycle Bin, not deleted, with the same undo.
@@ -494,7 +494,7 @@ fn recycling_offers_undo_on_the_notice_and_in_the_progress_center(cx: &mut TestA
     wait_until(cx, &view, "rename recorded", |v| v.running.count() == 0);
     view.update(cx, |v, cx| v.undo_op(undo_id, cx));
     wait_until(cx, &view, "undo", |v| {
-        v.running.count() == 0 && v.notice.as_deref() != Some(&*tn!("notice.recycled", 1))
+        v.running.count() == 0 && v.notice.text.as_deref() != Some(&*tn!("notice.recycled", 1))
     });
     assert_eq!(
         *shell.undone.lock(),
@@ -660,7 +660,7 @@ fn extract_zip_from_context_menu(cx: &mut TestAppContext) {
         v.extract_jobs.is_empty() && v.selection.contains("album")
     });
     // A clean extraction says nothing; it is in the operation center.
-    assert_eq!(view.update(cx, |v, _| v.notice.clone()), None);
+    assert_eq!(view.update(cx, |v, _| v.notice.text.clone()), None);
     // The progress center has a finished extraction.
     let jobs = finished_jobs(cx);
     assert!(
@@ -687,6 +687,7 @@ fn extract_zip_from_context_menu(cx: &mut TestAppContext) {
     wait_until(cx, &view, "extract here", |v| {
         v.extract_jobs.is_empty()
             && v.notice
+                .text
                 .as_deref()
                 .is_some_and(|n| n.contains(skipped.as_str()))
     });
@@ -787,7 +788,7 @@ fn ctrl_y_redoes_the_last_undo_until_something_new_happens(cx: &mut TestAppConte
     cx.simulate_keystrokes("ctrl-y");
     cx.run_until_parked();
     view.update(cx, |v, _| {
-        assert_eq!(v.notice.as_deref(), Some(&*t!("redo.nothing")));
+        assert_eq!(v.notice.text.as_deref(), Some(&*t!("redo.nothing")));
     });
 
     cx.simulate_keystrokes("down down delete");
@@ -812,7 +813,7 @@ fn ctrl_y_redoes_the_last_undo_until_something_new_happens(cx: &mut TestAppConte
     wait_until(cx, &view, "redo done", |v| v.running.count() == 0);
     assert_eq!(shell.ops(), [recycle_b.clone(), recycle_b]);
     // A finished redo says nothing: it is in the operation center.
-    view.update(cx, |v, _| assert_eq!(v.notice, None));
+    view.update(cx, |v, _| assert_eq!(v.notice.text, None));
     // The redo is itself undoable, and Ctrl+Shift+Z redoes again after that.
     cx.simulate_keystrokes("ctrl-z");
     wait_shell("second undo", || shell.undone.lock().len() == 2);

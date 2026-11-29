@@ -70,7 +70,7 @@ fn a_quick_copy_shows_no_toast_at_any_point(cx: &mut TestAppContext) {
     assert!(!progress_toast(cx));
     assert!(!notice_toast(cx));
     view.update(cx, |v, _| {
-        assert_eq!(v.notice, None);
+        assert_eq!(v.notice.text, None);
         assert_eq!(v.error, None);
     });
     // It is in the operation center.
@@ -101,7 +101,7 @@ fn a_long_operation_shows_the_progress_toast_after_two_seconds(cx: &mut TestAppC
     wait_until(cx, &view, "copy done", |v| v.running.count() == 0);
     assert!(!progress_toast(cx), "gone with the operation");
     assert!(!notice_toast(cx), "no 'done' toast");
-    view.update(cx, |v, _| assert_eq!(v.notice, None));
+    view.update(cx, |v, _| assert_eq!(v.notice.text, None));
 }
 
 /// Moving to the Recycle Bin keeps its toast with Undo, and Undo works from it.
@@ -118,10 +118,10 @@ fn recycling_still_offers_undo(cx: &mut TestAppContext) {
 
     cx.simulate_keystrokes("down delete");
     wait_until(cx, &view, "recycled", |v| {
-        v.running.count() == 0 && names(v).is_empty() && v.notice.is_some()
+        v.running.count() == 0 && names(v).is_empty() && v.notice.text.is_some()
     });
     view.update(cx, |v, _| {
-        assert_eq!(v.notice.as_deref(), Some(&*tn!("notice.recycled", 1)));
+        assert_eq!(v.notice.text.as_deref(), Some(&*tn!("notice.recycled", 1)));
     });
     assert!(notice_toast(cx), "the toast is drawn");
     assert!(
@@ -135,7 +135,7 @@ fn recycling_still_offers_undo(cx: &mut TestAppContext) {
     });
     // The undo itself is quiet.
     assert!(!notice_toast(cx));
-    view.update(cx, |v, _| assert_eq!(v.notice, None));
+    view.update(cx, |v, _| assert_eq!(v.notice.text, None));
 }
 
 /// A permanent delete is quiet when it works.
@@ -155,7 +155,7 @@ fn a_permanent_delete_shows_no_toast(cx: &mut TestAppContext) {
         v.running.count() == 0 && names(v).is_empty()
     });
     assert!(!notice_toast(cx));
-    view.update(cx, |v, _| assert_eq!(v.notice, None));
+    view.update(cx, |v, _| assert_eq!(v.notice.text, None));
 }
 
 /// A failure keeps its error toast, even for an operation that was quick.
@@ -208,19 +208,19 @@ fn undo_and_redo_are_quiet_but_say_when_nothing_happens(cx: &mut TestAppContext)
         v.running.count() == 0 && !shell.undone.lock().is_empty()
     });
     assert!(!notice_toast(cx), "no 'undone' toast");
-    view.update(cx, |v, _| assert_eq!(v.notice, None));
+    view.update(cx, |v, _| assert_eq!(v.notice.text, None));
 
     cx.simulate_keystrokes("ctrl-y");
     wait_shell_in(cx, "redo ran", || shell.ops().len() == 2);
     wait_until(cx, &view, "redone", |v| v.running.count() == 0);
     assert!(!notice_toast(cx), "no 'redone' toast");
-    view.update(cx, |v, _| assert_eq!(v.notice, None));
+    view.update(cx, |v, _| assert_eq!(v.notice.text, None));
 
     // Nothing left to redo: the user is told why nothing happened.
     cx.simulate_keystrokes("ctrl-y");
     cx.run_until_parked();
     view.update(cx, |v, _| {
-        assert_eq!(v.notice.as_deref(), Some(&*t!("redo.nothing")));
+        assert_eq!(v.notice.text.as_deref(), Some(&*t!("redo.nothing")));
     });
     assert!(notice_toast(cx), "the warning is drawn");
 }
@@ -237,5 +237,5 @@ fn copying_to_the_clipboard_shows_no_toast(cx: &mut TestAppContext) {
     wait_shell("put on clipboard", || shell.clipboard().is_some());
     cx.run_until_parked();
     assert!(!notice_toast(cx));
-    view.update(cx, |v, _| assert_eq!(v.notice, None));
+    view.update(cx, |v, _| assert_eq!(v.notice.text, None));
 }

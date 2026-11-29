@@ -311,7 +311,7 @@ fn drag_selected_files_into_a_folder(cx: &mut TestAppContext) {
     cx.run_until_parked();
     assert_eq!(shell.ops().len(), 1);
     // No message: the drop target simply doesn't accept (not highlighted).
-    assert!(view.update(cx, |v, _| v.notice.clone()).is_none());
+    assert!(view.update(cx, |v, _| v.notice.text.clone()).is_none());
     cx.update(|_, cx| {
         use crate::explorer::accepts_drop;
         assert!(!accepts_drop(&folder, Path::new(r"C:\d\target\sub"), cx));

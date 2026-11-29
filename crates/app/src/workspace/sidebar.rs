@@ -2327,8 +2327,8 @@ impl Workspace {
         let workspace = cx.entity().downgrade();
         let text = t!("sidebar.favorite_removed").into_owned();
         self.active_view().update(cx, |view, cx| {
-            view.notice = Some(text.clone());
-            view.notice_action = Some(crate::explorer::NoticeAction {
+            view.notice.text = Some(text.clone());
+            view.notice.action = Some(crate::explorer::NoticeAction {
                 text,
                 label: t!("toast.undo").into_owned().into(),
                 run: std::rc::Rc::new(move |cx| {
@@ -4000,7 +4000,7 @@ impl Workspace {
                 } else {
                     // Off the sidebar it is still a click away, on Home among the drives (#31).
                     self.active_view().update(cx, |e, cx| {
-                        e.notice = Some(t!("sidebar.recycle_on_home").into_owned());
+                        e.notice.text = Some(t!("sidebar.recycle_on_home").into_owned());
                         cx.notify();
                     });
                 }
@@ -4075,7 +4075,7 @@ impl Workspace {
                 if went == Some(crate::settings::PinPlace::List) {
                     crate::workspace::flash_pin(path);
                     self.active_view().update(cx, |e, cx| {
-                        e.notice = Some(t!("sidebar.pinned_to_list").into_owned());
+                        e.notice.text = Some(t!("sidebar.pinned_to_list").into_owned());
                         cx.notify();
                     });
                 }
@@ -4234,7 +4234,7 @@ impl Workspace {
                     }
                 };
                 view.update(cx, |v, cx| {
-                    v.notice = Some(notice);
+                    v.notice.text = Some(notice);
                     cx.notify();
                 });
             });
@@ -4260,7 +4260,7 @@ impl Workspace {
                 Err(error) => {
                     log::info!("disconnect {} failed: {error}", drive.display());
                     view.update(cx, |v, cx| {
-                        v.notice = Some(
+                        v.notice.text = Some(
                             t!(
                                 "net.disconnect_failed",
                                 name = drive.display(),

@@ -498,7 +498,7 @@ fn unpinning_the_recycle_bin_says_it_is_on_home(cx: &mut TestAppContext) {
     assert!(!current(cx).recycle_pinned);
     let view = ws.update(cx, |ws, _| ws.active_view().clone());
     assert_eq!(
-        view.read_with(cx, |v, _| v.notice.clone()),
+        view.read_with(cx, |v, _| v.notice.text.clone()),
         Some(t!("sidebar.recycle_on_home").into_owned())
     );
 }

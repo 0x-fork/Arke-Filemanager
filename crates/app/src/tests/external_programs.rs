@@ -163,7 +163,7 @@ fn space_falls_back_to_quick_look_when_the_preview_program_fails(cx: &mut TestAp
     wait_until(cx, &view, "Quick Look opened", |v| v.quick_look);
     view.update(cx, |v, _| {
         assert_eq!(v.error, None);
-        assert_eq!(v.notice, None);
+        assert_eq!(v.notice.text, None);
     });
     // Space again closes it, as always.
     cx.simulate_keystrokes("space");
@@ -257,6 +257,6 @@ fn space_starts_the_fallback_when_the_pipe_is_missing(cx: &mut TestAppContext) {
     assert_eq!(runs(&shell).len(), 1, "no program to start");
     view.update(cx, |v, _| {
         assert_eq!(v.error, None);
-        assert_eq!(v.notice, None);
+        assert_eq!(v.notice.text, None);
     });
 }

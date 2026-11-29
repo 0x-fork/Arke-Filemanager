@@ -222,7 +222,7 @@ fn a_cancelled_compression_changes_nothing(cx: &mut TestAppContext) {
     assert_eq!(renaming(&view, cx), None);
     assert_eq!(selected(&view, cx), ["a.txt"]);
     assert_eq!(
-        view.update(cx, |v, _| v.notice.clone()).as_deref(),
+        view.update(cx, |v, _| v.notice.text.clone()).as_deref(),
         Some(&*t!("compress.cancelled"))
     );
 }

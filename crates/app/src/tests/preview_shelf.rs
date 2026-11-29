@@ -364,12 +364,12 @@ fn shelf_collects_items_and_copies_or_moves_them(cx: &mut TestAppContext) {
         [(PathBuf::from(r"C:\one\a.txt"), false, false)]
     );
     assert_eq!(
-        view.update(cx, |v, _| v.notice.clone()),
+        view.update(cx, |v, _| v.notice.text.clone()),
         Some(tn!("shelf.added", 1).into_owned())
     );
     cx.simulate_keystrokes("ctrl-shift-a");
     assert_eq!(
-        view.update(cx, |v, _| v.notice.clone()),
+        view.update(cx, |v, _| v.notice.text.clone()),
         Some(tn!("shelf.already", 1).into_owned())
     );
 

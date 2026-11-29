@@ -2793,7 +2793,7 @@ impl Explorer {
                         s.update(|st| went = st.toggle_pin(&path, &places), cx);
                     });
                     if went == Some(crate::settings::PinPlace::List) {
-                        self.notice = Some(t!("sidebar.pinned_to_list").into_owned());
+                        self.notice.text = Some(t!("sidebar.pinned_to_list").into_owned());
                         crate::workspace::flash_pin(path);
                     }
                 }
@@ -3534,7 +3534,7 @@ impl Explorer {
             ops.queued.store(true, Ordering::Relaxed);
         }
         self.extract_jobs.push(job);
-        self.notice = None;
+        self.notice.text = None;
         let tab = self.archive_line;
         let shell = Arc::clone(&self.services.shell);
         let tx = self.events_tx.clone();
@@ -3606,7 +3606,7 @@ impl Explorer {
                 self.error = Some(t!("compress.failed", name = name, error = e).into_owned());
             }
             Ok(s) if s.cancelled => {
-                self.notice = Some(t!("compress.cancelled").into_owned());
+                self.notice.text = Some(t!("compress.cancelled").into_owned());
             }
             Ok(s) => {
                 let mut msg = tn!(
@@ -3618,7 +3618,7 @@ impl Explorer {
                 // A clean run is in the operation center only (#266); skipped files are worth a toast.
                 if s.skipped > 0 {
                     msg.push_str(&t!("compress.skipped", count = s.skipped));
-                    self.notice = Some(msg);
+                    self.notice.text = Some(msg);
                 }
                 // Ctrl+Z moves the new archive to the recycle bin.
                 super::ops::UndoHistory::push(
@@ -3724,7 +3724,7 @@ impl Explorer {
                 }
                 // A clean, complete run is in the operation center only (#266).
                 if s.cancelled || s.skipped_existing > 0 || s.skipped_unsafe > 0 {
-                    self.notice = Some(msg);
+                    self.notice.text = Some(msg);
                 }
                 if let Some(folder) = folder {
                     // Selected as soon as the new folder shows up in the list.

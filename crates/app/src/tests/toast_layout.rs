@@ -21,7 +21,7 @@ fn a_long_error_gets_the_whole_width_and_a_short_notice_stays_on_one_line(cx: &m
     let (view, cx) = setup(cx, fs, Arc::new(FakeShell::default()), r"C:\tl");
     wait_until(cx, &view, "load", loaded(r"C:\tl"));
     view.update(cx, |v, cx| {
-        v.notice = Some("Copied".to_owned());
+        v.notice.text = Some("Copied".to_owned());
         v.error = Some(
             "Couldn't extract wavpack.zip: Compressed with WavPack, which Arke can't read"
                 .to_owned(),

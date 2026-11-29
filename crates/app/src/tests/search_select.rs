@@ -320,7 +320,7 @@ fn the_shelf_takes_every_selected_result(cx: &mut TestAppContext) {
     all.push(PathBuf::from(r"C:\s\report_top.txt"));
     assert_eq!(sorted(shelved), sorted(all));
     assert_eq!(
-        view.update(cx, |v, _| v.notice.clone()),
+        view.update(cx, |v, _| v.notice.text.clone()),
         Some(tn!("shelf.added", 3).into_owned())
     );
 }

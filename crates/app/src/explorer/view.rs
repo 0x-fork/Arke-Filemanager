@@ -2131,11 +2131,12 @@ impl Explorer {
 
     /// Regular toasts close after a while; errors and progress don't.
     fn schedule_notice_dismiss(&mut self, cx: &mut Context<Self>) {
-        let Some(notice) = self.notice.clone() else {
+        let Some(notice) = self.notice.text.clone() else {
             return;
         };
         if self
-            .notice_toast
+            .notice
+            .toast
             .timer
             .as_ref()
             .is_some_and(|(n, _)| *n == notice)
@@ -2144,11 +2145,13 @@ impl Explorer {
         }
         let shown = notice.clone();
         let ttl = if self
-            .notice_undo
+            .notice
+            .undo
             .as_ref()
             .is_some_and(|(text, _)| *text == notice)
             || self
-                .notice_action
+                .notice
+                .action
                 .as_ref()
                 .is_some_and(|a| a.text == notice)
         {
@@ -2159,13 +2162,13 @@ impl Explorer {
         let task = cx.spawn(async move |this, cx| {
             cx.background_executor().timer(ttl).await;
             let _ = this.update(cx, |this, cx| {
-                if this.notice.as_deref() == Some(shown.as_str()) {
-                    this.notice = None;
+                if this.notice.text.as_deref() == Some(shown.as_str()) {
+                    this.notice.text = None;
                     cx.notify();
                 }
             });
         });
-        self.notice_toast.timer = Some((notice, task));
+        self.notice.toast.timer = Some((notice, task));
     }
 
     /// Running file operation: current item, progress bar, cancel. Also drawn by other views
@@ -2248,7 +2251,8 @@ impl Explorer {
     fn notice_toast(&self, notice: &str, cx: &mut Context<Self>) -> AnyElement {
         let mut actions: Vec<(_, Listener)> = Vec::new();
         if let Some((_, id)) = self
-            .notice_undo
+            .notice
+            .undo
             .as_ref()
             .filter(|(text, id)| text == notice && super::UndoHistory::has(cx, *id))
         {
@@ -2256,18 +2260,18 @@ impl Explorer {
             actions.push((
                 t!("toast.undo"),
                 Box::new(cx.listener(move |this, _: &ClickEvent, _, cx| {
-                    this.notice = None;
+                    this.notice.text = None;
                     this.undo_op(id, cx);
                 })),
             ));
         }
-        if let Some(action) = self.notice_action.as_ref().filter(|a| a.text == notice) {
+        if let Some(action) = self.notice.action.as_ref().filter(|a| a.text == notice) {
             let run = std::rc::Rc::clone(&action.run);
             actions.push((
                 std::borrow::Cow::Owned(action.label.to_string()),
                 Box::new(cx.listener(move |this, _: &ClickEvent, _, cx| {
-                    this.notice = None;
-                    this.notice_action = None;
+                    this.notice.text = None;
+                    this.notice.action = None;
                     // After this view's update: the action may read it (the sidebar does).
                     let run = std::rc::Rc::clone(&run);
                     cx.defer(move |cx| run(cx));
@@ -2278,7 +2282,7 @@ impl Explorer {
         actions.push((
             t!("toast.close"),
             Box::new(cx.listener(|this, _: &ClickEvent, _, cx| {
-                this.notice = None;
+                this.notice.text = None;
                 cx.notify();
             })),
         ));
@@ -2342,7 +2346,7 @@ impl Explorer {
                     ));
                 }
             }
-        } else if let Some(notice) = &self.notice {
+        } else if let Some(notice) = &self.notice.text {
             toasts.push(self.notice_toast(notice, cx));
         }
         if let Some(error) = &self.error {
@@ -2398,13 +2402,19 @@ impl Explorer {
     /// The notice toast as drawn now: its text and whether it offers Undo. Only shown while no
     /// operation runs (the progress toast takes its place).
     fn shown_notice(&self, cx: &App) -> Option<(String, bool)> {
-        let notice = self.notice.as_ref().filter(|_| self.running.count() == 0)?;
+        let notice = self
+            .notice
+            .text
+            .as_ref()
+            .filter(|_| self.running.count() == 0)?;
         let undo = self
-            .notice_undo
+            .notice
+            .undo
             .as_ref()
             .is_some_and(|(text, id)| text == notice && super::UndoHistory::has(cx, *id))
             || self
-                .notice_action
+                .notice
+                .action
                 .as_ref()
                 .is_some_and(|a| &a.text == notice);
         Some((notice.clone(), undo))
@@ -2414,14 +2424,14 @@ impl Explorer {
     /// cleared from many places, so this compares what is shown with the last frame instead.
     fn track_notice_exit(&mut self, cx: &mut Context<Self>) {
         let shown = self.shown_notice(cx);
-        if shown == self.notice_toast.shown {
+        if shown == self.notice.toast.shown {
             return;
         }
-        let gone = std::mem::replace(&mut self.notice_toast.shown, shown);
-        if self.notice_toast.shown.is_some() {
-            self.notice_toast.closing = None;
+        let gone = std::mem::replace(&mut self.notice.toast.shown, shown);
+        if self.notice.toast.shown.is_some() {
+            self.notice.toast.closing = None;
         } else if let Some(gone) = gone {
-            crate::motion::Leaving::start(self, gone, |this| &mut this.notice_toast.closing, cx);
+            crate::motion::Leaving::start(self, gone, |this| &mut this.notice.toast.closing, cx);
         }
     }
 
@@ -2441,7 +2451,7 @@ impl Explorer {
     /// overlaps one. Its buttons are drawn (inert) so the text wraps, and the buttons sit beside
     /// or below it, as they did.
     fn render_leaving_notice(&self) -> Option<AnyElement> {
-        let ghost = self.notice_toast.closing.as_ref()?;
+        let ghost = self.notice.toast.closing.as_ref()?;
         let (text, undo) = &ghost.value;
         let noop = || -> Listener { Box::new(|_, _, _| {}) };
         let mut actions: Vec<(std::borrow::Cow<'static, str>, Listener)> = Vec::new();
@@ -2852,10 +2862,34 @@ fn open_selection_menu(
     }
 }
 
+/// The pane's notice: its text, what it offers (Undo, another action) and the toast showing it.
+/// Operations and the workspace set the text and the offers; the toast is this module's.
+pub(crate) struct Notice {
+    /// Status bar message, e.g. "Copied 3 items".
+    pub(crate) text: Option<String>,
+    /// Undo offered on the notice: the notice text it belongs to and the undo id. Ignored once
+    /// the notice shows something else.
+    pub(crate) undo: Option<(String, u64)>,
+    /// Another action offered on the notice (e.g. the sidebar's Undo for a removed favorite):
+    /// ignored once the notice shows something else.
+    pub(crate) action: Option<super::NoticeAction>,
+    /// The toast's timer and fade.
+    pub(crate) toast: NoticeToast,
+}
+
+impl Notice {
+    pub(super) const fn new() -> Self {
+        Self {
+            text: None,
+            undo: None,
+            action: None,
+            toast: NoticeToast::new(),
+        }
+    }
+}
+
 /// The notice toast's own state: the timer that closes it, what was drawn last frame and the
-/// toast fading out. The notice itself and what it offers (Undo, another action) stay on
-/// [`Explorer`], which operations and the workspace set; only this module changes this part.
-/// Tests read the fading toast.
+/// toast fading out. Only this module changes it; tests read the fading toast.
 pub(crate) struct NoticeToast {
     /// The notice counting down to close, and its timer.
     timer: Option<(String, gpui::Task<()>)>,

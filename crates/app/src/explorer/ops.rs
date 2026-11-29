@@ -1034,7 +1034,7 @@ impl Explorer {
             .map(|(p, _)| p)
             .collect();
         if !sources.is_empty() && sources.iter().all(|p| p.parent() == Some(dest.as_path())) {
-            self.notice = Some(t!("ops.same_folder").into_owned());
+            self.notice.text = Some(t!("ops.same_folder").into_owned());
             cx.notify();
             return;
         }
@@ -1729,7 +1729,7 @@ impl Explorer {
         let tx = self.events_tx.clone();
         let owner = self.owner;
         self.running.start();
-        self.notice = None;
+        self.notice.text = None;
         let (job, progress) = self.track_op(mv.verb(), mv.subject(), mv.listed(), cx);
         spawn_thread("move-to-new-folder", move || {
             let (created, _) = shell.file_op_tracked(&create, owner, &progress);
@@ -1825,7 +1825,7 @@ impl Explorer {
 
     fn redo_by_id(&mut self, id: Option<u64>, cx: &mut Context<Self>) {
         let Some(entry) = id.and_then(|id| RedoStack::take(cx, id)) else {
-            self.notice = Some(t!("redo.nothing").into_owned());
+            self.notice.text = Some(t!("redo.nothing").into_owned());
             cx.notify();
             return;
         };
@@ -1857,7 +1857,7 @@ impl Explorer {
 
     fn undo_by_id(&mut self, id: Option<u64>, cx: &mut Context<Self>) {
         let Some(entry) = id.and_then(|id| UndoHistory::take(cx, id)) else {
-            self.notice = Some(t!("undo.nothing").into_owned());
+            self.notice.text = Some(t!("undo.nothing").into_owned());
             cx.notify();
             return;
         };
@@ -1874,7 +1874,7 @@ impl Explorer {
         let env = self.job_env(false, cx);
         let tx = self.events_tx.clone();
         self.running.start();
-        self.notice = None;
+        self.notice.text = None;
         // Progress center shows "Undo <name> and N more".
         let (job, progress) = self.track_op("op.undo", undo_subject(&entry.undo), true, cx);
         let follow = OpFollowUp { job, ..follow };
@@ -1958,7 +1958,7 @@ impl Explorer {
         let env = self.job_env(false, cx);
         let tx = self.events_tx.clone();
         self.running.start();
-        self.notice = None;
+        self.notice.text = None;
         let (job, progress) = self.track_op(op.verb(), op.subject(), op.listed(), cx);
         spawn_thread("file-op", move || {
             let (result, undo, _) = env.run(&op, &progress);
@@ -2031,8 +2031,8 @@ impl Explorer {
         }
         if let (Some(announce), Ok(OpOutcome::Done)) = (follow.announce, &result) {
             let text = announce.text();
-            self.notice_undo = undo_id.map(|id| (text.clone(), id));
-            self.notice = Some(text);
+            self.notice.undo = undo_id.map(|id| (text.clone(), id));
+            self.notice.text = Some(text);
         }
         let here = follow.dest.is_none() || follow.dest.as_deref() == self.current_path();
         // Servers send no change notifications: relist to show what the operation changed.
@@ -2093,7 +2093,7 @@ impl Explorer {
             Err(e) => self.show_op_failure(verb, &e, follow.op.as_deref(), follow.job, cx),
             Ok(OpOutcome::Cancelled) => {
                 self.scroll_to_cursor = None;
-                self.notice = Some(t!("ops.cancelled", op = t!(verb)).into_owned());
+                self.notice.text = Some(t!("ops.cancelled", op = t!(verb)).into_owned());
             }
             Ok(OpOutcome::Done) if here => {
                 if !follow.select.is_empty() {

@@ -204,7 +204,7 @@ fn a_second_extraction_waits_in_the_line_and_can_be_cancelled(cx: &mut TestAppCo
     assert!(jobs[1].0.contains("two.zip") && jobs[1].2, "{jobs:?}");
     assert_eq!(view.update(cx, |v, _| v.extract_jobs.len()), 2);
     assert_eq!(
-        view.update(cx, |v, _| v.notice.clone()),
+        view.update(cx, |v, _| v.notice.text.clone()),
         None,
         "not refused"
     );

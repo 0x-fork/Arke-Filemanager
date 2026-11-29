@@ -876,16 +876,8 @@ pub(crate) struct Explorer {
     pub(crate) running: ops::Running,
     /// The progress center's dropdown in the top bar (`op_view.rs` keeps it).
     pub(crate) ops_list: op_view::OpsList,
-    /// Status bar message, e.g. "Copied 3 items".
-    pub(crate) notice: Option<String>,
-    /// The notice toast's timer and fade (`view.rs` keeps them).
-    pub(crate) notice_toast: view::NoticeToast,
-    /// Undo offered on the notice: the notice text it belongs to and the undo id. Ignored once
-    /// the notice shows something else.
-    pub(crate) notice_undo: Option<(String, u64)>,
-    /// Another action offered on the notice (e.g. the sidebar's Undo for a removed favorite):
-    /// ignored once the notice shows something else.
-    pub(crate) notice_action: Option<NoticeAction>,
+    /// The notice toast ("Copied 3 items"), what it offers and its timer (`view.rs` draws it).
+    pub(crate) notice: view::Notice,
     /// The sidebar's places, shared: the sidebar, the rail and Home take them on every frame,
     /// before drawing needs `cx` to itself, and a copy of the list would be made each time.
     pub(crate) places: Arc<[Place]>,
@@ -1159,10 +1151,7 @@ impl Explorer {
             vanished_selection: None,
             running: ops::Running::default(),
             ops_list: op_view::OpsList::default(),
-            notice: None,
-            notice_toast: view::NoticeToast::new(),
-            notice_undo: None,
-            notice_action: None,
+            notice: view::Notice::new(),
             places: Arc::default(),
             pane: PaneInfo::default(),
             compare: None,
@@ -1438,7 +1427,7 @@ impl Explorer {
             self.error = None;
             self.failed = None;
             self.error_action = None;
-            self.notice = None;
+            self.notice.text = None;
             self.renaming = None;
             self.awaited.forget();
             // Filter and search belong to the old folder, and so does a folder comparison.
@@ -2021,7 +2010,7 @@ impl Explorer {
                 follow,
             } => self.handle_op_finished(verb, result, *follow, cx),
             AppEvent::Notice(Ok(msg)) => {
-                self.notice = Some(msg);
+                self.notice.text = Some(msg);
                 cx.notify();
             }
             AppEvent::Notice(Err(msg)) => {

@@ -867,7 +867,7 @@ impl Explorer {
                 key,
                 entries: Arc::default(),
             });
-            self.notice = Some(t!("filter.contents_remote").into_owned());
+            self.notice.text = Some(t!("filter.contents_remote").into_owned());
             cx.notify();
             return;
         }
