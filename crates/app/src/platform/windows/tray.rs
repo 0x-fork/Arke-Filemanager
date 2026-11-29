@@ -155,32 +155,46 @@ fn add_icon(hwnd: HWND) -> bool {
     // SAFETY: the module handle of this exe; nothing is passed.
     let module = unsafe { GetModuleHandleW(None) }.ok();
     // Resource id 1 is the icon arke.rc compiles into the exe; MAKEINTRESOURCE passes the id as
-    // a pointer.
-    data.hIcon = module
-        .and_then(|module| {
-            // SAFETY: as above; module is this exe.
-            let image = unsafe {
-                LoadImageW(
-                    Some(module.into()),
-                    PCWSTR(std::ptr::without_provenance(1)),
-                    IMAGE_ICON,
-                    size,
-                    size,
-                    LR_DEFAULTCOLOR,
-                )
-            };
-            image.ok().map(|h| HICON(h.0)).or_else(|| {
+    // a pointer. LoadImageW without LR_SHARED makes a new icon each time (every re-add after an
+    // Explorer restart too), so it is owned here; the shell keeps its own copy on NIM_ADD, so
+    // it is destroyed once that call returns.
+    let loaded = module.and_then(|module| {
+        // SAFETY: as above; module is this exe.
+        let image = unsafe {
+            LoadImageW(
+                Some(module.into()),
+                PCWSTR(std::ptr::without_provenance(1)),
+                IMAGE_ICON,
+                size,
+                size,
+                LR_DEFAULTCOLOR,
+            )
+        };
+        image.ok().map(|h| {
+            // SAFETY: a new icon from LoadImageW (not LR_SHARED) that only this function holds;
+            // destroyed on drop.
+            unsafe { Owned::new(HICON(h.0)) }
+        })
+    });
+    data.hIcon = match &loaded {
+        Some(icon) => **icon,
+        // LoadIconW returns a shared icon, which must not be destroyed.
+        None => module
+            .and_then(|module| {
                 // SAFETY: as above; module is this exe.
                 unsafe { LoadIconW(Some(module.into()), PCWSTR(std::ptr::without_provenance(1))) }
                     .ok()
             })
-        })
-        .unwrap_or_default();
+            .unwrap_or_default(),
+    };
     for (slot, unit) in data.szTip.iter_mut().zip("Arke".encode_utf16()) {
         *slot = unit;
     }
     // SAFETY: data's fields are valid for the call.
-    unsafe { Shell_NotifyIconW(NIM_ADD, &raw const data) }.as_bool()
+    let added = unsafe { Shell_NotifyIconW(NIM_ADD, &raw const data) }.as_bool();
+    // The shell has copied the icon (or failed); ours is no longer needed.
+    drop(loaded);
+    added
 }
 
 fn send(command: TrayCommand) {
