@@ -14,7 +14,7 @@ use std::os::windows::ffi::OsStringExt;
 use std::path::{Path, PathBuf};
 
 use windows::Win32::Foundation::{
-    CloseHandle, ERROR_INVALID_NAME, ERROR_INVALID_USER_BUFFER, ERROR_IO_PENDING,
+    ERROR_INVALID_NAME, ERROR_INVALID_USER_BUFFER, ERROR_IO_PENDING,
     ERROR_JOURNAL_DELETE_IN_PROGRESS, ERROR_JOURNAL_ENTRY_DELETED, ERROR_JOURNAL_NOT_ACTIVE,
     GENERIC_READ, HANDLE, WAIT_OBJECT_0, WAIT_TIMEOUT,
 };
@@ -30,7 +30,7 @@ use windows::Win32::System::Ioctl::{
     FSCTL_QUERY_USN_JOURNAL, FSCTL_READ_USN_JOURNAL, READ_USN_JOURNAL_DATA_V1, USN_JOURNAL_DATA_V2,
 };
 use windows::Win32::System::Threading::{CreateEventW, ResetEvent, WaitForMultipleObjects};
-use windows::core::PCWSTR;
+use windows::core::{Owned, PCWSTR};
 
 pub(crate) const REASON_DATA_OVERWRITE: u32 = 0x1;
 pub(crate) const REASON_DATA_EXTEND: u32 = 0x2;
@@ -164,9 +164,9 @@ pub(crate) enum ReadError {
     Io(windows::core::Error),
 }
 
-/// An open volume (`\\.\C:`).
+/// An open volume (`\\.\C:`), closed on drop.
 pub(crate) struct Volume {
-    handle: HANDLE,
+    handle: Owned<HANDLE>,
 }
 
 // SAFETY: a HANDLE is just a kernel object reference; DeviceIoControl and OpenFileById may be
@@ -174,13 +174,6 @@ pub(crate) struct Volume {
 unsafe impl Send for Volume {}
 // SAFETY: as above; only read-only ioctls are issued and no mutable state is shared.
 unsafe impl Sync for Volume {}
-
-impl Drop for Volume {
-    fn drop(&mut self) {
-        // SAFETY: handle is a valid handle owned by this struct and not yet closed.
-        let _ = unsafe { CloseHandle(self.handle) };
-    }
-}
 
 /// `C:\` to `C`; anything else (UNC, subfolders, device paths) is rejected.
 pub(crate) fn drive_letter(root: &Path) -> Option<char> {
@@ -191,8 +184,8 @@ pub(crate) fn drive_letter(root: &Path) -> Option<char> {
 }
 
 impl Volume {
-    pub(crate) const fn handle(&self) -> HANDLE {
-        self.handle
+    pub(crate) fn handle(&self) -> HANDLE {
+        *self.handle
     }
 
     /// Opens the volume with read access only.
@@ -231,6 +224,8 @@ impl Volume {
                 None,
             )
         }?;
+        // SAFETY: CreateFileW returned a new handle that only the new Volume holds.
+        let handle = unsafe { Owned::new(handle) };
         Ok(Self { handle })
     }
 
@@ -243,7 +238,7 @@ impl Volume {
         // Older systems fill only the V0 part, and `returned` says how much.
         unsafe {
             DeviceIoControl(
-                self.handle,
+                *self.handle,
                 FSCTL_QUERY_USN_JOURNAL,
                 None,
                 0,
@@ -290,7 +285,7 @@ impl Volume {
         // SAFETY: input is a valid READ_USN_JOURNAL_DATA_V1; the out buffer is valid and writable.
         let result = unsafe {
             DeviceIoControl(
-                self.handle,
+                *self.handle,
                 FSCTL_READ_USN_JOURNAL,
                 Some((&raw const input).cast()),
                 size_of::<READ_USN_JOURNAL_DATA_V1>() as u32,
@@ -342,7 +337,7 @@ impl Volume {
         // SAFETY: id is a valid FILE_ID_DESCRIPTOR; self.handle is a valid handle on this volume.
         let handle = unsafe {
             OpenFileById(
-                self.handle,
+                *self.handle,
                 &raw const id,
                 FILE_READ_ATTRIBUTES.0,
                 FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE,
@@ -351,12 +346,14 @@ impl Volume {
             )
         }
         .ok()?;
+        // SAFETY: OpenFileById returned a new handle that only this function holds.
+        let handle = unsafe { Owned::new(handle) };
         let mut buf = vec![0u16; 1024];
         let path = loop {
             // SAFETY: handle is valid; buf is valid and writable for the call.
             let len = unsafe {
                 GetFinalPathNameByHandleW(
-                    handle,
+                    *handle,
                     &mut buf,
                     GETFINALPATHNAMEBYHANDLE_FLAGS(FILE_NAME_NORMALIZED.0 | VOLUME_NAME_DOS.0),
                 )
@@ -372,8 +369,7 @@ impl Volume {
             }
             buf.resize(len + 1, 0);
         };
-        // SAFETY: handle was opened above and not yet closed.
-        let _ = unsafe { CloseHandle(handle) };
+        drop(handle);
         strip_verbatim(&PathBuf::from(path?))
     }
 }
@@ -392,26 +388,18 @@ pub(crate) enum Wait {
 /// `BytesToWaitFor`, which the file system completes once a record past the start position is
 /// written. Timeouts and stops cancel it (`CancelIoEx`) and wait for the cancellation to land, so
 /// no read is left pointing at freed buffers.
+///
+/// Both handles are closed on drop, with no read pending: `wait` never returns with one in
+/// flight.
 pub(crate) struct Waiter {
-    handle: HANDLE,
-    event: HANDLE,
+    handle: Owned<HANDLE>,
+    event: Owned<HANDLE>,
     /// `FSCTL_READ_USN_JOURNAL` (volume handle, admin) or the unprivileged variant (tests).
     code: u32,
 }
 
 // SAFETY: plain kernel handles; a Waiter is used by one thread at a time.
 unsafe impl Send for Waiter {}
-
-impl Drop for Waiter {
-    fn drop(&mut self) {
-        // SAFETY: both handles are owned by this struct and not yet closed; no read is pending
-        // (`wait` never returns with one in flight).
-        unsafe {
-            let _ = CloseHandle(self.handle);
-            let _ = CloseHandle(self.event);
-        }
-    }
-}
 
 impl Waiter {
     /// Opens the volume (`\\.\C:`, needs admin) for waiting reads.
@@ -458,15 +446,13 @@ impl Waiter {
                 None,
             )
         }?;
-        // SAFETY: plain event creation (manual reset, unnamed); closed in Drop.
-        let event = match unsafe { CreateEventW(None, true, false, PCWSTR::null()) } {
-            Ok(event) => event,
-            Err(err) => {
-                // SAFETY: handle was opened above and is not used again.
-                let _ = unsafe { CloseHandle(handle) };
-                return Err(err);
-            }
-        };
+        // SAFETY: CreateFileW returned a new handle that only this function holds; closed when
+        // the event can't be made, else by the Waiter.
+        let handle = unsafe { Owned::new(handle) };
+        // SAFETY: plain event creation (manual reset, unnamed).
+        let event = unsafe { CreateEventW(None, true, false, PCWSTR::null()) }?;
+        // SAFETY: CreateEventW returned a new handle that only the new Waiter holds.
+        let event = unsafe { Owned::new(event) };
         Ok(Self {
             handle,
             event,
@@ -498,16 +484,16 @@ impl Waiter {
         // contents are thrown away: the caller reads again with the regular read.
         let mut buf = vec![0u64; 64 * 1024 / 8];
         let mut overlapped = OVERLAPPED {
-            hEvent: self.event,
+            hEvent: *self.event,
             ..Default::default()
         };
         // SAFETY: event is a valid event handle owned by self.
-        unsafe { ResetEvent(self.event) }?;
+        unsafe { ResetEvent(*self.event) }?;
         // SAFETY: input, buf and overlapped live on this frame until the read has completed or
         // been cancelled and reaped below.
         let started = unsafe {
             DeviceIoControl(
-                self.handle,
+                *self.handle,
                 self.code,
                 Some((&raw const input).cast()),
                 size_of::<READ_USN_JOURNAL_DATA_V1>() as u32,
@@ -524,12 +510,12 @@ impl Waiter {
         }
         let ms = u32::try_from(timeout.as_millis()).unwrap_or(u32::MAX - 1);
         // SAFETY: both handles are valid events.
-        let woke = unsafe { WaitForMultipleObjects(&[self.event, stop], false, ms) };
+        let woke = unsafe { WaitForMultipleObjects(&[*self.event, stop], false, ms) };
         let mut moved = 0u32;
         if woke == WAIT_OBJECT_0 {
             // SAFETY: the read on this handle and overlapped has completed (its event is set).
             let done = unsafe {
-                GetOverlappedResult(self.handle, &raw const overlapped, &raw mut moved, false)
+                GetOverlappedResult(*self.handle, &raw const overlapped, &raw mut moved, false)
             };
             return match done {
                 // A read that had to wait completes with ERROR_INVALID_USER_BUFFER and no data
@@ -540,11 +526,16 @@ impl Waiter {
                 _ => Ok(Wait::Ready),
             };
         }
-        // SAFETY: cancels only this read; then block until it is done with buf and overlapped.
-        unsafe {
-            let _ = CancelIoEx(self.handle, Some(&raw const overlapped));
-            let _ = GetOverlappedResult(self.handle, &raw const overlapped, &raw mut moved, true);
-        }
+        // Ignored: it fails when the read has completed in the meantime, which the wait below
+        // reaps all the same.
+        // SAFETY: cancels only this read.
+        let _ = unsafe { CancelIoEx(*self.handle, Some(&raw const overlapped)) };
+        // Ignored: only waits until the read is done with buf and overlapped; a cancelled read
+        // reports an error, and what it read is not wanted.
+        // SAFETY: blocks until the read on this handle and overlapped is done.
+        let _ = unsafe {
+            GetOverlappedResult(*self.handle, &raw const overlapped, &raw mut moved, true)
+        };
         Ok(if woke == WAIT_TIMEOUT {
             Wait::TimedOut
         } else {
@@ -580,7 +571,7 @@ pub fn journal_size(root: &Path) -> Option<(u64, u64)> {
         .encode_utf16()
         .chain(std::iter::once(0))
         .collect();
-    // SAFETY: name is NUL-terminated; the handle is owned by Volume and closed on drop.
+    // SAFETY: name is NUL-terminated and valid for the call.
     let handle = unsafe {
         CreateFileW(
             PCWSTR(name.as_ptr()),
@@ -593,13 +584,15 @@ pub fn journal_size(root: &Path) -> Option<(u64, u64)> {
         )
     }
     .ok()?;
+    // SAFETY: CreateFileW returned a new handle that only this Volume holds.
+    let handle = unsafe { Owned::new(handle) };
     let volume = Volume { handle };
     let mut data = USN_JOURNAL_DATA_V2::default();
     let mut returned = 0u32;
     // SAFETY: the out buffer is a valid USN_JOURNAL_DATA_V2 of the right size; sync call.
     unsafe {
         DeviceIoControl(
-            volume.handle,
+            *volume.handle,
             FSCTL_QUERY_USN_JOURNAL,
             None,
             0,
@@ -818,6 +811,8 @@ pub(crate) mod tests {
             )
         }
         .unwrap();
+        // SAFETY: CreateFileW returned a new handle that only this Volume holds.
+        let handle = unsafe { Owned::new(handle) };
         let volume = Volume { handle };
         let data = volume
             .query()
