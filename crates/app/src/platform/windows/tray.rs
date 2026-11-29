@@ -29,17 +29,7 @@ use windows::Win32::UI::WindowsAndMessaging::{
 };
 use windows::core::{PCWSTR, w};
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub(crate) enum TrayCommand {
-    /// Open a new window
-    Open,
-    /// Switch "Open folders in Arke" (the setting) on or off
-    ToggleTakeover,
-    /// Quit Arke
-    Quit,
-    /// Show the update that was found (its notes and Download)
-    Update,
-}
+use crate::platform::tray::TrayCommand;
 
 /// Message the notification area uses to report mouse actions
 const WM_TRAY: u32 = WM_APP + 1;

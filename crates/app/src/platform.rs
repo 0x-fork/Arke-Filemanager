@@ -14,6 +14,7 @@ pub(crate) mod context_menu;
 pub(crate) mod http;
 pub(crate) mod sys;
 pub(crate) mod takeover;
+pub(crate) mod tray;
 #[cfg(windows)]
 pub(crate) mod windows;
 

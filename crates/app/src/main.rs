@@ -82,9 +82,6 @@ mod palette;
 mod paths;
 mod place_names;
 mod platform;
-// The notification area icon lives in platform/windows/; it keeps its old path here (`crate::tray`).
-#[cfg(windows)]
-use platform::windows::tray;
 mod prefs;
 mod press_guard;
 mod properties;
@@ -864,7 +861,7 @@ fn follow_takeover_setting(
             return;
         }
         let wanted = store.settings.open_folders_in_arke && store.settings.keep_running;
-        tray::set_takeover(wanted);
+        platform::tray::set_takeover(wanted);
         let mut watcher = watcher.borrow_mut();
         if wanted && watcher.is_none() {
             log::info!("takeover: starting");
@@ -1942,7 +1939,7 @@ fn install_tray(cx: &mut App, services: &Services, store: &gpui::Entity<settings
     if std::env::var_os("ARKE_NO_TRAY").is_some() {
         return;
     }
-    let Some(commands) = tray::install() else {
+    let Some(commands) = platform::tray::install() else {
         return;
     };
     // The setting can turn it off: add or remove when settings load or change. This runs on every
@@ -1953,7 +1950,7 @@ fn install_tray(cx: &mut App, services: &Services, store: &gpui::Entity<settings
         if last.replace(Some(on)) == Some(on) {
             return;
         }
-        if !tray::set_visible(on) {
+        if !platform::tray::set_visible(on) {
             log::warn!("cannot add notification area icon");
         } else if on {
             log::info!("notification area icon added");
@@ -1968,7 +1965,7 @@ fn install_tray(cx: &mut App, services: &Services, store: &gpui::Entity<settings
     cx.spawn(async move |cx| {
         while let Ok(command) = commands.recv_async().await {
             cx.update(|cx| match command {
-                tray::TrayCommand::Open => {
+                platform::tray::TrayCommand::Open => {
                     // Brings back the window used last (restored if minimized); a new window only
                     // when none is open, so repeated or double clicks don't pile up windows.
                     if let Some(window) = last_window(cx) {
@@ -1978,7 +1975,7 @@ fn install_tray(cx: &mut App, services: &Services, store: &gpui::Entity<settings
                         cx.activate(true);
                     }
                 }
-                tray::TrayCommand::ToggleTakeover => {
+                platform::tray::TrayCommand::ToggleTakeover => {
                     settings::SettingsStore::global(cx).update(cx, |store, cx| {
                         store.update(
                             |st| {
@@ -1991,11 +1988,11 @@ fn install_tray(cx: &mut App, services: &Services, store: &gpui::Entity<settings
                         );
                     });
                 }
-                tray::TrayCommand::Quit => {
-                    tray::remove();
+                platform::tray::TrayCommand::Quit => {
+                    platform::tray::remove();
                     update_quiet::quit(update_quiet::QuitReason::User, cx);
                 }
-                tray::TrayCommand::Update => {
+                platform::tray::TrayCommand::Update => {
                     // The window used last (or a new one) shows the update's notes, with Download.
                     let window = last_window(cx).or_else(|| {
                         open_explorer(cx, &services, None, None, Instant::now())
@@ -2022,10 +2019,11 @@ fn install_tray(cx: &mut App, services: &Services, store: &gpui::Entity<settings
     .detach();
     // Quitting from elsewhere (arke --quit, last window closed) also removes the icon, so no ghost
     // icon lingers until hovered.
-    cx.on_app_quit(|_| async { tray::remove() }).detach();
+    cx.on_app_quit(|_| async { platform::tray::remove() })
+        .detach();
     // The menu offers an update that was found (and not yet installed).
     cx.observe_global::<update::UpdateState>(|cx| {
-        tray::set_update(match update::UpdateState::get(cx) {
+        platform::tray::set_update(match update::UpdateState::get(cx) {
             update::UpdateState::Available(r) if !update_quiet::hidden(cx) => Some(r.version),
             _ => None,
         });
