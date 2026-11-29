@@ -7,8 +7,8 @@ use std::path::{Path, PathBuf};
 use std::time::Duration;
 
 use windows::Win32::Foundation::{
-    CloseHandle, ERROR_FILE_NOT_FOUND, ERROR_PIPE_BUSY, ERROR_PIPE_CONNECTED, GENERIC_READ,
-    GENERIC_WRITE, GetLastError, HANDLE, INVALID_HANDLE_VALUE,
+    ERROR_FILE_NOT_FOUND, ERROR_PIPE_BUSY, ERROR_PIPE_CONNECTED, GENERIC_READ, GENERIC_WRITE,
+    GetLastError, HANDLE, INVALID_HANDLE_VALUE,
 };
 use windows::Win32::Storage::FileSystem::{
     CreateFileW, FILE_FLAG_FIRST_PIPE_INSTANCE, FILE_FLAGS_AND_ATTRIBUTES, FILE_SHARE_MODE,
@@ -22,7 +22,7 @@ use windows::Win32::System::Pipes::{
 use windows::Win32::System::RemoteDesktop::ProcessIdToSessionId;
 use windows::Win32::System::Threading::GetCurrentProcessId;
 use windows::Win32::UI::WindowsAndMessaging::AllowSetForegroundWindow;
-use windows::core::PCWSTR;
+use windows::core::{Owned, PCWSTR};
 
 use crate::instance::{
     Asked, CLIENT_TIMEOUT, Quit, Reply, Request, SendOutcome, decode, encode, same_file,
@@ -33,25 +33,32 @@ const MAX_MESSAGE_BYTES: usize = 128 * 1024;
 
 fn pipe_name() -> Vec<u16> {
     let mut session = 0u32;
-    // SAFETY: valid out pointer; on failure session stays 0, which only affects the name.
-    let _ = unsafe { ProcessIdToSessionId(GetCurrentProcessId(), &raw mut session) };
+    // SAFETY: no arguments; returns this process's ID.
+    let pid = unsafe { GetCurrentProcessId() };
+    // Ignored: on failure session stays 0, which only affects the name.
+    // SAFETY: valid out pointer.
+    let _ = unsafe { ProcessIdToSessionId(pid, &raw mut session) };
     let user = std::env::var("USERNAME").unwrap_or_default();
     let profile = if cfg!(debug_assertions) { "-dbg" } else { "" };
     let name = format!(r"\\.\pipe\arke{profile}.{session}.{user}");
     name.encode_utf16().chain(std::iter::once(0)).collect()
 }
 
-/// Owns a pipe HANDLE.
-struct Pipe(HANDLE);
+/// Owns a pipe HANDLE, closed on drop.
+struct Pipe(Owned<HANDLE>);
 
 // SAFETY: a HANDLE is a kernel object reference usable from any thread; only the owner uses it at a
 // time.
 unsafe impl Send for Pipe {}
 
-impl Drop for Pipe {
-    fn drop(&mut self) {
-        // SAFETY: self.0 is a valid HANDLE owned by this struct and not yet closed.
-        let _ = unsafe { CloseHandle(self.0) };
+impl Pipe {
+    /// Takes ownership of `handle`.
+    ///
+    /// # Safety
+    /// `handle` is an open pipe handle that nothing else closes.
+    unsafe fn new(handle: HANDLE) -> Self {
+        // SAFETY: the caller hands over sole ownership of an open handle.
+        Self(unsafe { Owned::new(handle) })
     }
 }
 
@@ -79,7 +86,11 @@ fn create_instance(name: &[u16], first: bool) -> Option<Pipe> {
             None,
         )
     };
-    (!handle.is_invalid() && handle != INVALID_HANDLE_VALUE).then_some(Pipe(handle))
+    if handle.is_invalid() || handle == INVALID_HANDLE_VALUE {
+        return None;
+    }
+    // SAFETY: CreateNamedPipeW returned a new handle that only this function holds.
+    Some(unsafe { Pipe::new(handle) })
 }
 
 /// Whether a resident process runs (its pipe exists), without connecting to it or creating it.
@@ -118,7 +129,7 @@ pub(crate) fn serve<R: Into<Reply>>(
             let mut current = first;
             loop {
                 // SAFETY: current.0 is a valid pipe HANDLE; synchronous mode needs no OVERLAPPED.
-                let connected = unsafe { ConnectNamedPipe(current.0, None) };
+                let connected = unsafe { ConnectNamedPipe(*current.0, None) };
                 if let Err(err) = connected
                     && err.code() != ERROR_PIPE_CONNECTED.to_hresult()
                 {
@@ -134,10 +145,15 @@ pub(crate) fn serve<R: Into<Reply>>(
                     return;
                 };
                 handle_connection(&current, &handler);
+                // Logged only: the next connection goes to the next instance either way, and this
+                // one is closed below.
                 // SAFETY: current.0 is a valid, connected pipe HANDLE.
-                unsafe {
-                    let _ = FlushFileBuffers(current.0);
-                    let _ = DisconnectNamedPipe(current.0);
+                if let Err(err) = unsafe { FlushFileBuffers(*current.0) } {
+                    log::debug!("resident pipe flush failed: {err}");
+                }
+                // SAFETY: current.0 is a valid, connected pipe HANDLE.
+                if let Err(err) = unsafe { DisconnectNamedPipe(*current.0) } {
+                    log::debug!("resident pipe disconnect failed: {err}");
                 }
                 current = next;
             }
@@ -151,7 +167,7 @@ fn handle_connection<R: Into<Reply>>(pipe: &Pipe, handler: &impl Fn(Request) -> 
     let mut buf = vec![0u8; MAX_MESSAGE_BYTES];
     let mut read = 0u32;
     // SAFETY: buf is valid and writable for the call; read is a valid out pointer.
-    let ok = unsafe { ReadFile(pipe.0, Some(&mut buf), Some(&raw mut read), None) };
+    let ok = unsafe { ReadFile(*pipe.0, Some(&mut buf), Some(&raw mut read), None) };
     let reply = if let Err(err) = ok {
         log::warn!("resident pipe read failed: {err}");
         Reply::Status(false)
@@ -166,8 +182,12 @@ fn handle_connection<R: Into<Reply>>(pipe: &Pipe, handler: &impl Fn(Request) -> 
         Reply::Data(data) => data,
     };
     let mut written = 0u32;
+    // Logged only: a client that gets no reply opens its own window, and there is no one else to
+    // tell.
     // SAFETY: bytes is valid for the call; written is a valid out pointer.
-    let _ = unsafe { WriteFile(pipe.0, Some(&bytes), Some(&raw mut written), None) };
+    if let Err(err) = unsafe { WriteFile(*pipe.0, Some(&bytes), Some(&raw mut written), None) } {
+        log::debug!("resident pipe reply failed: {err}");
+    }
 }
 
 /// Hand the request to the resident process. The exchange runs on a helper thread and the main
@@ -214,7 +234,10 @@ fn connect(name: &[u16]) -> Result<Pipe, SendOutcome> {
             )
         };
         match opened {
-            Ok(handle) => break Pipe(handle),
+            Ok(handle) => {
+                // SAFETY: CreateFileW returned a new handle that only this function holds.
+                break unsafe { Pipe::new(handle) };
+            }
             Err(err) if err.code() == ERROR_FILE_NOT_FOUND.to_hresult() => {
                 return Err(SendOutcome::NoServer);
             }
@@ -232,8 +255,12 @@ fn connect(name: &[u16]) -> Result<Pipe, SendOutcome> {
         }
     };
     let mode = PIPE_READMODE_MESSAGE;
+    // Logged, not returned: the exchange is still tried, as before.
     // SAFETY: pipe.0 is a valid pipe HANDLE; mode is valid for the call.
-    let _ = unsafe { SetNamedPipeHandleState(pipe.0, Some(&raw const mode), None, None) };
+    if let Err(err) = unsafe { SetNamedPipeHandleState(*pipe.0, Some(&raw const mode), None, None) }
+    {
+        log::debug!("resident pipe: could not set message mode: {err}");
+    }
 
     Ok(pipe)
 }
@@ -242,7 +269,7 @@ fn connect(name: &[u16]) -> Result<Pipe, SendOutcome> {
 fn server_pid(pipe: &Pipe) -> Option<u32> {
     let mut pid = 0u32;
     // SAFETY: pipe.0 is a valid pipe HANDLE; pid is a valid out pointer.
-    unsafe { GetNamedPipeServerProcessId(pipe.0, &raw mut pid) }
+    unsafe { GetNamedPipeServerProcessId(*pipe.0, &raw mut pid) }
         .is_ok()
         .then_some(pid)
 }
@@ -252,19 +279,21 @@ fn talk(pipe: &Pipe, message: &[u8]) -> SendOutcome {
     // This process was just launched by the user and holds foreground rights; pass them to the
     // resident process so its new window can come to front.
     if let Some(pid) = server_pid(pipe) {
+        // Ignored: only a hint; when refused, the resident's window opens behind the foreground
+        // one.
         // SAFETY: plain Win32 call with no pointer arguments.
         let _ = unsafe { AllowSetForegroundWindow(pid) };
     }
 
     let mut written = 0u32;
     // SAFETY: message is valid for the call; written is a valid out pointer.
-    if unsafe { WriteFile(pipe.0, Some(message), Some(&raw mut written), None) }.is_err() {
+    if unsafe { WriteFile(*pipe.0, Some(message), Some(&raw mut written), None) }.is_err() {
         return SendOutcome::Failed;
     }
     let mut reply = [0u8; 1];
     let mut read = 0u32;
     // SAFETY: reply is valid and writable for the call; read is a valid out pointer.
-    match unsafe { ReadFile(pipe.0, Some(&mut reply), Some(&raw mut read), None) } {
+    match unsafe { ReadFile(*pipe.0, Some(&mut reply), Some(&raw mut read), None) } {
         Ok(()) if read == 1 && reply[0] == 1 => SendOutcome::Delivered,
         _ => SendOutcome::Failed,
     }
@@ -299,12 +328,14 @@ fn ask_at(name: Vec<u16>, json: &str, timeout: Duration) -> Asked {
 fn talk_for_reply(pipe: &Pipe, message: &[u8]) -> Asked {
     // As in `talk`: an `open` may bring a window to the front.
     if let Some(pid) = server_pid(pipe) {
+        // Ignored: only a hint; when refused, the resident's window opens behind the foreground
+        // one.
         // SAFETY: plain Win32 call with no pointer arguments.
         let _ = unsafe { AllowSetForegroundWindow(pid) };
     }
     let mut written = 0u32;
     // SAFETY: message is valid for the call; written is a valid out pointer.
-    if unsafe { WriteFile(pipe.0, Some(message), Some(&raw mut written), None) }.is_err() {
+    if unsafe { WriteFile(*pipe.0, Some(message), Some(&raw mut written), None) }.is_err() {
         return Asked::Failed;
     }
     match read_message(pipe) {
@@ -322,7 +353,7 @@ fn read_message(pipe: &Pipe) -> Option<Vec<u8>> {
     loop {
         let mut read = 0u32;
         // SAFETY: chunk is valid and writable for the call; read is a valid out pointer.
-        let ok = unsafe { ReadFile(pipe.0, Some(&mut chunk), Some(&raw mut read), None) };
+        let ok = unsafe { ReadFile(*pipe.0, Some(&mut chunk), Some(&raw mut read), None) };
         out.extend_from_slice(&chunk[..read as usize]);
         match ok {
             Ok(()) => return Some(out),
@@ -395,21 +426,21 @@ pub(crate) fn process_exe(pid: u32) -> Option<PathBuf> {
         OpenProcess, PROCESS_NAME_WIN32, PROCESS_QUERY_LIMITED_INFORMATION,
         QueryFullProcessImageNameW,
     };
-    // SAFETY: plain Win32 call; the handle is closed below.
+    // SAFETY: plain Win32 call; no pointers.
     let process = unsafe { OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, false, pid) }.ok()?;
+    // SAFETY: OpenProcess returned a new handle that only this function holds.
+    let process = unsafe { Owned::new(process) };
     let mut buf = [0u16; 1024];
     let mut len = u32::try_from(buf.len()).unwrap_or(0);
     // SAFETY: `buf` is writable for `len` characters; the handle has query access.
     let named = unsafe {
         QueryFullProcessImageNameW(
-            process,
+            *process,
             PROCESS_NAME_WIN32,
             windows::core::PWSTR(buf.as_mut_ptr()),
             &raw mut len,
         )
     };
-    // SAFETY: closes the handle opened above.
-    let _ = unsafe { CloseHandle(process) };
     named.ok()?;
     Some(PathBuf::from(OsString::from_wide(&buf[..len as usize])))
 }
