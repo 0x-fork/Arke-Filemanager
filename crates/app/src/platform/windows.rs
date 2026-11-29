@@ -447,6 +447,14 @@ pub(crate) fn windows_version() -> Option<(u32, u32, u32)> {
         .then_some((info.dwMajorVersion, info.dwMinorVersion, info.dwBuildNumber))
 }
 
+/// What Windows needs before Arke's process ends: Arke's windows leave the shell's window
+/// list (#319), and clipboard formats nobody asked for yet are made now, or they die with
+/// Arke.
+pub(crate) fn before_quit() {
+    folder_visit::end_all();
+    fileops::render_clipboard_on_quit();
+}
+
 /// Re-reads the Windows settings the widgets follow: "Animation effects" and "Always show
 /// scrollbars". Tests keep the scrollbars' default (dynamic).
 pub(crate) fn refresh_ui_settings() {

@@ -13,8 +13,8 @@ use gpui::px;
 
 use super::*;
 use crate::platform::SystemShell;
-use crate::win_fast_recycle::test_support::{Sandbox, recycled_from};
-use crate::win_fast_recycle::{TAKEN, enabled};
+use crate::platform::windows::fast_recycle::test_support::{Sandbox, recycled_from};
+use crate::platform::windows::fast_recycle::{TAKEN, enabled};
 
 const FILES: usize = 3000;
 

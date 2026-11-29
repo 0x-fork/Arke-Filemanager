@@ -49,3 +49,21 @@ pub(crate) use super::windows::cloud::available as cloud_files_available;
 // Tests: a temp folder whose path is longer than `MAX_PATH`, and the profile folder's label.
 #[cfg(all(windows, test))]
 pub(crate) use super::windows::{long_tempdir, profile_label};
+
+// Arke's process: what the system needs as it starts and before it ends
+#[cfg(windows)]
+pub(crate) use super::windows::before_quit;
+#[cfg(windows)]
+pub(crate) use super::windows::fast_recycle::warm_up as warm_up_recycle_bin;
+
+// Drives and devices coming and going
+#[cfg(windows)]
+pub(crate) use super::windows::devnotify::start as watch_drives;
+
+// The taskbar's list of pinned and recent folders
+#[cfg(windows)]
+pub(crate) use super::windows::jumplist::update as update_jump_list;
+
+// What the system calls a file type, and the icon it registered for it
+#[cfg(windows)]
+pub(crate) use super::windows::dragimage::{registered_default_icon, registered_type_name};

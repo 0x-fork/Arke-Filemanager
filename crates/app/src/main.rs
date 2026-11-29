@@ -88,12 +88,10 @@ mod platform;
 // (`crate::win`, `crate::win_fileops`, ...).
 #[cfg(windows)]
 use platform::windows::{
-    self as win, devnotify as win_devnotify, dll as win_dll, dragimage as win_dragimage,
-    e_hook as win_e_hook, fast_recycle as win_fast_recycle, fileops as win_fileops,
-    folder_com as win_folder_com, folder_visit as win_folder_visit, http as win_http,
-    jumplist as win_jumplist, menu as win_menu, menu_parts as win_menu_parts,
-    openinfolder as win_openinfolder, picker as win_picker, registry as win_registry,
-    takeover as win_takeover, virtual_drop as win_virtual_drop,
+    self as win, dll as win_dll, e_hook as win_e_hook, fileops as win_fileops,
+    folder_com as win_folder_com, http as win_http, jumplist as win_jumplist, menu as win_menu,
+    menu_parts as win_menu_parts, openinfolder as win_openinfolder, picker as win_picker,
+    registry as win_registry, takeover as win_takeover, virtual_drop as win_virtual_drop,
 };
 mod prefs;
 mod press_guard;
@@ -689,10 +687,7 @@ fn app_main(mut args: Args) {
             update_quiet::mark_resident(resident, background);
             cx.on_app_quit(|cx| {
                 update_quiet::on_quit(cx);
-                // Arke's windows leave the shell's window list with it (#319).
-                win_folder_visit::end_all();
-                // Clipboard formats nobody asked for yet are made now, or they die with Arke.
-                win_fileops::render_clipboard_on_quit();
+                platform::sys::before_quit();
                 // The process ends right after: the last lines (why it quit) go in the file first.
                 crashlog::flush(Duration::from_millis(200));
                 async {}
@@ -749,7 +744,7 @@ fn app_main(mut args: Args) {
         if !benchmarking {
             prewarm_shell_host();
             // What the system drive's Recycle Bin holds, for the first delete (#379).
-            win_fast_recycle::warm_up();
+            platform::sys::warm_up_recycle_bin();
             // How pinned Windows commands looked, for the first menu (#278).
             let pinned = settings::SettingsStore::global(cx)
                 .read(cx)
@@ -770,19 +765,19 @@ fn app_main(mut args: Args) {
 /// on the notification thread (`platform/windows/devnotify.rs`); here every window moves its tabs off the drive.
 /// A drive plugged in or pulled out also has every sidebar read its drives again.
 fn follow_drive_removals(cx: &mut App, remotes: Arc<arke_remote::Remotes>) {
-    let events = win_devnotify::start();
+    let events = platform::sys::watch_drives();
     // Phones already connected (#292); later ones arrive as `Phones` below.
     remote_shell::refresh_phones(Arc::clone(&remotes), cx);
     cx.spawn(async move |cx| {
         while let Ok(event) = events.recv_async().await {
             match event {
-                win_devnotify::DriveEvent::Leaving(drive) => {
+                platform::DriveEvent::Leaving(drive) => {
                     cx.update(|cx| workspace::leave_drive_everywhere(&drive, cx));
                 }
-                win_devnotify::DriveEvent::Changed => {
+                platform::DriveEvent::Changed => {
                     cx.update(workspace::reload_places_everywhere);
                 }
-                win_devnotify::DriveEvent::Phones => {
+                platform::DriveEvent::Phones => {
                     let remotes = Arc::clone(&remotes);
                     cx.update(|cx| remote_shell::refresh_phones(remotes, cx));
                 }
@@ -1465,7 +1460,7 @@ fn follow_jump_list(store: &gpui::Entity<settings::SettingsStore>, cx: &mut App)
             while let Ok(newer) = rx.try_recv() {
                 lists = newer;
             }
-            if let Err(err) = win_jumplist::update(&lists.0, &lists.1) {
+            if let Err(err) = platform::sys::update_jump_list(&lists.0, &lists.1) {
                 log::info!("jump list not updated: {err}");
             }
         }
@@ -1530,10 +1525,10 @@ fn start_type_names(cx: &mut App) {
     let (tx, rx) = flume::bounded::<()>(1);
     let notify = tx.clone();
     arke_core::format::set_windows_language(platform::sys::system_display_locale());
-    arke_core::format::start_type_names(win_dragimage::registered_type_name, move || {
+    arke_core::format::start_type_names(platform::sys::registered_type_name, move || {
         let _ = tx.try_send(());
     });
-    media::start_icon_probe(win_dragimage::registered_default_icon, move || {
+    media::start_icon_probe(platform::sys::registered_default_icon, move || {
         let _ = notify.try_send(());
     });
     cx.spawn(async move |cx| {

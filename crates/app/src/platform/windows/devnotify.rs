@@ -13,6 +13,7 @@
 //! The same window hears when a phone or other portable device is plugged in or pulled out
 //! (`GUID_DEVINTERFACE_WPD`), so This PC lists it (#292).
 
+use crate::platform::DriveEvent;
 use std::cell::RefCell;
 use std::collections::HashMap;
 use std::path::PathBuf;
@@ -39,18 +40,6 @@ use windows::core::{PCWSTR, w};
 const DRIVE_REMOVABLE: u32 = 2;
 const DRIVE_FIXED: u32 = 3;
 const DRIVE_CDROM: u32 = 5;
-
-/// Sent to the UI thread.
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub(crate) enum DriveEvent {
-    /// The drive is being removed or dismounted: tabs showing it should move away.
-    Leaving(PathBuf),
-    /// A drive letter came or went (a USB drive plugged in or pulled out): the sidebar's drive
-    /// list is read again (#330).
-    Changed,
-    /// A phone or other portable device came or went: the phone list is read again (#292).
-    Phones,
-}
 
 /// `GUID_DEVINTERFACE_WPD`: portable devices (phones, cameras) over Windows Portable Devices.
 const WPD_INTERFACE: windows::core::GUID =

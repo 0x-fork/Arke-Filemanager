@@ -17,3 +17,15 @@ pub(crate) mod windows;
 /// The operating system's [`crate::shell::Shell`].
 #[cfg(windows)]
 pub(crate) use windows::WinShell as SystemShell;
+
+/// A drive or a device came or went ([`sys::watch_drives`]); sent to the UI thread.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub(crate) enum DriveEvent {
+    /// The drive is being removed or dismounted: tabs showing it should move away.
+    Leaving(std::path::PathBuf),
+    /// A drive letter came or went (a USB drive plugged in or pulled out): the sidebar's drive
+    /// list is read again (#330).
+    Changed,
+    /// A phone or other portable device came or went: the phone list is read again (#292).
+    Phones,
+}
