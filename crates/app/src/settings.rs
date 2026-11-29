@@ -740,8 +740,9 @@ pub(crate) struct Settings {
     /// `platform/windows/menu_parts.rs`).
     pub(crate) menu_pin_types: std::collections::BTreeMap<String, Vec<String>>,
     /// Extensions' pinned commands, by pin key: the item kinds (`item_kind` in
-    /// `platform/windows/menu_parts.rs`) the extension showed them for when last read. An extension decides for itself whether it adds
-    /// an item, so its row is drawn ahead only where it showed last time (#278).
+    /// `platform/windows/menu_parts.rs`) the extension showed them for when last read. An
+    /// extension decides for itself whether it adds an item, so its row is drawn ahead only where
+    /// it showed last time (#278).
     pub(crate) menu_pin_seen: std::collections::BTreeMap<String, Vec<String>>,
     /// "More options" has shown, once, the line saying its pins keep a command in the main menu.
     pub(crate) pin_hint_seen: bool,

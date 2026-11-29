@@ -27,8 +27,8 @@
 //! - Single extensions (`platform/windows/menu_parts.rs`) are found and read as soon as they are
 //!   asked for, each on a thread of its own, and answer as each one is ready, even while a whole
 //!   menu is still being read.
-//! - A submenu filled only when opened (`platform::context_menu::fill_submenu`) is filled in the host that read
-//!   its menu, answered the same way.
+//! - A submenu filled only when opened (`platform::context_menu::fill_submenu`) is filled in the
+//!   host that read its menu, answered the same way.
 //!
 //! Transport is one JSON message per line over stdin/stdout. Arke reads and writes on
 //! dedicated threads; the UI thread never waits on the host.

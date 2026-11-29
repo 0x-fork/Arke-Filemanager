@@ -173,13 +173,13 @@ pub(crate) fn set_memory_priority_low(low: bool) {
     }
 }
 
-/// The job helper processes run in, created once and kept open until Arke exits (as a raw value: handles
-/// aren't Send).
+/// The job helper processes run in, created once and kept open until Arke exits (as a raw value:
+/// handles aren't Send).
 static JOB: OnceLock<Option<isize>> = OnceLock::new();
 
-/// Puts a helper process (the thumbnail host) in a job object that ends its processes when Arke's last handle to it closes,
-/// which happens when Arke exits however it exits. Without it a thumbnail host stuck in a
-/// decoder would outlive Arke.
+/// Puts a helper process (the thumbnail host) in a job object that ends its processes when Arke's
+/// last handle to it closes, which happens when Arke exits however it exits. Without it a
+/// thumbnail host stuck in a decoder would outlive Arke.
 pub(crate) fn end_with_arke(child: &Child) {
     use windows::Win32::Foundation::HANDLE;
     use windows::Win32::System::JobObjects::{
