@@ -106,8 +106,13 @@ impl Server {
     pub(crate) fn stop(&self) {
         self.stop.store(true, Ordering::SeqCst);
         if let Some(event) = &self.stop_event {
+            // Logged only: followers blocked in a waiting read then see the stop at their next
+            // timeout instead of right away.
             // SAFETY: event is a valid event handle owned by the server.
-            let _ = unsafe { SetEvent(event.0) };
+            let set = unsafe { SetEvent(event.0) };
+            if let Err(err) = set {
+                log::debug!("could not set the stop event: {err}");
+            }
         }
         let name = wide(&self.config.pipe_name);
         // SAFETY: name is NUL-terminated and valid for the call; the handle is closed right away.
@@ -225,10 +230,17 @@ impl Server {
                     if let Err(err) = server.serve(&pipe) {
                         log::debug!("client ended: {err}");
                     }
+                    // Logged only: the client is done either way, and the handle is closed when
+                    // `pipe` drops.
                     // SAFETY: pipe is a valid, connected pipe handle.
-                    unsafe {
-                        let _ = FlushFileBuffers(pipe.0);
-                        let _ = DisconnectNamedPipe(pipe.0);
+                    let flushed = unsafe { FlushFileBuffers(pipe.0) };
+                    if let Err(err) = flushed {
+                        log::debug!("pipe flush failed: {err}");
+                    }
+                    // SAFETY: pipe is a valid, connected pipe handle.
+                    let disconnected = unsafe { DisconnectNamedPipe(pipe.0) };
+                    if let Err(err) = disconnected {
+                        log::debug!("pipe disconnect failed: {err}");
                     }
                     *server.last_active.lock() = Instant::now();
                     server.active.fetch_sub(1, Ordering::SeqCst);
@@ -491,9 +503,11 @@ fn identify(pipe: &OwnedHandle) -> Option<Client> {
     // SAFETY: pipe is a valid, connected pipe handle.
     unsafe { ImpersonateNamedPipeClient(pipe.0) }.ok()?;
     let mut token = HANDLE::default();
+    // SAFETY: no arguments; the pseudo handle of this thread needs no closing.
+    let thread = unsafe { GetCurrentThread() };
     // SAFETY: this thread is impersonating the client; asks for query access only and opens
     // the token as the service itself (OpenAsSelf).
-    let opened = unsafe { OpenThreadToken(GetCurrentThread(), TOKEN_QUERY, true, &raw mut token) };
+    let opened = unsafe { OpenThreadToken(thread, TOKEN_QUERY, true, &raw mut token) };
     // SAFETY: plain Win32 call. If reverting fails we must not continue, since the thread would
     // still carry the client's identity.
     if unsafe { RevertToSelf() }.is_err() {
@@ -508,6 +522,8 @@ fn identify(pipe: &OwnedHandle) -> Option<Client> {
 
 fn read_wide_path(f: impl Fn(PWSTR, *mut u32) -> bool) -> Option<PathBuf> {
     let mut len = 0u32;
+    // Ignored: without a buffer the call fails by design; it only reports the length needed,
+    // and `len` is checked below.
     let _ = f(PWSTR::null(), &raw mut len);
     if len == 0 || len > 32 * 1024 {
         return None;
