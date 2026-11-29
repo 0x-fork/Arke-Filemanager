@@ -74,11 +74,11 @@ pub(crate) fn dropped_data() -> Option<IDataObject> {
 /// a file inside a zip folder): described by a descriptor, with no `CF_HDROP` list on disk.
 /// Only checks the format, so it is cheap and never opens the clipboard.
 pub(crate) fn clipboard_has_virtual_files() -> bool {
-    // SAFETY: only checks format availability; the clipboard isn't opened.
-    unsafe {
-        IsClipboardFormatAvailable(u32::from(registered(w!("FileGroupDescriptorW")))).is_ok()
-            || IsClipboardFormatAvailable(u32::from(registered(w!("FileGroupDescriptor")))).is_ok()
-    }
+    let available = |name: PCWSTR| {
+        // SAFETY: only checks format availability; the clipboard isn't opened.
+        unsafe { IsClipboardFormatAvailable(u32::from(registered(name))) }.is_ok()
+    };
+    available(w!("FileGroupDescriptorW")) || available(w!("FileGroupDescriptor"))
 }
 
 /// Reads the virtual files on the clipboard, `None` if it has none (#221). Pasting reads them
@@ -299,7 +299,9 @@ fn read_descriptor(data: &IDataObject) -> Option<Vec<Item>> {
         };
         let bytes = if medium.tymed == TYMED_HGLOBAL.0 as u32 {
             // SAFETY: the medium holds an HGLOBAL, as its tymed says.
-            unsafe { global_bytes(medium.u.hGlobal, None) }
+            let global = unsafe { medium.u.hGlobal };
+            // SAFETY: a valid HGLOBAL, alive until the medium is released below.
+            unsafe { global_bytes(global, None) }
         } else {
             None
         };
@@ -317,18 +319,21 @@ fn read_descriptor(data: &IDataObject) -> Option<Vec<Item>> {
 /// # Safety
 /// `global` must be a valid HGLOBAL.
 unsafe fn global_bytes(global: HGLOBAL, limit: Option<u64>) -> Option<Vec<u8>> {
-    // SAFETY: the caller passes a valid HGLOBAL; it stays locked while read.
-    unsafe {
-        let size = GlobalSize(global);
-        let ptr = GlobalLock(global);
-        if ptr.is_null() {
-            return (size == 0).then(Vec::new);
-        }
-        let len = limit.map_or(size, |l| size.min(usize::try_from(l).unwrap_or(usize::MAX)));
-        let bytes = std::slice::from_raw_parts(ptr.cast::<u8>(), len).to_vec();
-        let _ = GlobalUnlock(global);
-        Some(bytes)
+    // SAFETY: the caller passes a valid HGLOBAL.
+    let size = unsafe { GlobalSize(global) };
+    // SAFETY: the caller passes a valid HGLOBAL; unlocked below.
+    let ptr = unsafe { GlobalLock(global) };
+    if ptr.is_null() {
+        return (size == 0).then(Vec::new);
     }
+    let len = limit.map_or(size, |l| size.min(usize::try_from(l).unwrap_or(usize::MAX)));
+    // SAFETY: the block is locked and `size` bytes long, and `len` is at most `size`.
+    let bytes = unsafe { std::slice::from_raw_parts(ptr.cast::<u8>(), len) }.to_vec();
+    // The last unlock reports itself as a failure (zero with NO_ERROR), and the bytes are copied
+    // already: nothing to do either way.
+    // SAFETY: pairs with the GlobalLock above.
+    let _ = unsafe { GlobalUnlock(global) };
+    Some(bytes)
 }
 
 /// The items of a `FILEGROUPDESCRIPTOR(W)`: a count, then that many descriptors.
@@ -425,14 +430,13 @@ fn ansi(bytes: &[u8]) -> String {
         return String::new();
     }
     let flags = MULTI_BYTE_TO_WIDE_CHAR_FLAGS(0);
-    // SAFETY: both buffers are valid slices; the first call only measures.
-    unsafe {
-        let len = MultiByteToWideChar(CP_ACP, flags, bytes, None);
-        let mut wide = vec![0u16; usize::try_from(len).unwrap_or(0)];
-        let len = MultiByteToWideChar(CP_ACP, flags, bytes, Some(&mut wide));
-        wide.truncate(usize::try_from(len).unwrap_or(0));
-        String::from_utf16_lossy(&wide)
-    }
+    // SAFETY: `bytes` is a valid slice; without an output buffer the call only measures.
+    let len = unsafe { MultiByteToWideChar(CP_ACP, flags, bytes, None) };
+    let mut wide = vec![0u16; usize::try_from(len).unwrap_or(0)];
+    // SAFETY: both buffers are valid slices; the call writes at most `wide.len()` units.
+    let len = unsafe { MultiByteToWideChar(CP_ACP, flags, bytes, Some(&mut wide)) };
+    wide.truncate(usize::try_from(len).unwrap_or(0));
+    String::from_utf16_lossy(&wide)
 }
 
 fn system_time(t: &FILETIME) -> Option<SystemTime> {
@@ -497,18 +501,27 @@ fn contents(data: &IDataObject, format: u16, item: &Item) -> windows::core::Resu
                 continue;
             }
         };
-        // SAFETY: each union field is read only for the tymed the medium says it holds; the
-        // interfaces are AddRef'd (cloned) before the medium is released.
-        let got = unsafe {
-            let got = match TYMED(medium.tymed.cast_signed()) {
-                TYMED_HGLOBAL => global_bytes(medium.u.hGlobal, item.size).map(Contents::Bytes),
-                TYMED_ISTREAM => medium.u.pstm.as_ref().cloned().map(Contents::Stream),
-                TYMED_ISTORAGE => medium.u.pstg.as_ref().cloned().map(Contents::Storage),
-                _ => None,
-            };
-            ReleaseStgMedium(&raw mut medium);
-            got
+        // Each union field is read only for the tymed the medium says it holds; the interfaces
+        // are AddRef'd (cloned) before the medium is released.
+        let got = match TYMED(medium.tymed.cast_signed()) {
+            TYMED_HGLOBAL => {
+                // SAFETY: the medium holds an HGLOBAL, as its tymed says.
+                let global = unsafe { medium.u.hGlobal };
+                // SAFETY: a valid HGLOBAL, alive until the medium is released below.
+                unsafe { global_bytes(global, item.size) }.map(Contents::Bytes)
+            }
+            // SAFETY: the medium holds a stream, as its tymed says.
+            TYMED_ISTREAM => unsafe { medium.u.pstm.as_ref() }
+                .cloned()
+                .map(Contents::Stream),
+            // SAFETY: the medium holds a storage, as its tymed says.
+            TYMED_ISTORAGE => unsafe { medium.u.pstg.as_ref() }
+                .cloned()
+                .map(Contents::Storage),
+            _ => None,
         };
+        // SAFETY: releases the medium GetData returned, once; nothing borrowed from it is left.
+        unsafe { ReleaseStgMedium(&raw mut medium) };
         if let Some(got) = got {
             return Ok(got);
         }
@@ -764,7 +777,7 @@ fn write_storage(path: &Path, source: &IStorage) -> windows::core::Result<()> {
     let wide: Vec<u16> = path.as_os_str().encode_wide_null();
     let mut created: *mut std::ffi::c_void = std::ptr::null_mut();
     // SAFETY: `wide` is a null-terminated path; `created` receives an IStorage, owned below.
-    let target = unsafe {
+    unsafe {
         StgCreateStorageEx(
             PCWSTR(wide.as_ptr()),
             STGM_CREATE | STGM_READWRITE | STGM_SHARE_EXCLUSIVE,
@@ -774,14 +787,14 @@ fn write_storage(path: &Path, source: &IStorage) -> windows::core::Result<()> {
             None,
             &IStorage::IID,
             &raw mut created,
-        )?;
-        IStorage::from_raw(created)
-    };
-    // SAFETY: both storages are live; the copy is committed before the target is released.
-    unsafe {
-        source.CopyTo(None, None, &target)?;
-        target.Commit(STGC_DEFAULT.0 as u32)
-    }
+        )
+    }?;
+    // SAFETY: the call succeeded, so `created` is an IStorage reference this now owns.
+    let target = unsafe { IStorage::from_raw(created) };
+    // SAFETY: both storages are live.
+    unsafe { source.CopyTo(None, None, &target) }?;
+    // SAFETY: the target is live; the copy is committed before it is released.
+    unsafe { target.Commit(STGC_DEFAULT.0 as u32) }
 }
 
 trait EncodeWideNull {
@@ -827,13 +840,11 @@ impl AsyncOperation {
     /// Starts it when `data` supports finishing later.
     fn start(data: &IDataObject) -> Option<Self> {
         let capability = data.cast::<IDataObjectAsyncCapability>().ok()?;
-        // SAFETY: plain calls on a live interface.
-        let started = unsafe {
-            capability
-                .GetAsyncMode()
-                .is_ok_and(windows::core::BOOL::as_bool)
-                && capability.StartOperation(None).is_ok()
-        };
+        // SAFETY: plain call on a live interface.
+        let async_mode = unsafe { capability.GetAsyncMode() };
+        let async_mode = async_mode.is_ok_and(windows::core::BOOL::as_bool);
+        // SAFETY: plain call on a live interface; the operation is ended below or in `finish`.
+        let started = async_mode && unsafe { capability.StartOperation(None) }.is_ok();
         if !started {
             return None;
         }
@@ -842,7 +853,11 @@ impl AsyncOperation {
             Err(e) => {
                 log::warn!("can't hand a drop operation to a worker: {e}");
                 // SAFETY: ends the operation started above.
-                let _ = unsafe { capability.EndOperation(E_FAIL, None, DROPEFFECT_NONE.0) };
+                let ended = unsafe { capability.EndOperation(E_FAIL, None, DROPEFFECT_NONE.0) };
+                // The drop failed already; a source that doesn't take its end is worth a note.
+                if let Err(e) = ended {
+                    log::debug!("dropped data's source didn't take the end of the drop: {e}");
+                }
                 None
             }
         }
@@ -917,13 +932,12 @@ impl ComThread {
 impl Drop for ComThread {
     fn drop(&mut self) {
         if self.initialized {
-            // SAFETY: pairs with the successful initialization in `init` or `ole`.
-            unsafe {
-                if self.ole {
-                    OleUninitialize();
-                } else {
-                    CoUninitialize();
-                }
+            if self.ole {
+                // SAFETY: pairs with the successful OleInitialize in `ole`.
+                unsafe { OleUninitialize() };
+            } else {
+                // SAFETY: pairs with the successful CoInitializeEx in `init`.
+                unsafe { CoUninitialize() };
             }
         }
     }

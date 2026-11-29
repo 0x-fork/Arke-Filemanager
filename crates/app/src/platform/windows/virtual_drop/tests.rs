@@ -331,14 +331,15 @@ impl FakeSource {
 }
 
 fn global(bytes: &[u8]) -> STGMEDIUM {
-    // SAFETY: a new block, filled while locked; the receiver frees it (ReleaseStgMedium).
-    let block = unsafe {
-        let block = GlobalAlloc(GMEM_MOVEABLE, bytes.len().max(1)).unwrap();
-        let ptr = GlobalLock(block);
-        std::ptr::copy_nonoverlapping(bytes.as_ptr(), ptr.cast::<u8>(), bytes.len());
-        let _ = GlobalUnlock(block);
-        block
-    };
+    // SAFETY: a new block; the receiver frees it (ReleaseStgMedium).
+    let block = unsafe { GlobalAlloc(GMEM_MOVEABLE, bytes.len().max(1)) }.unwrap();
+    // SAFETY: the block was just allocated; unlocked below.
+    let ptr = unsafe { GlobalLock(block) };
+    // SAFETY: the block is locked and at least `bytes.len()` bytes long; they don't overlap.
+    unsafe { std::ptr::copy_nonoverlapping(bytes.as_ptr(), ptr.cast::<u8>(), bytes.len()) };
+    // The last unlock reports itself as a failure (zero with NO_ERROR): nothing to check.
+    // SAFETY: pairs with the GlobalLock above.
+    let _ = unsafe { GlobalUnlock(block) };
     STGMEDIUM {
         tymed: TYMED_HGLOBAL.0 as u32,
         u: STGMEDIUM_0 {
@@ -373,23 +374,27 @@ fn message_storage() -> IStorage {
             &IStorage::IID,
             &raw mut raw,
         )
-        .unwrap();
-        let storage = IStorage::from_raw(raw);
-        let stream = storage
-            .CreateStream(
-                windows::core::w!("body"),
-                STGM_CREATE | STGM_READWRITE | STGM_SHARE_EXCLUSIVE,
-                0,
-                0,
-            )
-            .unwrap();
-        stream
-            .Write(b"message".as_ptr().cast(), 7, None)
-            .ok()
-            .unwrap();
-        storage.Commit(STGC_DEFAULT.0 as u32).unwrap();
-        storage
     }
+    .unwrap();
+    // SAFETY: the call succeeded, so `raw` is an IStorage reference this now owns.
+    let storage = unsafe { IStorage::from_raw(raw) };
+    // SAFETY: plain call on a live storage with a static name.
+    let stream = unsafe {
+        storage.CreateStream(
+            windows::core::w!("body"),
+            STGM_CREATE | STGM_READWRITE | STGM_SHARE_EXCLUSIVE,
+            0,
+            0,
+        )
+    }
+    .unwrap();
+    // SAFETY: the buffer is a static string of 7 bytes.
+    unsafe { stream.Write(b"message".as_ptr().cast(), 7, None) }
+        .ok()
+        .unwrap();
+    // SAFETY: plain call on a live storage.
+    unsafe { storage.Commit(STGC_DEFAULT.0 as u32) }.unwrap();
+    storage
 }
 
 impl IDataObject_Impl for FakeSource_Impl {
@@ -1265,12 +1270,11 @@ fn zip_folder_items_are_taken_like_a_drop() {
             .encode_utf16()
             .chain(std::iter::once(0))
             .collect();
-        // SAFETY: a null-terminated parsing name; the item binds to its data object.
-        unsafe {
-            let item: IShellItem = SHCreateItemFromParsingName(PCWSTR(wide.as_ptr()), None)
-                .unwrap_or_else(|e| panic!("{}: {e}", path.display()));
-            item.BindToHandler(None, &BHID_DataObject).unwrap()
-        }
+        // SAFETY: a null-terminated parsing name.
+        let item: IShellItem = unsafe { SHCreateItemFromParsingName(PCWSTR(wide.as_ptr()), None) }
+            .unwrap_or_else(|e| panic!("{}: {e}", path.display()));
+        // SAFETY: plain call on a live item; it binds to its data object.
+        unsafe { item.BindToHandler(None, &BHID_DataObject) }.unwrap()
     };
 
     for (inner, expect) in [
@@ -1300,12 +1304,13 @@ fn zip_folder_items_are_taken_like_a_drop() {
         // into this apartment.
         while !worker.is_finished() {
             let mut msg = MSG::default();
-            // SAFETY: plain message pumping on this thread.
-            unsafe {
-                while PeekMessageW(&raw mut msg, None, 0, 0, PM_REMOVE).as_bool() {
-                    let _ = TranslateMessage(&raw const msg);
-                    DispatchMessageW(&raw const msg);
-                }
+            // SAFETY: plain message pumping on this thread; msg is a valid out pointer.
+            while unsafe { PeekMessageW(&raw mut msg, None, 0, 0, PM_REMOVE) }.as_bool() {
+                // Only says whether a character message was posted; nothing to do either way.
+                // SAFETY: msg came from PeekMessageW.
+                let _ = unsafe { TranslateMessage(&raw const msg) };
+                // SAFETY: msg came from PeekMessageW.
+                unsafe { DispatchMessageW(&raw const msg) };
             }
             std::thread::sleep(std::time::Duration::from_millis(2));
         }
