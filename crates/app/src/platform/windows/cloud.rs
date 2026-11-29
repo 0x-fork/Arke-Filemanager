@@ -25,8 +25,8 @@ use windows::Win32::Storage::FileSystem::{
 };
 use windows::core::{HSTRING, PCWSTR};
 
+use crate::platform::windows::dll::system_dll;
 use crate::shell::CloudScan;
-use crate::win_dll::system_dll;
 
 /// The Cloud Files API. A Windows without it (a stripped install) has no cloud status: every
 /// function here answers as if nothing were in the cloud, before anything calls into the DLL.
@@ -248,8 +248,8 @@ mod tests {
     /// scan is empty.
     #[test]
     fn a_missing_cloud_api_means_no_cloud_status() {
-        crate::win_dll::assert_not_loaded(&[CLDAPI], "before the test");
-        let _missing = crate::win_dll::pretend_missing(&[CLDAPI]);
+        crate::platform::windows::dll::assert_not_loaded(&[CLDAPI], "before the test");
+        let _missing = crate::platform::windows::dll::pretend_missing(&[CLDAPI]);
         let dir = std::env::temp_dir();
         assert!(!available());
         assert!(!in_sync_root(&dir));
@@ -257,6 +257,6 @@ mod tests {
         let mut buffer = vec![0_u64; 520];
         assert_eq!(not_in_sync(&dir.join("a.txt"), &mut buffer), None);
         assert_eq!(scan(&dir, &[Arc::from("a.txt")]), CloudScan::default());
-        crate::win_dll::assert_not_loaded(&[CLDAPI], "after the gated calls");
+        crate::platform::windows::dll::assert_not_loaded(&[CLDAPI], "after the gated calls");
     }
 }

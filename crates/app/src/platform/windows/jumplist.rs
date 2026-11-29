@@ -127,7 +127,7 @@ pub(crate) fn update(
     recent: &[PathBuf],
 ) -> Result<(), crate::shell::ShellError> {
     let exe = std::env::current_exe()?;
-    let _com = crate::win_fileops::Com::init()?;
+    let _com = crate::platform::windows::fileops::Com::init()?;
     let folder_icon = (r"%SystemRoot%\System32\imageres.dll", 3);
     // SAFETY: COM is initialized; all interfaces are created and used on this thread.
     unsafe {
@@ -184,7 +184,7 @@ pub(crate) fn update(
 
 /// Removes Arke's jump list (uninstall). Call from a background thread; initializes COM.
 pub(crate) fn clear() -> Result<(), crate::shell::ShellError> {
-    let _com = crate::win_fileops::Com::init()?;
+    let _com = crate::platform::windows::fileops::Com::init()?;
     // SAFETY: COM is initialized; the list is created and used on this thread. `None` means this
     // process's own app id, which for Arke is derived from its exe path.
     unsafe {
@@ -210,7 +210,7 @@ mod tests {
 
     #[test]
     fn makes_a_titled_link() {
-        let _com = crate::win_fileops::Com::init().unwrap();
+        let _com = crate::platform::windows::fileops::Com::init().unwrap();
         // SAFETY: COM is initialized above.
         let made = unsafe {
             link(

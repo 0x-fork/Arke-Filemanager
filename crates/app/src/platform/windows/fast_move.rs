@@ -120,7 +120,7 @@ fn volume_key(root: &Path) -> String {
 
 /// `folder` with links resolved and its volume, when it is on a local drive letter.
 fn place(folder: &Path) -> Option<(PathBuf, String)> {
-    use crate::win_fast_copy::{local_letter, real_path, volume_root};
+    use crate::platform::windows::fast_copy::{local_letter, real_path, volume_root};
     if !local_letter(folder) {
         return None;
     }
@@ -195,7 +195,7 @@ fn rename_one(
     parents: &mut HashMap<PathBuf, Option<(PathBuf, String)>>,
     names: &mut HashSet<String>,
 ) -> Option<Renamed> {
-    use crate::win_fast_copy::{absent, entry_of};
+    use crate::platform::windows::fast_copy::{absent, entry_of};
     let name = source.file_name()?;
     let parent = source.parent()?;
     let name_unique = names.insert(name.to_string_lossy().to_lowercase());

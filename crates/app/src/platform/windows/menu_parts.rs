@@ -389,10 +389,10 @@ mod reg {
     };
     use windows::core::PCWSTR;
 
-    use crate::win_fileops::wide;
+    use crate::platform::windows::fileops::wide;
 
     pub(super) fn subkeys(key: &str) -> Vec<String> {
-        crate::win::reg_subkeys(HKEY_CLASSES_ROOT, key)
+        crate::platform::windows::reg_subkeys(HKEY_CLASSES_ROOT, key)
     }
 
     pub(super) fn default_value(key: &str) -> Option<String> {
@@ -400,7 +400,7 @@ mod reg {
     }
 
     pub(super) fn value(key: &str, name: &str) -> Option<String> {
-        crate::win::read_reg_string(HKEY_CLASSES_ROOT, key, name)
+        crate::platform::windows::read_reg_string(HKEY_CLASSES_ROOT, key, name)
     }
 
     /// Whether `key` has a value `name`, of any type (flags like `Extended` are often empty).
@@ -410,7 +410,7 @@ mod reg {
 
     /// The app the user chose for `ext` ("Open with" › "Always").
     pub(super) fn user_choice(ext: &str) -> Option<String> {
-        crate::win::read_reg_string(
+        crate::platform::windows::read_reg_string(
             HKEY_CURRENT_USER,
             &format!(
                 r"Software\Microsoft\Windows\CurrentVersion\Explorer\FileExts\{ext}\UserChoice"
@@ -491,7 +491,7 @@ mod tests {
         let file = tmp_dir.path().join("menu-parts.txt");
         std::fs::write(&file, b"x").unwrap();
         let found = handlers(std::slice::from_ref(&file), false);
-        let star = crate::win::reg_subkeys(
+        let star = crate::platform::windows::reg_subkeys(
             windows::Win32::System::Registry::HKEY_CLASSES_ROOT,
             r"*\shellex\ContextMenuHandlers",
         );
@@ -529,10 +529,10 @@ mod timing {
         // group per extension would expire all but the last.
         static GROUP: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(1_000);
         let started = Instant::now();
-        let whole = crate::win_menu::query(paths, background, false);
+        let whole = crate::platform::windows::menu::query(paths, background, false);
         let whole_ms = started.elapsed().as_millis();
         if let Ok(menu) = &whole {
-            crate::win_menu::release(menu.session);
+            crate::platform::windows::menu::release(menu.session);
         }
         let only = std::env::var("ARKE_TIMING_ONLY").ok();
         let found: Vec<MenuHandler> = handlers(paths, background)
@@ -552,7 +552,9 @@ mod timing {
                 let paths = paths.to_vec();
                 std::thread::spawn(move || {
                     let started = Instant::now();
-                    let menu = crate::win_menu::query_handler(&paths, background, false, &h, group);
+                    let menu = crate::platform::windows::menu::query_handler(
+                        &paths, background, false, &h, group,
+                    );
                     let ms = started.elapsed().as_millis();
                     let items = menu.as_ref().map_or(0, |m| m.entries.len());
                     if let Ok(m) = &menu
@@ -572,7 +574,8 @@ mod timing {
                             _ => None,
                         }) {
                             let opened = Instant::now();
-                            let filled = crate::win_menu::fill_submenu(m.session, index);
+                            let filled =
+                                crate::platform::windows::menu::fill_submenu(m.session, index);
                             println!(
                                 "  {label} opened in {} ms: {:?}",
                                 opened.elapsed().as_millis(),
@@ -581,7 +584,7 @@ mod timing {
                         }
                     }
                     if let Ok(m) = &menu {
-                        crate::win_menu::release(m.session);
+                        crate::platform::windows::menu::release(m.session);
                     }
                     (h, ms, items, menu.err().map(|e| e.to_string()))
                 })
@@ -767,8 +770,8 @@ mod leftovers {
         std::fs::write(&file, b"x").unwrap();
         // Warm up once so one-time threads don't count.
         for (paths, background) in [(vec![file.clone()], false), (vec![dir.clone()], true)] {
-            if let Ok(m) = crate::win_menu::query(&paths, background, false) {
-                crate::win_menu::release(m.session);
+            if let Ok(m) = crate::platform::windows::menu::query(&paths, background, false) {
+                crate::platform::windows::menu::release(m.session);
             }
         }
         let mut seen = report("warm-up", &threads());
@@ -777,21 +780,21 @@ mod leftovers {
             ("background menu", vec![dir], true),
         ] {
             for _ in 0..ROUNDS {
-                if let Ok(m) = crate::win_menu::query(&paths, background, false) {
-                    crate::win_menu::release(m.session);
+                if let Ok(m) = crate::platform::windows::menu::query(&paths, background, false) {
+                    crate::platform::windows::menu::release(m.session);
                 }
             }
             seen = report(&format!("{label} x{ROUNDS}"), &seen);
             for handler in handlers(&paths, background) {
                 for round in 0..ROUNDS {
-                    if let Ok(m) = crate::win_menu::query_handler(
+                    if let Ok(m) = crate::platform::windows::menu::query_handler(
                         &paths,
                         background,
                         false,
                         &handler,
                         10_000 + round as u64,
                     ) {
-                        crate::win_menu::release(m.session);
+                        crate::platform::windows::menu::release(m.session);
                     }
                 }
                 seen = report(&format!("  {} alone x{ROUNDS}", handler.name), &seen);

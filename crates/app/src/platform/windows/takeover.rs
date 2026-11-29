@@ -1440,7 +1440,7 @@ fn reopen_in_explorer(target: &Target, select: &[String]) {
         Target::RecycleBin => (PathBuf::from("shell:RecycleBinFolder"), false),
         Target::Home => return,
     };
-    if let Err(err) = crate::win::WinShell.reveal_in_explorer(&path, select) {
+    if let Err(err) = crate::platform::windows::WinShell.reveal_in_explorer(&path, select) {
         log::info!("takeover: early: File Explorer did not start either: {err}");
     }
 }

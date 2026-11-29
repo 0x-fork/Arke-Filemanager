@@ -34,7 +34,7 @@ struct Session(u32);
 
 impl Session {
     fn start() -> Result<Self, windows::core::Error> {
-        if !crate::win_dll::system_dll("rstrtmgr.dll") {
+        if !crate::platform::windows::dll::system_dll("rstrtmgr.dll") {
             return Err(windows::Win32::Foundation::ERROR_MOD_NOT_FOUND.into());
         }
         let mut handle = 0u32;
@@ -109,7 +109,7 @@ impl Drop for Session {
 pub(crate) fn holders(path: &Path) -> Vec<Holder> {
     // Without rstrtmgr.dll (a stripped Windows) nothing can be named, and a delayed load of it
     // would end the process.
-    if !crate::win_dll::system_dll("rstrtmgr.dll") {
+    if !crate::platform::windows::dll::system_dll("rstrtmgr.dll") {
         return Vec::new();
     }
     match lookup(path) {
@@ -393,11 +393,14 @@ mod tests {
     /// Without `rstrtmgr.dll` nobody is named, whatever the path.
     #[test]
     fn a_missing_restart_manager_names_no_one() {
-        crate::win_dll::assert_not_loaded(&["rstrtmgr.dll"], "before the test");
-        let _missing = crate::win_dll::pretend_missing(&["rstrtmgr.dll"]);
-        assert!(holders(&crate::win::long_temp_dir()).is_empty());
+        crate::platform::windows::dll::assert_not_loaded(&["rstrtmgr.dll"], "before the test");
+        let _missing = crate::platform::windows::dll::pretend_missing(&["rstrtmgr.dll"]);
+        assert!(holders(&crate::platform::windows::long_temp_dir()).is_empty());
         assert!(Session::start().is_err());
-        crate::win_dll::assert_not_loaded(&["rstrtmgr.dll"], "after the gated calls");
+        crate::platform::windows::dll::assert_not_loaded(
+            &["rstrtmgr.dll"],
+            "after the gated calls",
+        );
     }
 
     struct Sandbox(
@@ -408,7 +411,7 @@ mod tests {
 
     impl Sandbox {
         fn new(tag: &str) -> Self {
-            let guard = crate::win::long_tempdir(&format!("arke-inuse-{tag}-"));
+            let guard = crate::platform::windows::long_tempdir(&format!("arke-inuse-{tag}-"));
             Self(guard.path().to_path_buf(), guard)
         }
     }

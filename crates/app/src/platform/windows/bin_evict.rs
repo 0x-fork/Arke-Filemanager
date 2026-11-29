@@ -4,7 +4,7 @@
 //! The fast Recycle Bin first puts the new item in (a rename that can still be undone), then
 //! deletes older items, oldest deletion time (from their `$I` records) first. Items the same
 //! delete put there are never taken. Each one goes like "Delete permanently" on the Recycle Bin
-//! page ([`crate::win_purge::purge_bin`]): its `$R` data first, its `$I` record only once that is
+//! page ([`crate::platform::windows::purge::purge_bin`]): its `$R` data first, its `$I` record only once that is
 //! all gone, so an item that can't be deleted completely stays in the bin with what is left.
 //! Only a log line says what was deleted: names in the bin, never where the items came from (logs
 //! end up in issue reports).
@@ -12,8 +12,8 @@
 use std::collections::HashSet;
 use std::path::Path;
 
-use crate::win_bin_usage::Candidate;
-use crate::win_fast_recycle::{Head, VERSION, head};
+use crate::platform::windows::bin_usage::Candidate;
+use crate::platform::windows::fast_recycle::{Head, VERSION, head};
 
 /// Older items of one bin to delete for good, oldest first. Made from what the tracker knows the
 /// first time a delete needs room, then used for the rest of that delete.
@@ -172,13 +172,13 @@ pub(crate) fn delete_for_good(bin: &Path, c: &Candidate) -> bool {
         return false;
     }
     let data = bin.join(data_name(&c.name));
-    let item = crate::win_purge::BinItem {
+    let item = crate::platform::windows::purge::BinItem {
         shown: data.clone(),
         data,
     };
-    match crate::win_purge::purge_bin(&[item], &OpProgress::default()) {
+    match crate::platform::windows::purge::purge_bin(&[item], &OpProgress::default()) {
         Ok(OpOutcome::Done) => {
-            crate::win_bin_usage::tracker().note_removed(bin, &c.name);
+            crate::platform::windows::bin_usage::tracker().note_removed(bin, &c.name);
             true
         }
         Ok(_) => false,

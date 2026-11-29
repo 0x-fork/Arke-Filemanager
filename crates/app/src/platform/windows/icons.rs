@@ -19,7 +19,7 @@ use windows::Win32::UI::Shell::{
 };
 use windows::core::PCWSTR;
 
-use crate::win_fileops::{Com, wide};
+use crate::platform::windows::fileops::{Com, wide};
 
 /// `GetDriveTypeW` results (WinBase.h).
 const DRIVE_REMOVABLE: u32 = 2;

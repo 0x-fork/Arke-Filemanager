@@ -26,7 +26,7 @@ pub(crate) fn item_types(clsid: &str) -> Vec<String> {
 
 fn manifest_of(clsid: &str) -> Option<String> {
     let index = format!(r"PackagedCom\ClassIndex\{clsid}");
-    let packages = crate::win::reg_subkeys(HKEY_CLASSES_ROOT, &index);
+    let packages = crate::platform::windows::reg_subkeys(HKEY_CLASSES_ROOT, &index);
     packages
         .iter()
         .find_map(|package| package_manifest(package))
@@ -34,7 +34,7 @@ fn manifest_of(clsid: &str) -> Option<String> {
 
 /// A package's manifest, by its full name.
 fn package_manifest(package: &str) -> Option<String> {
-    let root = crate::win::read_reg_string(
+    let root = crate::platform::windows::read_reg_string(
         HKEY_CLASSES_ROOT,
         &format!(
             r"Local Settings\Software\Microsoft\Windows\CurrentVersion\AppModel\Repository\Packages\{package}"
@@ -49,9 +49,10 @@ fn package_manifest(package: &str) -> Option<String> {
 pub(crate) fn commands() -> Vec<(String, Vec<String>)> {
     let mut seen_packages: HashSet<String> = HashSet::new();
     let mut packages: Vec<String> = Vec::new();
-    for class in crate::win::reg_subkeys(HKEY_CLASSES_ROOT, r"PackagedCom\ClassIndex") {
+    for class in crate::platform::windows::reg_subkeys(HKEY_CLASSES_ROOT, r"PackagedCom\ClassIndex")
+    {
         let index = format!(r"PackagedCom\ClassIndex\{class}");
-        for package in crate::win::reg_subkeys(HKEY_CLASSES_ROOT, &index) {
+        for package in crate::platform::windows::reg_subkeys(HKEY_CLASSES_ROOT, &index) {
             if seen_packages.insert(package.clone()) {
                 packages.push(package);
             }

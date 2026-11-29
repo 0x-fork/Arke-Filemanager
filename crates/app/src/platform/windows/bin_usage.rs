@@ -21,7 +21,7 @@ use arke_core::EntryKind;
 use arke_core::fs::{Fs, WatchEvent};
 use parking_lot::{Condvar, Mutex};
 
-use crate::win_fast_recycle::{HEAD_LEN, Head, VERSION, head};
+use crate::platform::windows::fast_recycle::{HEAD_LEN, Head, VERSION, head};
 
 /// A scan that read at least this many records saves what it knows for the next start.
 const SAVE_AFTER_READS: usize = 64;
@@ -240,7 +240,7 @@ impl Tracker {
                 // A bin of tens of thousands of items takes a while to sum: it mustn't compete with
                 // what the user is doing on the disk, as folder sizes don't.
                 #[cfg(not(test))]
-                crate::win::lower_io_priority();
+                crate::platform::windows::lower_io_priority();
                 run(&*fs, &worker, cache.as_deref());
             });
         if let Err(e) = spawned {
@@ -641,7 +641,7 @@ mod tests {
     /// A version `version` record of `size` bytes, as Windows names its pair: `$I` + `tag`.
     fn add_record(fs: &FakeFs, tag: &str, version: i64, size: u64) {
         let deleted = 0x01DA_0000_0000_0000 + i64::from(tag.as_bytes()[0]);
-        let mut bytes = crate::win_fast_recycle::encode(
+        let mut bytes = crate::platform::windows::fast_recycle::encode(
             VERSION,
             size,
             deleted,

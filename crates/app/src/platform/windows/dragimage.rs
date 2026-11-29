@@ -3,7 +3,7 @@
 //! Uses the caller's thumbnail, else the system icon for the file type
 //! (`SHGFI_USEFILEATTRIBUTES` looks at the extension only, so no file is opened and no
 //! third-party icon handler loads). `.exe`/`.lnk`/`.ico` use their own icon, as in the
-//! list ([`crate::win_icons::file_icon`]). Multiple items get a count badge.
+//! list ([`crate::platform::windows::icons::file_icon`]). Multiple items get a count badge.
 //!
 //! [`compose`] runs on a background thread; the UI thread only wraps the pixels in a
 //! bitmap for Windows ([`attach`]).
@@ -30,9 +30,9 @@ use windows::Win32::UI::Shell::{
 use windows::Win32::UI::WindowsAndMessaging::{DestroyIcon, GetIconInfo, ICONINFO};
 use windows::core::{Interface, PCWSTR, w};
 
+use crate::platform::windows::fileops::{Com, wide};
+use crate::platform::windows::icons::{file_icon, icon_pixels};
 use crate::shell::DragImage;
-use crate::win_fileops::{Com, wide};
-use crate::win_icons::{file_icon, icon_pixels};
 
 /// Longest side of the image, about what Explorer uses.
 const SIDE: u32 = 96;
@@ -263,7 +263,7 @@ mod registry {
     };
     use windows::core::PCWSTR;
 
-    use crate::win_fileops::wide;
+    use crate::platform::windows::fileops::wide;
 
     /// Text of `value` (`None`: the default value) of `key` under `root`.
     fn string(root: HKEY, key: &str, value: Option<&str>) -> Option<String> {

@@ -16,8 +16,8 @@ use windows::Win32::UI::Shell::{
 };
 use windows::core::{GUID, Interface};
 
+use crate::platform::windows::fileops::{Com, in_recycle_bin};
 use crate::shell::RecycledItem;
-use crate::win_fileops::{Com, in_recycle_bin};
 
 /// Recycle Bin properties `System.Recycle.DeletedFrom` and `System.Recycle.DateDeleted`.
 const RECYCLE: GUID = GUID::from_u128(0x9B17_4B33_40FF_11D2_A27E_00C0_4FC3_0871);
@@ -66,8 +66,10 @@ pub(crate) fn has_recycle_bin(path: &Path) -> bool {
     }
     // A subst drive reports the type of the drive under it, but Windows keeps no bin for it.
     // Nor does a drive where the user (or a policy) turned the Recycle Bin off.
-    let subst = crate::win::dos_device(char::from(letter)).is_some_and(|d| is_subst_target(&d));
-    !subst && !crate::win_fast_recycle::recycling_off(Path::new(&root.to_os_string()))
+    let subst = crate::platform::windows::dos_device(char::from(letter))
+        .is_some_and(|d| is_subst_target(&d));
+    !subst
+        && !crate::platform::windows::fast_recycle::recycling_off(Path::new(&root.to_os_string()))
 }
 
 /// A `subst` drive's device is `\??\` plus its folder, where a real volume's is
@@ -206,7 +208,7 @@ mod tests {
         assert!(!has_recycle_bin(Path::new(r"\\wsl.localhost\Ubuntu\home")));
         assert!(!has_recycle_bin(Path::new(r"\\?\UNC\server\share\x")));
         // The system drive is a fixed disk.
-        let temp = crate::win::long_temp_dir();
+        let temp = crate::platform::windows::long_temp_dir();
         assert!(has_recycle_bin(&temp), "{}", temp.display());
         assert!(has_recycle_bin(&arke_core::path::verbatim(&temp)));
         // Relative paths: the copy engine decides.

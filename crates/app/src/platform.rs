@@ -16,4 +16,4 @@ pub(crate) mod windows;
 
 /// The operating system's [`crate::shell::Shell`].
 #[cfg(windows)]
-pub(crate) use crate::win::WinShell as SystemShell;
+pub(crate) use windows::WinShell as SystemShell;

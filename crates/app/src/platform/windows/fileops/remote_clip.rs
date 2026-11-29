@@ -622,7 +622,7 @@ fn stream_host() -> Option<&'static flume::Sender<Job>> {
         std::thread::Builder::new()
             .name("remote-streams".into())
             .spawn(move || {
-                let _com = crate::win_virtual_drop::ComThread::init();
+                let _com = crate::platform::windows::virtual_drop::ComThread::init();
                 while let Ok(job) = queue.recv() {
                     job();
                 }
@@ -1027,9 +1027,9 @@ pub(crate) fn drag_out(
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::platform::windows::virtual_drop::{ComThread, VirtualDrop};
     use crate::remote_shell::test_remotes_with;
     use crate::shell::OpProgress;
-    use crate::win_virtual_drop::{ComThread, VirtualDrop};
     use arke_remote::testing_mtp::{FakeDevices, Node};
     use windows::Win32::System::Ole::ReleaseStgMedium;
 
@@ -1141,7 +1141,7 @@ mod tests {
     fn another_program_pastes_the_tree_streamed_from_the_phone() {
         let (remotes, _cache) = phone();
         let items = dcim(&remotes);
-        let (stage, _stage) = crate::win_virtual_drop::tests::scratch("remote-clip");
+        let (stage, _stage) = crate::platform::windows::virtual_drop::tests::scratch("remote-clip");
         let target = stage.clone();
         let extraction = std::thread::spawn(move || {
             let _com = ComThread::init();
@@ -1279,7 +1279,7 @@ mod tests {
         let items = dcim(&remotes);
         let seq = set_clipboard(&items).unwrap();
         assert!(clipboard_is(seq));
-        assert!(crate::win_virtual_drop::clipboard_has_virtual_files());
+        assert!(crate::platform::windows::virtual_drop::clipboard_has_virtual_files());
         assert!(
             items.listed().is_none(),
             "nothing listed until a program asks"

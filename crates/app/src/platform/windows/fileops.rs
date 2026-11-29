@@ -41,6 +41,7 @@ use windows::Win32::UI::WindowsAndMessaging::{
 };
 use windows::core::{HRESULT, PCWSTR, w};
 
+use crate::platform::windows::{fast_copy, fast_move, fast_recycle, purge};
 use crate::shell::WindowRef;
 use crate::shell::{ClipboardFiles, FileOp, ItemFailure, OpOutcome, PutBack, ShellError, Undo};
 
@@ -551,7 +552,7 @@ pub(crate) fn explain(failed: &mut [ItemFailure]) {
         .filter(|f| matches!(f.reason, FailReason::InUse | FailReason::AccessDenied))
         .take(EXPLAIN_MAX)
     {
-        failure.holders = crate::win_inuse::holders(&failure.path);
+        failure.holders = crate::platform::windows::inuse::holders(&failure.path);
         if !failure.holders.is_empty() {
             failure.reason = FailReason::InUse;
         }
@@ -625,12 +626,12 @@ pub(crate) fn perform_tracked(
         recycle: false,
     } = op
     {
-        return (crate::win_purge::purge(paths, progress), None);
+        return (purge::purge(paths, progress), None);
     }
     // Fast copy: what it can safely take Arke copies itself, several files at once
     // (platform/windows/fast_copy.rs); the rest goes through the engine.
     if let FileOp::Copy { sources, dest } = op
-        && crate::win_fast_copy::enabled()
+        && fast_copy::enabled()
     {
         return copy_tracked(sources, dest, owner, progress);
     }
@@ -645,11 +646,10 @@ pub(crate) fn perform_tracked(
             paths,
             recycle: true,
         } => {
-            use crate::win_fast_recycle::Outcome;
+            use fast_recycle::Outcome;
             let mut left = Vec::new();
-            let mut batch =
-                crate::win_fast_recycle::enabled().then(crate::win_fast_recycle::Batch::default);
-            let mut limits = crate::win_fast_recycle::Limits::default();
+            let mut batch = fast_recycle::enabled().then(fast_recycle::Batch::default);
+            let mut limits = fast_recycle::Limits::default();
             let mut cancelled = false;
             for path in paths {
                 // Like the engine: stop before the next item; what is in the bin stays there,
@@ -699,7 +699,7 @@ pub(crate) fn perform_tracked(
         // Same-volume move: what is only a rename is renamed here (platform/windows/fast_move.rs), the rest
         // goes through the engine below, which asks about conflicts as it always did.
         FileOp::Move { sources, dest } => {
-            let renamed = crate::win_fast_move::rename(sources, dest, progress);
+            let renamed = fast_move::rename(sources, dest, progress);
             fast = renamed.put_back;
             let undo = || (!fast.is_empty()).then(|| Undo::PutBack(fast.clone()));
             if renamed.cancelled {
@@ -739,10 +739,10 @@ fn copy_tracked(
     progress: &std::sync::Arc<crate::shell::OpProgress>,
 ) -> (Result<OpOutcome, ShellError>, Option<Undo>) {
     use std::sync::atomic::Ordering;
-    let fast = crate::win_fast_copy::copy(sources, dest, progress);
+    let fast = fast_copy::copy(sources, dest, progress);
     if fast.cancelled {
         // Like the engine: what is copied stays, and undo removes it.
-        let undo = crate::win_fast_copy::merged_undo(&fast, dest, None);
+        let undo = fast_copy::merged_undo(&fast, dest, None);
         return (Ok(OpOutcome::Cancelled), undo);
     }
     let (result, engine_undo) = if fast.rest.is_empty() {
@@ -761,7 +761,7 @@ fn copy_tracked(
         HIDE_PROGRESS.set(false);
         done
     };
-    let undo = crate::win_fast_copy::merged_undo(&fast, dest, engine_undo);
+    let undo = fast_copy::merged_undo(&fast, dest, engine_undo);
     (with_failures(result, fast.failed), undo)
 }
 
@@ -1114,7 +1114,7 @@ pub(crate) fn in_recycle_bin(path: &Path) -> bool {
 
 /// Permanently deletes Recycle Bin items (Arke has already asked) with Arke's own walk, not
 /// the copy engine: no Windows dialogs, progress and cancel through `progress`, per-item
-/// failures reported while the rest continues (see [`crate::win_purge::purge_bin`]). If any
+/// failures reported while the rest continues (see [`purge::purge_bin`]). If any
 /// item is outside the Recycle Bin, the whole batch is rejected and nothing is deleted.
 /// Afterwards Explorer and the desktop's bin icon are told the bins changed.
 pub(crate) fn purge_recycled(
@@ -1129,18 +1129,18 @@ pub(crate) fn purge_recycled(
             name: stray.now.clone(),
         });
     }
-    let entries: Vec<crate::win_purge::BinItem> = items
+    let entries: Vec<purge::BinItem> = items
         .iter()
-        .map(|item| crate::win_purge::BinItem {
+        .map(|item| purge::BinItem {
             data: PathBuf::from(&item.now),
             shown: item.from.join(&item.name),
         })
         .collect();
-    let result = crate::win_purge::purge_bin(&entries, progress);
+    let result = purge::purge_bin(&entries, progress);
     let mut bins: Vec<&Path> = entries.iter().filter_map(|e| e.data.parent()).collect();
     bins.sort_unstable();
     bins.dedup();
-    crate::win_fast_recycle::notify_bins(&bins);
+    fast_recycle::notify_bins(&bins);
     result
 }
 
@@ -1380,7 +1380,7 @@ fn drag_object_out(
     use windows::Win32::UI::Shell::SHDoDragDrop;
 
     if let Some(image) = image {
-        crate::win_dragimage::attach(data, image);
+        crate::platform::windows::dragimage::attach(data, image);
     }
     // Custom drop source: cancel when the cursor returns to the Arke window so Arke's
     // internal drag can take over.
@@ -2083,7 +2083,7 @@ pub(crate) fn clipboard_seq() -> u32 {
 pub(crate) fn clipboard_has_files() -> bool {
     // SAFETY: only checks format availability; non-blocking.
     unsafe { IsClipboardFormatAvailable(u32::from(CF_HDROP.0)) }.is_ok()
-        || crate::win_virtual_drop::clipboard_has_virtual_files()
+        || crate::platform::windows::virtual_drop::clipboard_has_virtual_files()
 }
 
 #[cfg(test)]
@@ -2103,7 +2103,7 @@ mod tests {
 
     impl Sandbox {
         fn new(tag: &str) -> Self {
-            let guard = crate::win::long_tempdir(&format!("arke-fileop-test-{tag}-"));
+            let guard = crate::platform::windows::long_tempdir(&format!("arke-fileop-test-{tag}-"));
             Self(guard.path().to_path_buf(), guard)
         }
 
@@ -2136,7 +2136,7 @@ mod tests {
             else {
                 return;
             };
-            let Ok(items) = crate::win_recycle::list() else {
+            let Ok(items) = crate::platform::windows::recycle::list() else {
                 return;
             };
             let mine: Vec<crate::shell::RecycledItem> = items
@@ -2155,7 +2155,10 @@ mod tests {
 
     impl Drop for Sandbox {
         fn drop(&mut self) {
-            if self.0.starts_with(crate::win::long_temp_dir()) {
+            if self
+                .0
+                .starts_with(crate::platform::windows::long_temp_dir())
+            {
                 self.purge_own_recycled();
                 // Verbatim: tests leave names and lengths only `\\?\` paths reach.
                 let _ = fs::remove_dir_all(arke_core::path::verbatim(&self.0));
@@ -2432,11 +2435,12 @@ mod tests {
     #[test]
     fn recycle_bin_lists_purges_and_restores_temp_files() {
         // Clear leftovers from earlier failed runs (only this test's temp folders).
-        let leftovers: Vec<crate::shell::RecycledItem> = crate::win_recycle::list()
+        let leftovers: Vec<crate::shell::RecycledItem> = crate::platform::windows::recycle::list()
             .unwrap()
             .into_iter()
             .filter(|item| {
-                item.from.starts_with(crate::win::long_temp_dir())
+                item.from
+                    .starts_with(crate::platform::windows::long_temp_dir())
                     && item.from.components().any(|c| {
                         c.as_os_str()
                             .to_string_lossy()
@@ -2463,7 +2467,7 @@ mod tests {
         // The temp path may use 8.3 short names; compare canonical folders.
         let from = fs::canonicalize(sb.0.join("gone")).unwrap();
         let mine = || -> Vec<crate::shell::RecycledItem> {
-            let mut items: Vec<_> = crate::win_recycle::list()
+            let mut items: Vec<_> = crate::platform::windows::recycle::list()
                 .unwrap()
                 .into_iter()
                 .filter(|item| fs::canonicalize(&item.from).ok().as_ref() == Some(&from))
@@ -2655,7 +2659,7 @@ mod tests {
         sb.file(r"busy\c.txt", "c");
         let locked = sb.file(r"busy\deep\locked.txt", "l");
         let (free, busy) = (sb.0.join("free"), sb.0.join("busy"));
-        let holder = crate::win_inuse::test_support::lock_in_other_process(&locked);
+        let holder = crate::platform::windows::inuse::test_support::lock_in_other_process(&locked);
         let progress = Arc::new(crate::shell::OpProgress::default());
         let (result, undo) = tracked_with(
             FileOp::Delete {
@@ -2761,7 +2765,7 @@ mod tests {
         let dotted = sb.0.join(r"m\dotted.");
         fs::write(arke_core::path::verbatim(&dotted), "d").unwrap();
         let gone = sb.0.join(r"m\gone.txt");
-        let holder = crate::win_inuse::test_support::lock_in_other_process(&locked);
+        let holder = crate::platform::windows::inuse::test_support::lock_in_other_process(&locked);
         let pid = holder.0.id();
 
         let (result, undo) = tracked(FileOp::Delete {
@@ -2949,7 +2953,7 @@ mod tests {
 
         let dir = make(&sb, "purge");
         let started = Instant::now();
-        let result = crate::win_purge::purge(&[dir], &crate::shell::OpProgress::default());
+        let result = purge::purge(&[dir], &crate::shell::OpProgress::default());
         eprintln!(
             "permanent delete, win_purge: {:?} ({:?})",
             started.elapsed(),
@@ -2958,11 +2962,12 @@ mod tests {
 
         // Only what this benchmark recycled, now or in an earlier interrupted run: items whose
         // origin is one of its sandboxes.
-        let mine: Vec<crate::shell::RecycledItem> = crate::win_recycle::list()
+        let mine: Vec<crate::shell::RecycledItem> = crate::platform::windows::recycle::list()
             .unwrap()
             .into_iter()
             .filter(|item| {
-                item.from.starts_with(crate::win::long_temp_dir())
+                item.from
+                    .starts_with(crate::platform::windows::long_temp_dir())
                     && item.from.components().any(|c| {
                         c.as_os_str()
                             .to_string_lossy()
@@ -2976,7 +2981,10 @@ mod tests {
             Ok(OpOutcome::Done)
         );
         // Sandboxes of earlier interrupted runs.
-        for leftover in fs::read_dir(crate::win::long_temp_dir()).unwrap().flatten() {
+        for leftover in fs::read_dir(crate::platform::windows::long_temp_dir())
+            .unwrap()
+            .flatten()
+        {
             if leftover
                 .file_name()
                 .to_string_lossy()
@@ -2997,7 +3005,7 @@ mod shell_clipboard_tests {
     /// Shell IDList Array, and the cut marker.
     #[test]
     fn shell_data_object_has_files_ids_and_the_cut_flag() {
-        let tmp_dir = crate::win::long_tempdir("arke-clip-");
+        let tmp_dir = crate::platform::windows::long_tempdir("arke-clip-");
         let dir = tmp_dir.path().to_path_buf();
         let a = dir.join("a.txt");
         // Non-ASCII on purpose: paths must survive the data object intact.
@@ -3088,7 +3096,7 @@ mod drag_tests {
     #[test]
     #[ignore = "starts cmd.exe through the shell; run by hand"]
     fn files_dropped_on_a_shortcut_reach_its_program() {
-        let tmp_dir = crate::win::long_tempdir("arke-drop-");
+        let tmp_dir = crate::platform::windows::long_tempdir("arke-drop-");
         let dir = tmp_dir.path().to_path_buf();
         let file = dir.join("dropped.txt");
         std::fs::write(&file, "x").unwrap();
@@ -3149,7 +3157,7 @@ mod drag_tests {
     /// could wait on the network) and keep the plain object.
     #[test]
     fn drags_of_local_files_carry_shell_ids() {
-        let tmp_dir = crate::win::long_tempdir("arke-drag-");
+        let tmp_dir = crate::platform::windows::long_tempdir("arke-drag-");
         let dir = tmp_dir.path().to_path_buf();
         let a = dir.join("a.txt");
         let b = dir.join("b 報告.txt");
@@ -3279,7 +3287,7 @@ mod drag_tests {
     /// its length.
     #[test]
     fn drags_from_one_folder_match_explorers() {
-        let tmp_dir = crate::win::long_tempdir("arke-drag-ex-");
+        let tmp_dir = crate::platform::windows::long_tempdir("arke-drag-ex-");
         let dir = tmp_dir.path().to_path_buf();
         let a = dir.join("a.txt");
         let b = dir.join("b 報告.txt");
@@ -3314,7 +3322,7 @@ mod drag_tests {
     /// Items from different folders (search results) still go in one object, all of them.
     #[test]
     fn drags_from_several_folders_carry_every_id() {
-        let tmp_dir = crate::win::long_tempdir("arke-drag-mix-");
+        let tmp_dir = crate::platform::windows::long_tempdir("arke-drag-mix-");
         let dir = tmp_dir.path().to_path_buf();
         let sub = dir.join("sub");
         std::fs::create_dir_all(&sub).unwrap();
@@ -3379,7 +3387,7 @@ mod mta_worker_tests {
     /// moved file arrives.
     #[test]
     fn a_move_from_a_multithreaded_thread_runs_on_its_own_sta_thread() {
-        let tmp = crate::win::long_tempdir("arke-mta-");
+        let tmp = crate::platform::windows::long_tempdir("arke-mta-");
         let from = tmp.path().join("from");
         let to = tmp.path().join("to");
         std::fs::create_dir_all(&from).unwrap();

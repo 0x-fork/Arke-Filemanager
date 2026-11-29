@@ -46,8 +46,8 @@ use std::path::{Path, PathBuf};
 use std::sync::LazyLock;
 use std::sync::atomic::{AtomicBool, Ordering};
 
-use crate::win_bin_evict::{Evicted, Evictor, delete_for_good};
-use crate::win_bin_usage::{Stamp, tracker};
+use crate::platform::windows::bin_evict::{Evicted, Evictor, delete_for_good};
+use crate::platform::windows::bin_usage::{Stamp, tracker};
 
 /// The setting, mirrored for the file operation threads.
 static ENABLED: AtomicBool = AtomicBool::new(false);
@@ -105,13 +105,13 @@ const NOTIFY_EACH_MAX: usize = 64;
 
 /// One delete of any number of items. What doesn't change from item to item is checked once:
 /// Group Policy and the user for the batch; per drive the file system, the bin folder, its `$I`
-/// layout and its settings. What the bin holds comes from memory ([`crate::win_bin_usage`]):
+/// layout and its settings. What the bin holds comes from memory ([`crate::platform::windows::bin_usage`]):
 /// `SHQueryRecycleBinW` lists the whole bin, which took tens of seconds per delete on a big one
 /// (#379). It is only asked while this version of Windows hasn't been seen counting an item moved
 /// to a bin ([`Counted`]). The bytes in the bin are then kept up to date locally.
 ///
 /// When the bin is full, the item goes in first and older items are then deleted for good until
-/// it fits, oldest first and never items of this batch, as Windows does ([`crate::win_bin_evict`]).
+/// it fits, oldest first and never items of this batch, as Windows does ([`crate::platform::windows::bin_evict`]).
 ///
 /// What is left per item is creating its `$I` record and the rename; real-time antivirus sets
 /// their cost (0.2 ms each with Defender, about 2 ms with another product, measured). Items go
@@ -1153,7 +1153,7 @@ fn with_version(text: &str, version: &str) -> String {
 /// it is checked again on each start.
 fn counted() -> &'static Counted {
     static COUNTED: LazyLock<Counted> = LazyLock::new(|| {
-        let version = crate::win::windows_version();
+        let version = crate::platform::windows::windows_version();
         let file = if cfg!(test) {
             None
         } else {
@@ -1224,7 +1224,8 @@ pub(crate) mod test_support {
     impl Sandbox {
         pub(crate) fn new(tag: &str) -> Self {
             purge_leftovers(tag);
-            let guard = crate::win::long_tempdir(&format!("arke-test-fastbin-{tag}-"));
+            let guard =
+                crate::platform::windows::long_tempdir(&format!("arke-test-fastbin-{tag}-"));
             let primed = prime_bin();
             Self(guard.path().to_path_buf(), primed, guard)
         }
@@ -1243,7 +1244,7 @@ pub(crate) mod test_support {
     /// machine such as a CI runner has an empty bin. The file comes from a folder of its own, so
     /// it never shows among what a test finds from its sandbox.
     fn prime_bin() -> Vec<crate::shell::RecycledItem> {
-        let dir = crate::win::long_temp_dir()
+        let dir = crate::platform::windows::long_temp_dir()
             .join(format!("arke-test-fastbin-prime-{}", std::process::id()));
         let _ = fs::remove_dir_all(&dir);
         if fs::create_dir_all(&dir).is_err() {
@@ -1251,7 +1252,7 @@ pub(crate) mod test_support {
         }
         let file = dir.join("prime-the-bin.tmp");
         let primed = fs::write(&file, "prime").is_ok()
-            && crate::win_fileops::perform(
+            && crate::platform::windows::fileops::perform(
                 &crate::shell::FileOp::Delete {
                     paths: vec![file],
                     recycle: true,
@@ -1262,7 +1263,7 @@ pub(crate) mod test_support {
             .is_ok();
         let here = fs::canonicalize(&dir).ok();
         let items = if primed {
-            crate::win_recycle::list()
+            crate::platform::windows::recycle::list()
                 .unwrap_or_default()
                 .into_iter()
                 .filter(|item| fs::canonicalize(&item.from).ok() == here)
@@ -1341,7 +1342,7 @@ pub(crate) mod test_support {
             out,
             "\n  root: {}\n  temp dir: {}\n  file system: {:?} (query ok: {}, flags {flags:#x})\n  fixed drive: {}\n  local_ntfs: {}",
             root.display(),
-            crate::win::long_temp_dir().display(),
+            crate::platform::windows::long_temp_dir().display(),
             String::from_utf16_lossy(&fs_name).trim_end_matches('\0'),
             info.is_ok(),
             super::fixed_drive(&root),
@@ -1443,7 +1444,7 @@ pub(crate) mod test_support {
         fn drop(&mut self) {
             let _ = fs::remove_dir_all(&self.0);
             if !self.1.is_empty() {
-                let _ = crate::win_fileops::purge_recycled(
+                let _ = crate::platform::windows::fileops::purge_recycled(
                     &self.1,
                     &crate::shell::OpProgress::default(),
                 );
@@ -1455,14 +1456,14 @@ pub(crate) mod test_support {
     /// sandboxes (which may be gone by now). Long paths come back from the bin with `\\?\`.
     pub(crate) fn purge_leftovers(tag: &str) {
         let prefix = format!("arke-test-fastbin-{tag}-");
-        let Ok(items) = crate::win_recycle::list() else {
+        let Ok(items) = crate::platform::windows::recycle::list() else {
             return;
         };
         let stale: Vec<crate::shell::RecycledItem> = items
             .into_iter()
             .filter(|item| {
                 let from = arke_core::path::unverbatim(&item.from);
-                from.starts_with(crate::win::long_temp_dir())
+                from.starts_with(crate::platform::windows::long_temp_dir())
                     && from
                         .components()
                         .any(|c| c.as_os_str().to_string_lossy().starts_with(&prefix))
@@ -1476,7 +1477,7 @@ pub(crate) mod test_support {
     /// Items in the bin that came from `dir`.
     pub(crate) fn recycled_from(dir: &Path) -> Vec<crate::shell::RecycledItem> {
         let here = fs::canonicalize(dir).unwrap();
-        crate::win_recycle::list()
+        crate::platform::windows::recycle::list()
             .unwrap()
             .into_iter()
             .filter(|item| fs::canonicalize(&item.from).ok().as_ref() == Some(&here))
@@ -1485,8 +1486,11 @@ pub(crate) mod test_support {
 
     pub(crate) fn purge(items: &[crate::shell::RecycledItem]) {
         assert_eq!(
-            crate::win_fileops::purge_recycled(items, &crate::shell::OpProgress::default())
-                .map_err(|e| e.to_string()),
+            crate::platform::windows::fileops::purge_recycled(
+                items,
+                &crate::shell::OpProgress::default()
+            )
+            .map_err(|e| e.to_string()),
             Ok(OpOutcome::Done)
         );
     }
@@ -1663,7 +1667,8 @@ mod tests {
 
     impl Scratch {
         fn new(tag: &str) -> Self {
-            let guard = crate::win::long_tempdir(&format!("arke-test-binlimit-{tag}-"));
+            let guard =
+                crate::platform::windows::long_tempdir(&format!("arke-test-binlimit-{tag}-"));
             Self(guard.path().to_path_buf(), guard)
         }
     }
@@ -1819,7 +1824,7 @@ mod tests {
         sb.file(r"folder.v1\sub\b.bin", "123");
         let folder = sb.0.join("folder.v1");
         assert_eq!(
-            crate::win_fileops::perform(
+            crate::platform::windows::fileops::perform(
                 &FileOp::Delete {
                     paths: vec![file, folder],
                     recycle: true,
@@ -1888,7 +1893,7 @@ mod tests {
             name: "photos.v2".into(),
         }]);
         assert_eq!(
-            crate::win_fileops::undo(&back, None, true).map_err(|e| e.to_string()),
+            crate::platform::windows::fileops::undo(&back, None, true).map_err(|e| e.to_string()),
             Ok(OpOutcome::Done)
         );
         assert_eq!(
@@ -1935,7 +1940,7 @@ mod tests {
             name: "docs.v2".into(),
         }]);
         assert_eq!(
-            crate::win_fileops::undo(&back, None, true).map_err(|e| e.to_string()),
+            crate::platform::windows::fileops::undo(&back, None, true).map_err(|e| e.to_string()),
             Ok(OpOutcome::Done)
         );
         assert_eq!(
@@ -1948,7 +1953,7 @@ mod tests {
 
     /// Recycles `path` through the Windows engine (silent), like Arke does without the fast path.
     fn engine(paths: Vec<PathBuf>) -> Result<OpOutcome, String> {
-        crate::win_fileops::perform(
+        crate::platform::windows::fileops::perform(
             &FileOp::Delete {
                 paths,
                 recycle: true,
@@ -2035,7 +2040,8 @@ mod tests {
                 name: f.name.clone(),
             }]);
             assert_eq!(
-                crate::win_fileops::undo(&back, None, true).map_err(|e| format!("{e} / {e:?}")),
+                crate::platform::windows::fileops::undo(&back, None, true)
+                    .map_err(|e| format!("{e} / {e:?}")),
                 Ok(OpOutcome::Done),
                 "{name}: restore"
             );
@@ -2054,7 +2060,7 @@ mod tests {
         reason = "a live test run by hand reports what it saw"
     )]
     fn items_in_use_are_treated_like_the_engine_treats_them() {
-        use crate::win_inuse::test_support::lock_in_other_process;
+        use crate::platform::windows::inuse::test_support::lock_in_other_process;
         type Build = fn(&Path) -> PathBuf;
         let sb = Sandbox::new("inuse");
         let cases: [(&str, Build); 2] = [
@@ -2159,7 +2165,7 @@ mod tests {
             name: "project".into(),
         }]);
         assert_eq!(
-            crate::win_fileops::undo(&back, None, true).map_err(|e| e.to_string()),
+            crate::platform::windows::fileops::undo(&back, None, true).map_err(|e| e.to_string()),
             Ok(OpOutcome::Done)
         );
         assert_eq!(
@@ -2248,7 +2254,8 @@ mod tests {
                 name: "a".repeat(45),
             }]);
             assert_eq!(
-                crate::win_fileops::undo(&back, None, true).map_err(|e| e.to_string()),
+                crate::platform::windows::fileops::undo(&back, None, true)
+                    .map_err(|e| e.to_string()),
                 Ok(OpOutcome::Done),
                 "restores"
             );
@@ -2315,7 +2322,7 @@ mod tests {
                 .collect(),
         );
         assert_eq!(
-            crate::win_fileops::undo(&back, None, true).map_err(|e| e.to_string()),
+            crate::platform::windows::fileops::undo(&back, None, true).map_err(|e| e.to_string()),
             Ok(OpOutcome::Done)
         );
         for (i, item) in items.iter().enumerate() {
@@ -2370,7 +2377,7 @@ mod tests {
         progress: &std::sync::Arc<crate::shell::OpProgress>,
     ) -> (Result<OpOutcome, String>, Option<Undo>) {
         set_enabled(true);
-        let (result, undo) = crate::win_fileops::perform_tracked(
+        let (result, undo) = crate::platform::windows::fileops::perform_tracked(
             &FileOp::Delete {
                 paths,
                 recycle: true,
@@ -2460,7 +2467,7 @@ mod tests {
         let progress = std::sync::Arc::default();
         set_enabled(false);
         let started = std::time::Instant::now();
-        let (result, _) = crate::win_fileops::perform_tracked(
+        let (result, _) = crate::platform::windows::fileops::perform_tracked(
             &FileOp::Delete {
                 paths: files,
                 recycle: true,

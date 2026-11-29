@@ -727,7 +727,8 @@ mod tests {
     /// The real builder against the shell: a folder and one-level IDs, like a drag's.
     #[test]
     fn the_real_ids_hold_the_folder_and_each_item() {
-        let dir = crate::win::long_temp_dir().join(format!("arke-lazy-ids-{}", std::process::id()));
+        let dir = crate::platform::windows::long_temp_dir()
+            .join(format!("arke-lazy-ids-{}", std::process::id()));
         std::fs::create_dir_all(&dir).unwrap();
         let a = dir.join("a.txt");
         let b = dir.join("b 報告.txt");

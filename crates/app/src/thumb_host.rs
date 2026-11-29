@@ -122,8 +122,8 @@ pub(crate) fn run() {
 #[cfg(not(test))]
 fn make(kind: Kind, path: &Path, max_side: u32) -> Option<Thumbnail> {
     match kind {
-        Kind::Video => crate::win_icons::video_thumbnail(path, max_side),
-        Kind::Pdf => crate::win_pdf::render_page(path, 0, (max_side, max_side))
+        Kind::Video => crate::platform::windows::icons::video_thumbnail(path, max_side),
+        Kind::Pdf => crate::platform::windows::pdf::render_page(path, 0, (max_side, max_side))
             .ok()
             .map(|r| r.image),
     }

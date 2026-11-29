@@ -28,9 +28,9 @@ use windows::Win32::UI::Shell::{
 use windows::Win32::UI::WindowsAndMessaging::AllowSetForegroundWindow;
 use windows::core::PCWSTR;
 
+use crate::platform::windows::fileops::{Com, wide};
 use crate::shell::WindowRef;
 use crate::shell::{PickRequest, ShellError};
-use crate::win_fileops::{Com, wide};
 
 /// Starts arke.exe as a one-shot file dialog: no window of its own, no tray, no settings.
 pub(crate) const PICK_ARG: &str = "--pick-file";

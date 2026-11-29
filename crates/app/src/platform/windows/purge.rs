@@ -48,7 +48,7 @@ pub(crate) fn purge(paths: &[PathBuf], progress: &OpProgress) -> Result<OpOutcom
         .into_iter()
         .map(|(path, e)| ItemFailure::io(arke_core::path::unverbatim(&path), &e))
         .collect();
-    crate::win_fileops::explain(&mut failed);
+    crate::platform::windows::fileops::explain(&mut failed);
     Err(ShellError::Items { failed })
 }
 
@@ -121,7 +121,7 @@ pub(crate) fn purge_bin(items: &[BinItem], progress: &OpProgress) -> Result<OpOu
     }
     // Programs holding files are looked up once for the whole batch (capped), by real path.
     let (owners, mut failed): (Vec<usize>, Vec<ItemFailure>) = failed.into_iter().unzip();
-    crate::win_fileops::explain(&mut failed);
+    crate::platform::windows::fileops::explain(&mut failed);
     for (failure, ix) in failed.iter_mut().zip(owners) {
         failure.path = shown_path(&failure.path, &items[ix]);
     }
@@ -501,7 +501,7 @@ mod tests {
 
     impl Sandbox {
         fn new(name: &str) -> Self {
-            let guard = crate::win::long_tempdir(&format!("arke-purge-{name}-"));
+            let guard = crate::platform::windows::long_tempdir(&format!("arke-purge-{name}-"));
             Self(guard.path().to_path_buf(), guard)
         }
         fn file(&self, rel: &str, text: &str) -> PathBuf {
@@ -947,10 +947,13 @@ mod tests {
             );
             items.push(item);
         }
-        let before = crate::win_fileops::explain_calls();
+        let before = crate::platform::windows::fileops::explain_calls();
         let result = purge_bin(&items, &OpProgress::default());
         drop(handles);
-        assert_eq!(crate::win_fileops::explain_calls() - before, 1);
+        assert_eq!(
+            crate::platform::windows::fileops::explain_calls() - before,
+            1
+        );
         let Err(ShellError::Items { failed }) = result else {
             panic!("{:?}", result.map_err(|e| e.to_string()));
         };

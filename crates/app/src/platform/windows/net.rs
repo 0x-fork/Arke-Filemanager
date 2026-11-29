@@ -72,7 +72,7 @@ const MOD_NOT_FOUND: u32 = 126;
 /// Whether `mpr.dll` (the `WNet*` functions) is there. A stripped Windows can lack it, and a
 /// delayed load that fails would end the process, so every `WNet*` caller asks first.
 fn mpr() -> bool {
-    crate::win_dll::system_dll("mpr.dll")
+    crate::platform::windows::dll::system_dll("mpr.dll")
 }
 
 /// The error for a `WNet*` call without `mpr.dll`.
@@ -165,7 +165,7 @@ fn server_shares(server: &str) -> std::io::Result<Vec<Share>> {
     const ERROR_MORE_DATA: u32 = 234;
     debug_assert!(!arke_core::fs::is_ui_thread());
     // Both functions are in netapi32.dll, which a stripped Windows can lack.
-    if !crate::win_dll::system_dll("netapi32.dll") {
+    if !crate::platform::windows::dll::system_dll("netapi32.dll") {
         return Err(std::io::Error::from_raw_os_error(
             MOD_NOT_FOUND.cast_signed(),
         ));
@@ -601,8 +601,11 @@ mod tests {
     /// lookups find nothing, and no `WNet*` or `Net*` function is called.
     #[test]
     fn missing_network_dlls_are_errors_not_crashes() {
-        crate::win_dll::assert_not_loaded(&["mpr.dll", "netapi32.dll"], "before the test");
-        let _missing = crate::win_dll::pretend_missing(&["mpr.dll", "netapi32.dll"]);
+        crate::platform::windows::dll::assert_not_loaded(
+            &["mpr.dll", "netapi32.dll"],
+            "before the test",
+        );
+        let _missing = crate::platform::windows::dll::pretend_missing(&["mpr.dll", "netapi32.dll"]);
         assert!(matches!(
             disconnect(Path::new(r"Z:\")),
             Err(NetError::Windows(_))
@@ -615,7 +618,10 @@ mod tests {
         assert!(mapped_drive_label('Z').is_none());
         assert!(reconnect_drive('Z').is_err());
         assert!(server_shares("arke-test-server").is_err());
-        crate::win_dll::assert_not_loaded(&["mpr.dll", "netapi32.dll"], "after the gated calls");
+        crate::platform::windows::dll::assert_not_loaded(
+            &["mpr.dll", "netapi32.dll"],
+            "after the gated calls",
+        );
     }
 
     #[test]

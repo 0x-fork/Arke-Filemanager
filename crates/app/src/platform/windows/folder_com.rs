@@ -252,11 +252,11 @@ pub(crate) fn forward_until_idle() {
 fn open(name: &str) {
     let (path, page) = match arke_core::takeover::route_argument(name) {
         Route::Explorer(target) => {
-            crate::win::open_in_explorer(&target);
+            crate::platform::windows::open_in_explorer(&target);
             return;
         }
         Route::Arke(Target::Home) if !crate::settings::home_opens_arke() => {
-            crate::win::open_in_explorer(name);
+            crate::platform::windows::open_in_explorer(name);
             return;
         }
         Route::Arke(Target::Home) => (None, None),
@@ -265,7 +265,7 @@ fn open(name: &str) {
     };
     // "Show in folder" looks the folder's window up next: the stand-in collects what it selects.
     if let Some(folder) = path.clone().filter(|p| p.is_absolute()) {
-        let _ = crate::win_openinfolder::start(folder, |folder, items| {
+        let _ = crate::platform::windows::openinfolder::start(folder, |folder, items| {
             let count = items.len();
             let outcome =
                 instance::send(&Request::Select { folder, items }, instance::CLIENT_TIMEOUT);

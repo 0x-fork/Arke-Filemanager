@@ -60,10 +60,10 @@ use windows::Win32::UI::WindowsAndMessaging::{
 };
 use windows::core::{Interface, PCSTR, PCWSTR, PSTR, PWSTR, w};
 
+use crate::platform::windows::fileops::wide;
+use crate::platform::windows::menu_parts::{HandlerKind, MenuHandler};
 use crate::shell::WindowRef;
 use crate::shell::{ShellError, ShellMenu, ShellMenuEntry, tidy_separators};
-use crate::win_fileops::wide;
-use crate::win_menu_parts::{HandlerKind, MenuHandler};
 
 /// Registry and packaged-app commands read on their own (#278).
 mod one;
@@ -943,7 +943,7 @@ fn build_handler(
 /// menu is for: Windows' Sharing fills "Give access to" from it and leaves it empty without one.
 /// Gives the menu a stand-in view of `folder` (`platform/windows/viewsite.rs`).
 fn set_background_site(menu: &IContextMenu, folder: &Path) {
-    let Some(site) = crate::win_viewsite::background_site(folder) else {
+    let Some(site) = crate::platform::windows::viewsite::background_site(folder) else {
         return;
     };
     if let Ok(with_site) = menu.cast::<IObjectWithSite>() {
@@ -1247,7 +1247,7 @@ fn item_icon(bitmap: HBITMAP) -> Option<arke_core::thumbs::Thumbnail> {
     if (-1..=11).contains(&raw) {
         return None;
     }
-    crate::win_icons::bitmap_pixels(bitmap)
+    crate::platform::windows::icons::bitmap_pixels(bitmap)
 }
 
 /// The access key of a menu label (`&O` in Windows' text): the letter that picks the item while
@@ -1425,7 +1425,7 @@ mod tests {
         reason = "a by-hand measurement prints what it found"
     )]
     fn the_whole_menu_doesnt_wait_for_send_to() {
-        let tmp_dir = crate::win::long_tempdir("arke-whole-sendto-");
+        let tmp_dir = crate::platform::windows::long_tempdir("arke-whole-sendto-");
         let file = tmp_dir.path().join("sendto.txt");
         std::fs::write(&file, "x").unwrap();
         let read = || {
@@ -1542,12 +1542,13 @@ mod tests {
         let tmp_dir = tempfile::tempdir().unwrap();
         let dir = tmp_dir.path().to_path_buf();
         // The submenu's name, from the Sharing extension's own menu for the folder.
-        let sharing = crate::win_menu_parts::handlers(std::slice::from_ref(&dir), false)
-            .into_iter()
-            .find(|h| {
-                h.clsid
-                    .eq_ignore_ascii_case("{f81e9010-6ea4-11ce-a7ff-00aa003ca9f6}")
-            });
+        let sharing =
+            crate::platform::windows::menu_parts::handlers(std::slice::from_ref(&dir), false)
+                .into_iter()
+                .find(|h| {
+                    h.clsid
+                        .eq_ignore_ascii_case("{f81e9010-6ea4-11ce-a7ff-00aa003ca9f6}")
+                });
         let Some(sharing) = sharing else {
             println!("Sharing isn't registered here");
             return;
@@ -1585,7 +1586,7 @@ mod tests {
     #[test]
     #[ignore = "reads this machine's Windows menu; run by hand"]
     fn items_from_two_folders_get_one_menu() {
-        let tmp_dir = crate::win::long_tempdir("arke-two-folders-");
+        let tmp_dir = crate::platform::windows::long_tempdir("arke-two-folders-");
         let base = tmp_dir.path().to_path_buf();
         let files: Vec<PathBuf> = ["a", "b"]
             .iter()
