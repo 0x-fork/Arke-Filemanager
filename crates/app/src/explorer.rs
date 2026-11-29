@@ -884,12 +884,8 @@ pub(crate) struct Explorer {
     similar_focus: bool,
     /// Search scope is the whole PC (`search_mode` is also true; results come from the index).
     search_global: bool,
-    /// Whole-PC query: serial (stale results are dropped), background task, and index size at the
-    /// last query.
-    global_serial: u64,
-    global_task: Option<Task<()>>,
-    global_count: Option<usize>,
-    global_watch: Option<Subscription>,
+    /// The "this PC" query against the index (`scope.rs` keeps it).
+    pc_query: scope::PcQuery,
     /// The scope strip collapses once typing starts so it doesn't cover the list. Tab or the scope
     /// chip reopens it.
     scope_strip_open: bool,
@@ -1246,10 +1242,7 @@ impl Explorer {
             similar_fallback: None,
             similar_focus: false,
             search_global: false,
-            global_serial: 0,
-            global_task: None,
-            global_count: None,
-            global_watch: None,
+            pc_query: scope::PcQuery::new(),
             scope_strip_open: false,
             search_scroll: UniformListScrollHandle::new(),
             typeahead: TypeAhead::default(),
@@ -2968,7 +2961,7 @@ impl Explorer {
             self.reset_search_pick();
             // Back to "this folder": the next search starts with subfolders.
             self.search_global = false;
-            self.global_task = None;
+            self.pc_query.cancel();
         }
         self.ensure_filtered(cx);
         self.resolve_cursor();

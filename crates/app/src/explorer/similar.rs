@@ -242,8 +242,7 @@ impl Explorer {
                 self.drop_similar_hits();
                 if self.search_global {
                     // A query in flight would bring them back.
-                    self.global_serial += 1;
-                    self.global_task = None;
+                    self.pc_query.cancel();
                 } else if self.search_root.is_some() {
                     self.search.set_parsed(self.search_query());
                 }

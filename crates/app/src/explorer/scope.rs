@@ -221,6 +221,33 @@ fn to_results(found: Found, generation: arke_core::service::Gen) -> SearchResult
     }
 }
 
+/// The "this PC" scope's query against the index: its serial (stale results are dropped), the
+/// task waiting for it, the index size at the last query and the watch on the index. Only this
+/// module reads or changes it; others cancel the query in flight.
+pub(super) struct PcQuery {
+    serial: u64,
+    task: Option<gpui::Task<()>>,
+    count: Option<usize>,
+    watch: Option<gpui::Subscription>,
+}
+
+impl PcQuery {
+    pub(super) const fn new() -> Self {
+        Self {
+            serial: 0,
+            task: None,
+            count: None,
+            watch: None,
+        }
+    }
+
+    /// Drops the query in flight, so its results never land.
+    pub(super) fn cancel(&mut self) {
+        self.serial += 1;
+        self.task = None;
+    }
+}
+
 impl Explorer {
     pub(crate) const fn scope(&self) -> Scope {
         match (self.search_mode, self.search_global) {
@@ -255,7 +282,7 @@ impl Explorer {
             self.search_results = None;
             self.search_cursor = None;
             self.reset_search_pick();
-            self.global_task = None;
+            self.pc_query.task = None;
         }
         self.search_global = global;
         if scope == Scope::Here {
@@ -563,13 +590,13 @@ impl Explorer {
     /// or scope changed meanwhile). Old results stay until then to avoid flicker.
     pub(crate) fn run_global(&mut self, cx: &mut Context<Self>) {
         self.watch_global(cx);
-        self.global_serial += 1;
-        let serial = self.global_serial;
+        self.pc_query.serial += 1;
+        let serial = self.pc_query.serial;
         // The index has names only: `content:` is left out (the result area says so).
         let query = iq::without_content(&self.query).trim().to_string();
         let search = GlobalSearch::global(cx).and_then(|g| {
             let g = g.read(cx);
-            self.global_count = g.total_count();
+            self.pc_query.count = g.total_count();
             if query.is_empty() || !g.enabled() {
                 None
             } else {
@@ -578,17 +605,17 @@ impl Explorer {
             }
         });
         let Some(search) = search else {
-            self.global_task = None;
+            self.pc_query.task = None;
             self.search_results = None;
             self.search_cursor = None;
             self.reset_search_pick();
             cx.notify();
             return;
         };
-        self.global_task = Some(cx.spawn(async move |this, cx| {
+        self.pc_query.task = Some(cx.spawn(async move |this, cx| {
             let found = search.await;
             let _ = this.update(cx, |this, cx| {
-                if this.global_serial != serial || this.scope() != Scope::Computer {
+                if this.pc_query.serial != serial || this.scope() != Scope::Computer {
                     return;
                 }
                 let results = this.without_gone(to_results(found, this.search.current_gen()));
@@ -602,18 +629,18 @@ impl Explorer {
     /// Subscribe to index status on first use of "this PC": requery when built or refreshed, redraw
     /// on other changes (build progress).
     fn watch_global(&mut self, cx: &mut Context<Self>) {
-        if self.global_watch.is_some() {
+        if self.pc_query.watch.is_some() {
             return;
         }
         let Some(global) = GlobalSearch::global(cx) else {
             return;
         };
-        self.global_watch = Some(cx.observe(&global, |this: &mut Self, global, cx| {
+        self.pc_query.watch = Some(cx.observe(&global, |this: &mut Self, global, cx| {
             if this.scope() != Scope::Computer {
                 return;
             }
             let count = global.read(cx).total_count();
-            if count != this.global_count {
+            if count != this.pc_query.count {
                 this.run_global(cx);
             }
             cx.notify();
