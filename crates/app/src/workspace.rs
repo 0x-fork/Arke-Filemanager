@@ -408,6 +408,16 @@ pub(crate) struct Dividers {
     panes: bool,
 }
 
+/// What a window saves of itself: its tabs in the session, again only when they change, and its
+/// place, once moving or resizing settles.
+struct SessionSave {
+    /// Last session saved to settings; only saved again when it changes.
+    saved: Option<crate::settings::Session>,
+    /// Window position is saved only after moving or resizing settles.
+    _bounds: Subscription,
+    bounds_task: Option<gpui::Task<()>>,
+}
+
 pub(crate) struct Workspace {
     services: Services,
     tabs: Vec<Tab>,
@@ -479,11 +489,9 @@ pub(crate) struct Workspace {
     _settings: Subscription,
     /// Back and forward across tabs.
     nav: nav::NavState,
-    /// Last session saved to settings; only saved again when it changes.
-    saved_session: Option<crate::settings::Session>,
-    /// Window position is saved only after moving or resizing settles.
-    _bounds: Subscription,
-    bounds_task: Option<gpui::Task<()>>,
+    /// What this window last saved of its tabs and place (`save_session_if_changed`,
+    /// `remember_bounds`).
+    session: SessionSave,
     /// Look version this window last rendered ([`theme::look`]).
     look_seen: u32,
     /// How this window's start is timed; handed to the pane its first frame shows.
@@ -747,9 +755,11 @@ impl Workspace {
             _menu_keys: menu_keys,
             _settings: settings,
             nav: nav::NavState::default(),
-            saved_session: None,
-            _bounds: bounds,
-            bounds_task: None,
+            session: SessionSave {
+                saved: None,
+                _bounds: bounds,
+                bounds_task: None,
+            },
             look_seen: theme::look(),
             start_clock: StartClock::for_window(started_at),
         };
@@ -1032,7 +1042,7 @@ impl Workspace {
         }
         // Nothing changed (the usual frame): no snapshot is built. A saved session is never
         // empty, so this returns only where the comparison below would.
-        if let Some(saved) = &self.saved_session
+        if let Some(saved) = &self.session.saved
             && self.session_matches(saved, cx)
         {
             // Tests run with debug assertions: they check the two agree.
@@ -1043,12 +1053,12 @@ impl Workspace {
             return;
         }
         let snapshot = self.session_snapshot(cx);
-        if snapshot.tabs.is_empty() || self.saved_session.as_ref() == Some(&snapshot) {
+        if snapshot.tabs.is_empty() || self.session.saved.as_ref() == Some(&snapshot) {
             return;
         }
         // Where the window is, the first time; moving it saves it again (`remember_bounds`).
-        let place = self.saved_session.is_none().then(|| window_place(window));
-        self.saved_session = Some(snapshot.clone());
+        let place = self.session.saved.is_none().then(|| window_place(window));
+        self.session.saved = Some(snapshot.clone());
         let id = window.window_handle().window_id();
         // Do not update other entities during paint; defer to the end of this cycle.
         cx.defer(move |cx| crate::session::save_tabs(id, snapshot, place, cx));
@@ -1059,7 +1069,7 @@ impl Workspace {
     fn remember_bounds(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         let place = window_place(window);
         let id = window.window_handle().window_id();
-        self.bounds_task = Some(cx.spawn(async move |_, cx| {
+        self.session.bounds_task = Some(cx.spawn(async move |_, cx| {
             cx.background_executor()
                 .timer(std::time::Duration::from_millis(400))
                 .await;
