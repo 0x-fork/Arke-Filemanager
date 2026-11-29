@@ -1168,7 +1168,9 @@ fn counted() -> &'static Counted {
         let file = if cfg!(test) {
             None
         } else {
-            version.and_then(|_| crate::platform::paths::bin_usage_dir().map(|d| d.join("counted.txt")))
+            version.and_then(|_| {
+                crate::platform::paths::bin_usage_dir().map(|d| d.join("counted.txt"))
+            })
         };
         let version = version.map_or_else(
             || "unknown".to_owned(),

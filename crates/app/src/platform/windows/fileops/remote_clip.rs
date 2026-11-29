@@ -1026,6 +1026,7 @@ pub(crate) fn drag_out(
         return Ok(None);
     }
     let data = RemoteData::create(Arc::clone(items), DROPEFFECT_COPY, false)?;
+    let _modal = gpui_windows::begin_modal_drag();
     Ok(super::drag_object_out(
         &data,
         image,

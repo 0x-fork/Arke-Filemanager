@@ -43,8 +43,9 @@ trait Body {
 
 /// GETs `url` into `out`, calling `progress(read, total)` after each chunk. Any status
 /// other than 200 is an error.
-/// Through the HTTP proxy `proxy` (`host:port`) when given.
+/// Through the HTTP proxy `proxy` (`host:port`) when given; `agent` is the User-Agent.
 fn get_via(
+    agent: &str,
     url: &str,
     headers: &[&str],
     out: &mut dyn Write,
@@ -73,6 +74,7 @@ fn get_via(
         }
     }
     fetch(
+        agent,
         url,
         headers,
         &mut Plain {
@@ -89,8 +91,9 @@ fn get_via(
 /// earlier): asks for the rest and appends it when the server sends only that (206), starts the
 /// file over when it sends everything (200). `progress(done, total)` counts the whole file and
 /// returns `false` to stop ([`HttpError::Stopped`]).
-/// Through the HTTP proxy `proxy` (`host:port`) when given.
+/// Through the HTTP proxy `proxy` (`host:port`) when given; `agent` is the User-Agent.
 pub(crate) fn get_resumed_via(
+    agent: &str,
     url: &str,
     file: &mut std::fs::File,
     progress: &mut dyn FnMut(u64, Option<u64>) -> bool,
@@ -147,6 +150,7 @@ pub(crate) fn get_resumed_via(
     let range = format!("Range: bytes={have}-");
     let headers: &[&str] = if have > 0 { &[&range] } else { &[] };
     fetch(
+        agent,
         url,
         headers,
         &mut Resumed {
@@ -161,8 +165,9 @@ pub(crate) fn get_resumed_via(
 }
 
 /// GETs `url` into `body`, through the HTTP proxy `proxy` (`host:port`) when given, else the way
-/// Windows is set up to connect (its proxy settings included).
+/// Windows is set up to connect (its proxy settings included). `agent` is the User-Agent.
 fn fetch(
+    agent: &str,
     url: &str,
     headers: &[&str],
     body: &mut dyn Body,
@@ -177,11 +182,7 @@ fn fetch(
         .into());
     }
     // Resolve 10 s, connect 15 s, send and receive 30 s each.
-    let session = Session::open(
-        &format!("Arke/{}", crate::build_info::VERSION),
-        proxy,
-        15_000,
-    )?;
+    let session = Session::open(agent, proxy, 15_000)?;
     let exchange = session.exchange(&parts, "GET")?;
     for header in headers {
         exchange.add_header(header)?;
@@ -201,19 +202,20 @@ fn fetch(
     Ok(())
 }
 
-/// GETs `url` and returns the body as text.
-pub(crate) fn get_text(url: &str, headers: &[&str]) -> Result<String, HttpError> {
-    get_text_via(url, headers, None)
+/// GETs `url` and returns the body as text; `agent` is the User-Agent.
+pub(crate) fn get_text(agent: &str, url: &str, headers: &[&str]) -> Result<String, HttpError> {
+    get_text_via(agent, url, headers, None)
 }
 
 /// [`get_text`] through the HTTP proxy `proxy` (`host:port`) when given.
 pub(crate) fn get_text_via(
+    agent: &str,
     url: &str,
     headers: &[&str],
     proxy: Option<&str>,
 ) -> Result<String, HttpError> {
     let mut body = Vec::new();
-    get_via(url, headers, &mut body, &mut |_, _| {}, proxy)?;
+    get_via(agent, url, headers, &mut body, &mut |_, _| {}, proxy)?;
     Ok(String::from_utf8(body)?)
 }
 
@@ -241,7 +243,7 @@ mod tests {
     fn a_missing_winhttp_is_an_error() {
         crate::platform::windows::dll::assert_not_loaded(&["winhttp.dll"], "before the test");
         let _missing = crate::platform::windows::dll::pretend_missing(&["winhttp.dll"]);
-        let error = super::get_text("https://example.invalid/", &[]).unwrap_err();
+        let error = super::get_text("Arke/test", "https://example.invalid/", &[]).unwrap_err();
         assert!(matches!(error, super::HttpError::System(_)), "{error}");
         assert!(!error.to_string().is_empty());
         crate::platform::windows::dll::assert_not_loaded(&["winhttp.dll"], "after the gated call");
@@ -271,6 +273,7 @@ mod network_tests {
     #[ignore = "needs network"]
     fn reaches_github() {
         let text = super::get_text(
+            "Arke/test",
             "https://api.github.com/repos/rust-lang/rust/releases?per_page=2",
             &["Accept: application/vnd.github+json"],
         )

@@ -62,15 +62,6 @@ mod reader;
 
 use reader::{Answer, Ask, Link, Opened};
 
-/// The data object of a drop of virtual files being handled, on the thread that received it.
-pub(crate) fn dropped_data() -> Option<IDataObject> {
-    #[cfg(test)]
-    if let Some(data) = tests::INJECTED.with(|d| d.borrow_mut().take()) {
-        return Some(data);
-    }
-    gpui_windows::take_dropped_data_object()
-}
-
 /// Whether the clipboard offers virtual files (a Remote Desktop copy, an Outlook attachment,
 /// a file inside a zip folder): described by a descriptor, with no `CF_HDROP` list on disk.
 /// Only checks the format, so it is cheap and never opens the clipboard.
@@ -93,11 +84,6 @@ pub(crate) fn clipboard_virtual_files() -> Result<Option<VirtualDrop>, PlatformE
     // SAFETY: plain call; OLE is initialized on this thread by the caller.
     let data = unsafe { OleGetClipboard() }.map_err(PlatformError::from)?;
     VirtualDrop::take(&data).map(Some)
-}
-
-/// Whether dropped paths stand for virtual files (see the module docs).
-pub(crate) fn is_virtual(paths: &[PathBuf]) -> bool {
-    gpui_windows::is_virtual_drop(paths)
 }
 
 /// One item of the descriptor.
@@ -897,12 +883,6 @@ impl Drop for AsyncOperation {
 }
 
 /// COM for a worker thread, undone when dropped.
-/// The virtual files of the drop being handled, read from its source now; `None` when the drop
-/// carries no data to read (nothing to do). UI thread, while the drop is handled.
-pub(crate) fn take_dropped() -> Option<Result<VirtualDrop, PlatformError>> {
-    dropped_data().map(|data| VirtualDrop::take(&data))
-}
-
 pub(crate) struct ComThread {
     initialized: bool,
     /// Set up with OLE (single-threaded), as the clipboard needs.

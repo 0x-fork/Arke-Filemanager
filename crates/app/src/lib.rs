@@ -447,7 +447,7 @@ fn app_main(mut args: Args) {
     // opens a window or takes over residency, which the new copy does instead. Not when COM started
     // this copy (`-Embedding`): COM waits for this process to register its class, so a copy
     // started elsewhere would leave the caller waiting.
-    if !args.embedding && platform::sys::restart_unguarded() {
+    if !args.embedding && platform::sys::restart_unguarded(settings::redirection_guard_by_policy) {
         crashlog::flush(Duration::from_millis(200));
         return;
     }

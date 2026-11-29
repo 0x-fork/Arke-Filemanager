@@ -592,6 +592,36 @@ pub(crate) fn os_string_from_wide(units: &[u16]) -> std::ffi::OsString {
     std::ffi::OsString::from_wide(units)
 }
 
+/// Whether dropped paths stand for virtual files (`virtual_drop.rs`): GPUI hands such a drop
+/// over as a marker path.
+pub(crate) fn is_virtual_drop(paths: &[PathBuf]) -> bool {
+    gpui_windows::is_virtual_drop(paths)
+}
+
+/// The virtual files of the drop being handled, read from its source now; `None` when the drop
+/// carries no data to read (nothing to do). UI thread, while the drop is handled.
+pub(crate) fn take_virtual_drop() -> Option<Result<virtual_drop::VirtualDrop, ShellError>> {
+    #[cfg(test)]
+    if let Some(data) = INJECTED_DROP.with(|d| d.borrow_mut().take()) {
+        return Some(virtual_drop::VirtualDrop::take(&data).map_err(ShellError::from));
+    }
+    gpui_windows::take_dropped_data_object()
+        .map(|data| virtual_drop::VirtualDrop::take(&data).map_err(ShellError::from))
+}
+
+#[cfg(test)]
+thread_local! {
+    /// A data object to hand to the next drop instead of the platform's.
+    static INJECTED_DROP: std::cell::RefCell<Option<windows::Win32::System::Com::IDataObject>> =
+        const { std::cell::RefCell::new(None) };
+}
+
+/// The next virtual drop on this thread reads `data` (tests).
+#[cfg(test)]
+pub(crate) fn inject_drop(data: windows::Win32::System::Com::IDataObject) {
+    INJECTED_DROP.with(|d| *d.borrow_mut() = Some(data));
+}
+
 /// Sets this thread up to read another program's dropped data and write out its files
 /// (multithreaded COM), until the guard drops.
 pub(crate) fn drop_thread() -> virtual_drop::ComThread {
@@ -1229,6 +1259,7 @@ impl Shell for WinShell {
         image: Option<&crate::shell::DragImage>,
         after_lost_press: bool,
     ) -> Result<crate::shell::DragOutEnd, ShellError> {
+        let _modal = gpui_windows::begin_modal_drag();
         fileops::drag_out(paths, image, after_lost_press)
             .map(|outcome| match outcome {
                 Some(fileops::DragOutcome::Returned) => crate::shell::DragOutEnd::Returned,
@@ -1969,27 +2000,9 @@ impl Shell for WinShell {
     }
 
     fn reveal_in_explorer(&self, path: &Path, select: bool) -> Result<(), ShellError> {
-        debug_assert!(!arke_core::fs::is_ui_thread());
-        // This Explorer window is wanted; "Open folders in Arke" must leave it alone.
-        crate::platform::windows::takeover::note_reveal(path, select);
-        let quoted = format!("\"{}\"", path.display());
-        let params = if select {
-            format!("/select,{quoted}")
-        } else {
-            quoted
-        };
-        let file = wide(std::ffi::OsStr::new("explorer.exe"));
-        let params = wide(std::ffi::OsStr::new(&params));
-        let mut info = SHELLEXECUTEINFOW {
-            cbSize: size_of::<SHELLEXECUTEINFOW>() as u32,
-            fMask: SEE_MASK_NOASYNC,
-            lpFile: PCWSTR(file.as_ptr()),
-            lpParameters: PCWSTR(params.as_ptr()),
-            nShow: SW_SHOWNORMAL.0,
-            ..Default::default()
-        };
-        // SAFETY: the string pointers in info are valid for the call. Only launches explorer.exe.
-        Ok(unsafe { ShellExecuteExW(&raw mut info) }?)
+        Ok(crate::platform::windows::takeover::reveal_in_explorer(
+            path, select,
+        )?)
     }
 
     fn net_probe(&self) -> Option<std::sync::Arc<dyn arke_core::net::NetProbe>> {
@@ -2750,6 +2763,18 @@ pub(crate) fn network_drive_roots() -> Vec<PathBuf> {
         })
         .map(PathBuf::from)
         .collect()
+}
+
+/// Replaces the taskbar's jump list with the pinned and the recent folders, and the task that
+/// opens a new window. Call from a background thread.
+pub(crate) fn update_jump_list(pinned: &[PathBuf], recent: &[PathBuf]) -> Result<(), ShellError> {
+    let labels = jumplist::Labels {
+        pinned: &t!("jumplist.pinned"),
+        recent: &t!("jumplist.recent"),
+        new_window: &t!("tray.open"),
+        new_window_args: crate::instance::NEW_WINDOW_ARG,
+    };
+    Ok(jumplist::update(pinned, recent, &labels)?)
 }
 
 /// Whether a path is on the network (`\\server\share\…` or a mapped drive). Uses the path and the

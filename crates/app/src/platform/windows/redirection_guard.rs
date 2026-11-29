@@ -151,15 +151,16 @@ pub(crate) fn relaunched() -> bool {
 
 /// Checks this process for RedirectionGuard and, when it's on, starts Arke again without it.
 /// `true`: the new copy is starting, this one exits now. Without the mitigation (almost always)
-/// this is a single system call; with it, the settings file is read for the one setting.
-pub(crate) fn restart_unguarded() -> bool {
+/// this is a single system call; with it, `by_policy` reads the `redirection_guard_by_policy`
+/// setting from the settings file.
+pub(crate) fn restart_unguarded(by_policy: impl FnOnce() -> bool) -> bool {
     if !enforced() {
         found(Finding::Off);
         return false;
     }
     found(Finding::On);
     let relaunched = relaunched();
-    let by_policy = crate::settings::redirection_guard_by_policy();
+    let by_policy = by_policy();
     match decide(true, relaunched, by_policy, shell_available()) {
         Action::Start => false,
         Action::Known => {

@@ -13,7 +13,6 @@
 use std::sync::OnceLock;
 use std::sync::atomic::{AtomicBool, AtomicIsize, AtomicU32, Ordering};
 
-use rust_i18n::t;
 use windows::Win32::Foundation::{HWND, LPARAM, LRESULT, POINT, WPARAM};
 use windows::Win32::System::LibraryLoader::GetModuleHandleW;
 use windows::Win32::UI::Shell::{
@@ -38,7 +37,21 @@ const MENU_QUIT: usize = 2;
 const MENU_TAKEOVER: usize = 3;
 const MENU_UPDATE: usize = 4;
 
+/// The menu's words, in the user's language when the menu opens.
+pub(crate) struct Labels {
+    /// Opens a new window.
+    pub(crate) open: String,
+    /// Switches "Open folders in Arke" on or off.
+    pub(crate) takeover: String,
+    /// Quits Arke.
+    pub(crate) quit: String,
+    /// Shows the update that was found; `None` when there is none.
+    pub(crate) update: Option<String>,
+}
+
 static COMMANDS: OnceLock<flume::Sender<TrayCommand>> = OnceLock::new();
+/// Gives the menu's words, with the version of the update found (if any); set by [`install`].
+static LABELS: OnceLock<fn(Option<&str>) -> Labels> = OnceLock::new();
 static WINDOW: AtomicIsize = AtomicIsize::new(0);
 /// Whether "Open folders in Arke" is on, for the menu's check mark.
 static TAKEOVER: AtomicBool = AtomicBool::new(false);
@@ -47,11 +60,13 @@ static UPDATE: parking_lot::Mutex<Option<String>> = parking_lot::Mutex::new(None
 /// Message Windows broadcasts when the taskbar is recreated (id registered at runtime)
 static TASKBAR_CREATED: AtomicU32 = AtomicU32::new(0);
 
-/// Set up the command receiver (once). Show the icon separately with [`set_visible`]. Call on the
-/// UI thread.
-pub(crate) fn install() -> Option<flume::Receiver<TrayCommand>> {
+/// Set up the command receiver (once); `labels` gives the menu's words each time it opens. Show
+/// the icon separately with [`set_visible`]. Call on the UI thread.
+pub(crate) fn install(labels: fn(Option<&str>) -> Labels) -> Option<flume::Receiver<TrayCommand>> {
     let (tx, rx) = flume::unbounded();
     COMMANDS.set(tx).ok()?;
+    // Ignored: only the first install gets here (COMMANDS is set once), and it sets this.
+    let _ = LABELS.set(labels);
     Some(rx)
 }
 
@@ -205,15 +220,15 @@ fn send(command: TrayCommand) {
 
 /// Context menu: the system popup menu (the convention for tray icons); returns what was chosen.
 fn show_menu(hwnd: HWND) {
-    let open: Vec<u16> = t!("tray.open").encode_utf16().chain([0]).collect();
-    let takeover: Vec<u16> = t!("tray.takeover").encode_utf16().chain([0]).collect();
-    let quit: Vec<u16> = t!("tray.quit").encode_utf16().chain([0]).collect();
-    let update: Option<Vec<u16>> = UPDATE.lock().as_ref().map(|version| {
-        t!("tray.update", version = version)
-            .encode_utf16()
-            .chain([0])
-            .collect()
-    });
+    let Some(labels) = LABELS.get() else {
+        return;
+    };
+    let labels = labels(UPDATE.lock().as_deref());
+    let wide = |text: &str| -> Vec<u16> { text.encode_utf16().chain([0]).collect() };
+    let open = wide(&labels.open);
+    let takeover = wide(&labels.takeover);
+    let quit = wide(&labels.quit);
+    let update: Option<Vec<u16>> = labels.update.as_deref().map(wide);
     // SAFETY: a new popup menu; nothing is passed.
     let Ok(menu) = (unsafe { CreatePopupMenu() }) else {
         return;

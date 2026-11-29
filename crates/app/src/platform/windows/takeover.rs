@@ -101,8 +101,8 @@ use windows::Win32::UI::WindowsAndMessaging::{
 };
 use windows::core::{GUID, Interface, Owned, PCWSTR, PWSTR, implement};
 
+use crate::platform::error::PlatformError;
 use crate::platform::takeover::OpenRequest;
-use crate::shell::Shell as _;
 
 /// How long a new window may take to show its first folder before it is given up on.
 const VIEW_TIMEOUT: Duration = Duration::from_secs(3);
@@ -1453,9 +1453,37 @@ fn reopen_in_explorer(target: &Target, select: &[String]) {
         Target::RecycleBin => (PathBuf::from("shell:RecycleBinFolder"), false),
         Target::Home => return,
     };
-    if let Err(err) = crate::platform::windows::WinShell.reveal_in_explorer(&path, select) {
+    if let Err(err) = reveal_in_explorer(&path, select) {
         log::info!("takeover: early: File Explorer did not start either: {err}");
     }
+}
+
+/// Shows `path` in a File Explorer window (`select`: its folder, with it selected), which "Open
+/// folders in Arke" leaves alone. Background thread.
+pub(crate) fn reveal_in_explorer(path: &Path, select: bool) -> Result<(), PlatformError> {
+    use windows::Win32::UI::Shell::{SEE_MASK_NOASYNC, SHELLEXECUTEINFOW, ShellExecuteExW};
+    use windows::Win32::UI::WindowsAndMessaging::SW_SHOWNORMAL;
+    debug_assert!(!arke_core::fs::is_ui_thread());
+    // This Explorer window is wanted; "Open folders in Arke" must leave it alone.
+    note_reveal(path, select);
+    let quoted = format!("\"{}\"", path.display());
+    let params = if select {
+        format!("/select,{quoted}")
+    } else {
+        quoted
+    };
+    let file = windows::core::HSTRING::from("explorer.exe");
+    let params = windows::core::HSTRING::from(params);
+    let mut info = SHELLEXECUTEINFOW {
+        cbSize: size_of::<SHELLEXECUTEINFOW>() as u32,
+        fMask: SEE_MASK_NOASYNC,
+        lpFile: PCWSTR(file.as_ptr()),
+        lpParameters: PCWSTR(params.as_ptr()),
+        nShow: SW_SHOWNORMAL.0,
+        ..Default::default()
+    };
+    // SAFETY: the string pointers in info are valid for the call. Only launches explorer.exe.
+    Ok(unsafe { ShellExecuteExW(&raw mut info) }?)
 }
 
 /// The process of the shell's desktop window; `None` when no shell runs.

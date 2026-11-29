@@ -65,11 +65,11 @@ pub(crate) use super::windows::fast_copy::set_enabled as set_fast_copy;
 #[cfg(windows)]
 pub(crate) use super::windows::fast_recycle::set_enabled as set_fast_recycle;
 #[cfg(windows)]
-pub(crate) use super::windows::virtual_drop::is_virtual as is_virtual_drop;
+pub(crate) use super::windows::is_virtual_drop;
 // The virtual files of the drop being handled (`None`: nothing to read), and setting a thread up
 // to read and write them, or the clipboard's
 #[cfg(windows)]
-pub(crate) use super::windows::virtual_drop::take_dropped as take_virtual_drop;
+pub(crate) use super::windows::take_virtual_drop;
 #[cfg(windows)]
 pub(crate) use super::windows::{clipboard_thread, drop_thread};
 // Runs `f` on a thread of its own set up as the system's file operations need (Windows: a
@@ -152,7 +152,7 @@ pub(crate) use super::windows::devnotify::start as watch_drives;
 
 // The taskbar's list of pinned and recent folders
 #[cfg(windows)]
-pub(crate) use super::windows::jumplist::update as update_jump_list;
+pub(crate) use super::windows::update_jump_list;
 
 // What the system calls a file type, and the icon it registered for it
 #[cfg(windows)]

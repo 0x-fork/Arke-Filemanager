@@ -1425,7 +1425,8 @@ pub(crate) fn hdrop_bytes(paths: &[PathBuf]) -> Vec<u8> {
 /// The data object carries CF_HDROP, plus Shell IDList Array for files on local drives (see
 /// [`drag_data_object`]). The drop target picks copy, move or link.
 ///
-/// Call on the UI thread (GPUI has called OleInitialize) while the left button is down.
+/// Call on the UI thread (GPUI has called OleInitialize) while the left button is down, with
+/// GPUI told the modal drag loop runs (`gpui_windows::begin_modal_drag`).
 /// Runs Windows' modal drag loop until drop or cancel; the window keeps repainting.
 /// Returns what the target did, or `None` if nothing was dropped. `image` is the
 /// precomputed drag image. `after_lost_press`: see [`crate::shell::Shell::drag_out`].
@@ -1450,7 +1451,7 @@ pub(crate) fn drag_out(
 }
 
 /// Runs Windows' drag loop for `data`, offering `effects` to the drop target (see
-/// [`drag_out`]). UI thread.
+/// [`drag_out`]). UI thread, with GPUI told the modal drag loop runs.
 fn drag_object_out(
     data: &windows::Win32::System::Com::IDataObject,
     image: Option<&crate::platform::types::DragImage>,
@@ -1469,7 +1470,6 @@ fn drag_object_out(
     let source = drag_source::ReturnAware::new(home, after_lost_press);
     let returned = Rc::clone(&source.returned);
     let source: windows::Win32::System::Ole::IDropSource = source.into();
-    let _modal = gpui_windows::begin_modal_drag();
     // SAFETY: SHDoDragDrop runs on the UI thread, which is OLE-initialized.
     let effect = unsafe { SHDoDragDrop(None, data, &source, effects) }?;
     if returned.get() {

@@ -128,10 +128,23 @@ unsafe fn removed_args(removed: &IObjectArray) -> HashSet<String> {
     out
 }
 
+/// The words of the jump list, in the user's language, and how a new window is asked for.
+pub(crate) struct Labels<'a> {
+    /// The pinned folders' category.
+    pub(crate) pinned: &'a str,
+    /// The recent folders' category.
+    pub(crate) recent: &'a str,
+    /// The task that opens a new window.
+    pub(crate) new_window: &'a str,
+    /// The arguments that task starts arke.exe with.
+    pub(crate) new_window_args: &'a str,
+}
+
 /// Replaces the jump list. Call from a background thread; initializes COM.
 pub(crate) fn update(
     pinned: &[PathBuf],
     recent: &[PathBuf],
+    labels: &Labels<'_>,
 ) -> Result<(), crate::platform::error::PlatformError> {
     let exe = std::env::current_exe()?;
     let _com = crate::platform::windows::fileops::Com::init()?;
@@ -173,14 +186,14 @@ pub(crate) fn update(
         (added > 0).then(|| col.cast().ok()).flatten()
     };
     if let Some(arr) = category(pinned, &[]) {
-        let name = wide(std::ffi::OsStr::new(&*rust_i18n::t!("jumplist.pinned")));
+        let name = wide(std::ffi::OsStr::new(labels.pinned));
         // A removed entry makes the whole category fail. They are skipped above; if it
         // still fails, the category is left out.
         // SAFETY: as above; name outlives the call.
         let _ = unsafe { list.AppendCategory(PCWSTR(name.as_ptr()), &arr) };
     }
     if let Some(arr) = category(recent, pinned) {
-        let name = wide(std::ffi::OsStr::new(&*rust_i18n::t!("jumplist.recent")));
+        let name = wide(std::ffi::OsStr::new(labels.recent));
         // Ignored: as above, a category that fails is left out.
         // SAFETY: as above; name outlives the call.
         let _ = unsafe { list.AppendCategory(PCWSTR(name.as_ptr()), &arr) };
@@ -191,10 +204,10 @@ pub(crate) fn update(
     let tasks: IObjectCollection =
         unsafe { CoCreateInstance(&EnumerableObjectCollection, None, CLSCTX_INPROC_SERVER) }?;
     let exe_icon = exe.display().to_string();
-    let title = rust_i18n::t!("tray.open").into_owned();
-    let args = crate::instance::NEW_WINDOW_ARG;
+    let title = labels.new_window;
+    let args = labels.new_window_args;
     // SAFETY: as above.
-    let made = unsafe { link(&exe, args, &title, &title, (&exe_icon, 0)) };
+    let made = unsafe { link(&exe, args, title, title, (&exe_icon, 0)) };
     if let Some(new_window) = made {
         // Ignored: the list goes in without the task.
         // SAFETY: as above.
