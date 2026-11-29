@@ -692,9 +692,6 @@ pub(crate) fn start_handled() {
 /// New version launched by the old one: wait for the old process to exit (up to 15 s) before taking
 /// over residency and single instance.
 pub(crate) fn wait_for_previous(args: &[String]) {
-    use windows::Win32::System::Threading::{
-        OpenProcess, PROCESS_SYNCHRONIZE, WaitForSingleObject,
-    };
     let Some(pid) = args
         .windows(2)
         .find(|w| w[0] == AFTER_UPDATE_ARG)
@@ -702,13 +699,7 @@ pub(crate) fn wait_for_previous(args: &[String]) {
     else {
         return;
     };
-    // SAFETY: only requests wait access; the handle is closed after use.
-    unsafe {
-        if let Ok(handle) = OpenProcess(PROCESS_SYNCHRONIZE, false, pid) {
-            let _ = WaitForSingleObject(handle, 15_000);
-            let _ = windows::Win32::Foundation::CloseHandle(handle);
-        }
-    }
+    crate::platform::sys::wait_for_process(pid, std::time::Duration::from_secs(15));
 }
 
 // ───────────────────────── Package managers ─────────────────────────

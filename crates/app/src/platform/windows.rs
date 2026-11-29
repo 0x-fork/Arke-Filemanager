@@ -491,6 +491,29 @@ pub(crate) fn set_file_times(path: &Path, when: SystemTime) -> std::io::Result<(
     file.set_times(times)
 }
 
+/// Whether Windows is shutting down or restarting.
+pub(crate) fn shutting_down() -> bool {
+    use windows::Win32::UI::WindowsAndMessaging::{GetSystemMetrics, SM_SHUTTINGDOWN};
+    // SAFETY: no arguments to get wrong; it only reads a system flag.
+    unsafe { GetSystemMetrics(SM_SHUTTINGDOWN) != 0 }
+}
+
+/// Whether Windows says the connection costs by the byte, roams or is over its limit (Settings >
+/// Network > "Metered connection").
+pub(crate) fn connection_metered() -> bool {
+    use windows::Networking::Connectivity::{NetworkCostType, NetworkInformation};
+    let Ok(cost) = NetworkInformation::GetInternetConnectionProfile()
+        .and_then(|profile| profile.GetConnectionCost())
+    else {
+        return false;
+    };
+    matches!(
+        cost.NetworkCostType(),
+        Ok(NetworkCostType::Fixed | NetworkCostType::Variable)
+    ) || cost.Roaming().unwrap_or(false)
+        || cost.OverDataLimit().unwrap_or(false)
+}
+
 /// This process's command line as the system passed it, before it was split into arguments.
 pub(crate) fn raw_command_line() -> String {
     // SAFETY: GetCommandLineW returns this process's command line, valid for its life.

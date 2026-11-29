@@ -401,3 +401,28 @@ fn open_conout() {
         let _ = SetStdHandle(STD_ERROR_HANDLE, handle);
     }
 }
+
+/// Waits up to `timeout` for the process `pid` to end; returns at once when there is no such
+/// process.
+pub(crate) fn wait_for_process(pid: u32, timeout: std::time::Duration) {
+    use windows::Win32::System::Threading::{
+        OpenProcess, PROCESS_SYNCHRONIZE, WaitForSingleObject,
+    };
+    let ms = u32::try_from(timeout.as_millis()).unwrap_or(u32::MAX);
+    // SAFETY: only requests wait access; the handle is closed after use.
+    unsafe {
+        if let Ok(handle) = OpenProcess(PROCESS_SYNCHRONIZE, false, pid) {
+            let _ = WaitForSingleObject(handle, ms);
+            let _ = windows::Win32::Foundation::CloseHandle(handle);
+        }
+    }
+}
+
+/// This thread at background priority: CPU, disk and memory.
+pub(crate) fn set_thread_background_priority() -> Result<(), impl std::fmt::Display> {
+    use windows::Win32::System::Threading::{
+        GetCurrentThread, SetThreadPriority, THREAD_MODE_BACKGROUND_BEGIN,
+    };
+    // SAFETY: the pseudo handle of the current thread needs no closing.
+    unsafe { SetThreadPriority(GetCurrentThread(), THREAD_MODE_BACKGROUND_BEGIN) }
+}
