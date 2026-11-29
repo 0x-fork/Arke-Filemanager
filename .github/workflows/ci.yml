@@ -118,7 +118,8 @@ jobs:
           tool: cargo-nextest
       - name: live recycle tests
         run: >
-          cargo nextest run --locked -p arke-app --profile ci --run-ignored only --test-threads 1
+          cargo nextest run --locked -p arke-app -p arke-platform --profile ci --run-ignored only
+          --test-threads 1
           -E "(test(/fast_recycle::tests::/) | test(/live_recycle::/)) & not test(/_timing$/)"
 
   coverage:
