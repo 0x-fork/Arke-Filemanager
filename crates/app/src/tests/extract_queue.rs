@@ -125,7 +125,7 @@ fn several_archives_extract_each_into_its_own_folder(cx: &mut TestAppContext) {
         "{labels:?}"
     );
     run_command(&view, cx, MenuCommand::ExtractToFolder);
-    wait_until(cx, &view, "both extracted", |v| v.extract_jobs.is_empty());
+    wait_until(cx, &view, "both extracted", |v| v.archives.jobs.is_empty());
 
     assert_eq!(view.update(cx, |v, _| v.error.clone()), None);
     assert_eq!(
@@ -157,7 +157,7 @@ fn queued_archives_named_alike_get_folders_of_their_own(cx: &mut TestAppContext)
 
     menu_on(&view, cx, &["photos.tar", "photos.zip"]);
     run_command(&view, cx, MenuCommand::ExtractToFolder);
-    wait_until(cx, &view, "both extracted", |v| v.extract_jobs.is_empty());
+    wait_until(cx, &view, "both extracted", |v| v.archives.jobs.is_empty());
 
     assert_eq!(view.update(cx, |v, _| v.error.clone()), None);
     let first = dir.join("photos");
@@ -189,7 +189,7 @@ fn a_second_extraction_waits_in_the_line_and_can_be_cancelled(cx: &mut TestAppCo
     let (view, cx) = open(cx, &dir, &["one.zip", "two.zip"]);
     cx.simulate_resize(gpui::size(gpui::px(1200.), gpui::px(800.)));
     let busy = OpProgress::default();
-    let line = view.update(cx, |v, _| v.archive_line);
+    let line = view.update(cx, |v, _| v.archives.line);
     let turn = crate::op_queue::enter_archive(line, &busy).expect("the line is free");
 
     menu_on(&view, cx, &["one.zip"]);
@@ -202,7 +202,7 @@ fn a_second_extraction_waits_in_the_line_and_can_be_cancelled(cx: &mut TestAppCo
     let jobs = extractions(cx);
     assert_eq!(jobs.len(), 2, "{jobs:?}");
     assert!(jobs[1].0.contains("two.zip") && jobs[1].2, "{jobs:?}");
-    assert_eq!(view.update(cx, |v, _| v.extract_jobs.len()), 2);
+    assert_eq!(view.update(cx, |v, _| v.archives.jobs.len()), 2);
     assert_eq!(
         view.update(cx, |v, _| v.notice.text.clone()),
         None,
@@ -235,13 +235,13 @@ fn a_second_extraction_waits_in_the_line_and_can_be_cancelled(cx: &mut TestAppCo
         jobs.len() == 2 && jobs[1].1 == JobState::Cancelled
     });
     wait_until(cx, &view, "one job left in the tab", |v| {
-        v.extract_jobs.len() == 1
+        v.archives.jobs.len() == 1
     });
     assert!(extractions(cx)[0].2, "one.zip still waits");
 
     drop(turn);
     wait_until(cx, &view, "one.zip extracted", |v| {
-        v.extract_jobs.is_empty()
+        v.archives.jobs.is_empty()
     });
     assert_eq!(
         std::fs::read_to_string(dir.join("one").join("one.txt")).unwrap(),
@@ -277,7 +277,7 @@ fn a_finished_extraction_counts_every_file(cx: &mut TestAppContext) {
 
     menu_on(&view, cx, &["many.zip"]);
     run_command(&view, cx, MenuCommand::ExtractToFolder);
-    wait_until(cx, &view, "extracted", |v| v.extract_jobs.is_empty());
+    wait_until(cx, &view, "extracted", |v| v.archives.jobs.is_empty());
 
     assert_eq!(view.update(cx, |v, _| v.error.clone()), None);
     assert_eq!(std::fs::read_dir(dir.join("many")).unwrap().count(), FILES);

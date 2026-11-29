@@ -2302,7 +2302,7 @@ impl Explorer {
         let view = cx.entity_id();
         // Progress toasts wait: short jobs are only in the operation center.
         if let Some(job) = self
-            .extract_jobs
+            .archives.jobs
             // The one running; the others wait in the progress center.
             .first()
             .filter(|_| ToastDelays::shown(cx, view, EXTRACT_TOAST))
@@ -2439,7 +2439,7 @@ impl Explorer {
     /// Starts the delay of the progress toasts when a job begins and forgets it when the job ends.
     fn track_progress_toasts(&mut self, cx: &mut Context<Self>) {
         ToastDelays::track(cx, OPS_TOAST, self.running.count() > 0);
-        ToastDelays::track(cx, EXTRACT_TOAST, !self.extract_jobs.is_empty());
+        ToastDelays::track(cx, EXTRACT_TOAST, !self.archives.jobs.is_empty());
     }
 
     /// The toasts up now, or else a notice that is fading out.

@@ -657,7 +657,7 @@ fn extract_zip_from_context_menu(cx: &mut TestAppContext) {
     right_click(&view, cx, Some(0));
     run_command(&view, cx, MenuCommand::ExtractToFolder);
     wait_until(cx, &view, "extract done", |v| {
-        v.extract_jobs.is_empty() && v.selection.contains("album")
+        v.archives.jobs.is_empty() && v.selection.contains("album")
     });
     // A clean extraction says nothing; it is in the operation center.
     assert_eq!(view.update(cx, |v, _| v.notice.text.clone()), None);
@@ -685,7 +685,7 @@ fn extract_zip_from_context_menu(cx: &mut TestAppContext) {
     right_click(&view, cx, Some(0));
     run_command(&view, cx, MenuCommand::ExtractHere);
     wait_until(cx, &view, "extract here", |v| {
-        v.extract_jobs.is_empty()
+        v.archives.jobs.is_empty()
             && v.notice
                 .text
                 .as_deref()

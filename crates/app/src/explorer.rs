@@ -845,11 +845,8 @@ pub(crate) struct Explorer {
     pub(crate) early_menu: Option<menu::EarlyMenu>,
     /// A dismissed context menu fading out (drawn inert, see `motion::Leaving`).
     pub(crate) closing_menu: Option<crate::motion::Leaving<menu::ContextMenu>>,
-    /// This tab's extractions and compressions, in line (#407): the first runs, the others wait
-    /// for it.
-    pub(crate) extract_jobs: Vec<menu::ExtractJob>,
-    /// This tab's place in the archive queue (`op_queue::enter_archive`), unique in the process.
-    pub(crate) archive_line: u64,
+    /// This tab's archive jobs and its place in the archive queue (`menu.rs` keeps them).
+    pub(crate) archives: menu::Archives,
     /// What file operations wait to see in the listing (`ops.rs` keeps it).
     awaited: ops::Awaited,
     /// The only selected item, taken out of the list by a change (an editor's save that deletes the
@@ -1162,8 +1159,7 @@ impl Explorer {
             context_menu: None,
             early_menu: None,
             closing_menu: None,
-            extract_jobs: Vec::new(),
-            archive_line: menu::next_archive_line(),
+            archives: menu::Archives::new(),
             awaited: ops::Awaited::new(),
             vanished_selection: None,
             running: ops::Running::default(),

@@ -1420,9 +1420,27 @@ fn is_archive(path: &Path) -> bool {
         .is_some_and(|name| archive_kind(&name.to_string_lossy()).is_some())
 }
 
+/// A tab's extractions and compressions and its place in the process's archive queue.
+pub(crate) struct Archives {
+    /// This tab's extractions and compressions, in line (#407): the first runs, the others wait
+    /// for it.
+    pub(crate) jobs: Vec<ExtractJob>,
+    /// This tab's place in the archive queue (`op_queue::enter_archive`), unique in the process.
+    pub(crate) line: u64,
+}
+
+impl Archives {
+    pub(super) fn new() -> Self {
+        Self {
+            jobs: Vec::new(),
+            line: next_archive_line(),
+        }
+    }
+}
+
 /// A new tab's key in the archive queue: unique in the process (entity ids start over in every
 /// test app, and those share the queue).
-pub(crate) fn next_archive_line() -> u64 {
+fn next_archive_line() -> u64 {
     static NEXT: AtomicU64 = AtomicU64::new(1);
     NEXT.fetch_add(1, Ordering::Relaxed)
 }
@@ -3508,7 +3526,8 @@ impl Explorer {
             .into_iter()
             .flat_map(|model| model.entries.iter().map(|e| e.name.to_lowercase()));
         let claimed = self
-            .extract_jobs
+            .archives
+            .jobs
             .iter()
             .filter_map(|job| job.claim.as_ref())
             .filter(|(parent, _)| parent == folder)
@@ -3530,12 +3549,12 @@ impl Explorer {
     ) {
         let (id, ops) = (job.job, Arc::clone(&job.ops));
         // Behind another job: "Queued" in the progress center from the start.
-        if !self.extract_jobs.is_empty() {
+        if !self.archives.jobs.is_empty() {
             ops.queued.store(true, Ordering::Relaxed);
         }
-        self.extract_jobs.push(job);
+        self.archives.jobs.push(job);
         self.notice.text = None;
-        let tab = self.archive_line;
+        let tab = self.archives.line;
         let shell = Arc::clone(&self.services.shell);
         let tx = self.events_tx.clone();
         spawn_thread(thread, move || {
@@ -3568,8 +3587,8 @@ impl Explorer {
 
     /// Takes the job with this progress center id out of the line.
     fn take_extract_job(&mut self, id: u64) -> Option<ExtractJob> {
-        let at = self.extract_jobs.iter().position(|job| job.job == id)?;
-        Some(self.extract_jobs.remove(at))
+        let at = self.archives.jobs.iter().position(|job| job.job == id)?;
+        Some(self.archives.jobs.remove(at))
     }
 
     /// A job cancelled before its turn came: it did nothing, so it only leaves the line.
@@ -3648,7 +3667,7 @@ impl Explorer {
         p: ExtractProgress,
         cx: &mut Context<Self>,
     ) {
-        if let Some(job) = self.extract_jobs.iter_mut().find(|job| job.job == id) {
+        if let Some(job) = self.archives.jobs.iter_mut().find(|job| job.job == id) {
             job.progress = p;
             cx.notify();
         }
@@ -3752,7 +3771,7 @@ impl Explorer {
 
     /// Cancels the job the banner shows: the first in line, the one running.
     pub(crate) fn cancel_extract(&mut self) {
-        if let Some(job) = self.extract_jobs.first() {
+        if let Some(job) = self.archives.jobs.first() {
             job.ops.cancel.store(true, Ordering::Relaxed);
         }
     }
