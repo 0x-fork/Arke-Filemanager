@@ -318,3 +318,86 @@ fn module_at(address: usize) -> String {
     let len = unsafe { GetModuleFileNameW(Some(module), &mut buf) } as usize;
     String::from_utf16_lossy(&buf[..len.min(buf.len())])
 }
+
+/// Whether the process `pid` still runs.
+pub(crate) fn process_running(pid: u32) -> bool {
+    use windows::Win32::Foundation::{CloseHandle, WAIT_TIMEOUT};
+    use windows::Win32::System::Threading::{
+        OpenProcess, PROCESS_SYNCHRONIZE, WaitForSingleObject,
+    };
+    // SAFETY: only requests wait access; the handle is closed before returning. A zero timeout
+    // only polls.
+    unsafe {
+        let Ok(handle) = OpenProcess(PROCESS_SYNCHRONIZE, false, pid) else {
+            return false;
+        };
+        let running = WaitForSingleObject(handle, 0) == WAIT_TIMEOUT;
+        let _ = CloseHandle(handle);
+        running
+    }
+}
+
+/// This process's memory in bytes: its peak working set, working set, peak private bytes and
+/// private bytes (committed memory only it uses).
+pub(crate) fn memory_use() -> Option<(u64, u64, u64, u64)> {
+    use windows::Win32::System::ProcessStatus::{GetProcessMemoryInfo, PROCESS_MEMORY_COUNTERS};
+    let cb = u32::try_from(size_of::<PROCESS_MEMORY_COUNTERS>()).ok()?;
+    let mut counters = PROCESS_MEMORY_COUNTERS {
+        cb,
+        ..Default::default()
+    };
+    // SAFETY: GetCurrentProcess returns a pseudo handle that needs no closing; counters is a
+    // PROCESS_MEMORY_COUNTERS of size `cb`, valid for the call.
+    unsafe { GetProcessMemoryInfo(GetCurrentProcess(), &raw mut counters, cb) }.ok()?;
+    Some((
+        counters.PeakWorkingSetSize as u64,
+        counters.WorkingSetSize as u64,
+        counters.PeakPagefileUsage as u64,
+        counters.PagefileUsage as u64,
+    ))
+}
+
+/// Makes stdout/stderr reach the terminal that started this process (a GUI program has no console
+/// of its own). Returns whether it attached to the parent's console (false when the handles
+/// already work: debug build, redirected output).
+pub(crate) fn attach_parent_console() -> bool {
+    use windows::Win32::System::Console::{ATTACH_PARENT_PROCESS, AttachConsole};
+    if has_stdout() {
+        return false;
+    }
+    // SAFETY: no pointers; fails harmlessly when the parent has no console (Explorer).
+    if unsafe { AttachConsole(ATTACH_PARENT_PROCESS) }.is_err() {
+        return false;
+    }
+    if !has_stdout() {
+        // Std handles weren't set up by attaching: point them at the console directly.
+        open_conout();
+    }
+    true
+}
+
+fn has_stdout() -> bool {
+    use windows::Win32::System::Console::{GetStdHandle, STD_OUTPUT_HANDLE};
+    // SAFETY: reads this process's standard handle; nothing is passed.
+    unsafe { GetStdHandle(STD_OUTPUT_HANDLE) }.is_ok_and(|h| !h.0.is_null())
+}
+
+fn open_conout() {
+    use std::os::windows::io::IntoRawHandle as _;
+    use windows::Win32::Foundation::HANDLE;
+    use windows::Win32::System::Console::{STD_ERROR_HANDLE, STD_OUTPUT_HANDLE, SetStdHandle};
+    let Ok(file) = std::fs::OpenOptions::new()
+        .read(true)
+        .write(true)
+        .open("CONOUT$")
+    else {
+        return;
+    };
+    // Kept open for the rest of the process as its stdout and stderr.
+    let handle = HANDLE(file.into_raw_handle());
+    // SAFETY: handle is an open console handle that is never closed.
+    unsafe {
+        let _ = SetStdHandle(STD_OUTPUT_HANDLE, handle);
+        let _ = SetStdHandle(STD_ERROR_HANDLE, handle);
+    }
+}

@@ -114,9 +114,10 @@ pub(crate) use super::windows::redirection_guard::{
 // Arke's processes: priority and memory while waiting in the background, and starting helpers
 #[cfg(windows)]
 pub(crate) use super::windows::process::{
-    allow_foreground, as_background_helper, cap_working_set, end_with_arke, has_visible_window,
-    lift_working_set_cap, on_crash, set_background_priority, set_memory_priority_low,
-    trim_working_set, without_any_console, without_console,
+    allow_foreground, as_background_helper, attach_parent_console, cap_working_set, end_with_arke,
+    has_visible_window, lift_working_set_cap, memory_use, on_crash, process_running,
+    set_background_priority, set_memory_priority_low, trim_working_set, without_any_console,
+    without_console,
 };
 #[cfg(all(windows, test))]
 pub(crate) use super::windows::process::{in_helper_job, process_alive};
