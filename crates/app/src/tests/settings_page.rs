@@ -478,6 +478,7 @@ fn browse_buttons_apply_the_chosen_file(cx: &mut TestAppContext) {
 
 /// Settings › About › Remove Arke: the confirmation opens over the page, "Keep my settings"
 /// toggles, and Esc closes it without removing anything.
+#[cfg(windows)]
 #[gpui::test]
 fn uninstall_asks_before_removing(cx: &mut TestAppContext) {
     let fs = FakeFs::new();

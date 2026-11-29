@@ -53,6 +53,8 @@ mod tabdrag;
 mod tabghost;
 mod tabmove;
 mod tabstrip;
+// The uninstaller is Windows-only (`crate::uninstall`).
+#[cfg(windows)]
 mod uninstall_page;
 pub(crate) mod update_page;
 mod welcome;
@@ -119,6 +121,7 @@ fn pane_min() -> gpui::Pixels {
 
 pub(crate) fn bind_keys(cx: &mut App) {
     settings_panel::bind_keys(cx);
+    #[cfg(windows)]
     uninstall_page::bind_keys(cx);
     welcome::bind_keys(cx);
     crate::net_dialog::bind_keys(cx);

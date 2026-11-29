@@ -571,6 +571,7 @@ impl Workspace {
             return;
         };
         // Not from under the "Remove Arke" dialog.
+        #[cfg(windows)]
         if page.uninstall.is_some() {
             return;
         }

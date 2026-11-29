@@ -140,6 +140,7 @@ pub(super) struct SettingsPage {
     /// Whether the opacity slider is being dragged.
     slider_drag: std::rc::Rc<std::cell::Cell<bool>>,
     /// "Remove Arke from this PC" confirmation, when open.
+    #[cfg(windows)]
     pub(super) uninstall: Option<super::uninstall_page::UninstallAsk>,
     /// The search box in the title bar and what it found (#400).
     search: search::Search,
@@ -465,6 +466,7 @@ impl Workspace {
             dropdown_buttons: Rc::default(),
             backdrop: None,
             slider_drag: std::rc::Rc::default(),
+            #[cfg(windows)]
             uninstall: None,
             search,
         });
@@ -1094,6 +1096,10 @@ impl Workspace {
         let s = SettingsStore::global(cx).read(cx).settings.clone();
         let search_box = search::search_box(&page.search, window, cx);
         let top_bar = Self::render_settings_top_bar(search_box, window, cx);
+        #[cfg(windows)]
+        let uninstall_dialog = self.render_uninstall_dialog(cx);
+        #[cfg(not(windows))]
+        let uninstall_dialog: Option<AnyElement> = None;
         let compact = self.last_viewport_width < nav_compact_below();
         // While a query is typed every row notes itself as it is built, and the hits show in
         // place of the page.
@@ -1307,7 +1313,7 @@ impl Workspace {
                             page.scroll.clone(),
                             Rc::clone(&page.scrollbar_drag),
                         ))
-                        .children(self.render_uninstall_dialog(cx)),
+                        .children(uninstall_dialog),
                 )
                 .into_any_element(),
         )
@@ -1873,7 +1879,11 @@ impl Workspace {
         let backup_open = page.expanded.contains("backup");
         let backup =
             super::backup::backup_body(page.backup.as_ref(), &page.import_input, window, cx);
-        let about = vec![
+        #[cfg_attr(
+            not(windows),
+            expect(unused_mut, reason = "only Windows adds a card below")
+        )]
+        let mut about = vec![
             card(
                 Icon::FileExt,
                 t!("settings.settings_file"),
@@ -1931,8 +1941,9 @@ impl Workspace {
                 backup,
                 cx,
             ),
-            super::uninstall_page::uninstall_card(cx),
         ];
+        #[cfg(windows)]
+        about.push(super::uninstall_page::uninstall_card(cx));
         // Theme and colors first (material is Windows 11 only); the last five are layout.
         // The groups' headings are noted too.
         search::page(APPEARANCE);
