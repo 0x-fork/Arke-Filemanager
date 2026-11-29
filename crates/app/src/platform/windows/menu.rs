@@ -30,7 +30,7 @@ use std::sync::OnceLock;
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::time::Duration;
 
-use windows::Win32::Foundation::{CloseHandle, HANDLE, HWND, LPARAM, LRESULT, POINT, WPARAM};
+use windows::Win32::Foundation::{HANDLE, HWND, LPARAM, LRESULT, POINT, WPARAM};
 use windows::Win32::Graphics::Gdi::{ClientToScreen, HBITMAP};
 use windows::Win32::System::Com::{
     CLSCTX_INPROC_SERVER, CLSIDFromString, CoCreateInstance, IDataObject,
@@ -38,9 +38,7 @@ use windows::Win32::System::Com::{
 use windows::Win32::System::Ole::{
     IObjectWithSite, OleFlushClipboard, OleInitialize, OleUninitialize,
 };
-use windows::Win32::System::Registry::{
-    HKEY, HKEY_CLASSES_ROOT, KEY_READ, RegCloseKey, RegOpenKeyExW,
-};
+use windows::Win32::System::Registry::{HKEY, HKEY_CLASSES_ROOT, KEY_READ, RegOpenKeyExW};
 use windows::Win32::System::Threading::{CreateEventW, INFINITE, SetEvent};
 use windows::Win32::UI::Shell::Common::ITEMIDLIST;
 use windows::Win32::UI::Shell::{
@@ -58,7 +56,7 @@ use windows::Win32::UI::WindowsAndMessaging::{
     WINDOW_EX_STYLE, WM_DRAWITEM, WM_INITMENUPOPUP, WM_MEASUREITEM, WM_MENUCHAR, WNDCLASSW,
     WS_POPUP,
 };
-use windows::core::{Interface, PCSTR, PCWSTR, PSTR, PWSTR, w};
+use windows::core::{Interface, Owned, PCSTR, PCWSTR, PSTR, PWSTR, w};
 
 use crate::platform::windows::fileops::wide;
 use crate::shell::Access;
@@ -145,9 +143,11 @@ impl Drop for Session {
         // The stand-in view given to an empty-space menu (`set_background_site`) goes first, as
         // File Explorer takes its site back before letting go of a menu.
         if let Ok(with_site) = self.menu.cast::<IObjectWithSite>() {
+            // Ignored: the menu is let go of either way.
             // SAFETY: plain COM call on the thread that made the menu.
             let _ = unsafe { with_site.SetSite(None) };
         }
+        // Ignored: it fails only for a menu that is already gone; there is nothing else to free.
         // SAFETY: hmenu was created by CreatePopupMenu and not yet destroyed.
         let _ = unsafe { DestroyMenu(self.hmenu) };
     }
@@ -241,7 +241,11 @@ impl MenuThread {
             .send(request)
             .map_err(|_hung_up| ShellError::MenuThreadGone)?;
         // SAFETY: the event was created with the thread and is never closed.
-        let _ = unsafe { SetEvent(HANDLE(self.wake as *mut c_void)) };
+        let woken = unsafe { SetEvent(HANDLE(self.wake as *mut c_void)) };
+        // Logged: the thread then sleeps on until a message comes, and the request waits.
+        if let Err(err) = woken {
+            log::warn!("cannot wake the menu thread: {err}");
+        }
         Ok(())
     }
 }
@@ -258,12 +262,11 @@ impl MenuThread {
         std::thread::Builder::new()
             .name(name.into())
             .spawn(move || {
+                // SAFETY: created above, and a part thread's own: Owned closes it once, when the
+                // thread ends. The sender side was dropped before the release that ended the
+                // loop, so nothing sets it any more.
+                let _close = part.then(|| unsafe { Owned::new(HANDLE(wake as *mut c_void)) });
                 run(&rx, wake, part);
-                if part {
-                    // SAFETY: created above; the sender side was dropped before the release
-                    // that ended the loop, so nothing sets it any more.
-                    let _ = unsafe { CloseHandle(HANDLE(wake as *mut c_void)) };
-                }
             })
             .ok()?;
         Some(Self { tx, wake })
@@ -485,7 +488,8 @@ fn run(rx: &flume::Receiver<Request>, wake: isize, part: bool) {
         }
         // Sleep until a request is sent or a message arrives (extensions may go on through
         // messages after a command), with no timeout. A request sent after the queue was found
-        // empty has already set the event, so the wait returns at once.
+        // empty has already set the event, so the wait returns at once. Ignored: whatever ended
+        // the wait, the loop looks at the requests and the messages again.
         // SAFETY: `wake` is a valid event handle for the life of the process.
         let _ = unsafe {
             MsgWaitForMultipleObjectsEx(Some(&[wake]), INFINITE, QS_ALLINPUT, MWMO_INPUTAVAILABLE)
@@ -538,6 +542,8 @@ fn handle(request: Request, window: HWND) {
             let _ = done.send(fill_lazy(session, index));
         }
         Request::FlushClipboard(done) => {
+            // Ignored: it fails when this thread set no clipboard data, which leaves nothing to
+            // hand over.
             // SAFETY: plain OLE call; it errors harmlessly if this thread set no clipboard data.
             let _ = unsafe { OleFlushClipboard() };
             let _ = done.send(());
@@ -577,11 +583,12 @@ pub(crate) fn flush_clipboard() {
 fn pump_messages() {
     let mut msg = MSG::default();
     // SAFETY: standard message loop; msg is a valid output buffer.
-    unsafe {
-        while PeekMessageW(&raw mut msg, None, 0, 0, PM_REMOVE).as_bool() {
-            let _ = TranslateMessage(&raw const msg);
-            DispatchMessageW(&raw const msg);
-        }
+    while unsafe { PeekMessageW(&raw mut msg, None, 0, 0, PM_REMOVE) }.as_bool() {
+        // Ignored: the answer says whether a character message was made, not an error.
+        // SAFETY: msg came from PeekMessageW.
+        let _ = unsafe { TranslateMessage(&raw const msg) };
+        // SAFETY: as above.
+        unsafe { DispatchMessageW(&raw const msg) };
     }
 }
 
@@ -632,9 +639,12 @@ fn create_owner_window() -> Option<HWND> {
         lpszClassName: class,
         ..Default::default()
     };
-    // SAFETY: wc outlives the call; the class name is static; the window belongs to this thread.
+    // Ignored: the next menu thread finds the class registered already, and CreateWindowExW
+    // below fails for any real problem.
+    // SAFETY: wc outlives the call; the class name is static.
+    unsafe { RegisterClassW(&raw const wc) };
+    // SAFETY: the class is registered; the window belongs to this thread.
     unsafe {
-        RegisterClassW(&raw const wc);
         CreateWindowExW(
             WINDOW_EX_STYLE(0),
             class,
@@ -649,8 +659,8 @@ fn create_owner_window() -> Option<HWND> {
             None,
             None,
         )
-        .ok()
     }
+    .ok()
 }
 
 /// Owned PIDLs, freed on drop.
@@ -702,10 +712,10 @@ fn build(
     let menu: IContextMenu = if background {
         // Folder background: the folder's own view object menu (New, Open in Terminal,
         // third-party background items).
+        // SAFETY: plain COM call on this STA thread.
+        let desktop: IShellFolder = unsafe { SHGetDesktopFolder() }?;
         // SAFETY: binds from the desktop down to the folder; pidls.0[0] is a valid absolute PIDL.
-        let folder: IShellFolder = unsafe {
-            SHGetDesktopFolder().and_then(|desktop| desktop.BindToObject(pidls.0[0], None))
-        }?;
+        let folder: IShellFolder = unsafe { desktop.BindToObject(pidls.0[0], None) }?;
         // SAFETY: owner is this thread's window.
         let menu: IContextMenu = unsafe { folder.CreateViewObject(owner) }?;
         set_background_site(&menu, &paths[0]);
@@ -885,6 +895,7 @@ fn build_handler(
     let data: Option<IDataObject> = if background {
         None
     } else {
+        // Ignored: it fails only for the desktop's empty ID list, which then stays the folder.
         // SAFETY: folder_pidl is our own copy; drop the last ID to get the parent (the first
         // item's, for items from several folders).
         let _ = unsafe { ILRemoveLastID(Some(folder_pidl)) };
@@ -898,7 +909,7 @@ fn build_handler(
         unsafe { CoCreateInstance(&raw const clsid, None, CLSCTX_INPROC_SERVER) }?;
     let key_name = wide(std::ffi::OsStr::new(&handler.key));
     let mut key = HKEY::default();
-    // SAFETY: key_name is NUL-terminated; the key is closed below.
+    // SAFETY: key_name is NUL-terminated; the key is closed by the Owned below.
     let opened = unsafe {
         RegOpenKeyExW(
             HKEY_CLASSES_ROOT,
@@ -909,18 +920,18 @@ fn build_handler(
         )
     }
     .is_ok();
+    // SAFETY: RegOpenKeyExW just opened this key for us; Owned closes it once.
+    let key = opened.then(|| unsafe { Owned::new(key) });
     // SAFETY: folder_pidl and data are valid for the call; the key only while it is open.
     let initialized = unsafe {
         init.Initialize(
             Some(folder_pidl.cast_const()),
             data.as_ref(),
-            opened.then_some(key),
+            key.as_deref().copied(),
         )
     };
-    if opened {
-        // SAFETY: opened above; extensions that keep the key duplicate it.
-        let _ = unsafe { RegCloseKey(key) };
-    }
+    // Closed right away; extensions that keep the key duplicate it.
+    drop(key);
     initialized?;
     let menu: IContextMenu = init.cast()?;
     // Send To: listed from its folder, not filled by the extension (`one.rs`, #278).
@@ -949,7 +960,14 @@ fn set_background_site(menu: &IContextMenu, folder: &Path) {
     };
     if let Ok(with_site) = menu.cast::<IObjectWithSite>() {
         // SAFETY: plain COM call on this STA thread; the menu keeps its own reference.
-        let _ = unsafe { with_site.SetSite(&site) };
+        let set = unsafe { with_site.SetSite(&site) };
+        // Logged: the menu works without its site, but Sharing's "Give access to" stays empty.
+        if let Err(err) = set {
+            log::debug!(
+                "no site for the empty-space menu of {}: {err}",
+                folder.display()
+            );
+        }
     }
 }
 
@@ -1354,10 +1372,10 @@ fn invoke_in(
         x: client_point.0,
         y: client_point.1,
     };
+    // Ignored: the point only says where a command may put its window, and it fails only for a
+    // window that is gone.
     // SAFETY: owner is the Arke window or this thread's hidden window; pt is a valid in/out pointer.
-    unsafe {
-        let _ = ClientToScreen(owner, &raw mut pt);
-    }
+    let _ = unsafe { ClientToScreen(owner, &raw mut pt) };
     let Some(verb) = (id as usize).checked_sub(1) else {
         return Ok(());
     };
@@ -1788,16 +1806,17 @@ mod tests {
     #[test]
     fn only_submenus_with_no_items_wait_for_opening() {
         let menu: IContextMenu = Stub.into();
-        let top = popup();
-        add_submenu(top, w!("Empty"));
-        add_owner_drawn(add_submenu(top, w!("Owner drawn")));
+        // SAFETY: made here; Owned destroys it, its submenus too, once.
+        let top = unsafe { Owned::new(popup()) };
+        add_submenu(*top, w!("Empty"));
+        add_owner_drawn(add_submenu(*top, w!("Owner drawn")));
         // Four levels down: past MAX_DEPTH, so the innermost can't be read.
-        let mut deep = add_submenu(top, w!("Deep"));
+        let mut deep = add_submenu(*top, w!("Deep"));
         for _ in 0..MAX_DEPTH {
             deep = add_submenu(deep, w!("Deeper"));
         }
         let mut reader = Reader::new(&menu, 0);
-        let entries = reader.read_menu(top, 0);
+        let entries = reader.read_menu(*top, 0);
         let shape: Vec<(String, Option<u32>)> = entries
             .iter()
             .filter_map(|e| match e {
@@ -1815,22 +1834,19 @@ mod tests {
         assert_eq!(reader.lazy.len(), 2);
         assert_eq!(reader.filling, [(1, "Owner drawn".to_owned())]);
         assert!(reader.partial);
-        // SAFETY: made above; destroys its submenus too.
-        let _ = unsafe { DestroyMenu(top) };
     }
 
     /// A submenu filled as it opens that stays without a single item isn't waited for long.
     #[test]
     fn an_opened_submenu_with_no_items_is_given_up_soon() {
         let menu: IContextMenu = Stub.into();
-        let top = popup();
-        let sub = add_submenu(top, w!("Empty"));
+        // SAFETY: made here; Owned destroys it, its submenus too, once.
+        let top = unsafe { Owned::new(popup()) };
+        let sub = add_submenu(*top, w!("Empty"));
         let started = std::time::Instant::now();
         init_submenu(&menu, sub, 0, true);
         let took = started.elapsed();
         assert!(took < Duration::from_millis(800), "{took:?}");
-        // SAFETY: made above.
-        let _ = unsafe { DestroyMenu(top) };
     }
 
     /// A command picked (or the menu closed) while a submenu is being filled goes first: the
@@ -1857,15 +1873,15 @@ mod tests {
 
         // A fill under way (its extension keeps a placeholder, so it would wait 1.5 s) ends now.
         let menu: IContextMenu = Stub.into();
-        let top = popup();
-        let sub = add_submenu(top, w!("Slow"));
+        // SAFETY: made here; Owned destroys it, its submenus too, once.
+        let top = unsafe { Owned::new(popup()) };
+        let sub = add_submenu(*top, w!("Slow"));
         add_owner_drawn(sub);
         let started = std::time::Instant::now();
         init_submenu(&menu, sub, 0, true);
         let took = started.elapsed();
         assert!(took < Duration::from_millis(300), "{took:?}");
-        // SAFETY: made above.
-        let _ = unsafe { DestroyMenu(top) };
+        drop(top);
 
         let order: Vec<String> =
             std::iter::from_fn(|| match INBOX.with(|i| i.borrow_mut().next()) {
