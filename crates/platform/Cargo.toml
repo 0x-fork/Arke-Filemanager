@@ -115,6 +115,13 @@ features = [
 
 [dev-dependencies]
 tempfile.workspace = true
+# The Recycle Bin usage tests read a fake file system (FakeFs)
+arke-core = { workspace = true, features = ["test-support"] }
+
+# Tests that list a process's threads (the menu host's leftover threads)
+[target.'cfg(windows)'.dev-dependencies.windows]
+workspace = true
+features = ["Win32_System_Diagnostics_ToolHelp"]
 
 [features]
 # What the app's tests use: temp folders under the long temp path, setting a file's times, the

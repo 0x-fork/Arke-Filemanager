@@ -149,11 +149,6 @@ arke-ui = { workspace = true, features = ["test-support"] }
 # Property tests for layout decisions: fold rules checked over generated widths
 proptest = "1.12"
 
-# Tests that list a process's threads (the menu host's leftover threads)
-[target.'cfg(windows)'.dev-dependencies.windows]
-workspace = true
-features = ["Win32_System_Diagnostics_ToolHelp"]
-
 [lints]
 workspace = true
 
