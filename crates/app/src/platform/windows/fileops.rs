@@ -28,7 +28,9 @@ use windows::Win32::System::DataExchange::{
     CloseClipboard, EmptyClipboard, GetClipboardData, GetClipboardSequenceNumber,
     IsClipboardFormatAvailable, OpenClipboard, RegisterClipboardFormatW, SetClipboardData,
 };
-use windows::Win32::System::Memory::{GMEM_MOVEABLE, GlobalAlloc, GlobalLock, GlobalUnlock};
+use windows::Win32::System::Memory::{
+    GMEM_MOVEABLE, GlobalAlloc, GlobalLock, GlobalSize, GlobalUnlock,
+};
 use windows::Win32::System::Ole::{CF_HDROP, CF_UNICODETEXT};
 use windows::Win32::UI::Shell::{
     DROPFILES, DragQueryFileW, FILEOPERATION_FLAGS, FOF_ALLOWUNDO, FOF_NO_UI, FOF_NOCONFIRMATION,
@@ -2087,21 +2089,34 @@ pub(crate) fn clipboard_files() -> Result<Option<(ClipboardFiles, u32)>, ShellEr
     let cut = unsafe { GetClipboardData(drop_effect_format()) }
         .ok()
         .and_then(|h| {
-            let mem = HGLOBAL(h.0);
-            // SAFETY: clipboard memory, read while the clipboard is open; unlocked below.
-            let ptr = unsafe { GlobalLock(mem) }.cast::<u32>();
-            if ptr.is_null() {
-                return None;
-            }
-            // SAFETY: the block is locked and holds the drop effect; read unaligned.
-            let value = unsafe { ptr.read_unaligned() };
-            // The last unlock reports itself as a failure (zero with NO_ERROR): nothing to check.
-            // SAFETY: pairs with the GlobalLock above.
-            let _ = unsafe { GlobalUnlock(mem) };
-            Some(value)
+            // SAFETY: clipboard memory, read while the clipboard is open.
+            unsafe { global_u32(HGLOBAL(h.0)) }
         })
         .is_some_and(|effect| effect & DROPEFFECT_MOVE != 0);
     Ok((!paths.is_empty()).then_some((ClipboardFiles { paths, cut }, seq)))
+}
+
+/// The `u32` at the start of a block of global memory, `None` when the block is shorter (any
+/// program can put a block of any size under the drop-effect format) or can't be locked.
+///
+/// # Safety
+/// `mem` must be a valid HGLOBAL that stays valid during the call.
+unsafe fn global_u32(mem: HGLOBAL) -> Option<u32> {
+    // SAFETY: a valid HGLOBAL, as the caller guarantees.
+    if unsafe { GlobalSize(mem) } < 4 {
+        return None;
+    }
+    // SAFETY: a valid HGLOBAL, as the caller guarantees; unlocked below.
+    let ptr = unsafe { GlobalLock(mem) }.cast::<u32>();
+    if ptr.is_null() {
+        return None;
+    }
+    // SAFETY: the block is locked and at least 4 bytes long; read unaligned.
+    let value = unsafe { ptr.read_unaligned() };
+    // The last unlock reports itself as a failure (zero with NO_ERROR): nothing to check.
+    // SAFETY: pairs with the GlobalLock above.
+    let _ = unsafe { GlobalUnlock(mem) };
+    Some(value)
 }
 
 pub(crate) fn clear_clipboard_if(seq: u32) {
@@ -2940,6 +2955,20 @@ mod tests {
         let parsed = parse_hdrop(HDROP(global.0.unwrap().0));
         assert_eq!(parsed, paths);
     }
+
+    /// A drop-effect block shorter than a `u32`, as another program may put on the clipboard,
+    /// reads as no effect instead of past its end.
+    #[test]
+    fn short_drop_effect_is_ignored() {
+        let short = Global::new(&[2, 0]).unwrap();
+        // SAFETY: a valid HGLOBAL, alive until the end of the test.
+        assert_eq!(unsafe { global_u32(short.0.unwrap()) }, None);
+        let full = Global::new(&DROPEFFECT_MOVE.to_le_bytes()).unwrap();
+        // SAFETY: a valid HGLOBAL, alive until the end of the test.
+        let read = unsafe { global_u32(full.0.unwrap()) };
+        assert_eq!(read, Some(DROPEFFECT_MOVE));
+    }
+
     /// Timing for #9, not a check. Run with
     /// `cargo nextest run -p arke-app --run-ignored only bulk_delete_timing --no-capture`.
     /// Uses this test's own temp folders; what it puts in the Recycle Bin is purged at the end.
