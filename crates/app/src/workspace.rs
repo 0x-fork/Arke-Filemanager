@@ -409,6 +409,15 @@ pub(crate) struct Dividers {
     panes: bool,
 }
 
+/// The Ctrl+T palette over the window: the one open (and the window's subscription to it), and
+/// a dismissed one fading out.
+#[derive(Default)]
+pub(crate) struct PaletteOverlay {
+    pub(crate) open: Option<(Entity<LocationPalette>, Subscription)>,
+    /// The dismissed palette fading out (see `motion::Leaving`).
+    closing: Option<crate::motion::Leaving<Entity<LocationPalette>>>,
+}
+
 pub(crate) struct Workspace {
     services: Services,
     tabs: Vec<Tab>,
@@ -428,9 +437,8 @@ pub(crate) struct Workspace {
     /// A tab that flashes once (its id, and a serial so each flash animates anew): the folder a
     /// middle click asked for is already open there.
     tab_flash: Option<(u64, u32)>,
-    pub(crate) palette: Option<(Entity<LocationPalette>, Subscription)>,
-    /// The dismissed palette fading out (see `motion::Leaving`).
-    closing_palette: Option<crate::motion::Leaving<Entity<LocationPalette>>>,
+    /// The Ctrl+T palette, open or fading out.
+    pub(crate) palette: PaletteOverlay,
     /// The network sign-in dialog and the archive password dialog (`dialogs.rs` keeps them).
     dialogs: dialogs::Dialogs,
     /// The Workspaces panel and the saved workspace this window shows (`saved.rs` keeps it).
@@ -711,8 +719,7 @@ impl Workspace {
             sidebar_menu: None,
             dropdown_window: None,
             tab_flash: None,
-            palette: None,
-            closing_palette: None,
+            palette: PaletteOverlay::default(),
             dialogs: dialogs::Dialogs::default(),
             saved: saved::Saved::new(saved_workspaces),
             pages: pages::Pages::default(),
@@ -2410,7 +2417,7 @@ impl Workspace {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        match &self.palette {
+        match &self.palette.open {
             Some((palette, _)) => palette.update(cx, LocationPalette::enter_commands),
             None => self.show_palette(true, window, cx),
         }
@@ -2433,7 +2440,7 @@ impl Workspace {
     }
 
     fn show_palette(&mut self, commands: bool, window: &mut Window, cx: &mut Context<Self>) {
-        if self.palette.is_some() {
+        if self.palette.open.is_some() {
             return;
         }
         let current = self.current_dir(cx);
@@ -2515,21 +2522,21 @@ impl Workspace {
             palette
         });
         let subscription = cx.subscribe_in(&palette, window, Self::on_palette_event);
-        self.palette = Some((palette, subscription));
+        self.palette.open = Some((palette, subscription));
         cx.notify();
     }
 
     /// Close the palette at once (a choice was made).
     fn close_palette(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        self.palette = None;
+        self.palette.open = None;
         self.focus_active(window, cx);
         cx.notify();
     }
 
     /// Dismissed (Escape, clicking outside): the palette fades out.
     fn dismiss_palette(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        if let Some((palette, _)) = self.palette.take() {
-            crate::motion::Leaving::start(self, palette, |this| &mut this.closing_palette, cx);
+        if let Some((palette, _)) = self.palette.open.take() {
+            crate::motion::Leaving::start(self, palette, |this| &mut this.palette.closing, cx);
         }
         self.close_palette(window, cx);
     }
@@ -3145,7 +3152,7 @@ impl Render for Workspace {
             .children(self.dialogs.net())
             .children(self.dialogs.archive_password())
             .children(self.saved.panel())
-            .children(self.palette.as_ref().map(|(palette, _)| {
+            .children(self.palette.open.as_ref().map(|(palette, _)| {
                 // Ctrl+T: clicking the backdrop closes it.
                 let veil = div()
                     .id("palette-veil")
@@ -3176,9 +3183,9 @@ impl Render for Workspace {
             }))
             // Dismissed: the veil and panel fade out together, inert.
             .children(
-                self.closing_palette
+                self.palette.closing
                     .as_ref()
-                    .filter(|_| self.palette.is_none())
+                    .filter(|_| self.palette.open.is_none())
                     .map(|ghost| {
                         gpui::AnimationExt::with_animation(
                             div()

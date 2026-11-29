@@ -611,7 +611,7 @@ fn search_box_scopes_reach_the_whole_computer(cx: &mut TestAppContext) {
     cx.simulate_input("quarterly");
     cx.run_until_parked();
     let labels = ws.update(cx, |ws, cx| {
-        ws.palette.as_ref().unwrap().0.read(cx).row_labels()
+        ws.palette.open.as_ref().unwrap().0.read(cx).row_labels()
     });
     assert!(
         !labels.iter().any(|l| l.contains("quarterly-report-2026")),

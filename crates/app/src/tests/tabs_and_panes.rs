@@ -79,7 +79,10 @@ fn ctrl_t_opens_typed_paths_recent_folders_and_splits(cx: &mut TestAppContext) {
     cx.simulate_keystrokes("enter");
     cx.run_until_parked();
     let second = ws.update(cx, |ws, cx| {
-        assert!(ws.palette.is_none(), "palette should close after choosing");
+        assert!(
+            ws.palette.open.is_none(),
+            "palette should close after choosing"
+        );
         assert_eq!(
             tab_paths(ws, cx),
             [
@@ -95,13 +98,13 @@ fn ctrl_t_opens_typed_paths_recent_folders_and_splits(cx: &mut TestAppContext) {
     cx.simulate_keystrokes("ctrl-t");
     cx.run_until_parked();
     ws.update(cx, |ws, cx| {
-        let palette = ws.palette.as_ref().unwrap().0.read(cx);
+        let palette = ws.palette.open.as_ref().unwrap().0.read(cx);
         // With an empty query the first item is the current folder.
         assert_eq!(palette.row_labels()[0], r"C:\t\one");
     });
     cx.simulate_keystrokes("escape");
     cx.run_until_parked();
-    assert!(ws.update(cx, |ws, _| ws.palette.is_none()));
+    assert!(ws.update(cx, |ws, _| ws.palette.open.is_none()));
 
     // Shift+Enter opens in a split.
     cx.simulate_keystrokes("ctrl-t");

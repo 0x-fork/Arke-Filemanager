@@ -272,6 +272,7 @@ fn opens_again_from_the_palette(cx: &mut TestAppContext) {
     cx.run_until_parked();
     let first = ws.update(cx, |ws, cx| {
         ws.palette
+            .open
             .as_ref()
             .map(|(p, _)| p.read(cx).row_labels())
             .and_then(|rows| rows.first().cloned())

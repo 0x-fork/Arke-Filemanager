@@ -20,7 +20,7 @@ fn start(cx: &mut TestAppContext) -> (Entity<Workspace>, &mut VisualTestContext)
 }
 
 fn palette(ws: &Entity<Workspace>, cx: &mut VisualTestContext) -> Entity<LocationPalette> {
-    ws.update(cx, |ws, _| ws.palette.as_ref().map(|(p, _)| p.clone()))
+    ws.update(cx, |ws, _| ws.palette.open.as_ref().map(|(p, _)| p.clone()))
         .expect("the palette should be open")
 }
 
@@ -149,7 +149,7 @@ fn ctrl_shift_p_searches_commands_and_enter_runs_one(cx: &mut TestAppContext) {
     // Enter runs it in the window: "New tab" opens a tab beside this one.
     cx.simulate_keystrokes("escape");
     cx.run_until_parked();
-    assert!(ws.update(cx, |ws, _| ws.palette.is_none()));
+    assert!(ws.update(cx, |ws, _| ws.palette.open.is_none()));
     cx.simulate_keystrokes("ctrl-shift-p");
     cx.run_until_parked();
     cx.simulate_input("new tab");
@@ -160,7 +160,7 @@ fn ctrl_shift_p_searches_commands_and_enter_runs_one(cx: &mut TestAppContext) {
     );
     cx.simulate_keystrokes("enter");
     cx.run_until_parked();
-    assert!(ws.update(cx, |ws, _| ws.palette.is_none()));
+    assert!(ws.update(cx, |ws, _| ws.palette.open.is_none()));
     assert_eq!(ws.update(cx, |ws, _| ws.tab_views().count()), 2);
 }
 
@@ -349,7 +349,7 @@ fn a_key_another_command_has_can_be_swapped(cx: &mut TestAppContext) {
     cx.simulate_keystrokes("alt-up");
     cx.run_until_parked();
     assert!(
-        ws.update(cx, |ws, _| ws.palette.is_some()),
+        ws.update(cx, |ws, _| ws.palette.open.is_some()),
         "Alt+Up opens the folder box now"
     );
     cx.simulate_keystrokes("escape");

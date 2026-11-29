@@ -292,12 +292,12 @@ fn new_tab_sits_in_the_tabs_heading(cx: &mut TestAppContext) {
         "no row between the heading and the tabs: {tab:?} under {header:?}"
     );
 
-    assert!(ws.update(cx, |ws, _| ws.palette.is_none()));
+    assert!(ws.update(cx, |ws, _| ws.palette.open.is_none()));
     cx.simulate_mouse_down(plus.center(), MouseButton::Left, Modifiers::none());
     cx.simulate_mouse_up(plus.center(), MouseButton::Left, Modifiers::none());
     cx.run_until_parked();
     assert!(
-        ws.update(cx, |ws, _| ws.palette.is_some()),
+        ws.update(cx, |ws, _| ws.palette.open.is_some()),
         "the + opens the go-to box"
     );
 }
@@ -405,7 +405,7 @@ fn saved_workspaces_save_open_and_show_in_ctrl_t(cx: &mut TestAppContext) {
     // Ctrl+T lists it by name.
     cx.simulate_keystrokes("ctrl-t");
     cx.run_until_parked();
-    let palette = ws.update(cx, |ws, _| ws.palette.as_ref().map(|(p, _)| p.clone()));
+    let palette = ws.update(cx, |ws, _| ws.palette.open.as_ref().map(|(p, _)| p.clone()));
     let palette = palette.expect("palette open");
     cx.simulate_input("Work");
     cx.run_until_parked();
@@ -2712,7 +2712,7 @@ fn ctrl_t_does_what_settings_say(cx: &mut TestAppContext) {
     // Default: the Go to folder box.
     cx.simulate_keystrokes("ctrl-t");
     cx.run_until_parked();
-    assert!(ws.update(cx, |ws, _| ws.palette.is_some()));
+    assert!(ws.update(cx, |ws, _| ws.palette.open.is_some()));
     cx.simulate_keystrokes("escape");
     cx.run_until_parked();
     assert_eq!(tab_count(&ws, cx), 1);
@@ -2722,7 +2722,7 @@ fn ctrl_t_does_what_settings_say(cx: &mut TestAppContext) {
     cx.simulate_keystrokes("ctrl-t");
     cx.run_until_parked();
     ws.update(cx, |ws, cx| {
-        assert!(ws.palette.is_none());
+        assert!(ws.palette.open.is_none());
         assert_eq!(tab_paths(ws, cx), [Some(p(r"C:\a")), Some(p(r"C:\a"))]);
         assert_eq!(ws.active, 1);
     });
@@ -2733,7 +2733,7 @@ fn ctrl_t_does_what_settings_say(cx: &mut TestAppContext) {
     cx.run_until_parked();
     let home = t!("home.title").into_owned();
     ws.update(cx, |ws, _| {
-        assert!(ws.palette.is_none());
+        assert!(ws.palette.open.is_none());
         assert_eq!(ws.tab_views().count(), 3);
         assert_eq!(ws.active, 2);
         assert_eq!(ws.shown_page_for_test(), Some(home));
