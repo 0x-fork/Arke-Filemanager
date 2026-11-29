@@ -521,8 +521,10 @@ mod tests {
             cb,
             ..Default::default()
         };
-        // SAFETY: a pseudo handle that needs no closing; `counters` has the size given.
-        unsafe { GetProcessMemoryInfo(GetCurrentProcess(), &raw mut counters, cb) }.unwrap();
+        // SAFETY: GetCurrentProcess returns a pseudo handle that needs no closing.
+        let process = unsafe { GetCurrentProcess() };
+        // SAFETY: `process` is this process's pseudo handle; `counters` has the size given.
+        unsafe { GetProcessMemoryInfo(process, &raw mut counters, cb) }.unwrap();
         (
             counters.PeakPagefileUsage as u64,
             counters.PagefileUsage as u64,
