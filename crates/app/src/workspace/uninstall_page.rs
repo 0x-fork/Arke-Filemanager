@@ -121,7 +121,7 @@ impl Workspace {
     /// Opens the confirmation and asks Windows in the background whether the search service is
     /// installed.
     pub(super) fn ask_uninstall(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        let Some(page) = &mut self.settings_panel else {
+        let Some(page) = &mut self.pages.settings else {
             return;
         };
         let focus = cx.focus_handle();
@@ -140,7 +140,8 @@ impl Workspace {
             if let Ok(installed) = rx.recv_async().await {
                 let _ = this.update(cx, |this, cx| {
                     if let Some(ask) = this
-                        .settings_panel
+                        .pages
+                        .settings
                         .as_mut()
                         .and_then(|p| p.uninstall.as_mut())
                     {
@@ -160,7 +161,7 @@ impl Workspace {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        if let Some(page) = &mut self.settings_panel
+        if let Some(page) = &mut self.pages.settings
             && page.uninstall.take().is_some()
         {
             window.focus(&page.focus, cx);
@@ -170,7 +171,8 @@ impl Workspace {
 
     fn toggle_keep_settings(&mut self, cx: &mut Context<Self>) {
         if let Some(ask) = self
-            .settings_panel
+            .pages
+            .settings
             .as_mut()
             .and_then(|p| p.uninstall.as_mut())
         {
@@ -182,7 +184,8 @@ impl Workspace {
     /// "Remove Arke": hands over to `arke --uninstall` and quits.
     fn confirm_uninstall(&mut self, cx: &mut Context<Self>) {
         let Some(ask) = self
-            .settings_panel
+            .pages
+            .settings
             .as_mut()
             .and_then(|p| p.uninstall.as_mut())
         else {
@@ -210,7 +213,8 @@ impl Workspace {
     /// Whether the confirmation is open, and with "Keep my settings" ticked (tests).
     #[cfg(test)]
     pub(crate) fn uninstall_ask_for_test(&self) -> Option<bool> {
-        self.settings_panel
+        self.pages
+            .settings
             .as_ref()
             .and_then(|p| p.uninstall.as_ref())
             .map(|a| a.keep_settings)
@@ -225,7 +229,7 @@ impl Workspace {
         &self,
         cx: &mut Context<Self>,
     ) -> Option<gpui::AnyElement> {
-        let ask = self.settings_panel.as_ref()?.uninstall.as_ref()?;
+        let ask = self.pages.settings.as_ref()?.uninstall.as_ref()?;
         let machine = uninstall::Machine::detect(ask.service == Some(true))?;
         let steps = uninstall::plan(&machine, ask.keep_settings);
         let items = steps
@@ -265,7 +269,8 @@ impl Workspace {
             .on_action(cx.listener(Self::cancel_uninstall))
             .on_action(cx.listener(|this, _: &DialogNext, window, cx| {
                 if let Some(ask) = this
-                    .settings_panel
+                    .pages
+                    .settings
                     .as_ref()
                     .and_then(|p| p.uninstall.as_ref())
                 {
@@ -274,7 +279,8 @@ impl Workspace {
             }))
             .on_action(cx.listener(|this, _: &DialogPrev, window, cx| {
                 if let Some(ask) = this
-                    .settings_panel
+                    .pages
+                    .settings
                     .as_ref()
                     .and_then(|p| p.uninstall.as_ref())
                 {

@@ -511,7 +511,7 @@ fn clear_button(cx: &mut Context<Workspace>) -> impl IntoElement {
                 .text_color(theme::text_muted()),
         )
         .on_click(cx.listener(|this, _, window, cx| {
-            let Some(page) = &mut this.settings_panel else {
+            let Some(page) = &mut this.pages.settings else {
                 return;
             };
             let input = page.search.input.clone();
@@ -532,7 +532,7 @@ impl Workspace {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        let Some(page) = &mut self.settings_panel else {
+        let Some(page) = &mut self.pages.settings else {
             return;
         };
         match event {
@@ -567,7 +567,7 @@ impl Workspace {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        let Some(page) = &self.settings_panel else {
+        let Some(page) = &self.pages.settings else {
             return;
         };
         // Not from under the "Remove Arke" dialog.
@@ -588,7 +588,7 @@ impl Workspace {
         window: &Window,
         cx: &mut Context<Self>,
     ) -> bool {
-        let Some(page) = &mut self.settings_panel else {
+        let Some(page) = &mut self.pages.settings else {
             return false;
         };
         if !page.search.input.focus_handle(cx).is_focused(window)
@@ -615,7 +615,7 @@ impl Workspace {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        let Some(page) = &mut self.settings_panel else {
+        let Some(page) = &mut self.pages.settings else {
             return;
         };
         let Some(hit) = page.search.hits.borrow().get(ix).cloned() else {
@@ -643,13 +643,13 @@ impl Workspace {
 
     #[cfg(test)]
     pub(crate) fn settings_search_for_test(&self) -> Option<Entity<TextInput>> {
-        self.settings_panel.as_ref().map(|p| p.search.input.clone())
+        self.pages.settings.as_ref().map(|p| p.search.input.clone())
     }
 
     /// The hits as last drawn: each one's page and title.
     #[cfg(test)]
     pub(crate) fn settings_search_hits_for_test(&self) -> Vec<(usize, String)> {
-        self.settings_panel.as_ref().map_or_default(|p| {
+        self.pages.settings.as_ref().map_or_default(|p| {
             p.search
                 .hits
                 .borrow()
@@ -662,7 +662,7 @@ impl Workspace {
     /// The page shown and the row a hit lit there, if any.
     #[cfg(test)]
     pub(crate) fn settings_search_target_for_test(&self) -> Option<(usize, Option<String>)> {
-        let page = self.settings_panel.as_ref()?;
+        let page = self.pages.settings.as_ref()?;
         Some((
             page.category,
             page.search.flash.as_ref().map(|f| f.title.to_string()),

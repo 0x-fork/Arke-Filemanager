@@ -756,7 +756,7 @@ impl Workspace {
                 });
             }
         }
-        if let Some(page) = &self.settings_panel {
+        if let Some(page) = &self.pages.settings {
             window.focus(&page.focus, cx);
         }
     }

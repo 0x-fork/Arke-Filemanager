@@ -149,7 +149,7 @@ impl Workspace {
 
     /// Undo: restores the pre-import settings, keeping the current tabs, window placement and recent folders.
     fn undo_import(&mut self, cx: &mut Context<Self>) {
-        let Some(page) = &mut self.settings_panel else {
+        let Some(page) = &mut self.pages.settings else {
             return;
         };
         let Some(BackupNote::Imported { before, .. }) = page.backup.take() else {
@@ -162,7 +162,7 @@ impl Workspace {
     }
 
     fn set_backup_note(&mut self, note: BackupNote, cx: &mut Context<Self>) {
-        if let Some(page) = &mut self.settings_panel {
+        if let Some(page) = &mut self.pages.settings {
             page.backup = Some(note);
             page.expanded.insert("backup");
         }
@@ -190,7 +190,7 @@ impl Workspace {
         cx: &mut Context<Self>,
     ) {
         self.open_settings(&super::OpenSettings, window, cx);
-        if let Some(page) = &mut self.settings_panel {
+        if let Some(page) = &mut self.pages.settings {
             page.category = super::settings_panel::ABOUT;
             page.expanded.insert("backup");
         }
@@ -216,7 +216,7 @@ impl Workspace {
                 Self::import_settings(PathBuf::from(text), cx);
             }
         }
-        if let Some(page) = &self.settings_panel {
+        if let Some(page) = &self.pages.settings {
             window.focus(&page.focus, cx);
         }
     }
@@ -239,7 +239,7 @@ impl Workspace {
 
     /// Text of the result line in the card.
     pub(crate) fn backup_note_for_test(&self) -> Option<String> {
-        let note = self.settings_panel.as_ref()?.backup.as_ref()?;
+        let note = self.pages.settings.as_ref()?.backup.as_ref()?;
         Some(match note {
             BackupNote::Exported(path) => {
                 t!("backup.exported", path = path.display().to_string()).into_owned()

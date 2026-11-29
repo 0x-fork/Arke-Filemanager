@@ -30,7 +30,7 @@ fn sidebar_favorites(places: &[crate::shell::Place], cx: &mut App) -> Vec<Favori
 impl Workspace {
     /// The Home page the active tab shows. Each tab that shows Home has its own page (#530).
     fn home_here(&self) -> Option<&HomeView> {
-        self.home_pages.iter().find(|p| self.shows(&p.owner))
+        self.pages.homes.iter().find(|p| self.shows(&p.owner))
     }
 
     /// Whether the active tab is showing Home.
@@ -40,13 +40,14 @@ impl Workspace {
 
     /// Removes the Home page the active tab shows and returns it.
     pub(super) fn take_home_here(&mut self) -> Option<HomeView> {
-        let ix = self.home_pages.iter().position(|p| self.shows(&p.owner))?;
-        Some(self.home_pages.remove(ix))
+        let ix = self.pages.homes.iter().position(|p| self.shows(&p.owner))?;
+        Some(self.pages.homes.remove(ix))
     }
 
     /// Whether tab `ix` shows Home (one of its panes owns a Home page).
     pub(super) fn tab_has_home(&self, ix: usize) -> bool {
-        self.home_pages
+        self.pages
+            .homes
             .iter()
             .any(|p| self.tab_of(&p.owner) == Some(ix))
     }
@@ -112,7 +113,7 @@ impl Workspace {
     ) {
         let existing = self
             .home_here()
-            .or_else(|| self.home_pages.first())
+            .or_else(|| self.pages.homes.first())
             .map(|p| p.owner.clone());
         if self.go_to_page(existing.as_ref(), window, cx) {
             return;
@@ -155,8 +156,8 @@ impl Workspace {
         let events = cx.subscribe_in(&view, window, Self::on_home_event);
         let owner = self.owner_here(new_tab, cx);
         // One page per tab: a page this tab already has is replaced.
-        self.home_pages.retain(|p| p.owner.view != owner.view);
-        self.home_pages.push(HomeView {
+        self.pages.homes.retain(|p| p.owner.view != owner.view);
+        self.pages.homes.push(HomeView {
             view,
             owner,
             _events: events,
@@ -320,16 +321,17 @@ impl Workspace {
     /// Called before paint: closes each Home once its tab is gone or has navigated elsewhere.
     /// Also follows drive changes of the one shown (the others catch up when their tab shows).
     pub(super) fn home_follow_navigation(&mut self, cx: &mut App) {
-        if self.home_pages.is_empty() {
+        if self.pages.homes.is_empty() {
             return;
         }
         if self
-            .home_pages
+            .pages
+            .homes
             .iter()
             .any(|p| !self.owner_alive(&p.owner, cx))
         {
-            let pages = std::mem::take(&mut self.home_pages);
-            self.home_pages = pages
+            let pages = std::mem::take(&mut self.pages.homes);
+            self.pages.homes = pages
                 .into_iter()
                 .filter(|p| self.owner_alive(&p.owner, cx))
                 .collect();
@@ -363,7 +365,7 @@ impl Workspace {
 
     /// Reloads on window activation; recent files may have changed.
     pub(super) fn home_refresh(&self, cx: &mut App) {
-        for page in &self.home_pages {
+        for page in &self.pages.homes {
             page.view.update(cx, HomePage::reload);
         }
     }

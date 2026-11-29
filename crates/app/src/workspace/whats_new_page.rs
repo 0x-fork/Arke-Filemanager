@@ -592,7 +592,8 @@ impl Global for PretendBuild {}
 impl Workspace {
     /// Whether the active tab is showing What's new.
     pub(super) fn whats_new_open(&self) -> bool {
-        self.whats_new
+        self.pages
+            .whats_new
             .as_ref()
             .is_some_and(|p| self.shows(&p.owner))
     }
@@ -604,7 +605,7 @@ impl Workspace {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        let existing = self.whats_new.as_ref().map(|p| p.owner.clone());
+        let existing = self.pages.whats_new.as_ref().map(|p| p.owner.clone());
         let (version, _) = build(cx);
         let view = cx.new(|cx| WhatsNewPage::new(mode, version, cx));
         let events = cx.subscribe_in(&view, window, Self::on_whats_new_event);
@@ -612,7 +613,7 @@ impl Workspace {
             self.open_page_tab(window, cx);
         }
         let owner = existing.unwrap_or_else(|| self.owner_here(true, cx));
-        self.whats_new = Some(WhatsNewView {
+        self.pages.whats_new = Some(WhatsNewView {
             view,
             owner,
             _events: events,
@@ -624,11 +625,14 @@ impl Workspace {
     }
 
     pub(super) fn whats_new_focus(&self, cx: &App) -> Option<FocusHandle> {
-        self.whats_new.as_ref().map(|p| p.view.focus_handle(cx))
+        self.pages
+            .whats_new
+            .as_ref()
+            .map(|p| p.view.focus_handle(cx))
     }
 
     pub(super) fn close_whats_new(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        if let Some(page) = self.whats_new.take() {
+        if let Some(page) = self.pages.whats_new.take() {
             self.dismiss_page(&page.owner, window, cx);
         }
     }
@@ -648,11 +652,12 @@ impl Workspace {
     /// Called before paint: closes the page once its tab is gone or has navigated elsewhere.
     pub(super) fn whats_new_follow_navigation(&mut self, cx: &App) {
         if self
+            .pages
             .whats_new
             .as_ref()
             .is_some_and(|page| !self.owner_alive(&page.owner, cx))
         {
-            self.whats_new = None;
+            self.pages.whats_new = None;
         }
     }
 
@@ -701,7 +706,7 @@ impl Workspace {
 
     #[cfg(test)]
     pub(crate) fn whats_new_for_test(&self) -> Option<Entity<WhatsNewPage>> {
-        self.whats_new.as_ref().map(|p| p.view.clone())
+        self.pages.whats_new.as_ref().map(|p| p.view.clone())
     }
 
     /// What's new page for the content area, or `None` when closed.
@@ -710,7 +715,11 @@ impl Workspace {
         window: &Window,
         cx: &mut Context<Self>,
     ) -> Option<AnyElement> {
-        let page = self.whats_new.as_ref().filter(|p| self.shows(&p.owner))?;
+        let page = self
+            .pages
+            .whats_new
+            .as_ref()
+            .filter(|p| self.shows(&p.owner))?;
         let top_bar = div()
             .h(theme::h_bar())
             .flex_none()

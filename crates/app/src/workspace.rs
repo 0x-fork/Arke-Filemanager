@@ -428,14 +428,9 @@ pub(crate) struct Workspace {
     archive_password_waiting: Vec<(Entity<Explorer>, crate::archive_password::PasswordAsk)>,
     /// The Workspaces panel and the saved workspace this window shows (`saved.rs` keeps it).
     saved: saved::Saved,
-    /// Open Settings page (holds focus).
-    settings_panel: Option<settings_panel::SettingsPage>,
-    /// Open Recycle Bin page.
-    recycle_page: Option<recycle_page::RecyclePage>,
-    home_pages: Vec<home_page::HomeView>,
-    whats_new: Option<whats_new_page::WhatsNewView>,
-    /// The tab a page tab is being opened from, until the page takes it as its opener.
-    page_opener: Option<gpui::EntityId>,
+    /// The pages open in this window's tabs: Home, Settings, Recycle Bin, What's new
+    /// (`pages.rs` keeps them).
+    pages: pages::Pages,
     /// What this window does once settings load.
     startup: Startup,
     /// Dragging the divider between the panes.
@@ -884,11 +879,7 @@ impl Workspace {
             archive_password: None,
             archive_password_waiting: Vec::new(),
             saved: saved::Saved::new(saved_workspaces),
-            settings_panel: None,
-            recycle_page: None,
-            home_pages: Vec::new(),
-            whats_new: None,
-            page_opener: None,
+            pages: pages::Pages::default(),
             startup: if start_default {
                 Startup::Default
             } else {
@@ -1750,7 +1741,7 @@ impl Workspace {
                 }
             }
             Target::RecycleBin => {
-                if let Some(page) = &mut self.recycle_page {
+                if let Some(page) = &mut self.pages.recycle {
                     page.early = Some(mark);
                 }
             }
@@ -1765,7 +1756,8 @@ impl Workspace {
         match target {
             Target::Folder(path) => self.early_pane(path, cx).map(|(_, _, mark)| mark),
             Target::RecycleBin => self
-                .recycle_page
+                .pages
+                .recycle
                 .as_ref()
                 .filter(|page| self.tab_of(&page.owner).is_some())
                 .and_then(|page| page.early),
@@ -1804,7 +1796,7 @@ impl Workspace {
                 if self.early_mark(target, cx).is_none() {
                     return false;
                 }
-                let Some(page) = self.recycle_page.as_mut() else {
+                let Some(page) = self.pages.recycle.as_mut() else {
                     return false;
                 };
                 page.early = None;

@@ -53,7 +53,7 @@ impl Page {
 impl Workspace {
     /// Starts recording a new key for `id`, instead of any recording before.
     pub(super) fn record_shortcut(&mut self, id: &'static str, cx: &mut Context<Self>) {
-        let Some(page) = &mut self.settings_panel else {
+        let Some(page) = &mut self.pages.settings else {
             return;
         };
         let this = cx.entity().downgrade();
@@ -72,7 +72,7 @@ impl Workspace {
     }
 
     fn stop_recording(&mut self, cx: &mut Context<Self>) {
-        if let Some(page) = &mut self.settings_panel {
+        if let Some(page) = &mut self.pages.settings {
             page.shortcuts.recording = None;
         }
         cx.notify();
@@ -82,7 +82,8 @@ impl Workspace {
     /// one that is free is taken, one that another command has waits for a choice.
     fn shortcut_pressed(&mut self, key: &Keystroke, cx: &mut Context<Self>) {
         let Some(recording) = self
-            .settings_panel
+            .pages
+            .settings
             .as_mut()
             .and_then(|p| p.shortcuts.recording.as_mut())
         else {
@@ -121,14 +122,15 @@ impl Workspace {
 
     #[cfg(test)]
     pub(crate) fn shortcuts_search_for_test(&self) -> Option<Entity<TextInput>> {
-        self.settings_panel
+        self.pages
+            .settings
             .as_ref()
             .map(|p| p.shortcuts.search.clone())
     }
 
     #[cfg(test)]
     pub(crate) fn shortcut_recording_for_test(&self) -> Option<(&'static str, bool)> {
-        let recording = self.settings_panel.as_ref()?.shortcuts.recording.as_ref()?;
+        let recording = self.pages.settings.as_ref()?.shortcuts.recording.as_ref()?;
         Some((recording.id, recording.conflict.is_some()))
     }
 }

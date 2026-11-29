@@ -30,7 +30,8 @@ pub(super) struct RecyclePage {
 impl Workspace {
     /// Whether the active tab is showing the Recycle Bin.
     pub(super) fn recycle_open(&self) -> bool {
-        self.recycle_page
+        self.pages
+            .recycle
             .as_ref()
             .is_some_and(|p| self.shows(&p.owner))
     }
@@ -42,7 +43,7 @@ impl Workspace {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        let existing = self.recycle_page.as_ref().map(|p| p.owner.clone());
+        let existing = self.pages.recycle.as_ref().map(|p| p.owner.clone());
         if self.go_to_page(existing.as_ref(), window, cx) {
             return;
         }
@@ -71,7 +72,7 @@ impl Workspace {
         let shell = Arc::clone(&self.services.shell);
         let view = cx.new(|cx| RecycleBin::new(shell, window, cx));
         let events = cx.subscribe_in(&view, window, Self::on_recycle_event);
-        self.recycle_page = Some(RecyclePage {
+        self.pages.recycle = Some(RecyclePage {
             view,
             owner: self.owner_here(new_tab, cx),
             early: None,
@@ -82,11 +83,11 @@ impl Workspace {
 
     pub(super) fn recycle_focus(&self, cx: &App) -> Option<gpui::FocusHandle> {
         use gpui::Focusable as _;
-        self.recycle_page.as_ref().map(|p| p.view.focus_handle(cx))
+        self.pages.recycle.as_ref().map(|p| p.view.focus_handle(cx))
     }
 
     pub(super) fn close_recycle(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        if let Some(page) = self.recycle_page.take() {
+        if let Some(page) = self.pages.recycle.take() {
             self.dismiss_page(&page.owner, window, cx);
         }
     }
@@ -113,24 +114,24 @@ impl Workspace {
 
     /// Called before paint: closes the page once its tab is gone or has navigated elsewhere.
     pub(super) fn recycle_follow_navigation(&mut self, cx: &App) {
-        let Some(page) = &self.recycle_page else {
+        let Some(page) = &self.pages.recycle else {
             return;
         };
         if !self.owner_alive(&page.owner, cx) {
-            self.recycle_page = None;
+            self.pages.recycle = None;
         }
     }
 
     /// Reloads on window activation; another program may have changed the bin.
     pub(super) fn recycle_refresh(&self, cx: &mut App) {
-        if let Some(page) = &self.recycle_page {
+        if let Some(page) = &self.pages.recycle {
             page.view.update(cx, RecycleBin::reload);
         }
     }
 
     #[cfg(test)]
     pub(crate) fn recycle_for_test(&self) -> Option<Entity<RecycleBin>> {
-        self.recycle_page.as_ref().map(|page| page.view.clone())
+        self.pages.recycle.as_ref().map(|page| page.view.clone())
     }
 
     #[cfg(test)]
@@ -232,7 +233,8 @@ impl Workspace {
         cx: &mut Context<Self>,
     ) -> Option<AnyElement> {
         let page = self
-            .recycle_page
+            .pages
+            .recycle
             .as_ref()
             .filter(|p| self.shows(&p.owner))?;
         let pinned = SettingsStore::global(cx).read(cx).settings.recycle_pinned;

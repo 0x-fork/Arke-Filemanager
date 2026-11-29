@@ -283,7 +283,7 @@ pub(super) struct Ui {
 /// Opens (`Some`) or closes the dropdown.
 fn set_dropdown(workspace: &WeakEntity<Workspace>, dropdown: Option<Dropdown>, cx: &mut App) {
     let _ = workspace.update(cx, |this, cx| {
-        if let Some(page) = &mut this.settings_panel {
+        if let Some(page) = &mut this.pages.settings {
             page.dropdown = dropdown;
         }
         cx.notify();
@@ -334,7 +334,7 @@ impl Workspace {
         cx: &mut Context<Self>,
     ) {
         // Already open: switch to that tab.
-        let existing = self.settings_panel.as_ref().map(|p| p.owner.clone());
+        let existing = self.pages.settings.as_ref().map(|p| p.owner.clone());
         if self.go_to_page(existing.as_ref(), window, cx) {
             return;
         }
@@ -421,14 +421,14 @@ impl Workspace {
                 .map(SharedString::from)
                 .collect();
             let _ = this.update(cx, |this, cx| {
-                if let Some(page) = &mut this.settings_panel {
+                if let Some(page) = &mut this.pages.settings {
                     page.fonts = std::rc::Rc::new(fonts);
                 }
                 cx.notify();
             });
         })
         .detach();
-        self.settings_panel = Some(SettingsPage {
+        self.pages.settings = Some(SettingsPage {
             focus,
             nav_focus: stop_handle(cx),
             radios: std::array::from_fn(|_| stop_handle(cx)),
@@ -480,7 +480,7 @@ impl Workspace {
             .settings
             .background_image
             .clone();
-        let Some(page) = &mut self.settings_panel else {
+        let Some(page) = &mut self.pages.settings else {
             return;
         };
         if page.backdrop.as_ref().map(|t| &t.path) == wanted.as_ref() {
@@ -517,7 +517,8 @@ impl Workspace {
             let _ = this.update(cx, |this, cx| {
                 let image = thumb.and_then(crate::media::to_render_image);
                 match this
-                    .settings_panel
+                    .pages
+                    .settings
                     .as_mut()
                     .and_then(|p| p.backdrop.as_mut())
                     .filter(|t| t.path == path)
@@ -606,7 +607,7 @@ impl Workspace {
             });
         }
         if matches!(event, InputEvent::Confirm | InputEvent::Cancel)
-            && let Some(page) = &self.settings_panel
+            && let Some(page) = &self.pages.settings
         {
             window.focus(&page.focus, cx);
             self.sync_accent_input(window, cx);
@@ -615,7 +616,7 @@ impl Workspace {
 
     #[cfg(test)]
     pub(crate) fn accent_input_for_test(&self) -> Option<Entity<TextInput>> {
-        self.settings_panel.as_ref().map(|p| p.accent_input.clone())
+        self.pages.settings.as_ref().map(|p| p.accent_input.clone())
     }
 
     /// Shows a category by its title.
@@ -635,7 +636,7 @@ impl Workspace {
             .iter()
             .position(|t| t == title)
             .expect("no such settings category");
-        if let Some(page) = &mut self.settings_panel {
+        if let Some(page) = &mut self.pages.settings {
             page.category = ix;
         }
         cx.notify();
@@ -648,7 +649,7 @@ impl Workspace {
         id: &'static str,
         cx: &mut Context<Self>,
     ) {
-        if let Some(page) = &mut self.settings_panel {
+        if let Some(page) = &mut self.pages.settings {
             page.expanded.insert(id);
         }
         cx.notify();
@@ -657,7 +658,8 @@ impl Workspace {
     /// Vertical scroll offsets of the settings page and of the report text box.
     #[cfg(test)]
     pub(crate) fn settings_scroll_for_test(&self) -> Option<(gpui::Pixels, gpui::Pixels)> {
-        self.settings_panel
+        self.pages
+            .settings
             .as_ref()
             .map(|p| (p.scroll.offset().y, p.report_scroll.offset().y))
     }
@@ -665,7 +667,8 @@ impl Workspace {
     /// The open dropdown's list as placed on the screen (physical pixels), once placed.
     #[cfg(test)]
     pub(crate) fn settings_dropdown_placed_for_test(&self) -> Option<crate::popup::ScreenRect> {
-        self.settings_panel
+        self.pages
+            .settings
             .as_ref()?
             .dropdown
             .as_ref()?
@@ -676,7 +679,8 @@ impl Workspace {
     /// The open dropdown's list as last drawn on the screen (physical pixels).
     #[cfg(test)]
     pub(crate) fn settings_dropdown_drawn_for_test(&self) -> Option<crate::popup::ScreenRect> {
-        self.settings_panel
+        self.pages
+            .settings
             .as_ref()?
             .dropdown
             .as_ref()?
@@ -687,7 +691,7 @@ impl Workspace {
     /// The open dropdown's keyboard cursor and whether it is shown.
     #[cfg(test)]
     pub(crate) fn settings_dropdown_cursor_for_test(&self) -> Option<(usize, bool)> {
-        let dropdown = self.settings_panel.as_ref()?.dropdown.as_ref()?;
+        let dropdown = self.pages.settings.as_ref()?.dropdown.as_ref()?;
         Some((dropdown.cursor, dropdown.keyboard))
     }
 
@@ -723,7 +727,7 @@ impl Workspace {
             }
         });
         if matches!(event, InputEvent::Confirm | InputEvent::Cancel)
-            && let Some(page) = &self.settings_panel
+            && let Some(page) = &self.pages.settings
         {
             window.focus(&page.focus, cx);
         }
@@ -747,7 +751,7 @@ impl Workspace {
             }
         });
         if matches!(event, InputEvent::Confirm | InputEvent::Cancel)
-            && let Some(page) = &self.settings_panel
+            && let Some(page) = &self.pages.settings
         {
             window.focus(&page.focus, cx);
         }
@@ -770,7 +774,7 @@ impl Workspace {
             let path = (!text.is_empty()).then(|| PathBuf::from(text));
             set(cx, |s| s.background_image = path);
         }
-        if let Some(page) = &self.settings_panel {
+        if let Some(page) = &self.pages.settings {
             window.focus(&page.focus, cx);
         }
         self.sync_accent_input(window, cx);
@@ -780,7 +784,7 @@ impl Workspace {
     pub(super) fn sync_accent_input(&mut self, window: &Window, cx: &mut Context<Self>) {
         // Settings changed: the background image may be a new one.
         self.sync_backdrop_thumb(cx);
-        let Some(page) = &self.settings_panel else {
+        let Some(page) = &self.pages.settings else {
             return;
         };
         // Same for the background image path, which the clear button and image context menu can change.
@@ -819,13 +823,13 @@ impl Workspace {
         cx: &mut Context<Self>,
     ) {
         // Esc closes the dropdown first; a second Esc leaves the page.
-        if let Some(page) = &mut self.settings_panel
+        if let Some(page) = &mut self.pages.settings
             && page.dropdown.take().is_some()
         {
             cx.notify();
             return;
         }
-        if let Some(page) = self.settings_panel.take() {
+        if let Some(page) = self.pages.settings.take() {
             self.dismiss_page(&page.owner, window, cx);
         }
     }
@@ -840,7 +844,7 @@ impl Workspace {
                 let _ = popup.update(cx, |_, window, _| window.refresh());
             });
         }
-        let Some(page) = self.settings_panel.as_mut() else {
+        let Some(page) = self.pages.settings.as_mut() else {
             return;
         };
         page.dropdown_shown
@@ -870,7 +874,8 @@ impl Workspace {
                 align_right: true,
             },
             |this: &mut Self| {
-                this.settings_panel
+                this.pages
+                    .settings
                     .as_mut()?
                     .dropdown
                     .as_mut()
@@ -878,7 +883,7 @@ impl Workspace {
             },
             content,
             |this, _, cx| {
-                if let Some(page) = this.settings_panel.as_mut() {
+                if let Some(page) = this.pages.settings.as_mut() {
                     page.dropdown = None;
                 }
                 cx.notify();
@@ -892,7 +897,8 @@ impl Workspace {
     /// Arrow keys move and Enter selects while a dropdown is open.
     fn dropdown_move(&mut self, down: bool, window: &Window, cx: &mut Context<Self>) {
         let Some(dropdown) = self
-            .settings_panel
+            .pages
+            .settings
             .as_mut()
             .and_then(|p| p.dropdown.as_mut())
         else {
@@ -911,7 +917,7 @@ impl Workspace {
             dropdown.cursor.saturating_sub(1)
         };
         let cursor = dropdown.cursor;
-        if let Some(page) = &self.settings_panel {
+        if let Some(page) = &self.pages.settings {
             page.list_scroll
                 .scroll_to_item(cursor, gpui::ScrollStrategy::Nearest);
         }
@@ -927,7 +933,7 @@ impl Workspace {
     }
 
     fn dropdown_accept(&mut self, _: &DropdownAccept, _: &mut Window, cx: &mut Context<Self>) {
-        let Some(dropdown) = self.settings_panel.as_mut().and_then(|p| p.dropdown.take()) else {
+        let Some(dropdown) = self.pages.settings.as_mut().and_then(|p| p.dropdown.take()) else {
             // No list open: Enter presses the control with the focus (#322).
             cx.propagate();
             return;
@@ -953,7 +959,7 @@ impl Workspace {
     /// F6 and Shift+F6: between the categories and the page's controls.
     fn other_area(&mut self, _: &OtherArea, window: &mut Window, cx: &mut Context<Self>) {
         self.close_dropdown(cx);
-        let Some(page) = &self.settings_panel else {
+        let Some(page) = &self.pages.settings else {
             return;
         };
         if page.nav_focus.is_focused(window) {
@@ -965,7 +971,7 @@ impl Workspace {
     }
 
     fn close_dropdown(&mut self, cx: &mut Context<Self>) {
-        if let Some(page) = &mut self.settings_panel
+        if let Some(page) = &mut self.pages.settings
             && page.dropdown.take().is_some()
         {
             cx.notify();
@@ -975,7 +981,7 @@ impl Workspace {
     /// Up and Down on the categories (Home and End too): selects that category and shows its
     /// page, as Windows Settings does.
     fn nav_key(&mut self, key: &str, count: usize, cx: &mut Context<Self>) -> bool {
-        let Some(page) = &mut self.settings_panel else {
+        let Some(page) = &mut self.pages.settings else {
             return false;
         };
         let last = count.saturating_sub(1);
@@ -1000,19 +1006,20 @@ impl Workspace {
 
     /// Whether the active tab is showing Settings.
     pub(super) fn settings_open(&self) -> bool {
-        self.settings_panel
+        self.pages
+            .settings
             .as_ref()
             .is_some_and(|p| self.shows(&p.owner))
     }
 
     /// Called before paint: closes Settings once its tab is gone or has navigated elsewhere.
     pub(super) fn settings_follow_navigation(&mut self, cx: &App) {
-        let Some(page) = &self.settings_panel else {
+        let Some(page) = &self.pages.settings else {
             return;
         };
         // Only closing the tab or navigating counts, not switching to another tab.
         if !self.owner_alive(&page.owner, cx) {
-            self.settings_panel = None;
+            self.pages.settings = None;
         }
     }
 
@@ -1080,7 +1087,8 @@ impl Workspace {
         cx: &mut Context<Self>,
     ) -> Option<AnyElement> {
         let page = self
-            .settings_panel
+            .pages
+            .settings
             .as_ref()
             .filter(|p| self.shows(&p.owner))?;
         let s = SettingsStore::global(cx).read(cx).settings.clone();
@@ -1181,7 +1189,7 @@ impl Workspace {
                                 )
                             })
                             .on_click(cx.listener(move |this, _, _, cx| {
-                                if let Some(page) = &mut this.settings_panel {
+                                if let Some(page) = &mut this.pages.settings {
                                     page.search.left(cx);
                                     if page.category != ix {
                                         page.category = ix;
@@ -2907,7 +2915,7 @@ pub(super) fn expander(
                     move |node| node.set_description(desc)
                 })
                 .a11y_open_close(open, cx.entity().downgrade(), move |this, _, cx| {
-                    if let Some(page) = &mut this.settings_panel
+                    if let Some(page) = &mut this.pages.settings
                         && !page.expanded.remove(id)
                     {
                         page.expanded.insert(id);
@@ -2941,7 +2949,7 @@ pub(super) fn expander(
                         ))),
                 )
                 .on_click(cx.listener(move |this, _, _, cx| {
-                    if let Some(page) = &mut this.settings_panel
+                    if let Some(page) = &mut this.pages.settings
                         && !page.expanded.remove(id)
                     {
                         page.expanded.insert(id);

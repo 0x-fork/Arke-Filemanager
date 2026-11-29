@@ -28,10 +28,85 @@ impl Owner {
     }
 }
 
+/// The pages open in the window's tabs, each with the tab that owns it: every tab may have its
+/// own Home, and Settings, the Recycle Bin and What's new are open in one tab at most. Each page's
+/// module opens, draws and closes its own page; which page a tab shows, and the tab a page tab
+/// was opened from, are this module's.
+#[derive(Default)]
+pub(super) struct Pages {
+    /// Open Settings page (holds focus).
+    pub(super) settings: Option<super::settings_panel::SettingsPage>,
+    /// Open Recycle Bin page.
+    pub(super) recycle: Option<super::recycle_page::RecyclePage>,
+    /// Open Home pages, one per tab at most.
+    pub(super) homes: Vec<super::home_page::HomeView>,
+    /// Open What's new page.
+    pub(super) whats_new: Option<super::whats_new_page::WhatsNewView>,
+    /// The tab a page tab is being opened from, until the page takes it as its opener.
+    opener: Option<EntityId>,
+}
+
+impl Pages {
+    /// The title and icon of the page the list view `view` shows, if one is open there.
+    fn title_of(&self, view: EntityId) -> Option<(String, Icon)> {
+        let owns = |owner: &Owner| owner.view == view;
+        if self.settings.as_ref().is_some_and(|p| owns(&p.owner)) {
+            return Some((rust_i18n::t!("settings.title").into_owned(), Icon::Settings));
+        }
+        if self.recycle.as_ref().is_some_and(|p| owns(&p.owner)) {
+            return Some((rust_i18n::t!("recycle.title").into_owned(), Icon::Trash));
+        }
+        if self.homes.iter().any(|p| owns(&p.owner)) {
+            return Some((rust_i18n::t!("home.title").into_owned(), Icon::KfHome));
+        }
+        if self.whats_new.as_ref().is_some_and(|p| owns(&p.owner)) {
+            return Some((rust_i18n::t!("whats_new.title").into_owned(), Icon::Bolt));
+        }
+        None
+    }
+
+    /// Closes every page the list view `view` owns.
+    fn close_owned_by(&mut self, view: EntityId) {
+        if self.settings.as_ref().is_some_and(|p| p.owner.view == view) {
+            self.settings = None;
+        }
+        if self.recycle.as_ref().is_some_and(|p| p.owner.view == view) {
+            self.recycle = None;
+        }
+        self.homes.retain(|p| p.owner.view != view);
+        if self
+            .whats_new
+            .as_ref()
+            .is_some_and(|p| p.owner.view == view)
+        {
+            self.whats_new = None;
+        }
+    }
+
+    /// The pages `view` owns stay open over `path`, the folder it was moved to. Returns whether
+    /// it owns one.
+    fn keep_over(&mut self, view: EntityId, path: &std::path::Path) -> bool {
+        let homes = self.homes.iter_mut().map(|p| &mut p.owner);
+        let owners = [
+            self.settings.as_mut().map(|p| &mut p.owner),
+            self.recycle.as_mut().map(|p| &mut p.owner),
+            self.whats_new.as_mut().map(|p| &mut p.owner),
+        ];
+        let mut covered = false;
+        for owner in homes.chain(owners.into_iter().flatten()) {
+            if owner.view == view {
+                owner.path = Some(path.to_path_buf());
+                covered = true;
+            }
+        }
+        covered
+    }
+}
+
 impl Workspace {
     /// Makes the active tab the owner.
     pub(super) fn owner_here(&mut self, own_tab: bool, cx: &App) -> Owner {
-        let opener = self.page_opener.take().filter(|_| own_tab);
+        let opener = self.pages.opener.take().filter(|_| own_tab);
         let view = self.active_view();
         Owner {
             view: view.entity_id(),
@@ -92,7 +167,7 @@ impl Workspace {
                 self.focus_active(window, cx);
             }
             arke_core::NavPage::RecycleBin => {
-                self.recycle_page = None;
+                self.pages.recycle = None;
                 self.show_recycle(false, window, cx);
             }
         }
@@ -108,13 +183,14 @@ impl Workspace {
         cx: &mut Context<Self>,
     ) {
         let id = view.entity_id();
-        self.home_pages.retain(|p| p.owner.view != id);
+        self.pages.homes.retain(|p| p.owner.view != id);
         if self
-            .recycle_page
+            .pages
+            .recycle
             .as_ref()
             .is_some_and(|p| p.owner.view == id)
         {
-            self.recycle_page = None;
+            self.pages.recycle = None;
         }
         self.focus_active(window, cx);
         cx.notify();
@@ -124,7 +200,7 @@ impl Workspace {
     /// without going anywhere) is on the folder under it, as a folder opened from the page.
     pub(super) fn sync_history_pages(&mut self, cx: &mut Context<Self>) {
         let shown = |owner: Option<&Owner>| owner.map(|o| o.view);
-        let recycle = shown(self.recycle_page.as_ref().map(|p| &p.owner));
+        let recycle = shown(self.pages.recycle.as_ref().map(|p| &p.owner));
         let views: Vec<_> = self
             .tabs
             .iter()
@@ -135,7 +211,7 @@ impl Workspace {
             let covered = match view.read(cx).page() {
                 None => continue,
                 Some(arke_core::NavPage::Home) => {
-                    self.home_pages.iter().any(|p| p.owner.view == id)
+                    self.pages.homes.iter().any(|p| p.owner.view == id)
                 }
                 Some(arke_core::NavPage::RecycleBin) => recycle == Some(id),
             };
@@ -160,11 +236,11 @@ impl Workspace {
         if self.home_open() {
             self.take_home_here().map(|p| p.owner)
         } else if self.settings_open() {
-            self.settings_panel.take().map(|p| p.owner)
+            self.pages.settings.take().map(|p| p.owner)
         } else if self.recycle_open() {
-            self.recycle_page.take().map(|p| p.owner)
+            self.pages.recycle.take().map(|p| p.owner)
         } else if self.whats_new_open() {
-            self.whats_new.take().map(|p| p.owner)
+            self.pages.whats_new.take().map(|p| p.owner)
         } else {
             None
         }
@@ -191,20 +267,7 @@ impl Workspace {
     /// the pages it shows stay open over the new folder instead of closing as on a navigation.
     /// Returns whether a page covers the tab.
     pub(super) fn keep_pages_over(&mut self, view: EntityId, path: &std::path::Path) -> bool {
-        let homes = self.home_pages.iter_mut().map(|p| &mut p.owner);
-        let owners = [
-            self.settings_panel.as_mut().map(|p| &mut p.owner),
-            self.recycle_page.as_mut().map(|p| &mut p.owner),
-            self.whats_new.as_mut().map(|p| &mut p.owner),
-        ];
-        let mut covered = false;
-        for owner in homes.chain(owners.into_iter().flatten()) {
-            if owner.view == view {
-                owner.path = Some(path.to_path_buf());
-                covered = true;
-            }
-        }
-        covered
+        self.pages.keep_over(view, path)
     }
 
     /// The owner still exists and is still on the original folder.
@@ -219,7 +282,7 @@ impl Workspace {
     /// Focus handle of the page the active tab shows, if one covers its list.
     pub(super) fn page_focus(&self, cx: &App) -> Option<gpui::FocusHandle> {
         if self.settings_open() {
-            return self.settings_panel.as_ref().map(|p| p.focus.clone());
+            return self.pages.settings.as_ref().map(|p| p.focus.clone());
         }
         if self.recycle_open() {
             return self.recycle_focus(cx);
@@ -235,47 +298,13 @@ impl Workspace {
 
     /// Page shown in this list view, used for the tab title.
     pub(super) fn page_title(&self, view: EntityId) -> Option<(String, Icon)> {
-        let owns = |owner: &Owner| owner.view == view;
-        if self.settings_panel.as_ref().is_some_and(|p| owns(&p.owner)) {
-            return Some((rust_i18n::t!("settings.title").into_owned(), Icon::Settings));
-        }
-        if self.recycle_page.as_ref().is_some_and(|p| owns(&p.owner)) {
-            return Some((rust_i18n::t!("recycle.title").into_owned(), Icon::Trash));
-        }
-        if self.home_pages.iter().any(|p| owns(&p.owner)) {
-            return Some((rust_i18n::t!("home.title").into_owned(), Icon::KfHome));
-        }
-        if self.whats_new.as_ref().is_some_and(|p| owns(&p.owner)) {
-            return Some((rust_i18n::t!("whats_new.title").into_owned(), Icon::Bolt));
-        }
-        None
+        self.pages.title_of(view)
     }
 
     /// One page per tab: closes whatever page this tab already has before opening another.
     pub(super) fn clear_pages_here(&mut self) {
         let here = self.active_view().entity_id();
-        if self
-            .settings_panel
-            .as_ref()
-            .is_some_and(|p| p.owner.view == here)
-        {
-            self.settings_panel = None;
-        }
-        if self
-            .recycle_page
-            .as_ref()
-            .is_some_and(|p| p.owner.view == here)
-        {
-            self.recycle_page = None;
-        }
-        self.home_pages.retain(|p| p.owner.view != here);
-        if self
-            .whats_new
-            .as_ref()
-            .is_some_and(|p| p.owner.view == here)
-        {
-            self.whats_new = None;
-        }
+        self.pages.close_owned_by(here);
     }
 
     /// If the page is already open in another tab, switches there and returns true.
@@ -298,7 +327,7 @@ impl Workspace {
     pub(super) fn open_page_tab(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         let path = self.current_dir(cx);
         let at = self.active + 1;
-        self.page_opener = Some(self.active_view().entity_id());
+        self.pages.opener = Some(self.active_view().entity_id());
         self.open_tab(path, at, true, window, cx);
     }
 
