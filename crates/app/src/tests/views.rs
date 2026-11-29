@@ -133,7 +133,7 @@ fn view_options_flyout(cx: &mut TestAppContext) {
         cx.run_until_parked();
     };
     click(cx, "view-options");
-    assert!(view.update(cx, |v, _| v.view_options_open_for_test()));
+    assert!(view.update(cx, |v, _| v.view_options.is_open()));
     // The tree switch is there in Details, and it is the setting.
     click(cx, "vo-details-tree");
     assert!(cx.update(|_, cx| SettingsStore::global(cx).read(cx).settings.details_tree));
@@ -141,7 +141,7 @@ fn view_options_flyout(cx: &mut TestAppContext) {
     click(cx, "vo-icons");
     assert_eq!(icons_of(&view, cx), (ViewMode::Icons, IconSize::LARGE));
     assert!(
-        view.update(cx, |v, _| v.view_options_open_for_test()),
+        view.update(cx, |v, _| v.view_options.is_open()),
         "stays open"
     );
     view.update(cx, |v, cx| v.slide_icon_size_for_test(0.5, cx));
@@ -159,7 +159,7 @@ fn view_options_flyout(cx: &mut TestAppContext) {
     assert_eq!(icons_of(&view, cx), (ViewMode::Icons, IconSize::SMALL));
     // Esc closes it first, without clearing the selection.
     cx.simulate_keystrokes("home escape");
-    assert!(!view.update(cx, |v, _| v.view_options_open_for_test()));
+    assert!(!view.update(cx, |v, _| v.view_options.is_open()));
     assert_eq!(view.update(cx, |v, _| v.selection.len()), 1);
 }
 

@@ -151,10 +151,7 @@ fn view_options_flyout_fades_out(cx: &mut TestAppContext) {
     };
     let state = |cx: &mut VisualTestContext| {
         view.update(cx, |v, _| {
-            (
-                v.view_options_open_for_test(),
-                v.closing_view_options.is_some(),
-            )
+            (v.view_options.is_open(), v.view_options.closing.is_some())
         })
     };
     toggle(cx);

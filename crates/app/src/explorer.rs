@@ -885,16 +885,12 @@ pub(crate) struct Explorer {
     recenter_grid: bool,
     /// Ctrl+wheel movement not yet worth a whole step (touchpads send small amounts).
     zoom_accum: f32,
-    /// The view options flyout is open (`explorer/viewopts.rs`).
-    view_options_open: bool,
-    /// The view options flyout was just closed and is fading out.
-    pub(crate) closing_view_options: Option<crate::motion::Leaving<()>>,
+    /// The view options flyout (`viewopts.rs` keeps it).
+    pub(crate) view_options: viewopts::ViewOptions,
     /// The sort flyout is open (`explorer/sortopts.rs`).
     sort_options_open: bool,
     /// The sort flyout was just closed and is fading out.
     pub(crate) closing_sort_options: Option<crate::motion::Leaving<()>>,
-    /// Its icon size slider is being dragged.
-    icon_slider_drag: std::rc::Rc<std::cell::Cell<bool>>,
     /// Display scale at the last render, for thumbnail decode sizes.
     ui_scale: f32,
     /// Details view tree: expanded folders and their listings (`explorer/tree.rs`).
@@ -1225,11 +1221,9 @@ impl Explorer {
             icon_size: IconSize::default(),
             recenter_grid: false,
             zoom_accum: 0.,
-            view_options_open: false,
-            closing_view_options: None,
+            view_options: viewopts::ViewOptions::new(),
             sort_options_open: false,
             closing_sort_options: None,
-            icon_slider_drag: std::rc::Rc::default(),
             ui_scale: 1.,
             tree: tree::Tree::new(settings.read(cx).settings.details_tree),
             grid_cols: 1,

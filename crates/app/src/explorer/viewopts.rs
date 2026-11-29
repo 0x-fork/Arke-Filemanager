@@ -40,6 +40,32 @@ pub(super) fn segment_h() -> gpui::Pixels {
 /// The densities offered, in order.
 const DENSITIES: [Density; 3] = [Density::Compact, Density::Standard, Density::Comfortable];
 
+/// The view options flyout's own state: whether it is open, its fade out and the icon size
+/// slider's drag. Only this module changes it; the toolbar and tests ask whether it is open,
+/// and tests see it fading.
+pub(crate) struct ViewOptions {
+    open: bool,
+    /// Just closed and fading out.
+    pub(crate) closing: Option<crate::motion::Leaving<()>>,
+    /// The icon size slider is being dragged.
+    slider_drag: Rc<std::cell::Cell<bool>>,
+}
+
+impl ViewOptions {
+    pub(super) fn new() -> Self {
+        Self {
+            open: false,
+            closing: None,
+            slider_drag: Rc::default(),
+        }
+    }
+
+    /// The flyout is open.
+    pub(crate) const fn is_open(&self) -> bool {
+        self.open
+    }
+}
+
 impl Explorer {
     /// Opens or closes the flyout from the keyboard or a screen reader: open, it takes the focus
     /// on the current layout.
@@ -50,7 +76,7 @@ impl Explorer {
             ViewMode::Icons => 1,
             ViewMode::Columns => 2,
         };
-        self.flyout_by_key(self.view_options_open, at, "view-options", window, cx);
+        self.flyout_by_key(self.view_options.open, at, "view-options", window, cx);
     }
 
     /// The flyout's choices in order: the layouts, then the icon size (Icons) or the row density
@@ -86,18 +112,18 @@ impl Explorer {
         if !self.close_view_options(cx) {
             // One flyout at a time.
             self.close_sort_options(cx);
-            self.view_options_open = true;
-            self.closing_view_options = None;
+            self.view_options.open = true;
+            self.view_options.closing = None;
             cx.notify();
         }
     }
 
     /// Closes the flyout (it fades out); returns whether it was open (Esc).
     pub(super) fn close_view_options(&mut self, cx: &mut Context<Self>) -> bool {
-        if !std::mem::take(&mut self.view_options_open) {
+        if !std::mem::take(&mut self.view_options.open) {
             return false;
         }
-        crate::motion::Leaving::start(self, (), |this| &mut this.closing_view_options, cx);
+        crate::motion::Leaving::start(self, (), |this| &mut this.view_options.closing, cx);
         cx.notify();
         true
     }
@@ -110,7 +136,7 @@ impl Explorer {
         window: &Window,
         cx: &mut Context<Self>,
     ) -> AnyElement {
-        let open = self.view_options_open;
+        let open = self.view_options.open;
         let chevron = svg()
             .path(Icon::ChevronRight.path())
             .size(theme::icon_sm())
@@ -196,7 +222,7 @@ impl Explorer {
                 -crate::motion::NUDGE,
             );
             root = root.child(scrim).child(Self::view_options_flyout(panel));
-        } else if let Some(ghost) = &self.closing_view_options {
+        } else if let Some(ghost) = &self.view_options.closing {
             let panel = crate::motion::leave(
                 div().child(self.view_options_panel(window, cx)),
                 ghost.id("view-options-leave"),
@@ -286,7 +312,7 @@ impl Explorer {
         div()
             .id("view-options-panel")
             .a11y(gpui::Role::Dialog, t!("view.options"))
-            .map(|d| self.flyout_keys(self.view_options_open, d, window, cx))
+            .map(|d| self.flyout_keys(self.view_options.open, d, window, cx))
             .occlude()
             .w(panel_w())
             .p(theme::s_8())
@@ -359,7 +385,7 @@ impl Explorer {
                     .child(
                         crate::slider::slider(
                             self.icon_size.fraction(),
-                            Rc::clone(&self.icon_slider_drag),
+                            Rc::clone(&self.view_options.slider_drag),
                             on_slide,
                         )
                         .flex_1()
@@ -586,10 +612,6 @@ fn toggle_row(switch: ViewSwitch, settings: &Settings, (claim, ring): Mark) -> A
 
 #[cfg(test)]
 impl Explorer {
-    pub(crate) const fn view_options_open_for_test(&self) -> bool {
-        self.view_options_open
-    }
-
     /// Moves the icon size slider to `fraction`, as a press or drag on it does.
     pub(crate) fn slide_icon_size_for_test(&mut self, fraction: f32, cx: &mut Context<Self>) {
         self.pick_icon_size(IconSize::from_fraction(fraction), cx);

@@ -412,7 +412,7 @@ impl Explorer {
     pub(super) fn flyout_choices(&self) -> Vec<Choice> {
         if self.sort_options_open {
             super::sortopts::sort_choices()
-        } else if self.view_options_open {
+        } else if self.view_options.is_open() {
             self.view_choices()
         } else {
             Vec::new()
