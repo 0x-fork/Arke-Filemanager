@@ -82,6 +82,9 @@ mod palette;
 mod paths;
 mod place_names;
 mod platform;
+// The notification area icon lives in platform/windows/; it keeps its old path here (`crate::tray`).
+#[cfg(windows)]
+use platform::windows::tray;
 mod prefs;
 mod press_guard;
 mod properties;
@@ -98,7 +101,6 @@ mod shell;
 mod shell_host;
 mod spring;
 mod thumb_host;
-mod tray;
 #[cfg(windows)]
 mod uninstall;
 mod update;
