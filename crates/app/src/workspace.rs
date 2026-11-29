@@ -462,13 +462,8 @@ pub(crate) struct Workspace {
     pin_mark: Option<pindrop::Mark>,
     /// The shelf's items are shown in the sidebar.
     shelf_open: bool,
-    /// The collapsed sidebar is open over the content (pointer resting on it, or the Shelf
-    /// clicked in it).
-    rail_peek: bool,
-    /// Bumped by every hover change, so a pending open or close that is no longer wanted drops.
-    rail_hover: u64,
-    /// A close is pending (the pointer left the open sidebar).
-    peek_closing: bool,
+    /// The full sidebar open over the collapsed one (`rail.rs` keeps it).
+    peek: rail::Peek,
     sidebar_ui: rail::SidebarUi,
     /// The sidebar has the keyboard (F6, `sidebar_keys`).
     sidebar_focus: gpui::FocusHandle,
@@ -917,9 +912,7 @@ impl Workspace {
             pin_shown: None,
             pin_mark: None,
             shelf_open: false,
-            rail_peek: false,
-            rail_hover: 0,
-            peek_closing: false,
+            peek: rail::Peek::default(),
             sidebar_ui: rail::SidebarUi::default(),
             sidebar_focus: cx.focus_handle(),
             _shelf: shelf,

@@ -3695,7 +3695,7 @@ impl Workspace {
         let places = self.active_view().read(cx).places.clone();
         let settings = &SettingsStore::global(cx).read(cx).settings;
         // The box is drawn in the full sidebar, so it has to show.
-        if settings.sidebar_collapsed && !self.rail_peek {
+        if settings.sidebar_collapsed && !self.peek.is_open() {
             return;
         }
         let on_tiles = settings.tiles(&places).iter().any(|p| p == path);

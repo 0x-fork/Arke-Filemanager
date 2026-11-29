@@ -19,6 +19,42 @@ use rust_i18n::t;
 use super::sidebar::{SidebarAction, display_name};
 use super::{OpenPalette, ToggleSidebar, TooltipBelowExt as _, Workspace};
 
+/// The full sidebar opened over the collapsed one: whether it is open, the hover changes that
+/// open and close it after a rest, and the copy fading out once it closed. Only this module reads
+/// or changes it; the rest of the window asks [`Peek::is_open`].
+#[derive(Default)]
+pub(super) struct Peek {
+    /// The collapsed sidebar is open over the content (pointer resting on it, or the Shelf
+    /// clicked in it).
+    open: bool,
+    /// Bumped by every hover change, so a pending open or close that is no longer wanted drops.
+    hover: u64,
+    /// A close is pending (the pointer left the open sidebar).
+    closing: bool,
+    /// The open-over-the-content sidebar just closed and fades out (serial, for the animation id).
+    ghost: Option<u64>,
+    ghost_task: Option<gpui::Task<()>>,
+}
+
+impl Peek {
+    /// The full sidebar is open over the collapsed one.
+    pub(super) const fn is_open(&self) -> bool {
+        self.open
+    }
+
+    /// A hover change: a pending open or close from before it drops. Returns the change's
+    /// ticket, which a pending open or close checks with [`Self::is_current`].
+    const fn bump(&mut self) -> u64 {
+        self.hover += 1;
+        self.hover
+    }
+
+    /// No hover change came after the one that gave `ticket`.
+    const fn is_current(&self, ticket: u64) -> bool {
+        self.hover == ticket
+    }
+}
+
 /// Sidebar state that isn't a setting.
 #[derive(Default)]
 pub(super) struct SidebarUi {
@@ -44,9 +80,6 @@ pub(super) struct SidebarUi {
     /// The tab on top the pointer rests on (its place), as the strip was last laid out: its
     /// close button shows and takes its room from the title (`workspace/tabstrip.rs`).
     pub(super) strip_hovered: std::rc::Rc<std::cell::Cell<Option<usize>>>,
-    /// The open-over-the-content sidebar just closed and fades out (serial, for the animation id).
-    peek_ghost: Option<u64>,
-    peek_ghost_task: Option<gpui::Task<()>>,
     /// The mapped drive or network place being renamed in place.
     pub(super) place_rename: Option<super::place_rename::PlaceRename>,
     /// The favorite being renamed in place (#259).
@@ -179,7 +212,7 @@ impl Workspace {
         _: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        let peeking = std::mem::take(&mut self.rail_peek);
+        let peeking = std::mem::take(&mut self.peek.open);
         let collapsing = !theme::sidebar_collapsed();
         SettingsStore::global(cx).update(cx, |s, cx| {
             s.update(|st| st.sidebar_collapsed = collapsing, cx);
@@ -308,7 +341,7 @@ impl Workspace {
             }))
             // Heard before the button under the pointer takes the press.
             .capture_any_mouse_down(cx.listener(|this, _: &MouseDownEvent, _, _| {
-                this.rail_hover += 1;
+                this.peek.bump();
             }))
             .on_mouse_down(
                 MouseButton::Right,
@@ -609,8 +642,8 @@ impl Workspace {
             if !this.shelf_open {
                 this.toggle_shelf(cx);
             }
-            this.rail_hover += 1;
-            this.rail_peek = true;
+            this.peek.bump();
+            this.peek.open = true;
             cx.notify();
         }))
         .into_any_element()
@@ -745,16 +778,15 @@ impl Workspace {
     /// once it has rested there, still, for a moment (when that is on). Moving again, clicking or
     /// leaving before then cancels it.
     fn rail_hovered(&mut self, hovered: bool, cx: &mut Context<Self>) {
-        self.rail_hover += 1;
-        if !hovered || self.rail_peek || !SettingsStore::global(cx).read(cx).settings.sidebar_peek {
+        let ticket = self.peek.bump();
+        if !hovered || self.peek.open || !SettingsStore::global(cx).read(cx).settings.sidebar_peek {
             return;
         }
-        let ticket = self.rail_hover;
         cx.spawn(async move |this, cx| {
             cx.background_executor().timer(PEEK_OPEN).await;
             let _ = this.update(cx, |this, cx| {
-                if this.rail_hover == ticket && theme::sidebar_collapsed() {
-                    this.rail_peek = true;
+                if this.peek.is_current(ticket) && theme::sidebar_collapsed() {
+                    this.peek.open = true;
                     cx.notify();
                 }
             });
@@ -765,28 +797,27 @@ impl Workspace {
     /// The pointer moved anywhere in the window: past the open sidebar's edge it closes after a
     /// moment; back over it, it stays.
     pub(super) fn peek_pointer_moved(&mut self, e: &MouseMoveEvent, cx: &mut Context<Self>) {
-        if !self.rail_peek {
+        if !self.peek.open {
             return;
         }
         // A favorite being dragged out of it to be removed: it stays until the drag ends.
         let outside = e.position.x > theme::sidebar_full_width() && !self.dragging_pin;
         if !outside {
             // Cancels a pending close.
-            self.rail_hover += 1;
+            self.peek.bump();
             return;
         }
-        if self.peek_closing {
+        if self.peek.closing {
             return;
         }
-        self.peek_closing = true;
-        self.rail_hover += 1;
-        let ticket = self.rail_hover;
+        self.peek.closing = true;
+        let ticket = self.peek.bump();
         cx.spawn(async move |this, cx| {
             cx.background_executor().timer(PEEK_CLOSE).await;
             let _ = this.update(cx, |this, cx| {
-                this.peek_closing = false;
-                if this.rail_hover == ticket {
-                    this.rail_peek = false;
+                this.peek.closing = false;
+                if this.peek.is_current(ticket) {
+                    this.peek.open = false;
                     this.fade_out_peek(cx);
                     cx.notify();
                 }
@@ -802,15 +833,15 @@ impl Workspace {
         if !crate::motion::enabled() {
             return;
         }
-        let serial = self.sidebar_ui.peek_ghost.unwrap_or(0) + 1;
-        self.sidebar_ui.peek_ghost = Some(serial);
-        self.sidebar_ui.peek_ghost_task = Some(cx.spawn(async move |this, cx| {
+        let serial = self.peek.ghost.unwrap_or(0) + 1;
+        self.peek.ghost = Some(serial);
+        self.peek.ghost_task = Some(cx.spawn(async move |this, cx| {
             cx.background_executor()
                 .timer(crate::motion::EXIT + Duration::from_millis(20))
                 .await;
             let _ = this.update(cx, |this, cx| {
-                if this.sidebar_ui.peek_ghost == Some(serial) {
-                    this.sidebar_ui.peek_ghost = None;
+                if this.peek.ghost == Some(serial) {
+                    this.peek.ghost = None;
                     cx.notify();
                 }
             });
@@ -832,7 +863,7 @@ impl Workspace {
                 .h_full()
                 .w(theme::sidebar_full_width())
         };
-        if self.rail_peek {
+        if self.peek.open {
             let body = self.peek_body(cx);
             return Some(
                 deferred(
@@ -851,7 +882,7 @@ impl Workspace {
                 .into_any_element(),
             );
         }
-        let serial = self.sidebar_ui.peek_ghost?;
+        let serial = self.peek.ghost?;
         let body = self.peek_body(cx);
         let travel = Self::drawer_travel();
         Some(
@@ -919,7 +950,7 @@ impl Workspace {
     /// Whether the full sidebar is open over the collapsed one (tests).
     #[cfg(test)]
     pub(crate) const fn peek_for_test(&self) -> bool {
-        self.rail_peek
+        self.peek.is_open()
     }
 
     /// The cue of the sidebar section heading last clicked (tests).
