@@ -22,14 +22,18 @@ fn background_menu_new_text_file_and_more_options(cx: &mut TestAppContext) {
     // New folder and New text document are in "New", at the top (#190).
     assert_eq!(labels[0], format!("{} ›", t!("menu.new")));
     view.update(cx, |v, cx| {
-        if let Some(menu) = v.context_menu.as_mut() {
+        if let Some(menu) = v.context_menu.open.as_mut() {
             menu.highlight_for_test(0);
         }
         cx.notify();
     });
     cx.simulate_keystrokes("right");
     assert_eq!(
-        view.update(cx, |v, _| v.context_menu.as_ref().map(|m| m.labels_at(1))),
+        view.update(cx, |v, _| v
+            .context_menu
+            .open
+            .as_ref()
+            .map(|m| m.labels_at(1))),
         Some(vec![
             t!("menu.new_folder").into_owned(),
             t!("menu.new_text_file").into_owned()
@@ -38,6 +42,7 @@ fn background_menu_new_text_file_and_more_options(cx: &mut TestAppContext) {
     assert_eq!(
         view.update(cx, |v, _| v
             .context_menu
+            .open
             .as_ref()
             .and_then(|m| m.shortcut_at(1, 0))),
         Some("Ctrl+Shift+N"),
@@ -211,7 +216,9 @@ fn cloud_folders_offer_keep_and_free_up_space(cx: &mut TestAppContext) {
 
     // Already kept: checked, clicking again undoes it.
     right_click(&view, cx, Some(1));
-    let checked = view.update(cx, |v, _| v.context_menu.as_ref().unwrap().checked_labels());
+    let checked = view.update(cx, |v, _| {
+        v.context_menu.open.as_ref().unwrap().checked_labels()
+    });
     assert_eq!(checked, [t!("menu.keep_on_device").into_owned()]);
     run_command(&view, cx, MenuCommand::KeepOnDevice);
     wait_shell("stop keeping on device", || {
@@ -260,7 +267,10 @@ fn pinned_shell_commands_show_in_the_main_menu(cx: &mut TestAppContext) {
     });
     right_click(&view, cx, Some(0));
     wait_until(cx, &view, "more options loaded", |v| {
-        v.context_menu.as_ref().is_some_and(|m| m.shell_state().0)
+        v.context_menu
+            .open
+            .as_ref()
+            .is_some_and(|m| m.shell_state().0)
     });
     let more_options = format!("{} ›", t!("menu.more_options"));
     let labels = menu_labels(&view, cx).unwrap();
@@ -271,7 +281,9 @@ fn pinned_shell_commands_show_in_the_main_menu(cx: &mut TestAppContext) {
         "{labels:?}"
     );
     let session = view
-        .update(cx, |v, _| v.context_menu.as_ref().unwrap().shell_state().1)
+        .update(cx, |v, _| {
+            v.context_menu.open.as_ref().unwrap().shell_state().1
+        })
         .unwrap();
 
     view.update(cx, |v, cx| v.toggle_shell_pin("Send to › Desktop", cx));
@@ -293,7 +305,11 @@ fn pinned_shell_commands_show_in_the_main_menu(cx: &mut TestAppContext) {
     // The "Show more options" submenu is still complete and opens.
     cx.simulate_keystrokes("up right");
     assert_eq!(
-        view.update(cx, |v, _| v.context_menu.as_ref().map(|m| m.labels_at(1))),
+        view.update(cx, |v, _| v
+            .context_menu
+            .open
+            .as_ref()
+            .map(|m| m.labels_at(1))),
         Some(vec![
             "Compress with 7-Zip".to_owned(),
             "—".to_owned(),
@@ -373,7 +389,7 @@ fn context_menu_items_selection_and_keyboard(cx: &mut TestAppContext) {
     );
     let rename = t!("menu.rename").into_owned();
     let rename_enabled = view.update(cx, |v, _| {
-        v.context_menu.as_ref().and_then(|m| {
+        v.context_menu.open.as_ref().and_then(|m| {
             m.entries.iter().find_map(|e| match e {
                 crate::explorer::MenuEntryForTest::Actions(items) => items
                     .iter()
@@ -396,7 +412,7 @@ fn context_menu_items_selection_and_keyboard(cx: &mut TestAppContext) {
     // "Show more options": the Windows menu is read in the background on open and placed in the
     // submenu (earlier menus were each read once too).
     right_click(&view, cx, Some(2));
-    let shell_state = |v: &Explorer| v.context_menu.as_ref().map(|m| m.shell_state());
+    let shell_state = |v: &Explorer| v.context_menu.open.as_ref().map(|m| m.shell_state());
     wait_until(cx, &view, "more options loaded", |v| {
         shell_state(v).is_some_and(|(loaded, _)| loaded)
     });
@@ -410,6 +426,7 @@ fn context_menu_items_selection_and_keyboard(cx: &mut TestAppContext) {
     // is sent back to the background.
     let at = |v: &Explorer, level| {
         v.context_menu
+            .open
             .as_ref()
             .map(|m| (m.depth(), m.labels_at(level)))
     };
@@ -437,7 +454,7 @@ fn context_menu_items_selection_and_keyboard(cx: &mut TestAppContext) {
         !shell.shell_invoked.lock().is_empty()
     });
     assert_eq!(*shell.shell_invoked.lock(), [(session, 3)]);
-    assert!(view.update(cx, |v, _| v.context_menu.is_none()));
+    assert!(view.update(cx, |v, _| v.context_menu.open.is_none()));
     assert!(
         !shell.shell_released.lock().contains(&session),
         "the invoked menu is released by the background thread"
@@ -449,7 +466,7 @@ fn context_menu_items_selection_and_keyboard(cx: &mut TestAppContext) {
     });
     let session = view.update(cx, |v, _| shell_state(v)).unwrap().1.unwrap();
     cx.simulate_keystrokes("escape");
-    assert!(view.update(cx, |v, _| v.context_menu.is_none()));
+    assert!(view.update(cx, |v, _| v.context_menu.open.is_none()));
     assert!(shell.shell_released.lock().contains(&session));
 
     // Empty space: selection cleared, folder menu.
@@ -588,7 +605,7 @@ fn a_menu_taller_than_the_screen_scrolls(cx: &mut TestAppContext) {
     cx.run_until_parked();
     let panel = |cx: &mut VisualTestContext| {
         view.update(cx, |v, _| {
-            v.context_menu.as_ref().unwrap().panel_for_test(0)
+            v.context_menu.open.as_ref().unwrap().panel_for_test(0)
         })
     };
     let (bounds, offset) = panel(cx);
@@ -596,7 +613,7 @@ fn a_menu_taller_than_the_screen_scrolls(cx: &mut TestAppContext) {
     assert!(bounds.size.height <= px(260.), "{bounds:?}");
     let placed = view
         .update(cx, |v, _| {
-            v.context_menu.as_ref().unwrap().popup_for_test(0)
+            v.context_menu.open.as_ref().unwrap().popup_for_test(0)
         })
         .and_then(|(_, placed)| placed)
         .expect("placed");

@@ -921,6 +921,19 @@ pub(crate) struct ContextMenu {
     hover_task: Option<Task<()>>,
 }
 
+/// A pane's context menu through its life: made on a right press, shown on the release, and
+/// fading out once dismissed.
+#[derive(Default)]
+pub(crate) struct Menus {
+    /// The menu shown.
+    pub(crate) open: Option<ContextMenu>,
+    /// The menu for a right press on an item, made on the press so the Windows menu is read
+    /// while the button is still down; shown on release (#278).
+    pub(crate) early: Option<EarlyMenu>,
+    /// A dismissed context menu fading out (drawn inert, see `motion::Leaving`).
+    pub(crate) closing: Option<crate::motion::Leaving<ContextMenu>>,
+}
+
 /// A menu made on a right press, before it shows on release: what comes back for it meanwhile
 /// waits here (#278).
 pub(crate) struct EarlyMenu {
@@ -1563,7 +1576,7 @@ impl Explorer {
         let size = window.viewport_size();
         self.open_context_menu(point(size.width / 2., size.height / 3.), window, cx);
         // Opened from the keyboard: the access keys are underlined from the start.
-        if let Some(menu) = self.context_menu.as_mut() {
+        if let Some(menu) = self.context_menu.open.as_mut() {
             menu.cues = Cues::opened(true, menu.cues.shown());
         }
     }
@@ -1618,7 +1631,7 @@ impl Explorer {
     ) {
         let extended = window.modifiers().shift;
         let targets = self.menu_targets();
-        let (mut menu, early_events) = match self.early_menu.take() {
+        let (mut menu, early_events) = match self.context_menu.early.take() {
             Some(early)
                 if early.menu.targets == targets
                     && early.menu.extended == extended
@@ -1646,7 +1659,7 @@ impl Explorer {
     /// A right press on items: makes their menu now, reading the Windows menu while the button
     /// is down, to show on release (`open_context_menu`). Replaces one made before.
     pub(super) fn make_early_menu(&mut self, shift: bool, cx: &mut Context<Self>) {
-        if let Some(early) = self.early_menu.take() {
+        if let Some(early) = self.context_menu.early.take() {
             self.drop_early_menu(early);
         }
         if !self.services.shell.shell_menu_prefetch() {
@@ -1654,7 +1667,7 @@ impl Explorer {
         }
         let menu = self.make_context_menu(Point::default(), shift, cx);
         if menu.shell_request.is_some() {
-            self.early_menu = Some(EarlyMenu {
+            self.context_menu.early = Some(EarlyMenu {
                 menu,
                 events: Vec::new(),
                 made: std::time::Instant::now(),
@@ -1665,7 +1678,7 @@ impl Explorer {
     /// The right press became a drag, or went away: its early menu isn't shown, and the Windows
     /// menus read for it are let go.
     pub(super) fn cancel_early_menu(&mut self) {
-        if let Some(early) = self.early_menu.take() {
+        if let Some(early) = self.context_menu.early.take() {
             self.drop_early_menu(early);
         }
     }
@@ -1688,7 +1701,7 @@ impl Explorer {
 
     /// What comes back for an early menu (`make_early_menu`) waits for it to show.
     pub(super) fn keep_for_early_menu(&mut self, event: ShellMenuEvent) -> Option<ShellMenuEvent> {
-        match self.early_menu.as_mut() {
+        match self.context_menu.early.as_mut() {
             Some(early) if early.wants(&event) => {
                 early.events.push(event);
                 None
@@ -1806,7 +1819,7 @@ impl Explorer {
         }
         menu.at = crate::popup::to_screen(window, menu.position);
         menu.watch = crate::popup::close_with_window(window, cx, Self::close_menu);
-        self.context_menu = Some(menu);
+        self.context_menu.open = Some(menu);
         cx.notify();
     }
 
@@ -2267,7 +2280,7 @@ impl Explorer {
     // ───────────────────────── Keyboard ─────────────────────────
 
     fn move_highlight(&mut self, forward: bool, cx: &mut Context<Self>) {
-        let Some(menu) = self.context_menu.as_mut() else {
+        let Some(menu) = self.context_menu.open.as_mut() else {
             return;
         };
         let selectable: Vec<usize> = menu
@@ -2295,7 +2308,7 @@ impl Explorer {
 
     /// Home and End: the first or last row that can be picked, as in a Windows menu.
     fn highlight_edge(&mut self, last: bool, cx: &mut Context<Self>) {
-        let Some(menu) = self.context_menu.as_mut() else {
+        let Some(menu) = self.context_menu.open.as_mut() else {
             return;
         };
         let entries = menu.level(menu.open.len());
@@ -2340,7 +2353,7 @@ impl Explorer {
         if mods.control || mods.alt || mods.platform || mods.function {
             return;
         }
-        let Some(menu) = self.context_menu.as_mut() else {
+        let Some(menu) = self.context_menu.open.as_mut() else {
             return;
         };
         // Any key shows the underlines.
@@ -2377,7 +2390,7 @@ impl Explorer {
 
     /// Left: closes the innermost submenu and returns to the row that opened it.
     pub(super) fn menu_left(&mut self, _: &MenuLeft, _: &mut Window, cx: &mut Context<Self>) {
-        if let Some(menu) = self.context_menu.as_mut()
+        if let Some(menu) = self.context_menu.open.as_mut()
             && let Some(ix) = menu.open.pop()
         {
             menu.highlighted = Some(ix);
@@ -2389,7 +2402,7 @@ impl Explorer {
     /// A screen reader opened or closed the submenu of row `ix` in menu `level` (#322): opens it
     /// as Right does from that row, or closes it and goes back to the row.
     fn a11y_toggle_submenu(&mut self, level: usize, ix: usize, cx: &mut Context<Self>) {
-        let Some(menu) = self.context_menu.as_mut() else {
+        let Some(menu) = self.context_menu.open.as_mut() else {
             return;
         };
         let was_open = menu.open.get(level) == Some(&ix);
@@ -2404,7 +2417,7 @@ impl Explorer {
     }
 
     fn enter_submenu(&mut self, cx: &mut Context<Self>) -> bool {
-        let Some(menu) = self.context_menu.as_mut() else {
+        let Some(menu) = self.context_menu.open.as_mut() else {
             return false;
         };
         let Some(ix) = menu.highlighted else {
@@ -2439,7 +2452,7 @@ impl Explorer {
         if self.enter_submenu(cx) {
             return;
         }
-        let command = self.context_menu.as_ref().and_then(|m| {
+        let command = self.context_menu.open.as_ref().and_then(|m| {
             match m.level(m.open.len()).get(m.highlighted?)? {
                 MenuEntry::Item(i) if i.enabled => Some(i.command),
                 _ => None,
@@ -2460,6 +2473,7 @@ impl Explorer {
     ) {
         if self
             .context_menu
+            .open
             .as_ref()
             .is_some_and(|m| !m.open.is_empty())
         {
@@ -2473,10 +2487,10 @@ impl Explorer {
     /// instantly instead (`run_menu_command`).
     pub(super) fn close_menu(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         self.release_shell_menu();
-        if let Some(mut menu) = self.context_menu.take() {
+        if let Some(mut menu) = self.context_menu.open.take() {
             menu.hover_task = None;
             menu.watch.clear();
-            crate::motion::Leaving::start(self, menu, |this| &mut this.closing_menu, cx);
+            crate::motion::Leaving::start(self, menu, |this| &mut this.context_menu.closing, cx);
             window.focus(&self.list_focus, cx);
             cx.notify();
         }
@@ -2490,7 +2504,7 @@ impl Explorer {
     /// Releases the menu's Windows menus (whole and single extensions) except session `keep`,
     /// which is about to run a command.
     fn release_shell_menus_but(&mut self, keep: Option<u64>) {
-        let Some(menu) = self.context_menu.as_mut() else {
+        let Some(menu) = self.context_menu.open.as_mut() else {
             return;
         };
         let mut sessions: Vec<u64> = menu.parts.drain(..).map(|(s, _)| s).collect();
@@ -2504,7 +2518,7 @@ impl Explorer {
 
     /// Hovering row `ix` at `level`: after a short delay, open its submenu (or close another one).
     fn hover_row(&mut self, level: usize, ix: usize, submenu: bool, cx: &mut Context<Self>) {
-        let Some(menu) = self.context_menu.as_mut() else {
+        let Some(menu) = self.context_menu.open.as_mut() else {
             return;
         };
         let want: Vec<usize> = menu
@@ -2521,7 +2535,7 @@ impl Explorer {
         let task = cx.spawn(async move |this, cx| {
             cx.background_executor().timer(SUBMENU_DELAY).await;
             let _ = this.update(cx, |this, cx| {
-                if let Some(menu) = this.context_menu.as_mut() {
+                if let Some(menu) = this.context_menu.open.as_mut() {
                     menu.open = want;
                     menu.highlighted = None;
                     menu.keyboard = false;
@@ -2541,7 +2555,7 @@ impl Explorer {
 
     /// Clicking a submenu row opens it immediately.
     fn click_submenu(&mut self, level: usize, ix: usize, cx: &mut Context<Self>) {
-        if let Some(menu) = self.context_menu.as_mut() {
+        if let Some(menu) = self.context_menu.open.as_mut() {
             menu.open.truncate(level);
             menu.open.push(ix);
             menu.highlighted = None;
@@ -2568,18 +2582,22 @@ impl Explorer {
         use MenuCommand as C;
         if let C::PinPending(ix) = command {
             // Its source is still being read: it runs as soon as it is in (`run_pending_pin`).
-            if let Some(menu) = self.context_menu.as_mut() {
+            if let Some(menu) = self.context_menu.open.as_mut() {
                 menu.pending = menu.coming.get(ix).cloned();
             }
             return;
         }
         let keep = match command {
-            MenuCommand::Shell(_) => self.context_menu.as_ref().and_then(|m| m.shell_session),
+            MenuCommand::Shell(_) => self
+                .context_menu
+                .open
+                .as_ref()
+                .and_then(|m| m.shell_session),
             MenuCommand::ShellPart { session, .. } => Some(session),
             _ => None,
         };
         self.release_shell_menus_but(keep);
-        let Some(menu) = self.context_menu.take() else {
+        let Some(menu) = self.context_menu.open.take() else {
             return;
         };
         window.focus(&self.list_focus, cx);
@@ -3158,14 +3176,14 @@ impl Explorer {
     /// options"
     /// shows "Loading..." until then. If prefetch is off, it's read when the submenu is opened.
     fn ensure_shell_menu(&mut self) {
-        let Some(mut menu) = self.context_menu.take() else {
+        let Some(mut menu) = self.context_menu.open.take() else {
             return;
         };
         let opened = menu.shell_slot.is_some() && menu.open.first() == menu.shell_slot.as_ref();
         if opened && menu.shell_request.is_none() && menu.shell_session.is_none() {
             self.request_shell_menu(&mut menu);
         }
-        self.context_menu = Some(menu);
+        self.context_menu.open = Some(menu);
     }
 
     /// Requests the menu for the selected items, or the folder background menu for empty space.
@@ -3214,6 +3232,7 @@ impl Explorer {
     ) {
         let Some(menu) = self
             .context_menu
+            .open
             .as_mut()
             .filter(|m| m.shell_request == Some(request))
         else {
@@ -3264,7 +3283,7 @@ impl Explorer {
         menu.sync_pinned(&pinned);
         let slot = menu.shell_slot;
         self.run_pending_pin(cx);
-        let Some(menu) = self.context_menu.as_mut() else {
+        let Some(menu) = self.context_menu.open.as_mut() else {
             return;
         };
         // Keyboard already entered "Show more options" while it held only the disabled "Loading..."
@@ -3278,7 +3297,7 @@ impl Explorer {
             menu.highlighted = menu.level(1).iter().position(MenuEntry::selectable);
         }
         cx.notify();
-        if let Some(menu) = self.context_menu.as_ref() {
+        if let Some(menu) = self.context_menu.open.as_ref() {
             self.learn_pin_owners(menu, request, cx);
         }
         self.fill_lazy_for_pins(cx);
@@ -3288,7 +3307,7 @@ impl Explorer {
     /// A pinned row clicked before its source answered: runs it now that it is in, or forgets it
     /// once the whole Windows menu has come without it.
     pub(super) fn run_pending_pin(&mut self, cx: &mut Context<Self>) {
-        let Some(menu) = self.context_menu.as_mut() else {
+        let Some(menu) = self.context_menu.open.as_mut() else {
             return;
         };
         let Some(key) = menu.pending.clone() else {
@@ -3355,13 +3374,13 @@ impl Explorer {
             );
             store.settings.menu_pinned.clone()
         });
-        if let Some(menu) = self.context_menu.as_mut() {
+        if let Some(menu) = self.context_menu.open.as_mut() {
             menu.sync_pinned(&pinned);
         }
         // Pinned from the whole Windows menu, which is in: where it comes from is learned now,
         // so it shows on its own from the very next menu, not the one after.
         if added
-            && let Some(menu) = self.context_menu.as_ref()
+            && let Some(menu) = self.context_menu.open.as_ref()
             && let Some(request) = menu.whole_request
         {
             self.learn_pin_owners(menu, request, cx);
@@ -3783,7 +3802,7 @@ impl Explorer {
     /// (`render_menu_popup`), opened from here as levels open.
     pub(super) fn render_context_menu(&mut self, cx: &mut Context<Self>) -> Option<AnyElement> {
         self.sync_menu_popups(cx);
-        let menu = self.context_menu.as_ref()?;
+        let menu = self.context_menu.open.as_ref()?;
         Some(
             div()
                 .id("context-menu-keys")
@@ -3813,7 +3832,7 @@ impl Explorer {
     /// Opens the windows of the levels that aren't open yet. The windows of levels closed since
     /// close themselves: their content is gone (`render_menu_popup`).
     fn sync_menu_popups(&mut self, cx: &mut Context<Self>) {
-        let Some(menu) = self.context_menu.as_mut() else {
+        let Some(menu) = self.context_menu.open.as_mut() else {
             return;
         };
         let open = &menu.open;
@@ -3866,7 +3885,7 @@ impl Explorer {
             }
         }
         let _ = this.update(cx, |this, _| {
-            if let Some(menu) = this.context_menu.as_mut() {
+            if let Some(menu) = this.context_menu.open.as_mut() {
                 menu.opening = false;
             }
         });
@@ -3882,7 +3901,7 @@ impl Explorer {
         crate::popup::Anchor,
         crate::popup::Group,
     )> {
-        let menu = self.context_menu.as_ref()?;
+        let menu = self.context_menu.open.as_ref()?;
         let level = menu.popups.len();
         let path = menu.open.get(..level)?.to_vec();
         let anchor = match level.checked_sub(1) {
@@ -3907,7 +3926,12 @@ impl Explorer {
         path: Vec<usize>,
         state: Option<Rc<crate::popup::PopupState>>,
     ) -> bool {
-        let Some(menu) = self.context_menu.as_mut().filter(|m| m.serial == serial) else {
+        let Some(menu) = self
+            .context_menu
+            .open
+            .as_mut()
+            .filter(|m| m.serial == serial)
+        else {
             return false;
         };
         let Some(state) = state else {
@@ -3943,7 +3967,7 @@ impl Explorer {
             .map(ToString::to_string)
             .collect::<Vec<_>>()
             .join(".");
-        if let Some(menu) = self.context_menu.as_ref().filter(shows) {
+        if let Some(menu) = self.context_menu.open.as_ref().filter(shows) {
             // Fades in; replays when switching submenus.
             let panel = Self::render_menu_panel(menu, level, &pinned, max_h, cx);
             return Some(
@@ -3956,7 +3980,12 @@ impl Explorer {
                     .into_any_element(),
             );
         }
-        let ghost = self.closing_menu.as_ref().map(|g| &g.value).filter(shows)?;
+        let ghost = self
+            .context_menu
+            .closing
+            .as_ref()
+            .map(|g| &g.value)
+            .filter(shows)?;
         // Dismissed: presses already go to what is below while it fades.
         crate::popup::pass_mouse_through(window);
         let panel = Self::render_menu_panel(ghost, level, &pinned, max_h, cx);

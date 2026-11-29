@@ -181,6 +181,7 @@ fn header_menu_toggles_columns(cx: &mut TestAppContext) {
     });
     let checked = view.update(cx, |v, _| {
         v.context_menu
+            .open
             .as_ref()
             .map(crate::explorer::ContextMenuForTest::checked_labels)
     });

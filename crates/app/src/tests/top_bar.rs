@@ -698,6 +698,7 @@ fn the_folded_sort_is_in_the_menu(cx: &mut TestAppContext) {
     let labels = view
         .update(cx, |v, _| {
             v.context_menu
+                .open
                 .as_ref()
                 .map(crate::explorer::ContextMenuForTest::labels)
         })
@@ -789,6 +790,7 @@ fn the_folded_toggles_take_access_keys(cx: &mut TestAppContext) {
         right
             .update(cx, |v, _| {
                 v.context_menu
+                    .open
                     .as_ref()
                     .map(|m| (m.key_of(&sync), m.key_of(&compare)))
             })
@@ -806,7 +808,7 @@ fn the_folded_toggles_take_access_keys(cx: &mut TestAppContext) {
     cx.simulate_keystrokes("n");
     settle(cx);
     assert!(
-        right.update(cx, |v, _| v.context_menu.is_none()),
+        right.update(cx, |v, _| v.context_menu.open.is_none()),
         "N runs it"
     );
     assert!(right.update(cx, |v, _| v.pane.synced), "synchronized");
@@ -819,7 +821,7 @@ fn the_folded_toggles_take_access_keys(cx: &mut TestAppContext) {
     settle(cx);
     rust_i18n::set_locale("en");
     assert!(
-        right.update(cx, |v, _| v.context_menu.is_none()),
+        right.update(cx, |v, _| v.context_menu.open.is_none()),
         "M runs it"
     );
     assert!(right.update(cx, |v, _| v.pane.comparing), "comparing");
@@ -845,6 +847,7 @@ fn the_dual_pane_toggles_fold_into_the_menu(cx: &mut TestAppContext) {
         right
             .update(cx, |v, _| {
                 v.context_menu
+                    .open
                     .as_ref()
                     .map(|m| (m.labels(), m.checked_labels()))
             })
@@ -860,6 +863,7 @@ fn the_dual_pane_toggles_fold_into_the_menu(cx: &mut TestAppContext) {
     let slot = labels.iter().position(|l| *l == sync).expect("sync row");
     right.update(cx, |v, cx| {
         v.context_menu
+            .open
             .as_mut()
             .expect("menu")
             .highlight_for_test(slot);
@@ -868,7 +872,7 @@ fn the_dual_pane_toggles_fold_into_the_menu(cx: &mut TestAppContext) {
     cx.simulate_keystrokes("enter");
     settle(cx);
     assert!(
-        right.update(cx, |v, _| v.context_menu.is_none()),
+        right.update(cx, |v, _| v.context_menu.open.is_none()),
         "the menu closes"
     );
     assert!(right.update(cx, |v, _| v.pane.synced), "synchronized");
@@ -990,6 +994,7 @@ fn the_folded_selection_opens_from_the_keyboard(cx: &mut TestAppContext) {
     let labels = view
         .update(cx, |v, _| {
             v.context_menu
+                .open
                 .as_ref()
                 .map(crate::explorer::ContextMenuForTest::labels)
         })
@@ -1040,7 +1045,7 @@ fn a_narrow_pane_folds_the_selection_actions_into_a_menu(cx: &mut TestAppContext
     let menus = |cx: &mut VisualTestContext| {
         [&left, &right]
             .into_iter()
-            .filter(|v| v.update(cx, |v, _| v.context_menu.is_some()))
+            .filter(|v| v.update(cx, |v, _| v.context_menu.open.is_some()))
             .count()
     };
     assert_eq!(menus(cx), 0);

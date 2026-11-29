@@ -839,12 +839,9 @@ pub(crate) struct Explorer {
     /// Parent window (HWND) for file operation dialogs.
     owner: Option<WindowRef>,
     pub(crate) renaming: Option<ops::Renaming>,
-    pub(crate) context_menu: Option<menu::ContextMenu>,
-    /// The menu for a right press on an item, made on the press so the Windows menu is read
-    /// while the button is still down; shown on release (#278).
-    pub(crate) early_menu: Option<menu::EarlyMenu>,
-    /// A dismissed context menu fading out (drawn inert, see `motion::Leaving`).
-    pub(crate) closing_menu: Option<crate::motion::Leaving<menu::ContextMenu>>,
+    /// The context menu: open, made on a right press and waiting for the release, or fading
+    /// out (`menu.rs` keeps it).
+    pub(crate) context_menu: menu::Menus,
     /// This tab's archive jobs and its place in the archive queue (`menu.rs` keeps them).
     pub(crate) archives: menu::Archives,
     /// What file operations wait to see in the listing (`ops.rs` keeps it).
@@ -1156,9 +1153,7 @@ impl Explorer {
             media,
             owner: Self::owner_from(window),
             renaming: None,
-            context_menu: None,
-            early_menu: None,
-            closing_menu: None,
+            context_menu: menu::Menus::default(),
             archives: menu::Archives::new(),
             awaited: ops::Awaited::new(),
             vanished_selection: None,
@@ -3812,7 +3807,7 @@ impl Explorer {
 
     /// Something over the list owns Tab: Quick Look, or an open menu or rename.
     pub(crate) const fn list_keeps_tab(&self) -> bool {
-        self.quick_look || self.context_menu.is_some() || self.renaming.is_some()
+        self.quick_look || self.context_menu.open.is_some() || self.renaming.is_some()
     }
 
     pub(crate) fn cancel_path_edit(&mut self, window: &mut Window, cx: &mut Context<Self>) {

@@ -471,6 +471,7 @@ fn alt_drop_asks_what_to_do(cx: &mut TestAppContext) {
     let labels = |cx: &mut gpui::VisualTestContext| {
         view.update(cx, |v, _| {
             v.context_menu
+                .open
                 .as_ref()
                 .map_or_default(crate::explorer::ContextMenuForTest::labels)
         })
@@ -523,7 +524,7 @@ fn alt_drop_asks_what_to_do(cx: &mut TestAppContext) {
             );
         });
     });
-    assert!(view.update(cx, |v, _| v.context_menu.is_none()));
+    assert!(view.update(cx, |v, _| v.context_menu.open.is_none()));
 }
 
 /// Dragging with the right button and dropping on a folder asks (move, copy, shortcut, cancel)
@@ -547,15 +548,15 @@ fn right_button_drag_asks_what_to_do_on_drop(cx: &mut TestAppContext) {
     cx.simulate_mouse_down(on_a, MouseButton::Right, Modifiers::none());
     cx.run_until_parked();
     assert!(
-        view.update(cx, |v, _| v.context_menu.is_none()),
+        view.update(cx, |v, _| v.context_menu.open.is_none()),
         "not before release"
     );
     cx.simulate_mouse_up(on_a, MouseButton::Right, Modifiers::none());
     cx.run_until_parked();
-    assert!(view.update(cx, |v, _| v.context_menu.is_some()));
+    assert!(view.update(cx, |v, _| v.context_menu.open.is_some()));
     cx.update(|_, cx| assert!(!cx.has_active_drag()));
     view.update(cx, |v, cx| {
-        v.context_menu = None;
+        v.context_menu.open = None;
         cx.notify();
     });
     cx.run_until_parked();
@@ -579,6 +580,7 @@ fn right_button_drag_asks_what_to_do_on_drop(cx: &mut TestAppContext) {
     let (menu, pending) = view.update(cx, |v, _| {
         (
             v.context_menu
+                .open
                 .as_ref()
                 .map_or_default(crate::explorer::ContextMenuForTest::labels),
             v.pending_drop.clone(),

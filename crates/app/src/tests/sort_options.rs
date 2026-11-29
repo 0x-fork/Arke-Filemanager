@@ -48,7 +48,7 @@ fn open_sort_submenu(view: &Entity<Explorer>, cx: &mut VisualTestContext) {
         .unwrap_or_else(|| panic!("no Sort by in {labels:?}"));
     assert_eq!(labels[ix - 1], format!("{} ›", t!("menu.view")));
     view.update(cx, |v, _| {
-        if let Some(menu) = v.context_menu.as_mut() {
+        if let Some(menu) = v.context_menu.open.as_mut() {
             menu.highlight_for_test(ix);
         }
     });
@@ -58,6 +58,7 @@ fn open_sort_submenu(view: &Entity<Explorer>, cx: &mut VisualTestContext) {
 fn submenu_checks(view: &Entity<Explorer>, cx: &mut VisualTestContext) -> Vec<String> {
     view.update(cx, |v, _| {
         v.context_menu
+            .open
             .as_ref()
             .map_or_default(|m| m.checked_labels_at(1))
     })
@@ -167,7 +168,10 @@ fn the_background_menu_sorts_the_list(cx: &mut TestAppContext) {
     let (view, cx) = sized_folder(cx);
     open_sort_submenu(&view, cx);
     let level = view.update(cx, |v, _| {
-        v.context_menu.as_ref().map(|m| (m.depth(), m.labels_at(1)))
+        v.context_menu
+            .open
+            .as_ref()
+            .map(|m| (m.depth(), m.labels_at(1)))
     });
     assert_eq!(
         level,

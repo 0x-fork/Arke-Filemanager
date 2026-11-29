@@ -55,7 +55,7 @@ fn first(key: &str) -> Vec<String> {
 /// Highlights top-level row `ix` of the open menu, as the keyboard would.
 fn highlight(view: &Entity<Explorer>, cx: &mut VisualTestContext, ix: usize) {
     view.update(cx, |v, cx| {
-        if let Some(menu) = v.context_menu.as_mut() {
+        if let Some(menu) = v.context_menu.open.as_mut() {
             menu.highlight_for_test(ix);
         }
         cx.notify();
@@ -65,6 +65,7 @@ fn highlight(view: &Entity<Explorer>, cx: &mut VisualTestContext, ix: usize) {
 fn labels_at(view: &Entity<Explorer>, cx: &mut VisualTestContext, level: usize) -> Vec<String> {
     view.update(cx, |v, _| {
         v.context_menu
+            .open
             .as_ref()
             .map_or_else(Vec::new, |m| m.labels_at(level))
     })
@@ -113,7 +114,7 @@ fn the_new_entries_are_grouped_and_move_to_new_folder_can_be_hidden(cx: &mut Tes
         ]
     );
     cx.simulate_keystrokes("escape escape");
-    assert!(view.update(cx, |v, _| v.context_menu.is_none()));
+    assert!(view.update(cx, |v, _| v.context_menu.open.is_none()));
 
     // a.txt, a file.
     right_click(&view, cx, Some(1));
@@ -259,7 +260,10 @@ fn the_menu_follows_the_order_set_in_settings(cx: &mut TestAppContext) {
 
 fn wait_more_options(view: &Entity<Explorer>, cx: &mut VisualTestContext) {
     wait_until(cx, view, "more options loaded", |v| {
-        v.context_menu.as_ref().is_some_and(|m| m.shell_state().0)
+        v.context_menu
+            .open
+            .as_ref()
+            .is_some_and(|m| m.shell_state().0)
     });
 }
 
@@ -305,7 +309,10 @@ fn a_whole_windows_submenu_can_be_pinned(cx: &mut TestAppContext) {
     let rows = labels_at(&view, cx, 1);
     let send_to = rows.iter().position(|l| l == "Send to ›").unwrap();
     let pin = view.update(cx, |v, _| {
-        v.context_menu.as_ref().and_then(|m| m.pin_at(1, send_to))
+        v.context_menu
+            .open
+            .as_ref()
+            .and_then(|m| m.pin_at(1, send_to))
     });
     assert_eq!(pin.as_deref(), Some("Send to"));
 
@@ -318,14 +325,16 @@ fn a_whole_windows_submenu_can_be_pinned(cx: &mut TestAppContext) {
     cx.simulate_keystrokes("right");
     assert_eq!(labels_at(&view, cx, 1), ["Desktop", "Mail recipient"]);
     let session = view
-        .update(cx, |v, _| v.context_menu.as_ref().unwrap().shell_state().1)
+        .update(cx, |v, _| {
+            v.context_menu.open.as_ref().unwrap().shell_state().1
+        })
         .unwrap();
     cx.simulate_keystrokes("down enter");
     wait_shell("ran the pinned submenu's command", || {
         !shell.shell_invoked.lock().is_empty()
     });
     assert_eq!(*shell.shell_invoked.lock(), [(session, 3)]);
-    assert!(view.update(cx, |v, _| v.context_menu.is_none()));
+    assert!(view.update(cx, |v, _| v.context_menu.open.is_none()));
 
     right_click(&view, cx, Some(0));
     wait_more_options(&view, cx);
@@ -380,7 +389,9 @@ fn a_pinned_submenu_filled_on_opening_fills_once(cx: &mut TestAppContext) {
     let _ = open_gate.send(());
     wait_level(&view, cx, 1, &["Remove access"]);
     let session = view
-        .update(cx, |v, _| v.context_menu.as_ref().unwrap().shell_state().1)
+        .update(cx, |v, _| {
+            v.context_menu.open.as_ref().unwrap().shell_state().1
+        })
         .unwrap();
     assert_eq!(*shell.submenus_filled.lock(), [(session, 0)]);
 

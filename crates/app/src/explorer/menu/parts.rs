@@ -209,6 +209,7 @@ impl Explorer {
     fn handle_menu_coming(&mut self, request: u64, keys: Vec<String>, cx: &mut Context<Self>) {
         let Some(menu) = self
             .context_menu
+            .open
             .as_mut()
             .filter(|m| m.parts_request == Some(request))
         else {
@@ -263,6 +264,7 @@ impl Explorer {
                 // Gone (an app uninstalled) or failing: its rows drawn ahead go away.
                 if let Some(menu) = self
                     .context_menu
+                    .open
                     .as_mut()
                     .filter(|m| m.parts_request == Some(request))
                 {
@@ -276,6 +278,7 @@ impl Explorer {
         log::info!("menu extension {name}: {} ms", took.as_millis());
         let Some(menu) = self
             .context_menu
+            .open
             .as_mut()
             .filter(|m| m.parts_request == Some(request))
         else {

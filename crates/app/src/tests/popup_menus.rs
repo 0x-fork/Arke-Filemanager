@@ -24,8 +24,9 @@ fn level_popup(
     cx: &mut VisualTestContext,
     level: usize,
 ) -> Option<(AnyWindowHandle, ScreenRect)> {
-    let (window, placed) =
-        view.update(cx, |v, _| v.context_menu.as_ref()?.popup_for_test(level))?;
+    let (window, placed) = view.update(cx, |v, _| {
+        v.context_menu.open.as_ref()?.popup_for_test(level)
+    })?;
     Some((window, placed?))
 }
 
@@ -85,7 +86,7 @@ fn the_context_menu_opens_in_a_window_of_its_own(cx: &mut TestAppContext) {
     );
     // The panel is drawn in the popup, not in the main window.
     let panel = view.update(cx, |v, _| {
-        v.context_menu.as_ref().unwrap().panel_for_test(0).0
+        v.context_menu.open.as_ref().unwrap().panel_for_test(0).0
     });
     let drawn = panel.expect("level drawn");
     let mut popup_cx = VisualTestContext::from_window(popup, &cx.cx);
@@ -103,14 +104,14 @@ fn the_context_menu_opens_in_a_window_of_its_own(cx: &mut TestAppContext) {
 
     // Keys go to the main window, which keeps the menu's focus: Esc closes it.
     cx.simulate_keystrokes("escape");
-    assert!(view.update(cx, |v, _| v.context_menu.is_none()));
+    assert!(view.update(cx, |v, _| v.context_menu.open.is_none()));
     assert!(popups(cx).is_empty(), "its window closed with it");
 
     // A press anywhere in the main window closes it too.
     open_menu_at(&view, cx, point(px(300.), px(200.)));
     assert_eq!(popups(cx).len(), 1);
     press(cx, point(px(20.), px(20.)));
-    assert!(view.update(cx, |v, _| v.context_menu.is_none()));
+    assert!(view.update(cx, |v, _| v.context_menu.open.is_none()));
     assert!(popups(cx).is_empty());
 }
 
@@ -129,7 +130,7 @@ fn a_row_clicked_in_the_menu_window_runs_in_the_main_window(cx: &mut TestAppCont
         .expect("Rename drawn in the menu window");
     press(&mut popup_cx, rename.center());
     assert!(
-        view.update(cx, |v, _| v.context_menu.is_none()),
+        view.update(cx, |v, _| v.context_menu.open.is_none()),
         "ran and closed"
     );
     // The rename box is in the main window, and has the keyboard there.
@@ -156,14 +157,14 @@ fn the_menu_closes_when_the_window_goes_to_the_background_or_moves(cx: &mut Test
     open_menu_at(&view, cx, point(px(300.), px(200.)));
     assert_eq!(popups(cx).len(), 1);
     cx.deactivate_window();
-    assert!(view.update(cx, |v, _| v.context_menu.is_none()));
+    assert!(view.update(cx, |v, _| v.context_menu.open.is_none()));
     assert!(popups(cx).is_empty());
 
     open_menu_at(&view, cx, point(px(300.), px(200.)));
     assert_eq!(popups(cx).len(), 1);
     cx.simulate_resize(size(px(900.), px(600.)));
     cx.run_until_parked();
-    assert!(view.update(cx, |v, _| v.context_menu.is_none()));
+    assert!(view.update(cx, |v, _| v.context_menu.open.is_none()));
     assert!(popups(cx).is_empty());
 }
 
@@ -210,7 +211,10 @@ fn open_send_to(
 ) -> Vec<ScreenRect> {
     open_menu_at(view, cx, at);
     wait_until(cx, view, "more options loaded", |v| {
-        v.context_menu.as_ref().is_some_and(|m| m.shell_state().0)
+        v.context_menu
+            .open
+            .as_ref()
+            .is_some_and(|m| m.shell_state().0)
     });
     let more = format!("{} ›", t!("menu.more_options"));
     let slot = menu_labels(view, cx)
@@ -219,7 +223,11 @@ fn open_send_to(
         .position(|l| *l == more)
         .unwrap();
     view.update(cx, |v, cx| {
-        v.context_menu.as_mut().unwrap().highlight_for_test(slot);
+        v.context_menu
+            .open
+            .as_mut()
+            .unwrap()
+            .highlight_for_test(slot);
         cx.notify();
     });
     cx.simulate_keystrokes("right");
@@ -228,7 +236,7 @@ fn open_send_to(
     cx.simulate_keystrokes("down down right");
     cx.run_until_parked();
     assert_eq!(
-        view.update(cx, |v, _| v.context_menu.as_ref().unwrap().depth()),
+        view.update(cx, |v, _| v.context_menu.open.as_ref().unwrap().depth()),
         2
     );
     (0..3)
@@ -254,7 +262,7 @@ fn a_deep_submenu_near_the_screen_edge_opens_left_of_its_own_level(cx: &mut Test
         "{wide:?}"
     );
     cx.simulate_keystrokes("escape escape escape");
-    assert!(view.update(cx, |v, _| v.context_menu.is_none()));
+    assert!(view.update(cx, |v, _| v.context_menu.open.is_none()));
 
     // The screen ends just past "Show more options": "Send to" has no room on the right.
     let edge = wide[1].right + 20;
@@ -269,7 +277,7 @@ fn a_deep_submenu_near_the_screen_edge_opens_left_of_its_own_level(cx: &mut Test
     );
     assert!(tight[2].left < tight[0].right, "covers the level before it");
     assert!(view.update(cx, |v, _| {
-        v.context_menu.as_ref().unwrap().opens_left_for_test(2)
+        v.context_menu.open.as_ref().unwrap().opens_left_for_test(2)
     }));
 }
 
@@ -678,6 +686,7 @@ fn the_path_bar_lists_the_drives_before_the_first_segment(cx: &mut TestAppContex
 fn cues_and_depth(view: &Entity<Explorer>, cx: &mut VisualTestContext) -> Option<(bool, usize)> {
     view.update(cx, |v, _| {
         v.context_menu
+            .open
             .as_ref()
             .map(|m| (m.cues_shown_for_test(), m.depth()))
     })
@@ -895,6 +904,7 @@ fn in_a_folders_menu_t_opens_the_terminal(cx: &mut TestAppContext) {
 fn icon_row(view: &Entity<Explorer>, cx: &mut VisualTestContext) -> Vec<(String, Option<char>)> {
     view.update(cx, |v, _| {
         v.context_menu
+            .open
             .as_ref()
             .expect("the menu is open")
             .icon_row_for_test()
@@ -969,14 +979,14 @@ fn icon_buttons_show_their_key_beside_the_icon_only_with_the_underlines(cx: &mut
         "the key is by the icon's top: {key:?} {cut:?}"
     );
     cx.simulate_keystrokes("escape");
-    assert!(view.update(cx, |v, _| v.context_menu.is_none()));
+    assert!(view.update(cx, |v, _| v.context_menu.open.is_none()));
 
     // The key works while it isn't shown: C copies at once.
     right_click(&view, cx, Some(0));
     assert_eq!(icon_row(&view, cx), with([None; 4]));
     cx.simulate_keystrokes("c");
     wait_shell_in(cx, "copied", || shell.clipboard().is_some_and(|c| !c.cut));
-    assert!(view.update(cx, |v, _| v.context_menu.is_none()));
+    assert!(view.update(cx, |v, _| v.context_menu.open.is_none()));
 
     // And while it is: opened from the keyboard, T cuts.
     cx.update(|window, cx| {
@@ -1002,7 +1012,11 @@ fn rows_scroll(
     level: usize,
 ) -> (gpui::Pixels, gpui::Pixels, Bounds<gpui::Pixels>) {
     view.update(cx, |v, _| {
-        v.context_menu.as_ref().unwrap().rows_scroll_for_test(level)
+        v.context_menu
+            .open
+            .as_ref()
+            .unwrap()
+            .rows_scroll_for_test(level)
     })
 }
 
@@ -1015,6 +1029,7 @@ fn row_drawn(
 ) -> Bounds<gpui::Pixels> {
     view.update(cx, |v, _| {
         v.context_menu
+            .open
             .as_ref()
             .unwrap()
             .row_drawn_for_test(level, ix)
@@ -1025,7 +1040,7 @@ fn row_drawn(
 /// The highlighted row of the innermost menu level.
 fn highlighted(view: &Entity<Explorer>, cx: &mut VisualTestContext) -> Option<usize> {
     view.update(cx, |v, _| {
-        v.context_menu.as_ref().unwrap().highlighted_for_test()
+        v.context_menu.open.as_ref().unwrap().highlighted_for_test()
     })
 }
 
@@ -1076,7 +1091,7 @@ fn a_menu_taller_than_the_screen_fits_on_it_and_every_row_can_be_reached(cx: &mu
     let viewport = popup_cx.update(|window, _| window.viewport_size());
     let panel = view
         .update(cx, |v, _| {
-            v.context_menu.as_ref().unwrap().panel_for_test(0).0
+            v.context_menu.open.as_ref().unwrap().panel_for_test(0).0
         })
         .expect("drawn");
     assert!(panel.bottom() <= viewport.height, "{panel:?} {viewport:?}");
@@ -1101,8 +1116,9 @@ fn a_menu_taller_than_the_screen_fits_on_it_and_every_row_can_be_reached(cx: &mu
     }
     let (end, max, rows) = rows_scroll(&view, cx, 0);
     assert_eq!(end, -max, "scrolled to the end");
-    let (selectable, footer) =
-        view.update(cx, |v, _| v.context_menu.as_ref().unwrap().rows_for_test(0));
+    let (selectable, footer) = view.update(cx, |v, _| {
+        v.context_menu.open.as_ref().unwrap().rows_for_test(0)
+    });
     assert_row_in_view(rows, row_drawn(&view, cx, 0, footer - 1), "the last row");
     assert_eq!(buttons(&mut popup_cx), cut, "the buttons didn't move");
 
@@ -1146,7 +1162,7 @@ fn a_menu_taller_than_the_screen_fits_on_it_and_every_row_can_be_reached(cx: &mu
 
     // Opened from the keyboard (Shift+F10) too: on the screen, the buttons whole in the panel.
     cx.simulate_keystrokes("escape");
-    assert!(view.update(cx, |v, _| v.context_menu.is_none()));
+    assert!(view.update(cx, |v, _| v.context_menu.open.is_none()));
     cx.update(|window, cx| {
         view.update(cx, |v, cx| {
             v.open_context_menu_by_keyboard_for_test(window, cx);
@@ -1161,7 +1177,7 @@ fn a_menu_taller_than_the_screen_fits_on_it_and_every_row_can_be_reached(cx: &mu
     let mut popup_cx = VisualTestContext::from_window(popup, &cx.cx);
     let panel = view
         .update(cx, |v, _| {
-            v.context_menu.as_ref().unwrap().panel_for_test(0).0
+            v.context_menu.open.as_ref().unwrap().panel_for_test(0).0
         })
         .expect("drawn");
     let cut = buttons(&mut popup_cx);
@@ -1172,7 +1188,10 @@ fn a_menu_taller_than_the_screen_fits_on_it_and_every_row_can_be_reached(cx: &mu
 fn open_more_options(view: &Entity<Explorer>, cx: &mut VisualTestContext) {
     right_click(view, cx, Some(0));
     wait_until(cx, view, "more options loaded", |v| {
-        v.context_menu.as_ref().is_some_and(|m| m.shell_state().0)
+        v.context_menu
+            .open
+            .as_ref()
+            .is_some_and(|m| m.shell_state().0)
     });
     let more = format!("{} ›", t!("menu.more_options"));
     let slot = menu_labels(view, cx)
@@ -1181,13 +1200,17 @@ fn open_more_options(view: &Entity<Explorer>, cx: &mut VisualTestContext) {
         .position(|l| *l == more)
         .unwrap();
     view.update(cx, |v, cx| {
-        v.context_menu.as_mut().unwrap().highlight_for_test(slot);
+        v.context_menu
+            .open
+            .as_mut()
+            .unwrap()
+            .highlight_for_test(slot);
         cx.notify();
     });
     cx.simulate_keystrokes("right");
     cx.run_until_parked();
     assert_eq!(
-        view.update(cx, |v, _| v.context_menu.as_ref().unwrap().depth()),
+        view.update(cx, |v, _| v.context_menu.open.as_ref().unwrap().depth()),
         1
     );
 }
@@ -1235,14 +1258,16 @@ fn a_submenu_taller_than_the_screen_is_capped_and_scrolls(cx: &mut TestAppContex
     let viewport = popup_cx.update(|window, _| window.viewport_size());
     let panel = view
         .update(cx, |v, _| {
-            v.context_menu.as_ref().unwrap().panel_for_test(1).0
+            v.context_menu.open.as_ref().unwrap().panel_for_test(1).0
         })
         .expect("drawn");
     assert!(panel.bottom() <= viewport.height, "{panel:?} {viewport:?}");
 
     cx.simulate_keystrokes("end");
     cx.run_until_parked();
-    let (selectable, _) = view.update(cx, |v, _| v.context_menu.as_ref().unwrap().rows_for_test(1));
+    let (selectable, _) = view.update(cx, |v, _| {
+        v.context_menu.open.as_ref().unwrap().rows_for_test(1)
+    });
     let last = *selectable.last().unwrap();
     assert_eq!(highlighted(&view, cx), Some(last));
     let (offset, _, rows) = rows_scroll(&view, cx, 1);
@@ -1263,7 +1288,7 @@ fn a_submenu_that_would_run_past_the_bottom_moves_up(cx: &mut TestAppContext) {
     let (_, roomy) = level_popup(&view, cx, 1).expect("level 1 placed");
     let (_, roomy_parent) = level_popup(&view, cx, 0).expect("level 0 placed");
     cx.simulate_keystrokes("escape escape");
-    assert!(view.update(cx, |v, _| v.context_menu.is_none()));
+    assert!(view.update(cx, |v, _| v.context_menu.open.is_none()));
 
     // The screen ends halfway down the submenu, still below the top level.
     let bottom = (roomy.top + roomy.height() / 2).max(roomy_parent.bottom + 1);
@@ -1305,7 +1330,9 @@ fn a_menu_that_fits_is_not_capped_and_does_not_scroll(cx: &mut TestAppContext) {
     assert_eq!(placed, roomy, "same place and size");
     let (offset, max, rows) = rows_scroll(&view, cx, 0);
     assert_eq!((offset, max), (px(0.), px(0.)), "nothing to scroll");
-    let (_, footer) = view.update(cx, |v, _| v.context_menu.as_ref().unwrap().rows_for_test(0));
+    let (_, footer) = view.update(cx, |v, _| {
+        v.context_menu.open.as_ref().unwrap().rows_for_test(0)
+    });
     assert_row_in_view(rows, row_drawn(&view, cx, 0, footer - 1), "the last row");
 }
 
@@ -1319,7 +1346,10 @@ fn a_submenu_closes_when_the_pointer_rests_on_the_icon_row(cx: &mut TestAppConte
     wait_until(cx, &view, "load", loaded(r"C:\m"));
     right_click(&view, cx, Some(0));
     wait_until(cx, &view, "more options loaded", |v| {
-        v.context_menu.as_ref().is_some_and(|m| m.shell_state().0)
+        v.context_menu
+            .open
+            .as_ref()
+            .is_some_and(|m| m.shell_state().0)
     });
     let more = format!("{} ›", t!("menu.more_options"));
     let ix = menu_labels(&view, cx)
@@ -1332,6 +1362,7 @@ fn a_submenu_closes_when_the_pointer_rests_on_the_icon_row(cx: &mut TestAppConte
     let row = view
         .update(cx, |v, _| {
             v.context_menu
+                .open
                 .as_ref()
                 .and_then(|m| m.submenu_row_for_test(0, ix))
         })

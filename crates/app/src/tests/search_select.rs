@@ -268,7 +268,10 @@ fn the_menu_and_drag_take_a_selection_from_two_folders(cx: &mut TestAppContext) 
         [r"docs\report.txt", r"notes\report.txt"]
     );
     wait_until(cx, &view, "more options loaded", |v| {
-        v.context_menu.as_ref().is_some_and(|m| m.shell_state().0)
+        v.context_menu
+            .open
+            .as_ref()
+            .is_some_and(|m| m.shell_state().0)
     });
     assert!(
         shell
@@ -297,7 +300,7 @@ fn the_menu_and_drag_take_a_selection_from_two_folders(cx: &mut TestAppContext) 
 
     // The command closed the menu (an Esc now would leave the search). Right-click outside the
     // selection selects only that hit.
-    assert!(view.update(cx, |v, _| v.context_menu.is_none()));
+    assert!(view.update(cx, |v, _| v.context_menu.open.is_none()));
     right_click(&view, cx, Some(top));
     assert_eq!(selected(&view, cx), ["report_top.txt"]);
 }

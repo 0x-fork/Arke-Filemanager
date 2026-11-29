@@ -96,7 +96,10 @@ fn a_pinned_command_shows_before_the_whole_windows_menu(cx: &mut TestAppContext)
     // First menu: nothing known yet, so it waits for the whole menu, then learns.
     right_click(&view, cx, Some(0));
     wait_until(cx, &view, "more options loaded", |v| {
-        v.context_menu.as_ref().is_some_and(|m| m.shell_state().0)
+        v.context_menu
+            .open
+            .as_ref()
+            .is_some_and(|m| m.shell_state().0)
     });
     let deadline = Instant::now() + Duration::from_secs(20);
     while owners(cx).len() < 2 {
@@ -142,6 +145,7 @@ fn a_pinned_command_shows_before_the_whole_windows_menu(cx: &mut TestAppContext)
     assert!(
         view.update(cx, |v, _| v
             .context_menu
+            .open
             .as_ref()
             .is_some_and(|m| !m.shell_state().0)),
         "the whole menu is still loading"
@@ -157,7 +161,7 @@ fn a_pinned_command_shows_before_the_whole_windows_menu(cx: &mut TestAppContext)
         .position(|r| r == "Compress with 7-Zip")
         .unwrap();
     view.update(cx, |v, cx| {
-        if let Some(menu) = v.context_menu.as_mut() {
+        if let Some(menu) = v.context_menu.open.as_mut() {
             menu.highlight_for_test(at);
         }
         cx.notify();
@@ -337,7 +341,7 @@ fn registry_and_packaged_commands_show_and_run_on_their_own(cx: &mut TestAppCont
     assert!(rows.contains(&"Open in Terminal".to_owned()), "{rows:?}");
     // Chosen before its source answered: nothing runs yet.
     view.update(cx, |v, cx| {
-        if let Some(menu) = v.context_menu.as_mut() {
+        if let Some(menu) = v.context_menu.open.as_mut() {
             menu.highlight_for_test(git);
         }
         cx.notify();
@@ -346,7 +350,7 @@ fn registry_and_packaged_commands_show_and_run_on_their_own(cx: &mut TestAppCont
     cx.run_until_parked();
     assert!(shell.shell_invoked.lock().is_empty());
     assert!(
-        view.update(cx, |v, _| v.context_menu.is_some()),
+        view.update(cx, |v, _| v.context_menu.open.is_some()),
         "menu stays"
     );
     // The sources answer: it runs, in Git Bash's own one-command menu (sessions from 100).
@@ -432,7 +436,7 @@ fn a_command_in_a_packaged_submenu_shows_on_its_own(cx: &mut TestAppContext) {
     let rows = rows_above_more_options(&view, cx);
     let at = rows.iter().position(|r| r == "Extract here").unwrap();
     view.update(cx, |v, cx| {
-        if let Some(menu) = v.context_menu.as_mut() {
+        if let Some(menu) = v.context_menu.open.as_mut() {
             menu.highlight_for_test(at);
         }
         cx.notify();
@@ -481,6 +485,7 @@ fn a_pinned_command_of_an_uninstalled_app_goes_away(cx: &mut TestAppContext) {
     assert!(
         view.update(cx, |v, _| v
             .context_menu
+            .open
             .as_ref()
             .is_some_and(|m| !m.shell_state().0)),
         "the whole menu is still loading"
@@ -644,7 +649,7 @@ fn a_command_in_a_cascading_menu_shows_on_its_own(cx: &mut TestAppContext) {
         .position(|r| r == "01_one")
         .unwrap();
     view.update(cx, |v, cx| {
-        if let Some(menu) = v.context_menu.as_mut() {
+        if let Some(menu) = v.context_menu.open.as_mut() {
             menu.highlight_for_test(at);
         }
         cx.notify();
@@ -679,7 +684,10 @@ fn pinning_learns_the_source_at_once(cx: &mut TestAppContext) {
 
     right_click(&view, cx, Some(0));
     wait_until(cx, &view, "more options loaded", |v| {
-        v.context_menu.as_ref().is_some_and(|m| m.shell_state().0)
+        v.context_menu
+            .open
+            .as_ref()
+            .is_some_and(|m| m.shell_state().0)
     });
     assert!(owners(cx).is_empty(), "nothing pinned, nothing learned");
     view.update(cx, |v, cx| v.toggle_shell_pin("Compress with 7-Zip", cx));
@@ -720,7 +728,10 @@ fn a_source_read_short_keeps_its_row(cx: &mut TestAppContext) {
         !shell.extensions_read.lock().is_empty()
     });
     wait_until(cx, &view, "more options loaded", |v| {
-        v.context_menu.as_ref().is_some_and(|m| m.shell_state().0)
+        v.context_menu
+            .open
+            .as_ref()
+            .is_some_and(|m| m.shell_state().0)
     });
     assert!(
         rows_above_more_options(&view, cx).contains(&key.to_owned()),
@@ -800,6 +811,7 @@ fn send_to_comes_from_the_hosts_own_list(cx: &mut TestAppContext) {
     );
     wait_until(cx, &view, "the host's Send to", |v| {
         v.context_menu
+            .open
             .as_ref()
             .and_then(|m| m.shell_submenu_for_test("Send to"))
             .as_ref()
@@ -862,6 +874,7 @@ fn seen_rows_are_in_the_menu_as_it_opens(cx: &mut TestAppContext) {
             v.on_row_right_down(0, &event, window, cx);
             v.right_press_released(event.position, window, cx);
             v.context_menu
+                .open
                 .as_ref()
                 .map_or_else(Vec::new, |m| m.labels())
         })
@@ -900,14 +913,14 @@ fn the_menu_is_read_while_the_button_is_down(cx: &mut TestAppContext) {
     });
     cx.run_until_parked();
     assert!(
-        view.update(cx, |v, _| v.context_menu.is_none()),
+        view.update(cx, |v, _| v.context_menu.open.is_none()),
         "not shown while held"
     );
     // Let go: "Show more options" is in already.
     let loaded = cx.update(|window, cx| {
         view.update(cx, |v, cx| {
             v.right_press_released(event.position, window, cx);
-            v.context_menu.as_ref().map(|m| m.shell_state())
+            v.context_menu.open.as_ref().map(|m| m.shell_state())
         })
     });
     assert!(loaded.is_some_and(|(done, session)| done && session.is_some()));
@@ -932,8 +945,8 @@ fn the_menu_is_read_while_the_button_is_down(cx: &mut TestAppContext) {
         view.update(cx, |v, cx| v.right_press_moved(&moved, window, cx));
     });
     cx.run_until_parked();
-    assert!(view.update(cx, |v, _| v.context_menu.is_none()
-        && v.early_menu.is_none()));
+    assert!(view.update(cx, |v, _| v.context_menu.open.is_none()
+        && v.context_menu.early.is_none()));
     assert!(!shell.shell_released.lock().is_empty(), "let go");
 }
 
@@ -965,6 +978,7 @@ fn a_submenu_left_filling_is_filled_right_after(cx: &mut TestAppContext) {
     right_click(&view, cx, Some(0));
     wait_until(cx, &view, "filled unopened", |v| {
         v.context_menu
+            .open
             .as_ref()
             .and_then(|m| m.shell_submenu_for_test("Give access to"))
             .is_some_and(|(items, _)| items == ["Specific people"])
@@ -979,6 +993,7 @@ fn a_submenu_left_filling_is_filled_right_after(cx: &mut TestAppContext) {
     assert!(
         view.update(cx, |v, _| v
             .context_menu
+            .open
             .as_ref()
             .and_then(|m| m.shell_submenu_for_test("Opened later")))
             .is_some_and(|(items, lazy)| lazy && !items.iter().any(|i| i == "Only when opened"))
@@ -998,11 +1013,15 @@ fn a_submenu_left_filling_with_nothing_goes(cx: &mut TestAppContext) {
     wait_until(cx, &view, "load", loaded(r"C:\p"));
     right_click(&view, cx, Some(0));
     wait_until(cx, &view, "more options in", |v| {
-        v.context_menu.as_ref().is_some_and(|m| m.shell_state().0)
+        v.context_menu
+            .open
+            .as_ref()
+            .is_some_and(|m| m.shell_state().0)
     });
     wait_for(cx, "filled", |_| !shell.submenus_filled.lock().is_empty());
     wait_until(cx, &view, "gone", |v| {
         v.context_menu
+            .open
             .as_ref()
             .is_some_and(|m| m.shell_submenu_for_test("Drawn by its app").is_none())
     });
@@ -1142,10 +1161,13 @@ fn pin_to_start_stays_out_of_more_options(cx: &mut TestAppContext) {
     wait_until(cx, &view, "load", loaded(r"C:\p"));
     right_click(&view, cx, Some(0));
     wait_until(cx, &view, "more options in", |v| {
-        v.context_menu.as_ref().is_some_and(|m| m.shell_state().0)
+        v.context_menu
+            .open
+            .as_ref()
+            .is_some_and(|m| m.shell_state().0)
     });
     let items = view.update(cx, |v, _| {
-        let Some(menu) = v.context_menu.as_ref() else {
+        let Some(menu) = v.context_menu.open.as_ref() else {
             return Vec::new();
         };
         menu.shell_items_for_test()
@@ -1177,6 +1199,7 @@ fn more_options_explains_its_pins_once(cx: &mut TestAppContext) {
     let items = |view: &Entity<Explorer>, cx: &mut VisualTestContext| {
         view.update(cx, |v, _| {
             v.context_menu
+                .open
                 .as_ref()
                 .map_or_default(|m| m.shell_items_for_test())
         })
@@ -1192,7 +1215,10 @@ fn more_options_explains_its_pins_once(cx: &mut TestAppContext) {
 
     right_click(&view, cx, Some(0));
     wait_until(cx, &view, "more options in", |v| {
-        v.context_menu.as_ref().is_some_and(|m| m.shell_state().0)
+        v.context_menu
+            .open
+            .as_ref()
+            .is_some_and(|m| m.shell_state().0)
     });
     assert!(items(&view, cx).contains(&hint), "{:?}", items(&view, cx));
     assert!(!seen(cx), "not until More options opens");
@@ -1204,7 +1230,7 @@ fn more_options_explains_its_pins_once(cx: &mut TestAppContext) {
         .position(|l| *l == more)
         .expect("More options in the menu");
     view.update(cx, |v, _| {
-        if let Some(menu) = v.context_menu.as_mut() {
+        if let Some(menu) = v.context_menu.open.as_mut() {
             menu.highlight_for_test(at);
         }
     });
@@ -1216,7 +1242,10 @@ fn more_options_explains_its_pins_once(cx: &mut TestAppContext) {
 
     right_click(&view, cx, Some(0));
     wait_until(cx, &view, "more options in", |v| {
-        v.context_menu.as_ref().is_some_and(|m| m.shell_state().0)
+        v.context_menu
+            .open
+            .as_ref()
+            .is_some_and(|m| m.shell_state().0)
     });
     assert!(!items(&view, cx).contains(&hint), "{:?}", items(&view, cx));
 }

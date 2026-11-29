@@ -1676,7 +1676,7 @@ fn right_click(view: &Entity<Explorer>, cx: &mut VisualTestContext, row: Option<
     reason = "ContextMenu lives in a private explorer submodule, so `labels` can't be named by path"
 )]
 fn menu_labels(view: &Entity<Explorer>, cx: &mut VisualTestContext) -> Option<Vec<String>> {
-    view.update(cx, |v, _| v.context_menu.as_ref().map(|m| m.labels()))
+    view.update(cx, |v, _| v.context_menu.open.as_ref().map(|m| m.labels()))
 }
 
 fn run_command(view: &Entity<Explorer>, cx: &mut VisualTestContext, command: MenuCommand) {

@@ -275,7 +275,7 @@ impl Explorer {
     /// Row `ix` at `level` is a submenu opening: if Windows fills it only when opened, ask the
     /// menu host to, once.
     pub(super) fn fill_lazy_submenu(&mut self, level: usize, ix: usize) {
-        let Some(menu) = self.context_menu.as_mut() else {
+        let Some(menu) = self.context_menu.open.as_mut() else {
             return;
         };
         let (whole, serial) = (menu.shell_session, menu.serial);
@@ -306,7 +306,7 @@ impl Explorer {
     pub(super) fn fill_lazy_for_pins(&mut self, cx: &mut Context<Self>) {
         // A pinned submenu opened while it was drawn ahead of its source, now in: filled as if
         // it had just been opened (#88).
-        let open_pin = self.context_menu.as_ref().and_then(|m| {
+        let open_pin = self.context_menu.open.as_ref().and_then(|m| {
             let (ix, slot) = (*m.open.first()?, m.shell_slot?);
             (ix < slot && ix + m.pinned_rows >= slot).then_some(ix)
         });
@@ -318,7 +318,7 @@ impl Explorer {
             .settings
             .menu_pinned
             .clone();
-        let Some(menu) = self.context_menu.as_mut() else {
+        let Some(menu) = self.context_menu.open.as_mut() else {
             return;
         };
         let wanted = menu.missing_pins(&pinned);
@@ -334,7 +334,7 @@ impl Explorer {
     /// The whole Windows menu came with submenus still filling, not waited for (`indexes`,
     /// #278): filled now, in the background, so they are usually in by the time they open.
     pub(super) fn fill_left_filling(&mut self, indexes: &[u32]) {
-        let Some(menu) = self.context_menu.as_mut() else {
+        let Some(menu) = self.context_menu.open.as_mut() else {
             return;
         };
         let (Some(session), serial) = (menu.shell_session, menu.serial) else {
@@ -372,6 +372,7 @@ impl Explorer {
     pub(super) fn handle_submenu_filled(&mut self, filled: Filled, cx: &mut Context<Self>) {
         let Some(menu) = self
             .context_menu
+            .open
             .as_mut()
             .filter(|m| m.serial == filled.menu)
         else {

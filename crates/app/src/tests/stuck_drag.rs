@@ -161,7 +161,7 @@ fn escape_ends_a_right_drag_and_the_next_drag_does_not_ask(cx: &mut TestAppConte
     });
     release(cx, on_file + point(px(30.), px(4.)), MouseButton::Right, 1);
     assert!(
-        view.update(cx, |v, _| v.context_menu.is_none()),
+        view.update(cx, |v, _| v.context_menu.open.is_none()),
         "the release after Esc opens no menu"
     );
 
@@ -174,7 +174,10 @@ fn escape_ends_a_right_drag_and_the_next_drag_does_not_ask(cx: &mut TestAppConte
     hover(cx, on_sub, Some(MouseButton::Left));
     release(cx, on_sub, MouseButton::Left, 1);
     wait_shell_in(cx, "the drop moves", || !shell.ops().is_empty());
-    assert!(view.update(cx, |v, _| v.context_menu.is_none()), "no menu");
+    assert!(
+        view.update(cx, |v, _| v.context_menu.open.is_none()),
+        "no menu"
+    );
     assert_eq!(
         shell.ops(),
         [FileOp::Move {
@@ -191,13 +194,19 @@ fn a_right_press_whose_release_was_lost_opens_no_menu(cx: &mut TestAppContext) {
     press(cx, on_file, MouseButton::Right, 1);
     hover(cx, on_sub, None);
     assert!(view.update(cx, |v, _| v.right_press.is_none()));
-    assert!(view.update(cx, |v, _| v.context_menu.is_none()), "no menu");
+    assert!(
+        view.update(cx, |v, _| v.context_menu.open.is_none()),
+        "no menu"
+    );
     // A left click on the item neither drags nor opens its menu.
     press(cx, on_file, MouseButton::Left, 1);
     release(cx, on_file, MouseButton::Left, 1);
     hover(cx, on_sub, None);
     settle(cx);
     assert!(!dragging(cx));
-    assert!(view.update(cx, |v, _| v.context_menu.is_none()), "no menu");
+    assert!(
+        view.update(cx, |v, _| v.context_menu.open.is_none()),
+        "no menu"
+    );
     assert!(shell.ops().is_empty());
 }

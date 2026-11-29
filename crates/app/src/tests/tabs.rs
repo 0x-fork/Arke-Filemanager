@@ -784,7 +784,7 @@ fn item_menu_copies_to_the_other_pane_only_when_split(cx: &mut TestAppContext) {
     let at = labels.iter().position(|l| *l == copy).expect("copy item");
     assert_eq!(labels.get(at + 1), Some(&mv), "move right under copy");
     let shortcuts = left.update(cx, |e, _| {
-        let menu = e.context_menu.as_ref().expect("still open");
+        let menu = e.context_menu.open.as_ref().expect("still open");
         [menu.shortcut_of(&copy), menu.shortcut_of(&mv)]
     });
     assert_eq!(shortcuts, [Some("Alt+C"), Some("Alt+M")]);

@@ -32,7 +32,10 @@ fn after_exit(cx: &mut VisualTestContext) {
 
 fn menu_state(view: &Entity<Explorer>, cx: &mut VisualTestContext) -> (bool, bool) {
     view.update(cx, |v, _| {
-        (v.context_menu.is_some(), v.closing_menu.is_some())
+        (
+            v.context_menu.open.is_some(),
+            v.context_menu.closing.is_some(),
+        )
     })
 }
 
@@ -82,7 +85,7 @@ fn dismissed_menu_fades_out_and_a_command_closes_it_at_once(cx: &mut TestAppCont
     assert!(menu_state(&view, cx).0, "the new menu stays open");
 
     // A command: no ghost.
-    view.update(cx, |v, _| v.closing_menu = None);
+    view.update(cx, |v, _| v.context_menu.closing = None);
     run_command(&view, cx, MenuCommand::Open);
     assert_eq!(
         menu_state(&view, cx),

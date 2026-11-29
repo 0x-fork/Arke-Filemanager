@@ -635,16 +635,19 @@ fn tab_stays_put_in_a_menu_and_in_a_rename_box(cx: &mut TestAppContext) {
     key(cx, "home");
     key(cx, "shift-f10");
     settle(cx, "the menu opens", |cx| {
-        view.update(cx, |v, _| v.context_menu.is_some())
+        view.update(cx, |v, _| v.context_menu.open.is_some())
     });
     for keys in ["tab", "shift-tab"] {
         key(cx, keys);
         assert_eq!(stop(&ws, cx), "none", "{keys} in the menu");
-        assert!(view.update(cx, |v, _| v.context_menu.is_some()), "{keys}");
+        assert!(
+            view.update(cx, |v, _| v.context_menu.open.is_some()),
+            "{keys}"
+        );
     }
     key(cx, "escape");
     settle(cx, "the menu closes", |cx| {
-        view.update(cx, |v, _| v.context_menu.is_none())
+        view.update(cx, |v, _| v.context_menu.open.is_none())
     });
 
     key(cx, "home");

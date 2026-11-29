@@ -20,6 +20,7 @@ fn item(id: u32, label: &str) -> ShellMenuEntry {
 fn level(view: &Entity<Explorer>, cx: &mut VisualTestContext, at: usize) -> (usize, Vec<String>) {
     view.update(cx, |v, _| {
         v.context_menu
+            .open
             .as_ref()
             .map_or_else(Default::default, |m| (m.depth(), m.labels_at(at)))
     })
@@ -30,7 +31,10 @@ fn level(view: &Entity<Explorer>, cx: &mut VisualTestContext, at: usize) -> (usi
 fn into_more_options(view: &Entity<Explorer>, cx: &mut VisualTestContext) -> u64 {
     right_click(view, cx, None);
     wait_until(cx, view, "more options loaded", |v| {
-        v.context_menu.as_ref().is_some_and(|m| m.shell_state().0)
+        v.context_menu
+            .open
+            .as_ref()
+            .is_some_and(|m| m.shell_state().0)
     });
     let more = format!("{} ›", t!("menu.more_options"));
     let slot = menu_labels(view, cx)
@@ -39,14 +43,16 @@ fn into_more_options(view: &Entity<Explorer>, cx: &mut VisualTestContext) -> u64
         .position(|l| *l == more)
         .unwrap();
     view.update(cx, |v, cx| {
-        if let Some(menu) = v.context_menu.as_mut() {
+        if let Some(menu) = v.context_menu.open.as_mut() {
             menu.highlight_for_test(slot);
         }
         cx.notify();
     });
     cx.simulate_keystrokes("right");
-    view.update(cx, |v, _| v.context_menu.as_ref().unwrap().shell_state().1)
-        .unwrap()
+    view.update(cx, |v, _| {
+        v.context_menu.open.as_ref().unwrap().shell_state().1
+    })
+    .unwrap()
 }
 
 fn wait_level(view: &Entity<Explorer>, cx: &mut VisualTestContext, at: usize, want: &[String]) {
@@ -132,7 +138,7 @@ fn a_submenu_filled_when_opened_lists_and_runs_its_items(cx: &mut TestAppContext
         !shell.shell_invoked.lock().is_empty()
     });
     assert_eq!(*shell.shell_invoked.lock(), [(session, 31)]);
-    assert!(view.update(cx, |v, _| v.context_menu.is_none()));
+    assert!(view.update(cx, |v, _| v.context_menu.open.is_none()));
 
     // A submenu that is still empty once filled says so.
     *shell.fill_gate.lock() = None;
@@ -169,12 +175,12 @@ fn a_submenu_filled_after_the_menu_closed_is_dropped(cx: &mut TestAppContext) {
     let session = into_more_options(&view, cx);
     cx.simulate_keystrokes("up right");
     cx.simulate_keystrokes("escape escape escape");
-    assert!(view.update(cx, |v, _| v.context_menu.is_none()));
+    assert!(view.update(cx, |v, _| v.context_menu.open.is_none()));
     assert!(shell.shell_released.lock().contains(&session));
     let _ = open_gate.send(());
     wait_shell("filled", || !shell.submenus_filled.lock().is_empty());
     cx.run_until_parked();
-    assert!(view.update(cx, |v, _| v.context_menu.is_none()));
+    assert!(view.update(cx, |v, _| v.context_menu.open.is_none()));
 }
 
 fn lazy(label: &str, index: u32) -> ShellMenuEntry {
@@ -272,6 +278,7 @@ fn hovering_fills_only_the_submenu_that_opens(cx: &mut TestAppContext) {
     let row = |view: &Entity<Explorer>, cx: &mut VisualTestContext, ix| {
         view.update(cx, |v, _| {
             v.context_menu
+                .open
                 .as_ref()
                 .and_then(|m| m.submenu_row_for_test(1, ix))
         })
@@ -283,7 +290,7 @@ fn hovering_fills_only_the_submenu_that_opens(cx: &mut TestAppContext) {
     // window "Show more options" is drawn in).
     let (more, _) = view
         .update(cx, |v, _| {
-            v.context_menu.as_ref().unwrap().popup_for_test(1)
+            v.context_menu.open.as_ref().unwrap().popup_for_test(1)
         })
         .expect("level 1 has a window");
     let mut more = VisualTestContext::from_window(more, &cx.cx);
@@ -323,7 +330,7 @@ fn commands_pinned_inside_submenus_filled_on_opening_show_up_top(cx: &mut TestAp
     assert!(rows_above_more_options(&view, cx).contains(&"Before".to_owned()));
     cx.simulate_keystrokes("escape escape escape");
     cx.run_until_parked();
-    assert!(view.update(cx, |v, _| v.context_menu.is_none()));
+    assert!(view.update(cx, |v, _| v.context_menu.open.is_none()));
     shell.submenus_filled.lock().clear();
 
     // Next time, on empty space: there without opening anything.
@@ -351,7 +358,7 @@ fn commands_pinned_inside_submenus_filled_on_opening_show_up_top(cx: &mut TestAp
         .position(|l| l == "Deep command")
         .unwrap();
     view.update(cx, |v, cx| {
-        if let Some(menu) = v.context_menu.as_mut() {
+        if let Some(menu) = v.context_menu.open.as_mut() {
             menu.highlight_for_test(pinned);
         }
         cx.notify();
