@@ -956,12 +956,8 @@ pub(crate) struct Explorer {
     pub(crate) closing_ops: Option<crate::motion::Leaving<()>>,
     /// Status bar message, e.g. "Copied 3 items".
     pub(crate) notice: Option<String>,
-    /// Notice counting down to auto-dismiss.
-    notice_timer: Option<(String, Task<()>)>,
-    /// The notice toast drawn last frame (text, offers Undo), to notice it going away.
-    notice_shown: Option<(String, bool)>,
-    /// A notice toast that just went away, fading out.
-    pub(crate) closing_notice: Option<crate::motion::Leaving<(String, bool)>>,
+    /// The notice toast's timer and fade (`view.rs` keeps them).
+    pub(crate) notice_toast: view::NoticeToast,
     /// Undo offered on the notice: the notice text it belongs to and the undo id. Ignored once
     /// the notice shows something else.
     pub(crate) notice_undo: Option<(String, u64)>,
@@ -1292,9 +1288,7 @@ impl Explorer {
             ops_open: false,
             closing_ops: None,
             notice: None,
-            notice_timer: None,
-            notice_shown: None,
-            closing_notice: None,
+            notice_toast: view::NoticeToast::new(),
             notice_undo: None,
             notice_action: None,
             places: Vec::new(),

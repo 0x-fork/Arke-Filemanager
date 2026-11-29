@@ -225,7 +225,7 @@ fn notices_fade_out_when_they_go_away(cx: &mut TestAppContext) {
     };
     let ghost = |cx: &mut VisualTestContext| {
         view.update(cx, |v, _| {
-            v.closing_notice.as_ref().map(|g| g.value.0.clone())
+            v.notice_toast.closing.as_ref().map(|g| g.value.0.clone())
         })
     };
     set(cx, Some("Copied 3 items"));

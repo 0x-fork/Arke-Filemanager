@@ -2158,7 +2158,8 @@ impl Explorer {
             return;
         };
         if self
-            .notice_timer
+            .notice_toast
+            .timer
             .as_ref()
             .is_some_and(|(n, _)| *n == notice)
         {
@@ -2187,7 +2188,7 @@ impl Explorer {
                 }
             });
         });
-        self.notice_timer = Some((notice, task));
+        self.notice_toast.timer = Some((notice, task));
     }
 
     /// Running file operation: current item, progress bar, cancel. Also drawn by other views
@@ -2436,14 +2437,14 @@ impl Explorer {
     /// cleared from many places, so this compares what is shown with the last frame instead.
     fn track_notice_exit(&mut self, cx: &mut Context<Self>) {
         let shown = self.shown_notice(cx);
-        if shown == self.notice_shown {
+        if shown == self.notice_toast.shown {
             return;
         }
-        let gone = std::mem::replace(&mut self.notice_shown, shown);
-        if self.notice_shown.is_some() {
-            self.closing_notice = None;
+        let gone = std::mem::replace(&mut self.notice_toast.shown, shown);
+        if self.notice_toast.shown.is_some() {
+            self.notice_toast.closing = None;
         } else if let Some(gone) = gone {
-            crate::motion::Leaving::start(self, gone, |this| &mut this.closing_notice, cx);
+            crate::motion::Leaving::start(self, gone, |this| &mut this.notice_toast.closing, cx);
         }
     }
 
@@ -2463,7 +2464,7 @@ impl Explorer {
     /// overlaps one. Its buttons are drawn (inert) so the text wraps, and the buttons sit beside
     /// or below it, as they did.
     fn render_leaving_notice(&self) -> Option<AnyElement> {
-        let ghost = self.closing_notice.as_ref()?;
+        let ghost = self.notice_toast.closing.as_ref()?;
         let (text, undo) = &ghost.value;
         let noop = || -> Listener { Box::new(|_, _, _| {}) };
         let mut actions: Vec<(std::borrow::Cow<'static, str>, Listener)> = Vec::new();
@@ -2871,6 +2872,29 @@ fn open_selection_menu(
         let _ = this.update(cx, |this, cx| {
             this.open_more_menu(at, window, cx);
         });
+    }
+}
+
+/// The notice toast's own state: the timer that closes it, what was drawn last frame and the
+/// toast fading out. The notice itself and what it offers (Undo, another action) stay on
+/// [`Explorer`], which operations and the workspace set; only this module changes this part.
+/// Tests read the fading toast.
+pub(crate) struct NoticeToast {
+    /// The notice counting down to close, and its timer.
+    timer: Option<(String, gpui::Task<()>)>,
+    /// The toast drawn last frame (text, offers Undo), to notice it going away.
+    shown: Option<(String, bool)>,
+    /// A toast that just went away, fading out.
+    pub(crate) closing: Option<crate::motion::Leaving<(String, bool)>>,
+}
+
+impl NoticeToast {
+    pub(super) const fn new() -> Self {
+        Self {
+            timer: None,
+            shown: None,
+            closing: None,
+        }
     }
 }
 
