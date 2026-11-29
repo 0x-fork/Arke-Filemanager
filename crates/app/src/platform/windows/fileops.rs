@@ -169,14 +169,13 @@ mod recorder {
 
     /// Display name of the item (`SIGDN_*`).
     fn item_name(item: &IShellItem, kind: SIGDN) -> Option<String> {
-        // SAFETY: item is a valid interface; the returned string is copied, then freed with
-        // CoTaskMemFree.
-        unsafe {
-            let p = item.GetDisplayName(kind).ok()?;
-            let name = p.to_string().ok();
-            windows::Win32::System::Com::CoTaskMemFree(Some(p.0 as *const _));
-            name
-        }
+        // SAFETY: item is a valid interface; the returned string is freed below.
+        let p = unsafe { item.GetDisplayName(kind) }.ok()?;
+        // SAFETY: GetDisplayName returned a NUL-terminated string; it is copied here.
+        let name = unsafe { p.to_string() }.ok();
+        // SAFETY: the shell allocated p with the COM allocator; it is not used after this.
+        unsafe { windows::Win32::System::Com::CoTaskMemFree(Some(p.0 as *const _)) };
+        name
     }
 
     fn item_path(item: &IShellItem) -> Option<PathBuf> {
@@ -1054,35 +1053,45 @@ fn undo_with(
         ),
         Undo::PutBack(items) => {
             let _com = Com::init()?;
-            // SAFETY: COM is initialized on this thread; arguments are valid interfaces or
-            // live wide strings.
-            let result = unsafe {
-                let fo: IFileOperation = CoCreateInstance(&FileOperation, None, CLSCTX_ALL)?;
-                for item in items {
-                    let w = wide(std::ffi::OsStr::new(&item.now));
-                    let now =
-                        SHCreateItemFromParsingName::<_, _, IShellItem>(PCWSTR(w.as_ptr()), None)
-                            .map_err(|e| {
-                            log::warn!("undo: {} can't be found: {e}", item.now);
-                            ShellError::Missing {
-                                name: item.name.clone(),
-                            }
-                        })?;
-                    let name = wide(std::ffi::OsStr::new(&item.name));
+            // SAFETY: COM is initialized on this thread.
+            let fo: IFileOperation = unsafe { CoCreateInstance(&FileOperation, None, CLSCTX_ALL) }?;
+            for item in items {
+                let w = wide(std::ffi::OsStr::new(&item.now));
+                // SAFETY: w is a NUL-terminated wide string that outlives the call.
+                let now = unsafe {
+                    SHCreateItemFromParsingName::<_, _, IShellItem>(PCWSTR(w.as_ptr()), None)
+                }
+                .map_err(|e| {
+                    log::warn!("undo: {} can't be found: {e}", item.now);
+                    ShellError::Missing {
+                        name: item.name.clone(),
+                    }
+                })?;
+                let name = wide(std::ffi::OsStr::new(&item.name));
+                // SAFETY: valid interfaces and a live wide string; no per-item sink.
+                unsafe {
                     fo.MoveItem(
                         &now,
                         &shell_item(&item.parent)?,
                         PCWSTR(name.as_ptr()),
                         None,
-                    )?;
-                }
-                let cookie = sink.and_then(|sink| fo.Advise(sink).ok());
-                let result = finish(&fo, FILEOPERATION_FLAGS(0), owner, silent);
-                if let Some(cookie) = cookie {
-                    let _ = fo.Unadvise(cookie);
-                }
-                result
-            };
+                    )
+                }?;
+            }
+            let cookie = sink.and_then(|sink| {
+                // SAFETY: valid interfaces; the sink stays registered until Unadvise below.
+                unsafe { fo.Advise(sink) }
+                    .inspect_err(|e| log::warn!("copy engine didn't take the progress sink: {e}"))
+                    .ok()
+            });
+            // SAFETY: COM is initialized on this thread and fo was created on it.
+            let result = unsafe { finish(&fo, FILEOPERATION_FLAGS(0), owner, silent) };
+            if let Some(cookie) = cookie {
+                // The operation is over and fo is released right after, sink and all: nothing to
+                // do if this fails.
+                // SAFETY: the cookie came from Advise on this operation.
+                let _ = unsafe { fo.Unadvise(cookie) };
+            }
             forget_recycled(items.iter().map(|item| item.now.as_str()));
             result
         }
@@ -1186,88 +1195,109 @@ fn run(
     } else {
         FILEOPERATION_FLAGS(0)
     };
-    // SAFETY: IFileOperation arguments below are valid interfaces or wide strings that outlive
-    // the calls; per-item sinks are always None.
-    unsafe {
-        match op {
-            FileOp::Copy { sources, dest } | FileOp::Move { sources, dest } => {
-                let dest_item = shell_item(dest)?;
-                let is_copy = matches!(op, FileOp::Copy { .. });
-                // Copying into the same folder auto-renames to "... - Copy" like Explorer
-                // instead of asking to replace.
-                if is_copy && sources.iter().any(|s| s.parent() == Some(dest.as_path())) {
-                    flags |= FOF_RENAMEONCOLLISION;
-                }
-                for src in sources {
-                    let item = shell_item(src)?;
-                    if is_copy {
-                        fo.CopyItem(&item, &dest_item, PCWSTR::null(), None)
-                    } else {
-                        fo.MoveItem(&item, &dest_item, PCWSTR::null(), None)
-                    }?;
-                }
+    // IFileOperation arguments below are valid interfaces or wide strings that outlive the
+    // calls; per-item sinks are always None.
+    match op {
+        FileOp::Copy { sources, dest } | FileOp::Move { sources, dest } => {
+            let dest_item = shell_item(dest)?;
+            let is_copy = matches!(op, FileOp::Copy { .. });
+            // Copying into the same folder auto-renames to "... - Copy" like Explorer
+            // instead of asking to replace.
+            if is_copy && sources.iter().any(|s| s.parent() == Some(dest.as_path())) {
+                flags |= FOF_RENAMEONCOLLISION;
             }
-            FileOp::Delete { paths, recycle } => {
-                if *recycle {
-                    flags |= FOF_ALLOWUNDO | FOFX_RECYCLEONDELETE;
+            for src in sources {
+                let item = shell_item(src)?;
+                if is_copy {
+                    // SAFETY: valid interfaces; no new name and no per-item sink.
+                    unsafe { fo.CopyItem(&item, &dest_item, PCWSTR::null(), None) }
                 } else {
-                    // Arke has already confirmed the permanent delete.
-                    flags |= FOF_NOCONFIRMATION;
-                }
-                let mut queued = 0usize;
-                for path in paths {
-                    let w = wide(path.as_os_str());
-                    match SHCreateItemFromParsingName::<_, _, IShellItem>(PCWSTR(w.as_ptr()), None)
-                    {
-                        Ok(item) => {
-                            fo.DeleteItem(&item, None)?;
-                            queued += 1;
-                        }
-                        Err(error) => skipped.extend(unqueued(path, &error)),
+                    // SAFETY: valid interfaces; no new name and no per-item sink.
+                    unsafe { fo.MoveItem(&item, &dest_item, PCWSTR::null(), None) }
+                }?;
+            }
+        }
+        FileOp::Delete { paths, recycle } => {
+            if *recycle {
+                flags |= FOF_ALLOWUNDO | FOFX_RECYCLEONDELETE;
+            } else {
+                // Arke has already confirmed the permanent delete.
+                flags |= FOF_NOCONFIRMATION;
+            }
+            let mut queued = 0usize;
+            for path in paths {
+                let w = wide(path.as_os_str());
+                // SAFETY: w is a NUL-terminated wide string that outlives the call.
+                let item = unsafe {
+                    SHCreateItemFromParsingName::<_, _, IShellItem>(PCWSTR(w.as_ptr()), None)
+                };
+                match item {
+                    Ok(item) => {
+                        // SAFETY: a valid interface; no per-item sink.
+                        unsafe { fo.DeleteItem(&item, None) }?;
+                        queued += 1;
                     }
-                }
-                if queued == 0 {
-                    return Ok(OpOutcome::Done);
+                    Err(error) => skipped.extend(unqueued(path, &error)),
                 }
             }
-            FileOp::Rename { path, new_name } => {
+            if queued == 0 {
+                return Ok(OpOutcome::Done);
+            }
+        }
+        FileOp::Rename { path, new_name } => {
+            let name = wide(std::ffi::OsStr::new(new_name));
+            // SAFETY: a valid interface and a live wide string; no per-item sink.
+            unsafe { fo.RenameItem(&shell_item(path)?, PCWSTR(name.as_ptr()), None) }?;
+        }
+        FileOp::RenameMany { items } => {
+            for (path, new_name) in items {
                 let name = wide(std::ffi::OsStr::new(new_name));
-                fo.RenameItem(&shell_item(path)?, PCWSTR(name.as_ptr()), None)?;
+                // SAFETY: a valid interface and a live wide string; no per-item sink.
+                unsafe { fo.RenameItem(&shell_item(path)?, PCWSTR(name.as_ptr()), None) }?;
             }
-            FileOp::RenameMany { items } => {
-                for (path, new_name) in items {
-                    let name = wide(std::ffi::OsStr::new(new_name));
-                    fo.RenameItem(&shell_item(path)?, PCWSTR(name.as_ptr()), None)?;
-                }
-            }
-            FileOp::NewFolder { parent, name } => {
-                let name = wide(std::ffi::OsStr::new(name));
+        }
+        FileOp::NewFolder { parent, name } => {
+            let name = wide(std::ffi::OsStr::new(name));
+            // SAFETY: a valid interface and a live wide string; no template, no per-item sink.
+            unsafe {
                 fo.NewItem(
                     &shell_item(parent)?,
                     FILE_ATTRIBUTE_DIRECTORY.0,
                     PCWSTR(name.as_ptr()),
                     PCWSTR::null(),
                     None,
-                )?;
-            }
-            FileOp::NewFile { parent, name } => {
-                let name = wide(std::ffi::OsStr::new(name));
+                )
+            }?;
+        }
+        FileOp::NewFile { parent, name } => {
+            let name = wide(std::ffi::OsStr::new(name));
+            // SAFETY: a valid interface and a live wide string; no template, no per-item sink.
+            unsafe {
                 fo.NewItem(
                     &shell_item(parent)?,
                     FILE_ATTRIBUTE_NORMAL.0,
                     PCWSTR(name.as_ptr()),
                     PCWSTR::null(),
                     None,
-                )?;
-            }
+                )
+            }?;
         }
-        let cookie = sink.and_then(|sink| fo.Advise(sink).ok());
-        let result = finish(&fo, flags, owner, silent);
-        if let Some(cookie) = cookie {
-            let _ = fo.Unadvise(cookie);
-        }
-        result
     }
+    let cookie = sink.and_then(|sink| {
+        // SAFETY: valid interfaces; the sink stays registered until Unadvise below.
+        unsafe { fo.Advise(sink) }
+            .inspect_err(|e| log::warn!("copy engine didn't take the progress sink: {e}"))
+            .ok()
+    });
+    // SAFETY: COM is initialized on this thread and fo was created on it.
+    let result = unsafe { finish(&fo, flags, owner, silent) };
+    if let Some(cookie) = cookie {
+        // The operation is over and fo is released right after, sink and all: nothing to do if
+        // this fails.
+        // SAFETY: the cookie came from Advise on this operation.
+        let _ = unsafe { fo.Unadvise(cookie) };
+    }
+    result
 }
 
 /// Sets flags and owner window, performs the operations and maps the result.
@@ -1289,27 +1319,26 @@ unsafe fn finish(
         flags
     };
     // SAFETY: guaranteed by the caller, see `# Safety`.
-    unsafe {
-        fo.SetOperationFlags(flags)?;
-        if let (Some(hwnd), false) = (owner, silent) {
-            // Parent dialogs to the Arke window; failure doesn't affect the operation.
-            let _ = fo.SetOwnerWindow(HWND(hwnd.raw() as *mut _));
+    unsafe { fo.SetOperationFlags(flags) }?;
+    if let (Some(hwnd), false) = (owner, silent) {
+        // Parent dialogs to the Arke window; failure doesn't affect the operation.
+        // SAFETY: guaranteed by the caller; the window handle is only a parent for dialogs.
+        let _ = unsafe { fo.SetOwnerWindow(HWND(hwnd.raw() as *mut _)) };
+    }
+    // SAFETY: guaranteed by the caller, see `# Safety`.
+    let result = unsafe { fo.PerformOperations() };
+    // SAFETY: guaranteed by the caller, see `# Safety`.
+    let aborted = unsafe { fo.GetAnyOperationsAborted() }.is_ok_and(windows::core::BOOL::as_bool);
+    match result {
+        Ok(()) if aborted => Ok(OpOutcome::Cancelled),
+        Ok(()) => Ok(OpOutcome::Done),
+        Err(e)
+            if e.code() == ERROR_CANCELLED.to_hresult()
+                || e.code() == COPYENGINE_E_USER_CANCELLED =>
+        {
+            Ok(OpOutcome::Cancelled)
         }
-        let result = fo.PerformOperations();
-        let aborted = fo
-            .GetAnyOperationsAborted()
-            .is_ok_and(windows::core::BOOL::as_bool);
-        match result {
-            Ok(()) if aborted => Ok(OpOutcome::Cancelled),
-            Ok(()) => Ok(OpOutcome::Done),
-            Err(e)
-                if e.code() == ERROR_CANCELLED.to_hresult()
-                    || e.code() == COPYENGINE_E_USER_CANCELLED =>
-            {
-                Ok(OpOutcome::Cancelled)
-            }
-            Err(e) => Err(e.into()),
-        }
+        Err(e) => Err(e.into()),
     }
 }
 
@@ -1409,14 +1438,14 @@ fn drag_object_out(
 fn drag_home() -> HWND {
     use windows::Win32::UI::Input::KeyboardAndMouse::{GetActiveWindow, GetCapture};
     use windows::Win32::UI::WindowsAndMessaging::{GA_ROOT, GetAncestor};
-    // SAFETY: plain queries about this thread's windows.
-    unsafe {
-        let captured = GetCapture();
-        if captured.is_invalid() {
-            GetActiveWindow()
-        } else {
-            GetAncestor(captured, GA_ROOT)
-        }
+    // SAFETY: a plain query about this thread's windows.
+    let captured = unsafe { GetCapture() };
+    if captured.is_invalid() {
+        // SAFETY: a plain query about this thread's windows.
+        unsafe { GetActiveWindow() }
+    } else {
+        // SAFETY: a plain query about a window of this thread.
+        unsafe { GetAncestor(captured, GA_ROOT) }
     }
 }
 
@@ -1517,13 +1546,13 @@ fn drag_data_object(
     // The folder's ID as the folder itself gives it (what Explorer's drags carry), which can be
     // shorter than the parsed path's.
     let folder = common_parent(paths).and_then(|_| {
-        // SAFETY: the first item's PIDL is valid; the folder's copy of its own ID is
-        // CoTaskMemAlloc'ed and freed with the others (Pidls).
-        let pidl = unsafe {
-            SHBindToParent::<IPersistFolder2>(pidls.0[0].cast_const(), None)
-                .and_then(|folder| folder.GetCurFolder())
-        }
-        .ok()?;
+        // SAFETY: the first item's PIDL is valid (Pidls owns it).
+        let parent = unsafe { SHBindToParent::<IPersistFolder2>(pidls.0[0].cast_const(), None) };
+        let pidl = parent
+            // SAFETY: plain call on a valid folder; the folder's copy of its own ID is
+            // CoTaskMemAlloc'ed and freed with the others (Pidls).
+            .and_then(|folder| unsafe { folder.GetCurFolder() })
+            .ok()?;
         pidls.0.push(pidl);
         Some(pidl)
     });
@@ -1572,18 +1601,18 @@ pub(crate) fn other_window_at_cursor(home: HWND) -> bool {
     if home.is_invalid() {
         return false;
     }
-    // SAFETY: plain window queries with valid out pointers.
-    unsafe {
-        let mut cursor = POINT::default();
-        if GetCursorPos(&raw mut cursor).is_err() {
-            return false;
-        }
-        let hit = WindowFromPoint(cursor);
-        if hit.is_invalid() {
-            return false;
-        }
-        GetAncestor(hit, GA_ROOT) != home
+    let mut cursor = POINT::default();
+    // SAFETY: a plain query with a valid out pointer.
+    if unsafe { GetCursorPos(&raw mut cursor) }.is_err() {
+        return false;
     }
+    // SAFETY: a plain window query.
+    let hit = unsafe { WindowFromPoint(cursor) };
+    if hit.is_invalid() {
+        return false;
+    }
+    // SAFETY: a plain window query; hit is a valid window handle.
+    unsafe { GetAncestor(hit, GA_ROOT) != home }
 }
 
 /// The top-level window under the cursor and the cursor in its client area (physical pixels).
@@ -1592,20 +1621,24 @@ pub(crate) fn window_at_cursor() -> Option<(isize, (i32, i32))> {
     use windows::Win32::UI::WindowsAndMessaging::{
         GA_ROOT, GetAncestor, GetCursorPos, WindowFromPoint,
     };
-    // SAFETY: plain window queries with valid out pointers.
-    unsafe {
-        let mut cursor = POINT::default();
-        GetCursorPos(&raw mut cursor).ok()?;
-        let hit = WindowFromPoint(cursor);
-        if hit.is_invalid() {
-            return None;
-        }
-        let root = GetAncestor(hit, GA_ROOT);
-        if root.is_invalid() || !ScreenToClient(root, &raw mut cursor).as_bool() {
-            return None;
-        }
-        Some((root.0 as isize, (cursor.x, cursor.y)))
+    let mut cursor = POINT::default();
+    // SAFETY: a plain query with a valid out pointer.
+    unsafe { GetCursorPos(&raw mut cursor) }.ok()?;
+    // SAFETY: a plain window query.
+    let hit = unsafe { WindowFromPoint(cursor) };
+    if hit.is_invalid() {
+        return None;
     }
+    // SAFETY: a plain window query; hit is a valid window handle.
+    let root = unsafe { GetAncestor(hit, GA_ROOT) };
+    if root.is_invalid() {
+        return None;
+    }
+    // SAFETY: root is a valid window handle; cursor is a valid in/out pointer.
+    if !unsafe { ScreenToClient(root, &raw mut cursor) }.as_bool() {
+        return None;
+    }
+    Some((root.0 as isize, (cursor.x, cursor.y)))
 }
 
 /// What the drop target did with dragged-out files.
@@ -1701,23 +1734,25 @@ mod drag_source {
             if self.home.is_invalid() || super::other_window_at_cursor(self.home) {
                 return false;
             }
-            // SAFETY: pointers are valid; home is this thread's window and can't close during
-            // the drag loop.
-            unsafe {
-                let mut cursor = POINT::default();
-                let mut rect = RECT::default();
-                if GetCursorPos(&raw mut cursor).is_err()
-                    || GetClientRect(self.home, &raw mut rect).is_err()
-                {
-                    return false;
-                }
-                let mut origin = POINT::default();
-                if !ClientToScreen(self.home, &raw mut origin).as_bool() {
-                    return false;
-                }
-                let (x, y) = (cursor.x - origin.x, cursor.y - origin.y);
-                x >= INSET && y >= INSET && x < rect.right - INSET && y < rect.bottom - INSET
+            // Pointers are valid; home is this thread's window and can't close during the drag
+            // loop.
+            let mut cursor = POINT::default();
+            let mut rect = RECT::default();
+            // SAFETY: a valid out pointer.
+            if unsafe { GetCursorPos(&raw mut cursor) }.is_err() {
+                return false;
             }
+            // SAFETY: home is a live window of this thread; a valid out pointer.
+            if unsafe { GetClientRect(self.home, &raw mut rect) }.is_err() {
+                return false;
+            }
+            let mut origin = POINT::default();
+            // SAFETY: home is a live window of this thread; a valid in/out pointer.
+            if !unsafe { ClientToScreen(self.home, &raw mut origin) }.as_bool() {
+                return false;
+            }
+            let (x, y) = (cursor.x - origin.x, cursor.y - origin.y);
+            x >= INSET && y >= INSET && x < rect.right - INSET && y < rect.bottom - INSET
         }
     }
 
@@ -1749,19 +1784,21 @@ struct Global(Option<HGLOBAL>);
 
 impl Global {
     fn new(bytes: &[u8]) -> Result<Self, ShellError> {
-        // SAFETY: allocates movable global memory; the locked pointer is valid until unlock and
-        // has the same length as bytes.
-        unsafe {
-            let h = GlobalAlloc(GMEM_MOVEABLE, bytes.len())?;
-            let ptr = GlobalLock(h).cast::<u8>();
-            if ptr.is_null() {
-                let _ = GlobalFree(Some(h));
-                return Err(ShellError::ClipboardLock);
-            }
-            std::ptr::copy_nonoverlapping(bytes.as_ptr(), ptr, bytes.len());
-            let _ = GlobalUnlock(h);
-            Ok(Self(Some(h)))
+        // SAFETY: allocates movable global memory, owned by the guard below.
+        let h = unsafe { GlobalAlloc(GMEM_MOVEABLE, bytes.len()) }?;
+        // Freed on drop until released, also when it can't be locked below.
+        let global = Self(Some(h));
+        // SAFETY: h was just allocated; unlocked below.
+        let ptr = unsafe { GlobalLock(h) }.cast::<u8>();
+        if ptr.is_null() {
+            return Err(ShellError::ClipboardLock);
         }
+        // SAFETY: the locked block has room for bytes.len() bytes and doesn't overlap bytes.
+        unsafe { std::ptr::copy_nonoverlapping(bytes.as_ptr(), ptr, bytes.len()) };
+        // The last unlock reports itself as a failure (zero with NO_ERROR): nothing to check.
+        // SAFETY: pairs with the GlobalLock above.
+        let _ = unsafe { GlobalUnlock(h) };
+        Ok(global)
     }
 
     fn handle(&self) -> Option<HANDLE> {
@@ -1776,6 +1813,7 @@ impl Global {
 impl Drop for Global {
     fn drop(&mut self) {
         if let Some(h) = self.0.take() {
+            // A failure leaves the block allocated; there is nothing else to do in a drop.
             // SAFETY: h was allocated here and not handed to the system.
             let _ = unsafe { GlobalFree(Some(h)) };
         }
@@ -1784,19 +1822,19 @@ impl Drop for Global {
 
 /// Paths in an HDROP.
 pub(crate) fn parse_hdrop(hdrop: HDROP) -> Vec<PathBuf> {
-    // SAFETY: hdrop is valid CF_HDROP memory; u32::MAX queries the count, then each buffer is
-    // sized from the reported length.
-    unsafe {
-        let count = DragQueryFileW(hdrop, u32::MAX, None);
-        (0..count)
-            .map(|i| {
-                let len = DragQueryFileW(hdrop, i, None) as usize;
-                let mut buf = vec![0u16; len + 1];
-                let n = DragQueryFileW(hdrop, i, Some(&mut buf)) as usize;
-                PathBuf::from(OsString::from_wide(&buf[..n.min(len)]))
-            })
-            .collect()
-    }
+    // SAFETY: hdrop is valid CF_HDROP memory; u32::MAX queries the count.
+    let count = unsafe { DragQueryFileW(hdrop, u32::MAX, None) };
+    (0..count)
+        .map(|i| {
+            // SAFETY: hdrop is valid CF_HDROP memory and i a valid index; no buffer queries the
+            // length.
+            let len = unsafe { DragQueryFileW(hdrop, i, None) } as usize;
+            let mut buf = vec![0u16; len + 1];
+            // SAFETY: as above; the buffer is sized from the reported length.
+            let n = unsafe { DragQueryFileW(hdrop, i, Some(&mut buf)) } as usize;
+            PathBuf::from(OsString::from_wide(&buf[..n.min(len)]))
+        })
+        .collect()
 }
 
 /// Open clipboard, closed on drop.
@@ -1819,7 +1857,10 @@ impl OpenedClipboard {
 impl Drop for OpenedClipboard {
     fn drop(&mut self) {
         // SAFETY: pairs with a successful OpenClipboard.
-        let _ = unsafe { CloseClipboard() };
+        if let Err(err) = unsafe { CloseClipboard() } {
+            // Nothing to do in a drop, but a clipboard left open blocks every other program.
+            log::warn!("clipboard: closing it failed: {err}");
+        }
     }
 }
 
@@ -1851,6 +1892,7 @@ impl MessageWindow {
 
 impl Drop for MessageWindow {
     fn drop(&mut self) {
+        // A message-only window with no state; if it can't be destroyed it goes with the thread.
         // SAFETY: self.0 was created by this struct on the same thread.
         let _ = unsafe { DestroyWindow(self.0) };
     }
@@ -1900,12 +1942,10 @@ pub(crate) fn shell_data_object(
         pidls.0.push(pidl);
     }
     let list: Vec<*const ITEMIDLIST> = pidls.0.iter().map(|p| p.cast_const()).collect();
-    // SAFETY: the PIDLs in list stay alive (Pidls) for the call; the array and data object
-    // keep their own copies.
-    let object: IDataObject = unsafe {
-        let array: IShellItemArray = SHCreateShellItemArrayFromIDLists(&list)?;
-        array.BindToHandler(None, &BHID_DataObject)?
-    };
+    // SAFETY: the PIDLs in list stay alive (Pidls) for the call; the array keeps its own copies.
+    let array: IShellItemArray = unsafe { SHCreateShellItemArrayFromIDLists(&list) }?;
+    // SAFETY: plain call on a valid array; the data object keeps its own copies.
+    let object: IDataObject = unsafe { array.BindToHandler(None, &BHID_DataObject) }?;
     // Explorer uses COPY|LINK for copy and MOVE for cut.
     let effect = if cut {
         DROPEFFECT_MOVE
@@ -1954,10 +1994,9 @@ fn set_clipboard_shell(files: &ClipboardFiles) -> Result<(), ShellError> {
     let result = (|| {
         let object = shell_data_object(&files.paths, files.cut)?;
         // SAFETY: object is a valid data object; OLE is initialized on this thread.
-        unsafe {
-            OleSetClipboard(&object)?;
-            OleFlushClipboard().map_err(ShellError::from)
-        }
+        unsafe { OleSetClipboard(&object) }?;
+        // SAFETY: OLE is initialized on this thread, which put the object on the clipboard.
+        unsafe { OleFlushClipboard() }.map_err(ShellError::from)
     })();
     // SAFETY: pairs with the successful OleInitialize above.
     unsafe { OleUninitialize() };
@@ -1989,15 +2028,18 @@ pub(crate) fn set_clipboard_files(files: &ClipboardFiles) -> Result<u32, ShellEr
     let window = MessageWindow::new()?;
     {
         let _clipboard = OpenedClipboard::open(Some(window.0))?;
+        // SAFETY: the clipboard is open on this thread.
+        unsafe { EmptyClipboard() }?;
         // SAFETY: the clipboard is open on this thread; after SetClipboardData succeeds the
         // system owns the memory, hence release.
-        unsafe {
-            EmptyClipboard()?;
-            SetClipboardData(u32::from(CF_HDROP.0), hdrop.handle())?;
-            hdrop.release();
-            if SetClipboardData(drop_effect_format(), effect_mem.handle()).is_ok() {
-                effect_mem.release();
-            }
+        unsafe { SetClipboardData(u32::from(CF_HDROP.0), hdrop.handle()) }?;
+        hdrop.release();
+        // SAFETY: as above.
+        match unsafe { SetClipboardData(drop_effect_format(), effect_mem.handle()) } {
+            Ok(_) => effect_mem.release(),
+            // The files are on the clipboard; without the effect a paste copies them, even after
+            // a cut.
+            Err(err) => log::warn!("clipboard: no drop effect for the files: {err}"),
         }
     }
     // SAFETY: only reads the sequence number.
@@ -2018,49 +2060,48 @@ pub(crate) fn set_clipboard_text(text: &str) -> Result<(), ShellError> {
     let mut mem = Global::new(&bytes)?;
     let window = MessageWindow::new()?;
     let _clipboard = OpenedClipboard::open(Some(window.0))?;
+    // SAFETY: the clipboard is open on this thread.
+    unsafe { EmptyClipboard() }?;
     // SAFETY: the clipboard is open on this thread; the system owns the memory on success.
-    unsafe {
-        EmptyClipboard()?;
-        SetClipboardData(u32::from(CF_UNICODETEXT.0), mem.handle())?;
-    }
+    unsafe { SetClipboardData(u32::from(CF_UNICODETEXT.0), mem.handle()) }?;
     mem.release();
     Ok(())
 }
 
 pub(crate) fn clipboard_files() -> Result<Option<(ClipboardFiles, u32)>, ShellError> {
-    // SAFETY: only queries the sequence number and format; the clipboard isn't opened.
-    let (seq, available) = unsafe {
-        (
-            GetClipboardSequenceNumber(),
-            IsClipboardFormatAvailable(u32::from(CF_HDROP.0)).is_ok(),
-        )
-    };
+    // SAFETY: only queries the sequence number; the clipboard isn't opened.
+    let seq = unsafe { GetClipboardSequenceNumber() };
+    // SAFETY: only queries the format; the clipboard isn't opened.
+    let available = unsafe { IsClipboardFormatAvailable(u32::from(CF_HDROP.0)) }.is_ok();
     if !available {
         return Ok(None);
     }
     let _clipboard = OpenedClipboard::open(None)?;
-    // SAFETY: the clipboard is open; the handles belong to the clipboard and are only read
-    // before it closes, never freed.
-    unsafe {
-        let Ok(handle) = GetClipboardData(u32::from(CF_HDROP.0)) else {
-            return Ok(None);
-        };
-        let paths = parse_hdrop(HDROP(handle.0));
-        let cut = GetClipboardData(drop_effect_format())
-            .ok()
-            .and_then(|h| {
-                let mem = HGLOBAL(h.0);
-                let ptr = GlobalLock(mem).cast::<u32>();
-                if ptr.is_null() {
-                    return None;
-                }
-                let value = ptr.read_unaligned();
-                let _ = GlobalUnlock(mem);
-                Some(value)
-            })
-            .is_some_and(|effect| effect & DROPEFFECT_MOVE != 0);
-        Ok((!paths.is_empty()).then_some((ClipboardFiles { paths, cut }, seq)))
-    }
+    // The handles belong to the clipboard and are only read before it closes, never freed.
+    // SAFETY: the clipboard is open.
+    let Ok(handle) = (unsafe { GetClipboardData(u32::from(CF_HDROP.0)) }) else {
+        return Ok(None);
+    };
+    let paths = parse_hdrop(HDROP(handle.0));
+    // SAFETY: the clipboard is open.
+    let cut = unsafe { GetClipboardData(drop_effect_format()) }
+        .ok()
+        .and_then(|h| {
+            let mem = HGLOBAL(h.0);
+            // SAFETY: clipboard memory, read while the clipboard is open; unlocked below.
+            let ptr = unsafe { GlobalLock(mem) }.cast::<u32>();
+            if ptr.is_null() {
+                return None;
+            }
+            // SAFETY: the block is locked and holds the drop effect; read unaligned.
+            let value = unsafe { ptr.read_unaligned() };
+            // The last unlock reports itself as a failure (zero with NO_ERROR): nothing to check.
+            // SAFETY: pairs with the GlobalLock above.
+            let _ = unsafe { GlobalUnlock(mem) };
+            Some(value)
+        })
+        .is_some_and(|effect| effect & DROPEFFECT_MOVE != 0);
+    Ok((!paths.is_empty()).then_some((ClipboardFiles { paths, cut }, seq)))
 }
 
 pub(crate) fn clear_clipboard_if(seq: u32) {
@@ -2071,7 +2112,10 @@ pub(crate) fn clear_clipboard_if(seq: u32) {
     }
     if let Ok(_clipboard) = OpenedClipboard::open(None) {
         // SAFETY: the clipboard is open.
-        let _ = unsafe { EmptyClipboard() };
+        if let Err(err) = unsafe { EmptyClipboard() } {
+            // The moved files stay on the clipboard; a paste of them finds nothing to move.
+            log::debug!("clipboard: clearing it failed: {err}");
+        }
     }
 }
 
@@ -3021,29 +3065,31 @@ mod shell_clipboard_tests {
             lindex: -1,
             tymed: TYMED_HGLOBAL.0.cast_unsigned(),
         };
-        // SAFETY: format is valid for the call; the HGLOBAL is only read before it is released.
-        unsafe {
-            let ids = RegisterClipboardFormatW(w!("Shell IDList Array"));
-            assert!(
-                object.QueryGetData(&format(ids as u16)).is_ok(),
-                "Shell IDList Array"
-            );
-            let medium = object.GetData(&format(CF_HDROP.0)).unwrap();
-            let paths = parse_hdrop(HDROP(medium.u.hGlobal.0));
-            assert_eq!(paths, [a, b]);
-            let mut medium = medium;
-            windows::Win32::System::Ole::ReleaseStgMedium(&raw mut medium);
-            let effect = object
-                .GetData(&format(drop_effect_format() as u16))
-                .unwrap();
-            let ptr = GlobalLock(effect.u.hGlobal).cast::<u32>();
-            assert_eq!(
-                ptr.read_unaligned() & DROPEFFECT_MOVE,
-                DROPEFFECT_MOVE,
-                "cut"
-            );
-            let _ = GlobalUnlock(effect.u.hGlobal);
-        }
+        // SAFETY: registers (or looks up) a format name.
+        let ids = unsafe { RegisterClipboardFormatW(w!("Shell IDList Array")) };
+        // SAFETY: format is valid for the call.
+        let offered = unsafe { object.QueryGetData(&format(ids as u16)) };
+        assert!(offered.is_ok(), "Shell IDList Array");
+        // SAFETY: format is valid for the call; the medium is released below.
+        let mut medium = unsafe { object.GetData(&format(CF_HDROP.0)) }.unwrap();
+        // SAFETY: a CF_HDROP medium holds an HGLOBAL.
+        let hdrop = unsafe { medium.u.hGlobal };
+        let paths = parse_hdrop(HDROP(hdrop.0));
+        assert_eq!(paths, [a, b]);
+        // SAFETY: releases the medium GetData returned, once.
+        unsafe { windows::Win32::System::Ole::ReleaseStgMedium(&raw mut medium) };
+        // SAFETY: format is valid for the call; the HGLOBAL is only read.
+        let effect = unsafe { object.GetData(&format(drop_effect_format() as u16)) }.unwrap();
+        // SAFETY: a drop effect medium holds an HGLOBAL.
+        let effect = unsafe { effect.u.hGlobal };
+        // SAFETY: a valid HGLOBAL; unlocked below.
+        let ptr = unsafe { GlobalLock(effect) }.cast::<u32>();
+        // SAFETY: the block is locked and holds the drop effect; read unaligned.
+        let value = unsafe { ptr.read_unaligned() };
+        assert_eq!(value & DROPEFFECT_MOVE, DROPEFFECT_MOVE, "cut");
+        // The last unlock reports itself as a failure (zero with NO_ERROR): nothing to check.
+        // SAFETY: pairs with the GlobalLock above.
+        let _ = unsafe { GlobalUnlock(effect) };
     }
 }
 
@@ -3074,21 +3120,24 @@ mod drag_tests {
         };
         let name = wide(target.as_os_str());
         let mut pidl: *mut ITEMIDLIST = std::ptr::null_mut();
-        // SAFETY: name is NUL-terminated; the PIDL is freed at the end; the child points into it.
-        unsafe {
-            SHParseDisplayName(PCWSTR(name.as_ptr()), None, &raw mut pidl, 0, None).unwrap();
-            let folder: IShellFolder = SHBindToParent(pidl, None).unwrap();
-            let child = [ILFindLastID(pidl).cast_const()];
-            let drop: IDropTarget = folder.GetUIObjectOf(HWND::default(), &child, None).unwrap();
-            let keys = windows::Win32::System::SystemServices::MODIFIERKEYS_FLAGS(MK_LBUTTON.0);
-            let mut effect = DROPEFFECT(7);
-            drop.DragEnter(data, keys, POINTL::default(), &raw mut effect)
-                .unwrap();
-            let mut effect = DROPEFFECT(7);
-            drop.Drop(data, keys, POINTL::default(), &raw mut effect)
-                .unwrap();
-            windows::Win32::System::Com::CoTaskMemFree(Some(pidl.cast_const().cast()));
-        }
+        // SAFETY: name is NUL-terminated; the PIDL is freed at the end.
+        unsafe { SHParseDisplayName(PCWSTR(name.as_ptr()), None, &raw mut pidl, 0, None) }.unwrap();
+        // SAFETY: pidl is a valid absolute PIDL.
+        let folder: IShellFolder = unsafe { SHBindToParent(pidl, None) }.unwrap();
+        // SAFETY: pidl is valid; the child points into it, which lives until the end.
+        let child = [unsafe { ILFindLastID(pidl) }.cast_const()];
+        // SAFETY: a valid folder and child ID for the call.
+        let drop: IDropTarget =
+            unsafe { folder.GetUIObjectOf(HWND::default(), &child, None) }.unwrap();
+        let keys = windows::Win32::System::SystemServices::MODIFIERKEYS_FLAGS(MK_LBUTTON.0);
+        let mut effect = DROPEFFECT(7);
+        // SAFETY: a valid data object and a valid in/out effect.
+        unsafe { drop.DragEnter(data, keys, POINTL::default(), &raw mut effect) }.unwrap();
+        let mut effect = DROPEFFECT(7);
+        // SAFETY: a valid data object and a valid in/out effect.
+        unsafe { drop.Drop(data, keys, POINTL::default(), &raw mut effect) }.unwrap();
+        // SAFETY: allocated by SHParseDisplayName with the COM allocator; not used after this.
+        unsafe { windows::Win32::System::Com::CoTaskMemFree(Some(pidl.cast_const().cast())) };
     }
 
     /// #109 for real: files dropped on a shortcut reach the program it starts. A shortcut to a
@@ -3104,20 +3153,21 @@ mod drag_tests {
         std::fs::write(&script, "@echo %*> \"%~dp0args.txt\"\r\n").unwrap();
         let _com = Com::init().unwrap();
         let shortcut = dir.join("args.lnk");
-        // SAFETY: a ShellLink object saved through IPersistFile; strings are NUL-terminated.
-        unsafe {
+        // A ShellLink object saved through IPersistFile; strings are NUL-terminated.
+        {
             use windows::Win32::System::Com::{CLSCTX_INPROC_SERVER, IPersistFile};
             use windows::Win32::UI::Shell::{IShellLinkW, ShellLink};
             use windows::core::Interface as _;
+            // SAFETY: COM is initialized on this thread.
             let link: IShellLinkW =
-                CoCreateInstance(&ShellLink, None, CLSCTX_INPROC_SERVER).unwrap();
+                unsafe { CoCreateInstance(&ShellLink, None, CLSCTX_INPROC_SERVER) }.unwrap();
             let target = wide(script.as_os_str());
-            link.SetPath(PCWSTR(target.as_ptr())).unwrap();
+            // SAFETY: target is NUL-terminated and outlives the call.
+            unsafe { link.SetPath(PCWSTR(target.as_ptr())) }.unwrap();
             let save = wide(shortcut.as_os_str());
-            link.cast::<IPersistFile>()
-                .unwrap()
-                .Save(PCWSTR(save.as_ptr()), true)
-                .unwrap();
+            let file = link.cast::<IPersistFile>().unwrap();
+            // SAFETY: save is NUL-terminated and outlives the call.
+            unsafe { file.Save(PCWSTR(save.as_ptr()), true) }.unwrap();
         }
         let wait = |what: &str| {
             let out = dir.join("args.txt");
@@ -3141,14 +3191,20 @@ mod drag_tests {
     /// Items in the object's Shell IDList Array (a CIDA: item count, then offsets); `None` when
     /// it can't be read.
     fn id_count(object: &windows::Win32::System::Com::IDataObject, ids: u16) -> Option<u32> {
-        // SAFETY: the HGLOBAL is only read while locked, then released.
-        unsafe {
-            let mut medium = object.GetData(&format(ids)).ok()?;
-            let count = GlobalLock(medium.u.hGlobal).cast::<u32>().read_unaligned();
-            let _ = GlobalUnlock(medium.u.hGlobal);
-            windows::Win32::System::Ole::ReleaseStgMedium(&raw mut medium);
-            Some(count)
-        }
+        // SAFETY: format is valid for the call; the medium is released below.
+        let mut medium = unsafe { object.GetData(&format(ids)) }.ok()?;
+        // SAFETY: a Shell IDList Array medium holds an HGLOBAL.
+        let global = unsafe { medium.u.hGlobal };
+        // SAFETY: a valid HGLOBAL; unlocked below.
+        let ptr = unsafe { GlobalLock(global) }.cast::<u32>();
+        // SAFETY: the block is locked and starts with the item count; read unaligned.
+        let count = unsafe { ptr.read_unaligned() };
+        // The last unlock reports itself as a failure (zero with NO_ERROR): nothing to check.
+        // SAFETY: pairs with the GlobalLock above.
+        let _ = unsafe { GlobalUnlock(global) };
+        // SAFETY: releases the medium GetData returned, once.
+        unsafe { windows::Win32::System::Ole::ReleaseStgMedium(&raw mut medium) };
+        Some(count)
     }
 
     /// #109: dragged local files carry their Shell IDList Array, like Explorer's drags. The empty
@@ -3183,33 +3239,40 @@ mod drag_tests {
     fn formats(object: &windows::Win32::System::Com::IDataObject) -> Vec<(u16, u32)> {
         use windows::Win32::System::Com::DATADIR_GET;
         let mut found = Vec::new();
-        // SAFETY: the enumerator fills one FORMATETC at a time into a valid buffer.
-        unsafe {
-            let list = object.EnumFormatEtc(DATADIR_GET.0.cast_unsigned()).unwrap();
-            loop {
-                let mut one = [FORMATETC::default()];
-                let mut got = 0u32;
-                if list.Next(&mut one, Some(&raw mut got)).is_err() || got == 0 {
-                    break;
-                }
-                found.push((one[0].cfFormat, one[0].tymed));
+        // SAFETY: a plain call on a valid data object.
+        let list = unsafe { object.EnumFormatEtc(DATADIR_GET.0.cast_unsigned()) }.unwrap();
+        loop {
+            let mut one = [FORMATETC::default()];
+            let mut got = 0u32;
+            // SAFETY: the enumerator fills one FORMATETC at a time into a valid buffer.
+            if unsafe { list.Next(&mut one, Some(&raw mut got)) }.is_err() || got == 0 {
+                break;
             }
+            found.push((one[0].cfFormat, one[0].tymed));
         }
         found
     }
 
     /// The bytes of one format, `None` when it can't be read.
     fn bytes(object: &windows::Win32::System::Com::IDataObject, cf: u16) -> Option<Vec<u8>> {
-        // SAFETY: the HGLOBAL is only read while locked, within its size, then released.
-        unsafe {
-            let mut medium = object.GetData(&format(cf)).ok()?;
-            let size = windows::Win32::System::Memory::GlobalSize(medium.u.hGlobal);
-            let ptr = GlobalLock(medium.u.hGlobal).cast::<u8>();
-            let read = (!ptr.is_null()).then(|| std::slice::from_raw_parts(ptr, size).to_vec());
-            let _ = GlobalUnlock(medium.u.hGlobal);
-            windows::Win32::System::Ole::ReleaseStgMedium(&raw mut medium);
-            read
-        }
+        // SAFETY: format is valid for the call; the medium is released below.
+        let mut medium = unsafe { object.GetData(&format(cf)) }.ok()?;
+        // SAFETY: an HGLOBAL medium was asked for.
+        let global = unsafe { medium.u.hGlobal };
+        // SAFETY: a valid HGLOBAL.
+        let size = unsafe { windows::Win32::System::Memory::GlobalSize(global) };
+        // SAFETY: a valid HGLOBAL; unlocked below.
+        let ptr = unsafe { GlobalLock(global) }.cast::<u8>();
+        let read = (!ptr.is_null()).then(|| {
+            // SAFETY: the block is locked and `size` bytes long.
+            unsafe { std::slice::from_raw_parts(ptr, size) }.to_vec()
+        });
+        // The last unlock reports itself as a failure (zero with NO_ERROR): nothing to check.
+        // SAFETY: pairs with the GlobalLock above.
+        let _ = unsafe { GlobalUnlock(global) };
+        // SAFETY: releases the medium GetData returned, once.
+        unsafe { windows::Win32::System::Ole::ReleaseStgMedium(&raw mut medium) };
+        read
     }
 
     /// The data object Explorer drags for `paths` (all in one folder): the folder's own, from
@@ -3220,28 +3283,30 @@ mod drag_tests {
             ILFindLastID, IShellFolder, SHBindToParent, SHParseDisplayName,
         };
         let mut pidls: Vec<*mut ITEMIDLIST> = Vec::new();
-        // SAFETY: names are NUL-terminated; the PIDLs are freed at the end, after the call that
-        // reads the children pointing into them.
-        unsafe {
-            for path in paths {
-                let name = wide(path.as_os_str());
-                let mut pidl = std::ptr::null_mut();
-                SHParseDisplayName(PCWSTR(name.as_ptr()), None, &raw mut pidl, 0, None).unwrap();
-                pidls.push(pidl);
-            }
-            let folder: IShellFolder = SHBindToParent(pidls[0], None).unwrap();
-            let children: Vec<*const ITEMIDLIST> = pidls
-                .iter()
-                .map(|p| ILFindLastID(p.cast_const()).cast_const())
-                .collect();
-            let object = folder
-                .GetUIObjectOf(HWND::default(), &children, None)
+        // The PIDLs are freed at the end, after the call that reads the children pointing into
+        // them.
+        for path in paths {
+            let name = wide(path.as_os_str());
+            let mut pidl = std::ptr::null_mut();
+            // SAFETY: name is NUL-terminated; pidl is an out variable, freed at the end.
+            unsafe { SHParseDisplayName(PCWSTR(name.as_ptr()), None, &raw mut pidl, 0, None) }
                 .unwrap();
-            for pidl in pidls {
-                windows::Win32::System::Com::CoTaskMemFree(Some(pidl.cast_const().cast()));
-            }
-            object
+            pidls.push(pidl);
         }
+        // SAFETY: the first PIDL is a valid absolute one.
+        let folder: IShellFolder = unsafe { SHBindToParent(pidls[0], None) }.unwrap();
+        let children: Vec<*const ITEMIDLIST> = pidls
+            .iter()
+            // SAFETY: each PIDL is valid; its last ID points into it, which lives until the end.
+            .map(|p| unsafe { ILFindLastID(p.cast_const()) }.cast_const())
+            .collect();
+        // SAFETY: a valid folder and child IDs for the call.
+        let object = unsafe { folder.GetUIObjectOf(HWND::default(), &children, None) }.unwrap();
+        for pidl in pidls {
+            // SAFETY: allocated by SHParseDisplayName with the COM allocator; freed once each.
+            unsafe { windows::Win32::System::Com::CoTaskMemFree(Some(pidl.cast_const().cast())) };
+        }
+        object
     }
 
     /// A Shell IDList Array (CIDA) taken apart: the folder's ID list and each item's, as bytes
@@ -3266,6 +3331,7 @@ mod drag_tests {
     /// The file system path of an ID list, empty when it has none (the desktop).
     fn path_of(ids: &[u8]) -> String {
         let mut path = [0u16; 260];
+        // A list without a file system path leaves the buffer empty, which is the answer then.
         // SAFETY: ids is a whole, zero-terminated ID list (ITEMIDLIST is byte-aligned).
         let _ = unsafe {
             windows::Win32::UI::Shell::SHGetPathFromIDListW(
@@ -3299,13 +3365,10 @@ mod drag_tests {
         add_hdrop(&arke, &paths).unwrap();
         let explorer = explorer_object(&paths);
         assert_eq!(formats(&arke), formats(&explorer));
-        // SAFETY: registers (or looks up) format names.
-        let (ids, name) = unsafe {
-            (
-                RegisterClipboardFormatW(w!("Shell IDList Array")) as u16,
-                RegisterClipboardFormatW(w!("FileNameW")) as u16,
-            )
-        };
+        // SAFETY: registers (or looks up) a format name.
+        let ids = unsafe { RegisterClipboardFormatW(w!("Shell IDList Array")) } as u16;
+        // SAFETY: registers (or looks up) a format name.
+        let name = unsafe { RegisterClipboardFormatW(w!("FileNameW")) } as u16;
         for (cf, what) in [(CF_HDROP.0, "CF_HDROP"), (name, "FileNameW")] {
             let theirs = bytes(&explorer, cf);
             assert!(theirs.is_some(), "Explorer offers {what}");
@@ -3337,12 +3400,13 @@ mod drag_tests {
         // SAFETY: registers (or looks up) a format name.
         let ids = unsafe { RegisterClipboardFormatW(w!("Shell IDList Array")) } as u16;
         assert_eq!(id_count(&object, ids), Some(2));
-        // SAFETY: the HGLOBAL is read as CF_HDROP and released.
-        unsafe {
-            let mut medium = object.GetData(&format(CF_HDROP.0)).unwrap();
-            assert_eq!(parse_hdrop(HDROP(medium.u.hGlobal.0)), paths);
-            windows::Win32::System::Ole::ReleaseStgMedium(&raw mut medium);
-        }
+        // SAFETY: format is valid for the call; the medium is released below.
+        let mut medium = unsafe { object.GetData(&format(CF_HDROP.0)) }.unwrap();
+        // SAFETY: a CF_HDROP medium holds an HGLOBAL.
+        let hdrop = unsafe { medium.u.hGlobal };
+        assert_eq!(parse_hdrop(HDROP(hdrop.0)), paths);
+        // SAFETY: releases the medium GetData returned, once.
+        unsafe { windows::Win32::System::Ole::ReleaseStgMedium(&raw mut medium) };
     }
 
     #[test]
