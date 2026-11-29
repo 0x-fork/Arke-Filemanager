@@ -137,20 +137,24 @@ impl IObjectWithSelection_Impl for FolderOpen_Impl {
 /// the Recycle Bin and other virtual folders; what the shell passes as `%1`.
 fn parsing_names(items: &IShellItemArray) -> Vec<String> {
     let mut out = Vec::new();
-    // SAFETY: plain calls on a live item array; each returned name is freed after copying.
-    unsafe {
-        for i in 0..items.GetCount().unwrap_or(0) {
-            let Ok(item) = items.GetItemAt(i) else {
-                continue;
-            };
-            let Ok(name) = item.GetDisplayName(SIGDN_DESKTOPABSOLUTEPARSING) else {
-                continue;
-            };
-            if let Ok(text) = name.to_string() {
-                out.push(text);
-            }
-            CoTaskMemFree(Some(name.0.cast_const().cast()));
+    // SAFETY: a plain call on a live item array.
+    let count = unsafe { items.GetCount() }.unwrap_or(0);
+    for i in 0..count {
+        // SAFETY: a plain call on a live item array; `i` is below its count.
+        let Ok(item) = (unsafe { items.GetItemAt(i) }) else {
+            continue;
+        };
+        // SAFETY: a plain call on a live item.
+        let Ok(name) = (unsafe { item.GetDisplayName(SIGDN_DESKTOPABSOLUTEPARSING) }) else {
+            continue;
+        };
+        // SAFETY: a NUL-terminated string the call allocated.
+        if let Ok(text) = unsafe { name.to_string() } {
+            out.push(text);
         }
+        // SAFETY: the name was allocated with CoTaskMemAlloc for this caller and is not used
+        // after this.
+        unsafe { CoTaskMemFree(Some(name.0.cast_const().cast())) };
     }
     out
 }
@@ -343,6 +347,7 @@ pub(crate) fn works() -> bool {
 
 /// `arke.exe --com-check`: what the shell does, short of calling `Execute`.
 pub(crate) fn check_cli() -> std::process::ExitCode {
+    // Ignored: without COM the activation below fails, and the check says so.
     // SAFETY: first COM call of this short-lived process.
     let _ = unsafe { CoInitializeEx(None, COINIT_MULTITHREADED) };
     // SAFETY: plain activation; the object is released when dropped.
