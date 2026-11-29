@@ -212,12 +212,11 @@ fn ids_for_paths(paths: &[PathBuf]) -> Option<Vec<u8>> {
         }
     }
     let bytes_of = |pidl: *const ITEMIDLIST| {
-        // SAFETY: pidl is a valid, zero-terminated list that stays alive (Pidls); ILGetSize
-        // gives its length with the terminator.
-        unsafe {
-            let size = ILGetSize(Some(pidl)) as usize;
-            std::slice::from_raw_parts(pidl.cast::<u8>(), size).to_vec()
-        }
+        // SAFETY: pidl is a valid, zero-terminated list that stays alive (Pidls).
+        let size = unsafe { ILGetSize(Some(pidl)) } as usize;
+        // SAFETY: ILGetSize gave the list's length with the terminator, and the list stays
+        // alive while the bytes are copied.
+        unsafe { std::slice::from_raw_parts(pidl.cast::<u8>(), size) }.to_vec()
     };
     if paths.is_empty() {
         return None;
@@ -231,13 +230,13 @@ fn ids_for_paths(paths: &[PathBuf]) -> Option<Vec<u8>> {
         pidls.0.push(pidl);
     }
     let folder = super::common_parent(paths).and_then(|_| {
-        // SAFETY: the first item's PIDL is valid; the folder's copy of its own ID is
-        // CoTaskMemAlloc'ed and freed with the others (Pidls).
-        let pidl = unsafe {
-            SHBindToParent::<IPersistFolder2>(pidls.0[0].cast_const(), None)
-                .and_then(|folder| folder.GetCurFolder())
-        }
-        .ok()?;
+        // SAFETY: the first item's PIDL is valid (Pidls owns it).
+        let parent = unsafe { SHBindToParent::<IPersistFolder2>(pidls.0[0].cast_const(), None) };
+        let pidl = parent
+            // SAFETY: plain call on a valid folder; the folder's copy of its own ID is
+            // CoTaskMemAlloc'ed and freed with the others (Pidls).
+            .and_then(|folder| unsafe { folder.GetCurFolder() })
+            .ok()?;
         pidls.0.push(pidl);
         Some(pidl)
     });
@@ -339,29 +338,34 @@ fn owner_main(ready: &flume::Sender<Option<Owner>>) {
         requests,
     }));
     let mut msg = MSG::default();
-    // SAFETY: the standard message loop of the thread that owns the window; GetMessageW is
-    // positive until WM_QUIT (never posted) and -1 on error, which also ends it.
-    unsafe {
-        while GetMessageW(&raw mut msg, None, 0, 0).0 > 0 {
-            let _ = TranslateMessage(&raw const msg);
-            DispatchMessageW(&raw const msg);
-        }
+    // SAFETY: the standard message loop of the thread that owns the window; msg is a valid out
+    // pointer. GetMessageW is positive until WM_QUIT (never posted) and -1 on error, which also
+    // ends it.
+    while unsafe { GetMessageW(&raw mut msg, None, 0, 0) }.0 > 0 {
+        // The result only says whether a character message was posted; nothing to do either way.
+        // SAFETY: msg came from GetMessageW.
+        let _ = unsafe { TranslateMessage(&raw const msg) };
+        // SAFETY: msg came from GetMessageW.
+        unsafe { DispatchMessageW(&raw const msg) };
     }
 }
 
 fn create_window() -> Option<HWND> {
-    // SAFETY: registers a window class with a window procedure of this module and creates a
-    // message-only window of it on this thread.
+    // SAFETY: the module handle of this executable; not freed.
+    let instance = HINSTANCE(unsafe { GetModuleHandleW(None) }.ok()?.0);
+    let class = WNDCLASSW {
+        lpfnWndProc: Some(wndproc),
+        hInstance: instance,
+        lpszClassName: w!("ArkeClipboardOwner"),
+        ..Default::default()
+    };
+    // 0 if it exists already, which is fine: the window is created either way.
+    // SAFETY: registers a window class with a window procedure of this module; the class name is
+    // a static string.
+    unsafe { RegisterClassW(&raw const class) };
+    // SAFETY: creates a message-only window of the class registered above on this thread; the
+    // strings are static.
     unsafe {
-        let instance = HINSTANCE(GetModuleHandleW(None).ok()?.0);
-        let class = WNDCLASSW {
-            lpfnWndProc: Some(wndproc),
-            hInstance: instance,
-            lpszClassName: w!("ArkeClipboardOwner"),
-            ..Default::default()
-        };
-        // 0 if it exists already, which is fine: the window is created either way.
-        RegisterClassW(&raw const class);
         CreateWindowExW(
             WINDOW_EX_STYLE(0),
             w!("ArkeClipboardOwner"),
@@ -440,13 +444,14 @@ unsafe extern "system" {
 /// Promises `format` (delayed rendering): the data is asked for with `WM_RENDERFORMAT`.
 fn promise(format: u32) -> Result<(), ShellError> {
     use windows::Win32::Foundation::{GetLastError, SetLastError, WIN32_ERROR};
-    // SAFETY: the clipboard is open for this window; a null handle is the promise. The last
-    // error is cleared first so a NULL return can be told from a failure.
-    let failed = unsafe {
-        SetLastError(WIN32_ERROR(0));
-        let returned = set_clipboard_data_raw(format, std::ptr::null_mut());
-        promise_failed(returned.is_null(), GetLastError().0)
-    };
+    // SAFETY: plain call; the last error is cleared first so a NULL return can be told from a
+    // failure.
+    unsafe { SetLastError(WIN32_ERROR(0)) };
+    // SAFETY: the clipboard is open for this window; a null handle is the promise.
+    let returned = unsafe { set_clipboard_data_raw(format, std::ptr::null_mut()) };
+    // SAFETY: plain call, on the same thread right after the call it reports on.
+    let last_error = unsafe { GetLastError() }.0;
+    let failed = promise_failed(returned.is_null(), last_error);
     match failed {
         None => Ok(()),
         Some(code) => {
@@ -512,7 +517,10 @@ fn on_render_format(cf: u32) {
         if format_id(*format) == cf
             && let Some(bytes) = payload.render(*format)
         {
-            let _ = put(*format, &bytes);
+            // The program that asked gets nothing; there is no one to report to inside its paste.
+            if let Err(err) = put(*format, &bytes) {
+                log::warn!("clipboard: rendering {format:?} on request failed: {err}");
+            }
         }
     }
 }
@@ -539,7 +547,11 @@ fn render_pending(hwnd: HWND) {
     }
     for format in pending {
         if let Some(bytes) = payload.render(format) {
-            let _ = put(format, &bytes);
+            // Rendering before the owner goes away has no caller to report to; the format is
+            // just missing from the clipboard afterwards.
+            if let Err(err) = put(format, &bytes) {
+                log::warn!("clipboard: rendering {format:?} ahead of time failed: {err}");
+            }
         }
     }
 }
