@@ -316,9 +316,11 @@ fn allowed_users(service: &Handle) -> Vec<String> {
     if unsafe { QueryServiceConfigW(*service.0, Some(config), needed, &raw mut needed) }.is_err() {
         return Vec::new();
     }
-    // SAFETY: the call succeeded, so config points to a QUERY_SERVICE_CONFIGW in buf and its
-    // string pointers also point into buf.
-    let command = unsafe { (*config).lpBinaryPathName.to_string() }.unwrap_or_default();
+    // SAFETY: the call succeeded, so config points to a QUERY_SERVICE_CONFIGW in buf.
+    let binary_path = unsafe { (*config).lpBinaryPathName };
+    // SAFETY: the config's string pointers point into buf, which is still alive, and the
+    // strings are NUL-terminated.
+    let command = unsafe { binary_path.to_string() }.unwrap_or_default();
     parse_allowed(&command)
 }
 
