@@ -542,7 +542,7 @@ fn asks_before_recycling_and_before_changing_extensions(cx: &mut TestAppContext)
     wait_until(cx, &view, "deleted after confirming", |v| {
         names(v) == ["report.docx"]
     });
-    assert!(view.update(cx, |v, _| v.confirm.is_none()));
+    assert!(view.update(cx, |v, _| v.confirm_title().is_none()));
 
     // Changing the extension asks first; Esc keeps it.
     // F2 selects only the stem; select all before typing to change the extension.
@@ -563,7 +563,7 @@ fn asks_before_recycling_and_before_changing_extensions(cx: &mut TestAppContext)
     cx.simulate_input("new-report.docx");
     cx.simulate_keystrokes("enter");
     cx.run_until_parked();
-    assert!(view.update(cx, |v, _| v.confirm.is_none()));
+    assert!(view.update(cx, |v, _| v.confirm_title().is_none()));
     // The rename is sent from a background thread; wait for it to be recorded.
     wait_shell("rename", || {
         shell.ops().last().is_some_and(

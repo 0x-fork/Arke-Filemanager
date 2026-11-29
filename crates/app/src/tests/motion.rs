@@ -267,7 +267,10 @@ fn cancelled_confirmation_fades_out(cx: &mut TestAppContext) {
     wait_until(cx, &view, "load", loaded(r"C:\c"));
     let state = |cx: &mut VisualTestContext| {
         view.update(cx, |v, _| {
-            (v.confirm_title().is_some(), v.closing_confirm.is_some())
+            (
+                v.confirm_title().is_some(),
+                v.confirm_dialog.closing.is_some(),
+            )
         })
     };
     cx.simulate_keystrokes("home shift-delete");

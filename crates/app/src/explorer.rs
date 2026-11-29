@@ -970,10 +970,8 @@ pub(crate) struct Explorer {
     pub(crate) quick_look: bool,
     /// Quick Look was just dismissed and is fading out (see `motion::Leaving`).
     pub(crate) closing_quick_look: Option<crate::motion::Leaving<()>>,
-    /// Open confirmation dialog (before delete, extension change).
-    pub(crate) confirm: Option<confirm::Confirm>,
-    /// A cancelled confirmation fading out.
-    pub(crate) closing_confirm: Option<crate::motion::Leaving<confirm::Confirm>>,
+    /// The confirmation dialog, open or fading out (`confirm.rs` keeps it).
+    pub(crate) confirm_dialog: confirm::ConfirmDialog,
     /// Items a recycle left because they are too big for the Recycle Bin, waiting to be asked
     /// about (the dialog needs a Window; asked during render, once no other dialog is open).
     pub(crate) too_big_ask: Option<(Vec<PathBuf>, ops::OpFollowUp)>,
@@ -1258,8 +1256,7 @@ impl Explorer {
             view_cue: crate::motion::Cue::default(),
             quick_look: false,
             closing_quick_look: None,
-            confirm: None,
-            closing_confirm: None,
+            confirm_dialog: confirm::ConfirmDialog::new(),
             too_big_ask: None,
             folder_sizes: sizes::FolderSizes::default(),
             preview: None,

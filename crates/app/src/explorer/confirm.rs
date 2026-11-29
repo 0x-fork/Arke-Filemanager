@@ -61,6 +61,24 @@ pub(crate) struct Confirm {
     focus: FocusHandle,
 }
 
+/// The confirmation dialog's own state: the one open and a cancelled one fading out. Only this
+/// module changes it; tests see the fading one.
+pub(crate) struct ConfirmDialog {
+    /// Open confirmation dialog (before delete, extension change).
+    open: Option<Confirm>,
+    /// A cancelled confirmation fading out.
+    pub(crate) closing: Option<crate::motion::Leaving<Confirm>>,
+}
+
+impl ConfirmDialog {
+    pub(super) const fn new() -> Self {
+        Self {
+            open: None,
+            closing: None,
+        }
+    }
+}
+
 impl Explorer {
     pub(super) fn ask(
         &mut self,
@@ -74,7 +92,7 @@ impl Explorer {
     ) {
         let focus = cx.focus_handle();
         window.focus(&focus, cx);
-        self.confirm = Some(Confirm {
+        self.confirm_dialog.open = Some(Confirm {
             title: title.into(),
             body: body.into(),
             ok: ok.into(),
@@ -172,7 +190,7 @@ impl Explorer {
     /// Delete removes exactly those, permanently; Cancel leaves them. Called during render, since
     /// the dialog takes focus, and only once no other dialog is open.
     pub(super) fn poll_too_big_ask(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        if self.confirm.is_some() {
+        if self.confirm_dialog.open.is_some() {
             return;
         }
         let Some((purge, follow)) = self.too_big_ask.take() else {
@@ -237,7 +255,7 @@ impl Explorer {
     }
 
     fn confirm_ok(&mut self, _: &ConfirmOk, window: &mut Window, cx: &mut Context<Self>) {
-        let Some(confirm) = self.confirm.take() else {
+        let Some(confirm) = self.confirm_dialog.open.take() else {
             return;
         };
         window.focus(&self.list_focus, cx);
@@ -276,8 +294,13 @@ impl Explorer {
     /// Cancel (Esc, the button, clicking outside): the dialog fades out. Confirming closes it at
     /// once, since the operation starts right away.
     fn confirm_cancel(&mut self, _: &ConfirmCancel, window: &mut Window, cx: &mut Context<Self>) {
-        if let Some(confirm) = self.confirm.take() {
-            crate::motion::Leaving::start(self, confirm, |this| &mut this.closing_confirm, cx);
+        if let Some(confirm) = self.confirm_dialog.open.take() {
+            crate::motion::Leaving::start(
+                self,
+                confirm,
+                |this| &mut this.confirm_dialog.closing,
+                cx,
+            );
             window.focus(&self.list_focus, cx);
             cx.notify();
         }
@@ -286,13 +309,19 @@ impl Explorer {
     /// Whether a confirmation is open (tests).
     #[cfg(test)]
     pub(crate) fn confirm_title(&self) -> Option<String> {
-        self.confirm.as_ref().map(|c| c.title.to_string())
+        self.confirm_dialog
+            .open
+            .as_ref()
+            .map(|c| c.title.to_string())
     }
 
     /// The open confirmation's text (tests).
     #[cfg(test)]
     pub(crate) fn confirm_body(&self) -> Option<String> {
-        self.confirm.as_ref().map(|c| c.body.to_string())
+        self.confirm_dialog
+            .open
+            .as_ref()
+            .map(|c| c.body.to_string())
     }
 
     pub(super) fn render_confirm(
@@ -301,12 +330,12 @@ impl Explorer {
         cx: &mut Context<Self>,
     ) -> Option<gpui::AnyElement> {
         let viewport = window.viewport_size();
-        if let Some(confirm) = &self.confirm {
+        if let Some(confirm) = &self.confirm_dialog.open {
             return Some(Self::confirm_dialog(confirm, None, viewport, cx));
         }
-        // A cancelled dialog fading out. Its buttons and veil act on `self.confirm`, which is
+        // A cancelled dialog fading out. Its buttons and veil act on the open dialog, which is
         // already gone, so they do nothing meanwhile.
-        let ghost = self.closing_confirm.as_ref()?;
+        let ghost = self.confirm_dialog.closing.as_ref()?;
         Some(Self::confirm_dialog(
             &ghost.value,
             Some(ghost.id("confirm-leave")),
