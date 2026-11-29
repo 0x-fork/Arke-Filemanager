@@ -87,9 +87,7 @@ mod platform;
 // (`crate::win`, `crate::win_fileops`, ...).
 #[cfg(windows)]
 use platform::windows::{
-    dll as win_dll, fileops as win_fileops, folder_com as win_folder_com, http as win_http,
-    menu as win_menu, menu_parts as win_menu_parts, picker as win_picker,
-    virtual_drop as win_virtual_drop,
+    dll as win_dll, fileops as win_fileops, http as win_http, virtual_drop as win_virtual_drop,
 };
 mod prefs;
 mod press_guard;
@@ -352,14 +350,10 @@ fn main() -> std::process::ExitCode {
         };
         return run_api_cli(json.trim());
     }
-    // A Browse button's file dialog, shown in its own process (see `platform/windows/picker.rs`).
-    if args.get(1).map(String::as_str) == Some(win_picker::PICK_ARG) {
-        win_picker::run();
-        return std::process::ExitCode::SUCCESS;
-    }
-    // Whether the shell would reach Arke's folder-open COM class (`platform/windows/folder_com.rs`).
-    if args.get(1).map(String::as_str) == Some(win_folder_com::CHECK_ARG) {
-        return win_folder_com::check_cli();
+    // The platform's own one-shot helpers (on Windows a Browse button's file dialog, and whether
+    // the shell reaches Arke's folder-open COM class).
+    if let Some(code) = platform::sys::run_helper(&args) {
+        return code;
     }
     let mut args = parse_args();
     // As the folder handler the shell hands over every folder, virtual ones included: what Arke

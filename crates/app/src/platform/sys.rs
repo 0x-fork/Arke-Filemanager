@@ -53,8 +53,11 @@ pub(crate) use super::windows::{long_tempdir, profile_label};
 // Arke's process: what the system needs as it starts and before it ends
 #[cfg(windows)]
 pub(crate) use super::windows::before_quit;
+// The platform's one-shot helper commands of arke.exe (`None`: not one of them)
 #[cfg(windows)]
 pub(crate) use super::windows::fast_recycle::warm_up as warm_up_recycle_bin;
+#[cfg(windows)]
+pub(crate) use super::windows::run_helper;
 
 // Arke's process: how it was started. A copy started with rights or restrictions the desktop's
 // programs don't have (Windows: as administrator alone, or with the RedirectionGuard an installer
@@ -66,6 +69,13 @@ pub(crate) use super::windows::elevation::{
 #[cfg(windows)]
 pub(crate) use super::windows::redirection_guard::{
     RELAUNCHED_ARG, remembered_policy as remembered_redirection_policy, restart_unguarded,
+};
+
+// Arke's processes: priority and memory while waiting in the background, and starting helpers
+#[cfg(windows)]
+pub(crate) use super::windows::process::{
+    allow_foreground, cap_working_set, has_visible_window, lift_working_set_cap,
+    set_background_priority, set_memory_priority_low, trim_working_set, without_console,
 };
 
 // Drives and devices coming and going

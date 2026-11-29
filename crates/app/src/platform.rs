@@ -10,6 +10,7 @@
 //! Only Windows is implemented. Modules that exist only there (the uninstaller, the legacy tools)
 //! are declared on Windows alone and call `crate::platform::windows` directly.
 
+pub(crate) mod context_menu;
 pub(crate) mod sys;
 pub(crate) mod takeover;
 #[cfg(windows)]

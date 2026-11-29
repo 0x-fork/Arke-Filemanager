@@ -28,6 +28,7 @@ pub(crate) mod packaged;
 pub(crate) mod pdf;
 pub(crate) mod picker;
 pub(crate) mod power;
+pub(crate) mod process;
 pub(crate) mod purge;
 pub(crate) mod recycle;
 pub(crate) mod redirection_guard;
@@ -448,6 +449,21 @@ pub(crate) fn windows_version() -> Option<(u32, u32, u32)> {
     status
         .is_ok()
         .then_some((info.dwMajorVersion, info.dwMinorVersion, info.dwBuildNumber))
+}
+
+/// The one-shot helper commands of arke.exe that only Windows has, run before anything else:
+/// `--pick-file`, a Browse button's file dialog in its own process (`picker.rs`), and
+/// `--com-check`, whether the shell reaches Arke's folder-open COM class (`folder_com.rs`). `None`
+/// for any other command line.
+pub(crate) fn run_helper(args: &[String]) -> Option<std::process::ExitCode> {
+    match args.get(1).map(String::as_str) {
+        Some(picker::PICK_ARG) => {
+            picker::run();
+            Some(std::process::ExitCode::SUCCESS)
+        }
+        Some(folder_com::CHECK_ARG) => Some(folder_com::check_cli()),
+        _ => None,
+    }
 }
 
 /// What Windows needs before Arke's process ends: Arke's windows leave the shell's window
