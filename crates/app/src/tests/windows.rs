@@ -1,5 +1,5 @@
 //! GPUI tests for windows and sessions: single window mode routing what other programs and a
-//! second `arke.exe` ask for (`main.rs`), and the last session saving and restoring every window
+//! second `arke.exe` ask for (`lib.rs`), and the last session saving and restoring every window
 //! (`session.rs`).
 
 use super::*;

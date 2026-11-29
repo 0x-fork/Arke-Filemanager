@@ -1118,7 +1118,7 @@ pub(crate) fn channel_changed(channel: Channel, cx: &mut App) {
 
 /// Least time between two automatic checks. A release can follow another within hours (0.10.0
 /// and 0.10.1 came out the same day), so Arke looks about once an hour, as VS Code does; just
-/// under the hour, so the hourly timer in `main.rs` isn't skipped by a few seconds' drift. When
+/// under the hour, so the hourly timer in `lib.rs` isn't skipped by a few seconds' drift. When
 /// many people share one address the API limit falls back to the releases feed (`check`).
 const CHECK_EVERY_SECS: u64 = 50 * 60;
 

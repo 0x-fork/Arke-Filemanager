@@ -8,7 +8,7 @@
 //! Arke running, COM starts `arke.exe -Embedding`, which becomes the resident Arke.
 //!
 //! `Execute` runs on an MTA thread of COM's and only queues the folders; a worker thread routes
-//! them the way `main.rs` routes a folder argument and hands them to the resident Arke through
+//! them the way `lib.rs` routes a folder argument and hands them to the resident Arke through
 //! its pipe, so the caller never waits for Arke's UI.
 //!
 //! Whether COM accepts the class is checked before the verbs rely on it ([`works`]). On some
@@ -251,7 +251,7 @@ pub(crate) fn forward_until_idle() {
     }
 }
 
-/// Routes one folder from `Execute` like a folder argument (`main.rs`) and hands it to the
+/// Routes one folder from `Execute` like a folder argument (`lib.rs`) and hands it to the
 /// resident Arke.
 fn open(name: &str) {
     let (path, page) = match arke_core::takeover::route_argument(name) {

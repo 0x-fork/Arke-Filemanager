@@ -236,7 +236,7 @@ Zed's GPUI (Apache-2.0), unchanged except for:
   change, cached line layouts are dropped (the font generation `add_fonts` also bumps) and the
   line wrappers' char width caches are emptied (the pool's entries stay, since handles out of it
   put their cache back under the same key). Arke calls it with `win::text_locale` when the UI
-  language is applied (`crates/app/src/main.rs` `apply_language`).
+  language is applied (`crates/app/src/lib.rs` `apply_language`).
 
 The test platform, which only builds with the `test-support` feature:
 

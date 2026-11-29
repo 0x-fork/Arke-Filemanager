@@ -1319,7 +1319,7 @@ impl Early {
     /// Ends the launcher and opens its folder in Arke, as soon as it is seen. Ending fails once the
     /// launcher is gone: then nothing more happens and the watcher sees the window. If it had
     /// handed the folder to the shell already, the window comes anyway and the watcher takes it as
-    /// usual; Arke shows it in the tab opened here, if that tab still shows it (`main.rs`
+    /// usual; Arke shows it in the tab opened here, if that tab still shows it (`lib.rs`
     /// `open_taken_over`). The caller holds a handle to the launcher, so `pid` is still its id.
     fn take(
         &mut self,
