@@ -450,7 +450,7 @@ impl JobEnv {
 /// Writes virtual files to a folder of Arke's own, then moves them into `dest`: what a drop and
 /// a paste of virtual files (#206, #221) share. Background thread with COM.
 fn stage_and_move_virtual(
-    drop: crate::win_virtual_drop::VirtualDrop,
+    drop: crate::platform::VirtualDrop,
     dest: PathBuf,
     env: &JobEnv,
     progress: &Arc<OpProgress>,
@@ -473,7 +473,7 @@ fn stage_and_move_virtual(
 /// Writes a drop of virtual files into `stage`, then moves what was written into `dest`.
 /// Background thread with COM.
 fn move_virtual_drop(
-    drop: crate::win_virtual_drop::VirtualDrop,
+    drop: crate::platform::VirtualDrop,
     stage: &Path,
     dest: PathBuf,
     env: &JobEnv,
@@ -513,7 +513,7 @@ fn move_virtual_drop(
     // On a thread of its own: a drop runs here with multithreaded COM (to read the other
     // program's data), but the copy engine of a move to another drive needs a single-threaded
     // one, and a thread can't change (#461).
-    let ran = crate::win_fileops::run_on_sta(|| env.run(&op, progress));
+    let ran = crate::platform::sys::run_on_file_op_thread(|| env.run(&op, progress));
     let (result, undo, handed_off) = ran.unwrap_or_else(|err| (Err(err.into()), None, false));
     if matches!(result, Ok(OpOutcome::Done)) {
         progress.done.store(written, Ordering::Relaxed);
@@ -860,7 +860,7 @@ impl Explorer {
                 Ok(None) => {
                     // The clipboard's data object may be a proxy to the program that copied
                     // the files, so OLE stays up on this thread until they are written.
-                    let _ole = crate::win_virtual_drop::ComThread::ole();
+                    let _ole = crate::platform::sys::clipboard_thread();
                     match shell.clipboard_virtual_files() {
                         Err(e) => Err(e),
                         Ok(None) => Err(crate::shell::ShellError::ClipboardEmpty),
@@ -1019,7 +1019,7 @@ impl Explorer {
     /// ask the same question. Listed in the progress center as a copy, and undone like one.
     pub(crate) fn drop_virtual_files(
         &mut self,
-        drop: crate::win_virtual_drop::VirtualDrop,
+        drop: crate::platform::VirtualDrop,
         dest: PathBuf,
         cx: &mut Context<Self>,
     ) {
@@ -1028,7 +1028,7 @@ impl Explorer {
         self.ops_running += 1;
         let (job, progress) = self.track_op("op.copy", drop.subject(), true, cx);
         spawn_thread("virtual drop", move || {
-            let _com = crate::win_virtual_drop::ComThread::init();
+            let _com = crate::platform::sys::drop_thread();
             let mut follow = OpFollowUp {
                 job,
                 touched: Some(dest.clone()),

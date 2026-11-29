@@ -2,8 +2,8 @@
 //! browser images, files in zip folders.
 
 use super::*;
+use crate::platform::windows::virtual_drop::tests::{FakeItem, FakeSource, inject, pattern};
 use crate::shell::Undo;
-use crate::win_virtual_drop::tests::{FakeItem, FakeSource, inject, pattern};
 use gpui::{ExternalPaths, FileDropEvent, point, px};
 
 /// A moved item's name and its (first) file's bytes.
@@ -30,7 +30,7 @@ fn drop_virtual(
 /// they were dropped on (so conflicts ask like any copy); undo removes them like a copy.
 #[gpui::test]
 fn virtual_files_dropped_on_a_folder_land_there(cx: &mut TestAppContext) {
-    let _com = crate::win_virtual_drop::ComThread::init();
+    let _com = crate::platform::windows::virtual_drop::ComThread::init();
     let fs = FakeFs::new();
     fs.insert_dir(r"C:\a", vec![]);
     let shell = Arc::new(FakeShell::default());
@@ -109,7 +109,7 @@ fn virtual_files_dropped_on_a_folder_land_there(cx: &mut TestAppContext) {
 #[gpui::test]
 fn one_virtual_file_dropped_is_one_item_done(cx: &mut TestAppContext) {
     use crate::op_center::{JobState, OpCenter};
-    let _com = crate::win_virtual_drop::ComThread::init();
+    let _com = crate::platform::windows::virtual_drop::ComThread::init();
     let fs = FakeFs::new();
     fs.insert_dir(r"C:\a", vec![]);
     let shell = Arc::new(FakeShell::default());
@@ -137,7 +137,7 @@ fn one_virtual_file_dropped_is_one_item_done(cx: &mut TestAppContext) {
 /// A source that describes nothing it can hand over: said so, and nothing runs.
 #[gpui::test]
 fn a_virtual_drop_with_nothing_in_it_says_so(cx: &mut TestAppContext) {
-    let _com = crate::win_virtual_drop::ComThread::init();
+    let _com = crate::platform::windows::virtual_drop::ComThread::init();
     let fs = FakeFs::new();
     fs.insert_dir(r"C:\a", vec![]);
     let shell = Arc::new(FakeShell::default());

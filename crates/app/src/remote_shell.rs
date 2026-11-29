@@ -1128,9 +1128,7 @@ impl Shell for RemoteShell {
     fn clipboard_is_remote(&self, seq: u32) -> bool {
         self.inner.clipboard_is_remote(seq)
     }
-    fn clipboard_virtual_files(
-        &self,
-    ) -> Result<Option<crate::win_virtual_drop::VirtualDrop>, ShellError> {
+    fn clipboard_virtual_files(&self) -> Result<Option<crate::platform::VirtualDrop>, ShellError> {
         self.inner.clipboard_virtual_files()
     }
     fn clear_clipboard_if(&self, seq: u32) {

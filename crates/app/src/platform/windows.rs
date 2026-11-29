@@ -547,6 +547,18 @@ pub(crate) fn os_string_from_wide(units: &[u16]) -> std::ffi::OsString {
     std::ffi::OsString::from_wide(units)
 }
 
+/// Sets this thread up to read another program's dropped data and write out its files
+/// (multithreaded COM), until the guard drops.
+pub(crate) fn drop_thread() -> virtual_drop::ComThread {
+    virtual_drop::ComThread::init()
+}
+
+/// Sets this thread up for the clipboard's data, which may be a proxy to the program that copied
+/// it (OLE), until the guard drops.
+pub(crate) fn clipboard_thread() -> virtual_drop::ComThread {
+    virtual_drop::ComThread::ole()
+}
+
 /// The one-shot helper commands of arke.exe that only Windows has, run before anything else:
 /// `--pick-file`, a Browse button's file dialog in its own process (`picker.rs`), and
 /// `--com-check`, whether the shell reaches Arke's folder-open COM class (`folder_com.rs`). `None`

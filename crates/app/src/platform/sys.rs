@@ -51,6 +51,16 @@ pub(crate) use super::windows::fast_copy::set_enabled as set_fast_copy;
 pub(crate) use super::windows::fast_recycle::set_enabled as set_fast_recycle;
 #[cfg(windows)]
 pub(crate) use super::windows::virtual_drop::is_virtual as is_virtual_drop;
+// The virtual files of the drop being handled (`None`: nothing to read), and setting a thread up
+// to read and write them, or the clipboard's
+#[cfg(windows)]
+pub(crate) use super::windows::virtual_drop::take_dropped as take_virtual_drop;
+#[cfg(windows)]
+pub(crate) use super::windows::{clipboard_thread, drop_thread};
+// Runs `f` on a thread of its own set up as the system's file operations need (Windows: a
+// single-threaded apartment for the copy engine, #461), and waits for it
+#[cfg(windows)]
+pub(crate) use super::windows::fileops::run_on_sta as run_on_file_op_thread;
 
 // Whether a program has a file open (opening it without sharing fails)
 #[cfg(windows)]

@@ -753,10 +753,10 @@ pub(crate) fn drop_external_into(
 /// Virtual files (#206): read from the source now, while the drop is handled, then copied in
 /// the background. Always a copy; Alt's menu offers nothing else for them.
 fn drop_virtual_into(dest: PathBuf, target: &gpui::Entity<Explorer>, cx: &mut App) {
-    let Some(data) = crate::win_virtual_drop::dropped_data() else {
+    let Some(taken) = crate::platform::sys::take_virtual_drop() else {
         return;
     };
-    match crate::win_virtual_drop::VirtualDrop::take(&data) {
+    match taken {
         Ok(drop) => target.update(cx, |e, cx| e.drop_virtual_files(drop, dest, cx)),
         Err(error) => target.update(cx, |e, cx| {
             e.error = Some(error.to_string());

@@ -21,6 +21,17 @@ pub(crate) mod windows;
 #[cfg(windows)]
 pub(crate) use windows::WinShell as SystemShell;
 
+/// Files a drop or the clipboard stands for that aren't on disk yet (an Outlook attachment, a
+/// browser image, files in a zip folder, #206), read from their source while the drop is handled
+/// and written out on a background thread (`platform/windows/virtual_drop.rs`).
+#[cfg(windows)]
+pub(crate) use windows::virtual_drop::VirtualDrop;
+
+/// The system's handle to dropped or copied data, which a [`VirtualDrop`] is taken from
+/// (Windows: an `IDataObject`). Only the fake shell of the tests holds one.
+#[cfg(all(windows, test))]
+pub(crate) use ::windows::Win32::System::Com::IDataObject as DropData;
+
 /// A drive or a device came or went ([`sys::watch_drives`]); sent to the UI thread.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub(crate) enum DriveEvent {

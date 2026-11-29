@@ -879,6 +879,12 @@ impl Drop for AsyncOperation {
 }
 
 /// COM for a worker thread, undone when dropped.
+/// The virtual files of the drop being handled, read from its source now; `None` when the drop
+/// carries no data to read (nothing to do). UI thread, while the drop is handled.
+pub(crate) fn take_dropped() -> Option<Result<VirtualDrop, ShellError>> {
+    dropped_data().map(|data| VirtualDrop::take(&data))
+}
+
 pub(crate) struct ComThread {
     initialized: bool,
     /// Set up with OLE (single-threaded), as the clipboard needs.

@@ -1126,10 +1126,9 @@ pub(crate) trait Shell: Send + Sync + 'static {
     fn clipboard_files(&self) -> Result<Option<(ClipboardFiles, u32)>, ShellError>;
     /// Reads virtual files from the clipboard (Remote Desktop, Outlook attachments, files in a zip
     /// folder), which have no `CF_HDROP` list on disk (#221); `None` if there are none. The
-    /// thread must have OLE (`ComThread::ole`) for as long as the result is used. Background thread.
-    fn clipboard_virtual_files(
-        &self,
-    ) -> Result<Option<crate::win_virtual_drop::VirtualDrop>, ShellError> {
+    /// thread must be set up for it (`platform::sys::clipboard_thread`) for as long as the result is
+    /// used. Background thread.
+    fn clipboard_virtual_files(&self) -> Result<Option<crate::platform::VirtualDrop>, ShellError> {
         Ok(None)
     }
     /// Puts remote items on the clipboard as virtual files (#529): other programs read their

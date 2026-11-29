@@ -88,6 +88,7 @@ mod toast_layout;
 mod too_big_for_bin;
 mod top_bar;
 mod views;
+#[cfg(windows)]
 mod virtual_drop;
 mod whats_new;
 mod windows;
@@ -116,9 +117,10 @@ type OpHook = Box<dyn Fn(&FileOp) + Send + Sync>;
 type PdfRenderCall = (PathBuf, u32, (u32, u32));
 
 /// A data object for the fake clipboard to hand out.
-struct FakeClipboardData(::windows::Win32::System::Com::IDataObject);
+struct FakeClipboardData(crate::platform::DropData);
 
-// SAFETY: only ever holds the in-process fake source of `win_virtual_drop_tests`, which keeps
+// SAFETY: only ever holds the in-process fake source of `platform/windows/virtual_drop/tests.rs`,
+// which keeps
 // no thread state of its own and is reference-counted atomically, like any COM object.
 unsafe impl Send for FakeClipboardData {}
 // SAFETY: as above.
@@ -652,15 +654,13 @@ impl Shell for FakeShell {
         Ok(self.clipboard.lock().clone())
     }
 
-    fn clipboard_virtual_files(
-        &self,
-    ) -> Result<Option<crate::win_virtual_drop::VirtualDrop>, ShellError> {
+    fn clipboard_virtual_files(&self) -> Result<Option<crate::platform::VirtualDrop>, ShellError> {
         assert!(
             !arke_core::fs::is_ui_thread(),
             "clipboard opened on the UI thread"
         );
         let data = self.virtual_clipboard.lock().as_ref().map(|d| d.0.clone());
-        data.map(|d| crate::win_virtual_drop::VirtualDrop::take(&d))
+        data.map(|d| crate::platform::VirtualDrop::take(&d))
             .transpose()
     }
 
