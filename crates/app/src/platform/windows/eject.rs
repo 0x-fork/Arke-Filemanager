@@ -11,10 +11,10 @@ use std::path::Path;
 use windows::Win32::Devices::DeviceAndDriverInstallation::{
     CM_Get_Parent, CM_Request_Device_EjectW, CR_SUCCESS, DIGCF_DEVICEINTERFACE, DIGCF_PRESENT,
     PNP_VETO_TYPE, PNP_VetoTypeUnknown, SP_DEVICE_INTERFACE_DATA,
-    SP_DEVICE_INTERFACE_DETAIL_DATA_W, SP_DEVINFO_DATA, SetupDiDestroyDeviceInfoList,
-    SetupDiEnumDeviceInterfaces, SetupDiGetClassDevsW, SetupDiGetDeviceInterfaceDetailW,
+    SP_DEVICE_INTERFACE_DETAIL_DATA_W, SP_DEVINFO_DATA, SetupDiEnumDeviceInterfaces,
+    SetupDiGetClassDevsW, SetupDiGetDeviceInterfaceDetailW,
 };
-use windows::Win32::Foundation::{CloseHandle, HANDLE};
+use windows::Win32::Foundation::HANDLE;
 use windows::Win32::Storage::FileSystem::{
     BusType1394, BusTypeMmc, BusTypeSd, BusTypeUsb, CreateFileW, FILE_FLAGS_AND_ATTRIBUTES,
     FILE_SHARE_READ, FILE_SHARE_WRITE, GetDriveTypeW, OPEN_EXISTING,
@@ -26,7 +26,7 @@ use windows::Win32::System::Ioctl::{
     STORAGE_DEVICE_DESCRIPTOR, STORAGE_DEVICE_NUMBER, STORAGE_PROPERTY_QUERY,
     StorageDeviceProperty, StorageDeviceSeekPenaltyProperty,
 };
-use windows::core::PCWSTR;
+use windows::core::{Owned, PCWSTR};
 
 const DRIVE_REMOVABLE: u32 = 2;
 const DRIVE_FIXED: u32 = 3;
@@ -38,21 +38,14 @@ fn wide(s: &str) -> Vec<u16> {
     s.encode_utf16().chain(std::iter::once(0)).collect()
 }
 
-/// Query-only handle. Without read/write access it needs no admin rights and doesn't
-/// block the eject.
-struct Handle(HANDLE);
-
-impl Drop for Handle {
-    fn drop(&mut self) {
-        // SAFETY: valid handle owned by this struct and not yet closed.
-        let _ = unsafe { CloseHandle(self.0) };
-    }
-}
+/// Query-only handle, closed on drop. Without read/write access it needs no admin rights and
+/// doesn't block the eject.
+struct Handle(Owned<HANDLE>);
 
 fn open(path: &str) -> Option<Handle> {
     let name = wide(path);
     // SAFETY: name is NUL-terminated and outlives the call.
-    unsafe {
+    let handle = unsafe {
         CreateFileW(
             PCWSTR(name.as_ptr()),
             0,
@@ -63,8 +56,9 @@ fn open(path: &str) -> Option<Handle> {
             None,
         )
     }
-    .ok()
-    .map(Handle)
+    .ok()?;
+    // SAFETY: CreateFileW returned a new handle that only the returned Handle holds.
+    Some(Handle(unsafe { Owned::new(handle) }))
 }
 
 /// `E:\` → `E`
@@ -81,7 +75,7 @@ fn device_number(handle: &Handle) -> Option<STORAGE_DEVICE_NUMBER> {
     // SAFETY: the output is a correctly sized STORAGE_DEVICE_NUMBER; synchronous call.
     unsafe {
         DeviceIoControl(
-            handle.0,
+            *handle.0,
             IOCTL_STORAGE_GET_DEVICE_NUMBER,
             None,
             0,
@@ -109,7 +103,7 @@ fn on_external_bus(handle: &Handle) -> bool {
     // SAFETY: input and output buffers are valid for the call with correct sizes; synchronous.
     let ok = unsafe {
         DeviceIoControl(
-            handle.0,
+            *handle.0,
             IOCTL_STORAGE_QUERY_PROPERTY,
             Some((&raw const query).cast()),
             size_of::<STORAGE_PROPERTY_QUERY>() as u32,
@@ -145,7 +139,7 @@ pub(crate) fn seeks(root: &Path) -> bool {
     // SAFETY: input and output buffers are valid for the call with correct sizes; synchronous.
     let ok = unsafe {
         DeviceIoControl(
-            handle.0,
+            *handle.0,
             IOCTL_STORAGE_QUERY_PROPERTY,
             Some((&raw const query).cast()),
             size_of::<STORAGE_PROPERTY_QUERY>() as u32,
@@ -195,7 +189,7 @@ fn disk_devinst(number: &STORAGE_DEVICE_NUMBER) -> Option<u32> {
     } else {
         GUID_DEVINTERFACE_DISK
     };
-    // SAFETY: class outlives the call; the set is freed below with SetupDiDestroyDeviceInfoList.
+    // SAFETY: class outlives the call.
     let set = unsafe {
         SetupDiGetClassDevsW(
             Some(&raw const class),
@@ -205,6 +199,8 @@ fn disk_devinst(number: &STORAGE_DEVICE_NUMBER) -> Option<u32> {
         )
     }
     .ok()?;
+    // SAFETY: a new device information set that only this function holds; destroyed on drop.
+    let set = unsafe { Owned::new(set) };
     let mut found = None;
     for index in 0.. {
         let mut iface = SP_DEVICE_INTERFACE_DATA {
@@ -213,7 +209,7 @@ fn disk_devinst(number: &STORAGE_DEVICE_NUMBER) -> Option<u32> {
         };
         // SAFETY: set is valid; iface.cbSize is set.
         if unsafe {
-            SetupDiEnumDeviceInterfaces(set, None, &raw const class, index, &raw mut iface)
+            SetupDiEnumDeviceInterfaces(*set, None, &raw const class, index, &raw mut iface)
         }
         .is_err()
         {
@@ -232,7 +228,7 @@ fn disk_devinst(number: &STORAGE_DEVICE_NUMBER) -> Option<u32> {
         // SAFETY: all pointers are valid for the call; the buffer size is accurate.
         let ok = unsafe {
             SetupDiGetDeviceInterfaceDetailW(
-                set,
+                *set,
                 &raw const iface,
                 Some(detail),
                 size_of_val(&buf) as u32,
@@ -244,14 +240,14 @@ fn disk_devinst(number: &STORAGE_DEVICE_NUMBER) -> Option<u32> {
         if !ok {
             continue;
         }
-        // SAFETY: on success DevicePath is a NUL-terminated string entirely inside buf.
-        let path = unsafe {
-            let start = (&raw const (*detail).DevicePath).cast::<u16>();
-            let max = (size_of_val(&buf) - 4) / 2;
-            let units = std::slice::from_raw_parts(start, max);
-            let end = units.iter().position(|&u| u == 0).unwrap_or(max);
-            String::from_utf16_lossy(&units[..end])
-        };
+        // SAFETY: detail points into buf; only the field's address is taken.
+        let start = unsafe { &raw const (*detail).DevicePath }.cast::<u16>();
+        let max = (size_of_val(&buf) - 4) / 2;
+        // SAFETY: on success DevicePath is a NUL-terminated string entirely inside buf, and the
+        // `max` units from `start` are the rest of buf.
+        let units = unsafe { std::slice::from_raw_parts(start, max) };
+        let end = units.iter().position(|&u| u == 0).unwrap_or(max);
+        let path = String::from_utf16_lossy(&units[..end]);
         let same = open(&path)
             .and_then(|h| device_number(&h))
             .is_some_and(|n| n.DeviceNumber == number.DeviceNumber);
@@ -260,8 +256,6 @@ fn disk_devinst(number: &STORAGE_DEVICE_NUMBER) -> Option<u32> {
             break;
         }
     }
-    // SAFETY: set was obtained above and not yet freed.
-    let _ = unsafe { SetupDiDestroyDeviceInfoList(set) };
     found
 }
 
