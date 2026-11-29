@@ -159,6 +159,10 @@ print_stdout = "deny"
 print_stderr = "deny"
 missing_safety_doc = "deny"
 undocumented_unsafe_blocks = "deny"
+# One unsafe operation per block, so each `// SAFETY:` comment covers exactly one
+multiple_unsafe_ops_per_block = "deny"
+# Modules are `foo.rs` beside `foo/`, never `foo/mod.rs` (the source checks also rule out `#[path]`)
+mod_module_files = "deny"
 arc_with_non_send_sync = "deny"
 
 unwrap_used = "warn"
