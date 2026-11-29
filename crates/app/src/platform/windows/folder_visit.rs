@@ -351,6 +351,8 @@ impl ParentWatch {
 fn post_parent_entry(window: &Mutex<Option<isize>>) {
     let window = window.lock();
     if let Some(hwnd) = *window {
+        // Posting fails only when the window is gone or its queue is full; either way the visit
+        // has more pressing things than this hint, so nothing to do.
         // SAFETY: posts to the visit's own message window, which exists while the value is set.
         let _ = unsafe {
             PostMessageW(
@@ -607,6 +609,7 @@ fn quit(running: &Running) {
     running.quit.store(true, Ordering::SeqCst);
     let thread = running.thread.load(Ordering::SeqCst);
     if thread != 0 {
+        // Fails only when the thread has ended already, which is what WM_QUIT asks for.
         // SAFETY: posts WM_QUIT to a thread of ours, which revokes its registration and returns.
         let _ = unsafe { PostThreadMessageW(thread, WM_QUIT, WPARAM(0), LPARAM(0)) };
     }
@@ -701,6 +704,8 @@ impl State {
         let wake = relist.hint();
         self.relist.set(relist);
         if wake && !self.messages.0.is_null() {
+            // Fails only when the window is gone (the visit is ending) or its queue is full (the
+            // loop is behind and relists when it catches up): nothing to do.
             // SAFETY: posts to this visit's own window.
             let _ = unsafe { PostMessageW(Some(self.messages), WM_RELIST, WPARAM(0), LPARAM(0)) };
         }
@@ -769,13 +774,10 @@ impl State {
             return Target::Elsewhere;
         }
         let folder = self.folder.0.cast_const();
-        // SAFETY: both lists are valid for the calls.
-        let (same, child) = unsafe {
-            (
-                ILIsEqual(folder, item).as_bool(),
-                ILIsParent(folder, item, true).as_bool(),
-            )
-        };
+        // SAFETY: both lists are valid for the call.
+        let same = unsafe { ILIsEqual(folder, item) }.as_bool();
+        // SAFETY: both lists are valid for the call.
+        let child = unsafe { ILIsParent(folder, item, true) }.as_bool();
         if same {
             return Target::Folder;
         }
@@ -787,6 +789,8 @@ impl State {
 
     /// Wakes the loop to tell a new listener (not from inside its `Advise` call, which is waiting).
     fn listener_added(&self) {
+        // Fails only when the window is gone (the visit is ending) or its queue is full: nothing
+        // to do.
         // SAFETY: posts to this visit's own window.
         let _ = unsafe { PostMessageW(Some(self.messages), WM_TELL, WPARAM(0), LPARAM(0)) };
     }
@@ -827,15 +831,15 @@ fn pidl_path(pidl: *const ITEMIDLIST) -> Option<PathBuf> {
     if pidl.is_null() {
         return None;
     }
-    // SAFETY: `pidl` is a valid absolute list for the call; the name is freed here. Naming an item
-    // opens nothing.
-    unsafe {
-        let item: IShellItem = SHCreateItemFromIDList(pidl).ok()?;
-        let name = item.GetDisplayName(SIGDN_FILESYSPATH).ok()?;
-        let path = name.to_string().ok().map(PathBuf::from);
-        CoTaskMemFree(Some(name.0.cast_const().cast()));
-        path
-    }
+    // SAFETY: `pidl` is a valid absolute list for the call. Naming an item opens nothing.
+    let item: IShellItem = unsafe { SHCreateItemFromIDList(pidl) }.ok()?;
+    // SAFETY: plain call on a valid item; the name is freed below.
+    let name = unsafe { item.GetDisplayName(SIGDN_FILESYSPATH) }.ok()?;
+    // SAFETY: GetDisplayName returned a NUL-terminated string.
+    let path = unsafe { name.to_string() }.ok().map(PathBuf::from);
+    // SAFETY: the shell allocated name with the COM allocator; it is not used after this.
+    unsafe { CoTaskMemFree(Some(name.0.cast_const().cast())) };
+    path
 }
 
 #[expect(
@@ -1573,19 +1577,22 @@ mod com {
             // SAFETY: ppv is a valid out pointer supplied by the caller.
             unsafe { *ppv = std::ptr::null_mut() };
             let pidl = self.state.folder.0.cast_const();
-            // SAFETY: riid was checked above; the folder's item id list is valid. Binding names
-            // the folder only, nothing in it is opened.
-            let folder: IUnknown = unsafe {
-                if *riid == IShellItem::IID {
-                    SHCreateItemFromIDList::<IShellItem>(pidl)?.cast()?
-                } else {
+            // SAFETY: riid was checked above and points to the caller's GUID.
+            let wanted = unsafe { *riid };
+            // Binding names the folder only, nothing in it is opened.
+            let folder: IUnknown = if wanted == IShellItem::IID {
+                // SAFETY: the folder's item id list is valid.
+                unsafe { SHCreateItemFromIDList::<IShellItem>(pidl) }?.cast()?
+            } else {
+                // SAFETY: the folder's item id list is valid.
+                unsafe {
                     SHBindToObject::<_, _, IShellFolder>(
                         None::<&IShellFolder>,
                         pidl,
                         None::<&IBindCtx>,
-                    )?
-                    .cast()?
-                }
+                    )
+                }?
+                .cast()?
             };
             // SAFETY: riid and ppv are valid; QueryInterface fills ppv on success.
             unsafe { folder.query(riid, ppv) }.ok()
@@ -1880,6 +1887,8 @@ fn i4_variant(value: i32) -> VARIANT {
 
 fn clear(variants: &mut [VARIANT]) {
     for v in variants {
+        // Clearing only frees what the VARIANT owns; a failure leaks at most a string or a
+        // reference, with nothing to do about it here.
         // SAFETY: each VARIANT was built above; by-reference ones own nothing.
         let _ = unsafe { VariantClear(v) };
     }
@@ -1933,27 +1942,36 @@ unsafe extern "system" fn visit_proc(hwnd: HWND, msg: u32, w: WPARAM, l: LPARAM)
             // SAFETY: `w` and `l` are the notification's lock handle and process id, as
             // SHCNRF_NewDelivery hands them. The two item id lists it locks are only read until
             // the lock is released, right after.
-            let hints = unsafe {
-                let lock = SHChangeNotification_Lock(
+            let lock = unsafe {
+                SHChangeNotification_Lock(
                     HANDLE(w.0 as *mut c_void),
                     l.0 as u32,
                     Some(&raw mut items),
                     Some(&raw mut event),
-                );
-                if lock.is_invalid() {
-                    false
+                )
+            };
+            let hints = if lock.is_invalid() {
+                false
+            } else {
+                let (first, second) = if items.is_null() {
+                    (std::ptr::null(), std::ptr::null())
                 } else {
-                    let (first, second) = if items.is_null() {
-                        (std::ptr::null(), std::ptr::null())
-                    } else {
-                        (items.read().cast_const(), items.add(1).read().cast_const())
-                    };
-                    let hints = current
-                        .state
-                        .notification(event.cast_unsigned(), first, second);
-                    let _ = SHChangeNotification_Unlock(lock);
-                    hints
-                }
+                    // SAFETY: the locked notification holds two item id list pointers at `items`.
+                    let first = unsafe { items.read() }.cast_const();
+                    // SAFETY: the second of the two pointers, in the same array.
+                    let next = unsafe { items.add(1) };
+                    // SAFETY: `next` points to the second pointer, valid while locked.
+                    let second = unsafe { next.read() }.cast_const();
+                    (first, second)
+                };
+                let hints = current
+                    .state
+                    .notification(event.cast_unsigned(), first, second);
+                // Unlocking only fails for a handle that isn't a lock, and the lists aren't used
+                // after this: nothing to do.
+                // SAFETY: releases the lock taken above, once.
+                let _ = unsafe { SHChangeNotification_Unlock(lock) };
+                hints
             };
             if hints {
                 current.state.hint(Trigger::ShellNotify);
@@ -1985,6 +2003,7 @@ unsafe extern "system" fn visit_proc(hwnd: HWND, msg: u32, w: WPARAM, l: LPARAM)
 /// The visit's thread: registers, runs the message loop until asked to end, revokes.
 fn run(window: isize, visit: FolderVisit, running: &Arc<Running>) {
     let mut msg = MSG::default();
+    // The result only says whether a message was waiting; the call is made for its side effect.
     // SAFETY: creates this thread's message queue, so WM_QUIT can be posted to it from now on.
     let _ = unsafe { PeekMessageW(&raw mut msg, None, 0, 0, PM_NOREMOVE) };
     // SAFETY: plain thread id query.
@@ -2010,17 +2029,19 @@ fn run(window: isize, visit: FolderVisit, running: &Arc<Running>) {
 /// The visit's message-only window.
 fn message_window() -> windows::core::Result<HWND> {
     let class = windows::core::w!("ArkeFolderVisit");
-    // SAFETY: registers a window class of this module (twice fails harmlessly) and creates a
-    // message-only window of it on this thread.
+    // SAFETY: the module handle of this executable; not freed.
+    let instance = unsafe { GetModuleHandleW(None) }?;
+    let wc = WNDCLASSW {
+        lpfnWndProc: Some(visit_proc),
+        hInstance: instance.into(),
+        lpszClassName: class,
+        ..Default::default()
+    };
+    // SAFETY: registers a window class of this module (twice fails harmlessly); the window
+    // procedure is defined above and the class name is a static string.
+    unsafe { RegisterClassW(&raw const wc) };
+    // SAFETY: creates a message-only window of the class registered above on this thread.
     unsafe {
-        let instance = GetModuleHandleW(None)?;
-        let wc = WNDCLASSW {
-            lpfnWndProc: Some(visit_proc),
-            hInstance: instance.into(),
-            lpszClassName: class,
-            ..Default::default()
-        };
-        RegisterClassW(&raw const wc);
         CreateWindowExW(
             WINDOW_EX_STYLE(0),
             class,
@@ -2063,12 +2084,12 @@ fn announce(hwnd: HWND, visit: FolderVisit, running: &Arc<Running>) -> windows::
     unsafe { SHParseDisplayName(PCWSTR(name.as_ptr()), None, &raw mut raw, 0, None) }?;
     let folder = Pidl(raw);
     // SAFETY: reads the registered type library; nothing is written.
-    let type_info = unsafe {
-        LoadRegTypeLib(&LIBID_SHDOCVW, 1, 1, 0)
-            .and_then(|lib| lib.GetTypeInfoOfGuid(&IWebBrowser2::IID))
-    }
-    .inspect_err(|err| log::debug!("folder visit: no SHDocVw type info: {err}"))
-    .ok();
+    let type_lib = unsafe { LoadRegTypeLib(&LIBID_SHDOCVW, 1, 1, 0) };
+    let type_info = type_lib
+        // SAFETY: plain call on a valid type library.
+        .and_then(|lib| unsafe { lib.GetTypeInfoOfGuid(&IWebBrowser2::IID) })
+        .inspect_err(|err| log::debug!("folder visit: no SHDocVw type info: {err}"))
+        .ok();
     let messages = message_window()?;
     let pidl = folder.0.cast_const();
     let state = Rc::new(State {
@@ -2104,6 +2125,7 @@ fn announce(hwnd: HWND, visit: FolderVisit, running: &Arc<Running>) -> windows::
     }
     CURRENT.with(|c| *c.borrow_mut() = None);
     state.sinks.borrow_mut().clear();
+    // A message-only window with no state; if it can't be destroyed it goes with the thread.
     // SAFETY: our own window, on this thread.
     let _ = unsafe { DestroyWindow(messages) };
     result
@@ -2158,7 +2180,11 @@ fn register_and_wait(
     drop(parent);
     if notify != 0 {
         // SAFETY: undoes the registration made above.
-        let _ = unsafe { SHChangeNotifyDeregister(notify) };
+        let deregistered = unsafe { SHChangeNotifyDeregister(notify) };
+        // The visit is over; notifications that still come find no window to post to.
+        if !deregistered.as_bool() {
+            log::debug!("folder visit: shell notifications not deregistered");
+        }
     }
     result
 }
@@ -2173,22 +2199,26 @@ fn navigate_and_wait(
     // SAFETY: standard COM activation of the shell's window list.
     let windows: IShellWindows =
         unsafe { CoCreateInstance(&ShellWindows, None, CLSCTX_LOCAL_SERVER) }?;
-    // SAFETY: the list is valid for ILGetSize bytes; the variant owns a copy. `pidl` is the
-    // state's own list, alive as long as `state`.
-    let mut location = unsafe { InitVariantFromBuffer(pidl.cast(), ILGetSize(Some(pidl))) }?;
-    // SAFETY: valid interface and variant for the calls.
-    let registered = unsafe {
-        windows
-            .Register(dispatch, state.hwnd.0 as i32, SWC_BROWSER)
-            .and_then(|cookie| {
-                windows
-                    .OnNavigate(cookie, &raw const location)
-                    .inspect_err(|_| {
-                        let _ = windows.Revoke(cookie);
-                    })
-                    .map(|()| cookie)
+    // SAFETY: `pidl` is the state's own list, alive as long as `state`.
+    let size = unsafe { ILGetSize(Some(pidl)) };
+    // SAFETY: the list is valid for `size` bytes; the variant owns a copy.
+    let mut location = unsafe { InitVariantFromBuffer(pidl.cast(), size) }?;
+    // SAFETY: valid interface; the list keeps its own reference to the dispatch object.
+    let registered = unsafe { windows.Register(dispatch, state.hwnd.0 as i32, SWC_BROWSER) };
+    let registered = registered.and_then(|cookie| {
+        // SAFETY: valid interface and variant for the call.
+        unsafe { windows.OnNavigate(cookie, &raw const location) }
+            .inspect_err(|_| {
+                // The navigation's error is returned; one left behind by a failed revoke is only
+                // worth a note.
+                // SAFETY: the cookie came from Register above.
+                if let Err(err) = unsafe { windows.Revoke(cookie) } {
+                    log::debug!("folder visit: revoking a failed registration failed: {err}");
+                }
             })
-    };
+            .map(|()| cookie)
+    });
+    // Clearing frees the variant's copy of the list; a failure leaks it, nothing more.
     // SAFETY: the variant was made by InitVariantFromBuffer above.
     let _ = unsafe { VariantClear(&raw mut location) };
     let cookie = registered?;
@@ -2196,20 +2226,28 @@ fn navigate_and_wait(
     // Queued behind the WM_TELL of the listeners that subscribed meanwhile, so they are told
     // first: then the folder is listed once more.
     // SAFETY: posts to this visit's own window.
-    let _ = unsafe { PostMessageW(Some(state.messages), WM_NAVIGATED, WPARAM(0), LPARAM(0)) };
+    let posted = unsafe { PostMessageW(Some(state.messages), WM_NAVIGATED, WPARAM(0), LPARAM(0)) };
+    // Without it the folder isn't listed once more after the navigation, so say so.
+    if let Err(err) = posted {
+        log::debug!("folder visit: the navigation wasn't queued: {err}");
+    }
     log::debug!("folder visit registered for {}", state.dir.display());
     let mut msg = MSG::default();
     // SAFETY: msg is a valid out pointer; blocks until a message arrives. 0 is WM_QUIT: the pane
     // left the folder, closed, or Arke is quitting.
     while unsafe { GetMessageW(&raw mut msg, None, 0, 0) }.0 > 0 {
+        // The result only says whether a character message was posted; nothing to do either way.
         // SAFETY: msg came from GetMessageW.
-        unsafe {
-            let _ = TranslateMessage(&raw const msg);
-            DispatchMessageW(&raw const msg);
-        }
+        let _ = unsafe { TranslateMessage(&raw const msg) };
+        // SAFETY: msg came from GetMessageW.
+        unsafe { DispatchMessageW(&raw const msg) };
     }
     // SAFETY: undoes the registration made above.
-    let _ = unsafe { windows.Revoke(cookie) };
+    let revoked = unsafe { windows.Revoke(cookie) };
+    // A registration left behind points the shell's window list at a window that is gone.
+    if let Err(err) = revoked {
+        log::debug!("folder visit: revoking the registration failed: {err}");
+    }
     Ok(())
 }
 
@@ -2298,6 +2336,7 @@ mod tests {
     fn show_in_folder_reaches_the_view_through_the_document() {
         use windows::Win32::UI::Shell::ILFindLastID;
         const SID_SFOLDERVIEW: GUID = GUID::from_u128(0xcde7_25b0_ccc9_4519_917e_325d_72fa_b4ce);
+        // S_FALSE if the thread has COM already; without it the test fails on its own.
         // SAFETY: this test thread's apartment.
         let _ = unsafe { CoInitializeEx(None, COINIT_APARTMENTTHREADED) };
         let tmp_dir = tempfile::tempdir().unwrap();
@@ -2336,17 +2375,16 @@ mod tests {
         .into();
         let browser: IWebBrowser2 = com::Browser { state, view }.into();
         let file = parse(&dir.join("a.txt"));
-        // SAFETY: the calls a "Show in folder" caller makes; `file` outlives them.
-        unsafe {
-            let document = browser.Document().unwrap();
-            let provider: IServiceProvider = document.cast().unwrap();
-            let view: IShellView = provider.QueryService(&SID_SFOLDERVIEW).unwrap();
-            view.SelectItem(
-                ILFindLastID(file.0.cast_const()),
-                (SVSI_SELECT.0 | SVSI_DESELECTOTHERS.0) as u32,
-            )
-            .unwrap();
-        }
+        // The calls a "Show in folder" caller makes; `file` outlives them.
+        // SAFETY: plain call on a valid interface.
+        let document = unsafe { browser.Document() }.unwrap();
+        let provider: IServiceProvider = document.cast().unwrap();
+        // SAFETY: plain call on a valid interface.
+        let view: IShellView = unsafe { provider.QueryService(&SID_SFOLDERVIEW) }.unwrap();
+        // SAFETY: `file` is a valid list; its last ID points into it.
+        let child = unsafe { ILFindLastID(file.0.cast_const()) };
+        // SAFETY: a valid child ID, alive for the call.
+        unsafe { view.SelectItem(child, (SVSI_SELECT.0 | SVSI_DESELECTOTHERS.0) as u32) }.unwrap();
         assert_eq!(*picked.borrow(), [Arc::<str>::from("a.txt")]);
     }
 
@@ -2488,6 +2526,7 @@ mod tests {
         state.flush_relist();
         assert_eq!(count.get(), 3, "Told and ShellNotify together: one relist");
 
+        // S_FALSE if the thread has COM already; without it the test fails on its own.
         // SAFETY: this test thread's apartment, for the browser object below.
         let _ = unsafe { CoInitializeEx(None, COINIT_APARTMENTTHREADED) };
         let state = Rc::new(state);
@@ -2652,16 +2691,20 @@ mod tests {
 
     /// The text of a `VT_BSTR` argument, or of a by-reference VARIANT holding one.
     fn text_of(arg: &VARIANT) -> Option<String> {
-        // SAFETY: reads the VARIANT by its type tag.
-        unsafe {
-            let inner = &*arg.Anonymous.Anonymous;
-            if inner.vt == VT_BSTR {
-                let text = (*inner.Anonymous.bstrVal).to_string();
-                return (!text.is_empty()).then_some(text);
-            }
-            if inner.vt == VARENUM(VT_BYREF.0 | VT_VARIANT.0) && !inner.Anonymous.pvarVal.is_null()
-            {
-                return text_of(&*inner.Anonymous.pvarVal);
+        // The VARIANT is read by its type tag.
+        // SAFETY: every VARIANT has its type tag in this arm of the union.
+        let inner = unsafe { &*arg.Anonymous.Anonymous };
+        if inner.vt == VT_BSTR {
+            // SAFETY: a VT_BSTR VARIANT holds a BSTR.
+            let text = unsafe { (*inner.Anonymous.bstrVal).to_string() };
+            return (!text.is_empty()).then_some(text);
+        }
+        if inner.vt == VARENUM(VT_BYREF.0 | VT_VARIANT.0) {
+            // SAFETY: a by-reference VARIANT holds a pointer to a VARIANT.
+            let target = unsafe { inner.Anonymous.pvarVal };
+            if !target.is_null() {
+                // SAFETY: a non-null pointer to the caller's VARIANT, valid for the call.
+                return text_of(unsafe { &*target });
             }
         }
         None
@@ -2727,6 +2770,7 @@ mod tests {
             SHCNF_FLAGS, SHCNF_FLUSHNOWAIT, SHCNF_PATHW, SHChangeNotify,
         };
         use windows::Win32::UI::WindowsAndMessaging::PM_REMOVE;
+        // S_FALSE if the thread has COM already; without it the test fails on its own.
         // SAFETY: this test thread's apartment.
         let _ = unsafe { CoInitializeEx(None, COINIT_APARTMENTTHREADED) };
         let tmp_dir = tempfile::tempdir().unwrap();
@@ -2811,11 +2855,11 @@ mod tests {
         send(&dir);
         pump_until("UPDATEITEM(folder)");
         assert_eq!(count.get(), 1, "the folder's own update relists once");
-        // SAFETY: undoes the registration and the window made above.
-        unsafe {
-            let _ = SHChangeNotifyDeregister(notify);
-            let _ = DestroyWindow(state.messages);
-        }
+        // Cleanup at the end of the test: a failure here doesn't change what it showed.
+        // SAFETY: undoes the registration made above.
+        let _ = unsafe { SHChangeNotifyDeregister(notify) };
+        // SAFETY: the window made above, on this thread.
+        let _ = unsafe { DestroyWindow(state.messages) };
         CURRENT.with(|c| *c.borrow_mut() = None);
     }
 
@@ -2870,6 +2914,7 @@ mod tests {
             SetFileAttributesW,
         };
         use windows::Win32::UI::WindowsAndMessaging::PM_REMOVE;
+        // S_FALSE if the thread has COM already; without it the test fails on its own.
         // SAFETY: this test thread's apartment.
         let _ = unsafe { CoInitializeEx(None, COINIT_APARTMENTTHREADED) };
         let tmp_dir = tempfile::tempdir().unwrap();
@@ -2962,6 +3007,7 @@ mod tests {
             !pump(&|| count.get() > before, Duration::from_millis(500)),
             "nothing comes once the watch stopped"
         );
+        // Cleanup at the end of the test: a failure here doesn't change what it showed.
         // SAFETY: the window made above, on this thread.
         let _ = unsafe { DestroyWindow(state.messages) };
         CURRENT.with(|c| *c.borrow_mut() = None);
