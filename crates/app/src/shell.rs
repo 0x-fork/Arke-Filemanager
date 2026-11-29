@@ -285,7 +285,6 @@ fn verify_failures(failed: &[String]) -> String {
     tn!("verify.failed", failed.len(), names = names).into_owned()
 }
 
-/// "name: reason" per failed item, one per line.
 #[cfg(windows)]
 impl From<windows::core::Error> for ShellError {
     fn from(e: windows::core::Error) -> Self {
@@ -327,6 +326,7 @@ impl From<PlatformError> for ShellError {
     }
 }
 
+/// "name: reason" per failed item, one per line.
 fn cloud_failures(failed: &[(String, OsError)]) -> String {
     failed
         .iter()
