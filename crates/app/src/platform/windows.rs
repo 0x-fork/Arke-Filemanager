@@ -86,25 +86,34 @@ pub(crate) fn lower_io_priority() {
         THREAD_POWER_THROTTLING_EXECUTION_SPEED, THREAD_POWER_THROTTLING_STATE,
         THREAD_PRIORITY_LOWEST, ThreadPowerThrottling,
     };
-    // SAFETY: GetCurrentThread returns a pseudo handle that needs no closing; only this thread
-    // changes. Background mode lowers I/O and memory priority only, so CPU is lowered separately;
-    // EcoQoS keeps the thread on efficiency cores.
-    unsafe {
-        if let Err(err) = SetThreadPriority(GetCurrentThread(), THREAD_MODE_BACKGROUND_BEGIN) {
-            log::debug!("could not lower I/O priority: {err}");
-        }
-        let _ = SetThreadPriority(GetCurrentThread(), THREAD_PRIORITY_LOWEST);
-        let state = THREAD_POWER_THROTTLING_STATE {
-            Version: THREAD_POWER_THROTTLING_CURRENT_VERSION,
-            ControlMask: THREAD_POWER_THROTTLING_EXECUTION_SPEED,
-            StateMask: THREAD_POWER_THROTTLING_EXECUTION_SPEED,
-        };
-        let _ = SetThreadInformation(
-            GetCurrentThread(),
+    // Background mode lowers I/O and memory priority only, so CPU is lowered separately; EcoQoS
+    // keeps the thread on efficiency cores. Each is a hint: the index builds either way.
+    // SAFETY: GetCurrentThread returns a pseudo handle that needs no closing.
+    let thread = unsafe { GetCurrentThread() };
+    // SAFETY: thread is this thread's pseudo handle; only this thread changes.
+    if let Err(err) = unsafe { SetThreadPriority(thread, THREAD_MODE_BACKGROUND_BEGIN) } {
+        log::debug!("could not lower I/O priority: {err}");
+    }
+    // SAFETY: as above.
+    if let Err(err) = unsafe { SetThreadPriority(thread, THREAD_PRIORITY_LOWEST) } {
+        log::debug!("could not lower CPU priority: {err}");
+    }
+    let state = THREAD_POWER_THROTTLING_STATE {
+        Version: THREAD_POWER_THROTTLING_CURRENT_VERSION,
+        ControlMask: THREAD_POWER_THROTTLING_EXECUTION_SPEED,
+        StateMask: THREAD_POWER_THROTTLING_EXECUTION_SPEED,
+    };
+    // SAFETY: as above; state is a valid THREAD_POWER_THROTTLING_STATE of the size passed.
+    let throttled = unsafe {
+        SetThreadInformation(
+            thread,
             ThreadPowerThrottling,
             (&raw const state).cast(),
             u32::try_from(size_of::<THREAD_POWER_THROTTLING_STATE>()).unwrap_or(12),
-        );
+        )
+    };
+    if let Err(err) = throttled {
+        log::debug!("could not turn on EcoQoS: {err}");
     }
 }
 
@@ -157,10 +166,11 @@ pub(crate) enum ElevateError {
 /// Runs `exe` elevated (UAC prompt) and waits for it to exit.
 /// Returns the exit code; a cancelled prompt is `Err`. Call from a background thread.
 pub(crate) fn run_elevated(exe: &Path, args: &str) -> Result<u32, ElevateError> {
-    use windows::Win32::Foundation::{CloseHandle, WAIT_OBJECT_0};
+    use windows::Win32::Foundation::WAIT_OBJECT_0;
     use windows::Win32::System::Threading::{GetExitCodeProcess, WaitForSingleObject};
     use windows::Win32::UI::Shell::SEE_MASK_NOCLOSEPROCESS;
     use windows::Win32::UI::WindowsAndMessaging::SW_HIDE;
+    use windows::core::Owned;
     debug_assert!(!arke_core::fs::is_ui_thread());
     let verb = wide(std::ffi::OsStr::new("runas"));
     let file = wide(exe.as_os_str());
@@ -183,19 +193,19 @@ pub(crate) fn run_elevated(exe: &Path, args: &str) -> Result<u32, ElevateError> 
         unsafe { CoUninitialize() };
     }
     started?;
-    let process = info.hProcess;
+    // SAFETY: ShellExecuteExW handed this process handle to us (NOCLOSEPROCESS); Owned closes it
+    // once, on every path out of here. An invalid one is not closed.
+    let process = unsafe { Owned::new(info.hProcess) };
     if process.is_invalid() {
         return Err(ElevateError::NoProcess);
     }
-    // SAFETY: process is a valid handle from ShellExecuteExW (NOCLOSEPROCESS), closed here.
-    let code = unsafe {
-        let waited = WaitForSingleObject(process, 120_000);
-        let mut code = 1u32;
-        let ok = waited == WAIT_OBJECT_0 && GetExitCodeProcess(process, &raw mut code).is_ok();
-        let _ = CloseHandle(process);
-        ok.then_some(code)
-    };
-    code.ok_or(ElevateError::TimedOut)
+    // SAFETY: process is a valid process handle, open until it drops.
+    let waited = unsafe { WaitForSingleObject(*process, 120_000) };
+    let mut code = 1u32;
+    // SAFETY: as above; code is a valid out pointer.
+    let ok =
+        waited == WAIT_OBJECT_0 && unsafe { GetExitCodeProcess(*process, &raw mut code) }.is_ok();
+    ok.then_some(code).ok_or(ElevateError::TimedOut)
 }
 
 const DRIVE_REMOVABLE: u32 = 2;
@@ -242,13 +252,13 @@ fn compressed_size(path: &Path) -> Option<u64> {
 
 fn known_folder(id: &GUID) -> Option<PathBuf> {
     // SAFETY: id points to a valid GUID constant. KF_FLAG_DONT_VERIFY skips the existence check,
-    // so a folder redirected to a network share doesn't hit the network. Freed with CoTaskMemFree.
-    unsafe {
-        let pwstr = SHGetKnownFolderPath(id, KF_FLAG_DONT_VERIFY, None).ok()?;
-        let path = pwstr.to_string().ok().map(PathBuf::from);
-        CoTaskMemFree(Some(pwstr.0 as *const _));
-        path
-    }
+    // so a folder redirected to a network share doesn't hit the network. Freed below.
+    let pwstr = unsafe { SHGetKnownFolderPath(id, KF_FLAG_DONT_VERIFY, None) }.ok()?;
+    // SAFETY: pwstr is the NUL-terminated string the shell just returned, not yet freed.
+    let path = unsafe { pwstr.to_string() }.ok().map(PathBuf::from);
+    // SAFETY: allocated by the shell with the COM task allocator; freed once, here.
+    unsafe { CoTaskMemFree(Some(pwstr.0 as *const _)) };
+    path
 }
 
 fn volume_label(root: &[u16]) -> Option<String> {
@@ -334,18 +344,22 @@ fn set_shortcut(path: &std::path::Path, on: bool, args: &str) -> Result<(), Shel
     let dir_w = exe.parent().map(|d| wide(d.as_os_str()));
     let path_w = wide(path.as_os_str());
     let args_w = wide(std::ffi::OsStr::new(args));
-    // SAFETY: COM is initialized on this thread; the wide strings are NUL-terminated and outlive
-    // the calls. ShellLink is a built-in Windows component, not a third-party extension.
-    unsafe {
-        let link: IShellLinkW = CoCreateInstance(&ShellLink, None, CLSCTX_INPROC_SERVER)?;
-        link.SetPath(PCWSTR(exe_w.as_ptr()))?;
-        link.SetArguments(PCWSTR(args_w.as_ptr()))?;
-        if let Some(dir) = &dir_w {
-            let _ = link.SetWorkingDirectory(PCWSTR(dir.as_ptr()));
-        }
-        let file: IPersistFile = link.cast()?;
-        Ok(file.Save(PCWSTR(path_w.as_ptr()), true)?)
+    // SAFETY: COM is initialized on this thread. ShellLink is a built-in Windows component, not a
+    // third-party extension.
+    let link: IShellLinkW = unsafe { CoCreateInstance(&ShellLink, None, CLSCTX_INPROC_SERVER) }?;
+    // SAFETY: a plain call on a valid link; exe_w is NUL-terminated and outlives the call.
+    unsafe { link.SetPath(PCWSTR(exe_w.as_ptr())) }?;
+    // SAFETY: as above, with args_w.
+    unsafe { link.SetArguments(PCWSTR(args_w.as_ptr())) }?;
+    if let Some(dir) = &dir_w {
+        // Ignored: a shortcut without a working directory still starts Arke, which doesn't
+        // depend on it.
+        // SAFETY: as above, with dir.
+        let _ = unsafe { link.SetWorkingDirectory(PCWSTR(dir.as_ptr())) };
     }
+    let file: IPersistFile = link.cast()?;
+    // SAFETY: a plain call on a valid object; path_w is NUL-terminated and outlives the call.
+    Ok(unsafe { file.Save(PCWSTR(path_w.as_ptr()), true) }?)
 }
 
 /// Whether Windows animation effects are on (Settings > Accessibility > Visual effects).
@@ -431,7 +445,7 @@ pub(crate) fn set_dark_frame(window: WindowRef, dark: bool) {
     let hwnd = window.raw();
     let value = windows::core::BOOL::from(dark);
     // SAFETY: hwnd is Arke's own live window; value is valid and correctly sized for the call.
-    let _ = unsafe {
+    let set = unsafe {
         DwmSetWindowAttribute(
             HWND(hwnd as *mut _),
             DWMWA_USE_IMMERSIVE_DARK_MODE,
@@ -439,6 +453,10 @@ pub(crate) fn set_dark_frame(window: WindowRef, dark: bool) {
             u32::try_from(size_of::<windows::core::BOOL>()).unwrap_or(4),
         )
     };
+    // The frame then keeps the system's color; logged, as it explains a washed-out title bar.
+    if let Err(err) = set {
+        log::debug!("could not set a dark ({dark}) window frame: {err}");
+    }
 }
 
 /// Windows version (major, minor, build). RtlGetVersion ignores the compatibility manifest.
@@ -517,8 +535,9 @@ pub(crate) fn connection_metered() -> bool {
 /// This process's command line as the system passed it, before it was split into arguments.
 pub(crate) fn raw_command_line() -> String {
     // SAFETY: GetCommandLineW returns this process's command line, valid for its life.
-    unsafe { windows::Win32::System::Environment::GetCommandLineW().to_string() }
-        .unwrap_or_default()
+    let line = unsafe { windows::Win32::System::Environment::GetCommandLineW() };
+    // SAFETY: as above, a NUL-terminated string that stays valid.
+    unsafe { line.to_string() }.unwrap_or_default()
 }
 
 /// The class of Arke's normal windows (`third_party/gpui-pre-windows`).
@@ -555,10 +574,10 @@ pub(crate) fn windows_front_to_back() -> Vec<isize> {
     }
 
     let mut found: Vec<isize> = Vec::new();
+    // Ignored: `each` never stops the enumeration, so a failure is the system's, and the windows
+    // found until then are still the best answer.
     // SAFETY: the callback only uses the address of `found` while EnumWindows runs.
-    unsafe {
-        let _ = EnumWindows(Some(each), LPARAM((&raw mut found) as isize));
-    }
+    let _ = unsafe { EnumWindows(Some(each), LPARAM((&raw mut found) as isize)) };
     found
 }
 
@@ -707,11 +726,10 @@ pub(crate) fn text_locale(ui: &str, system: &str) -> Option<&'static str> {
 /// [`system_locale`].
 pub(crate) fn system_display_locale() -> Option<&'static str> {
     let mut buf = [0u16; 85];
-    // SAFETY: no arguments; buf is a valid out buffer (LOCALE_NAME_MAX_LENGTH = 85).
-    let len = unsafe {
-        let lcid = u32::from(GetUserDefaultUILanguage());
-        LCIDToLocaleName(lcid, Some(&mut buf), 0)
-    };
+    // SAFETY: no arguments.
+    let lcid = u32::from(unsafe { GetUserDefaultUILanguage() });
+    // SAFETY: buf is a valid out buffer (LOCALE_NAME_MAX_LENGTH = 85).
+    let len = unsafe { LCIDToLocaleName(lcid, Some(&mut buf), 0) };
     let len = usize::try_from(len).ok().filter(|&n| n > 0)?;
     display_locale_for(&String::from_utf16_lossy(&buf[..len - 1]))
 }
@@ -831,6 +849,8 @@ fn media_space(root: &[u16]) -> Option<(u64, u64)> {
         unsafe { SetThreadErrorMode(SEM_FAILCRITICALERRORS, Some(&raw mut previous)) }.is_ok();
     let space = disk_space(root);
     if changed {
+        // Ignored: putting back the mode just read can't reasonably fail, and there is nothing
+        // else to restore if it did.
         // SAFETY: restores the previous mode.
         let _ = unsafe { SetThreadErrorMode(previous, None) };
     }
@@ -1725,20 +1745,19 @@ impl Shell for WinShell {
         // The bits SetFileAttributes accepts; the rest (folder, reparse point, ...) are not ours.
         for path in paths {
             let name = wide(path.as_os_str());
-            // SAFETY: `name` is NUL-terminated and outlives both calls.
-            unsafe {
-                let current = GetFileAttributesW(PCWSTR(name.as_ptr()));
-                if current == INVALID_FILE_ATTRIBUTES {
-                    return Err(std::io::Error::last_os_error().into());
-                }
-                let old = current & SETTABLE;
-                let new = (old | set) & !clear;
-                if new == old {
-                    continue;
-                }
-                let new = if new == 0 { NORMAL } else { new };
-                SetFileAttributesW(PCWSTR(name.as_ptr()), FILE_FLAGS_AND_ATTRIBUTES(new))?;
+            // SAFETY: `name` is NUL-terminated and outlives the call.
+            let current = unsafe { GetFileAttributesW(PCWSTR(name.as_ptr())) };
+            if current == INVALID_FILE_ATTRIBUTES {
+                return Err(std::io::Error::last_os_error().into());
             }
+            let old = current & SETTABLE;
+            let new = (old | set) & !clear;
+            if new == old {
+                continue;
+            }
+            let new = if new == 0 { NORMAL } else { new };
+            // SAFETY: as above.
+            unsafe { SetFileAttributesW(PCWSTR(name.as_ptr()), FILE_FLAGS_AND_ATTRIBUTES(new)) }?;
         }
         Ok(())
     }
@@ -1842,25 +1861,28 @@ impl Shell for WinShell {
             let path = crate::shell::shortcut_path(source, dest, Path::exists);
             let target = wide(source.as_os_str());
             let link_path = wide(path.as_os_str());
-            // SAFETY: COM is initialized on this thread; the wide strings are NUL-terminated and
-            // outlive the calls. ShellLink is a built-in Windows component.
-            unsafe {
-                let link: IShellLinkW = CoCreateInstance(&ShellLink, None, CLSCTX_INPROC_SERVER)?;
-                link.SetPath(PCWSTR(target.as_ptr()))?;
-                if let Some(dir) = source.parent() {
-                    let dir = wide(dir.as_os_str());
-                    let _ = link.SetWorkingDirectory(PCWSTR(dir.as_ptr()));
-                }
-                let file: IPersistFile = link.cast()?;
-                file.Save(PCWSTR(link_path.as_ptr()), true)?;
+            // SAFETY: COM is initialized on this thread. ShellLink is a built-in Windows component.
+            let link: IShellLinkW =
+                unsafe { CoCreateInstance(&ShellLink, None, CLSCTX_INPROC_SERVER) }?;
+            // SAFETY: a plain call on a valid link; target is NUL-terminated and outlives it.
+            unsafe { link.SetPath(PCWSTR(target.as_ptr())) }?;
+            if let Some(dir) = source.parent() {
+                let dir = wide(dir.as_os_str());
+                // Ignored: the working directory is a convenience; the shortcut opens its target
+                // without one, as the user asked.
+                // SAFETY: as above, with dir.
+                let _ = unsafe { link.SetWorkingDirectory(PCWSTR(dir.as_ptr())) };
             }
+            let file: IPersistFile = link.cast()?;
+            // SAFETY: a plain call on a valid object; link_path is NUL-terminated and outlives it.
+            unsafe { file.Save(PCWSTR(link_path.as_ptr()), true) }?;
             made.push(path);
         }
         Ok(made)
     }
 
     fn set_cloud_pin(&self, paths: &[PathBuf], pin: CloudPin) -> Result<(), ShellError> {
-        use windows::Win32::Foundation::{CloseHandle, GENERIC_ACCESS_RIGHTS};
+        use windows::Win32::Foundation::GENERIC_ACCESS_RIGHTS;
         use windows::Win32::Storage::CloudFilters::{
             CF_PIN_STATE_PINNED, CF_PIN_STATE_UNPINNED, CF_PIN_STATE_UNSPECIFIED,
             CF_SET_PIN_FLAG_NONE, CF_SET_PIN_FLAG_RECURSE, CfSetPinState,
@@ -1869,6 +1891,7 @@ impl Shell for WinShell {
             CreateFileW, FILE_FLAG_BACKUP_SEMANTICS, FILE_READ_ATTRIBUTES, FILE_SHARE_DELETE,
             FILE_SHARE_READ, FILE_SHARE_WRITE, FILE_WRITE_ATTRIBUTES, OPEN_EXISTING,
         };
+        use windows::core::Owned;
         debug_assert!(!arke_core::fs::is_ui_thread());
         // The menu items are hidden without the Cloud Files API; this is the backstop, so a
         // delayed load can't fail.
@@ -1902,7 +1925,7 @@ impl Shell for WinShell {
             let name = wide(path.as_os_str());
             // Attribute rights only, so opening doesn't read content and won't trigger a download.
             // Directories need BACKUP_SEMANTICS.
-            // SAFETY: name is NUL-terminated; the handle is closed below.
+            // SAFETY: name is NUL-terminated; the handle is closed by the Owned below.
             let handle = unsafe {
                 CreateFileW(
                     PCWSTR(name.as_ptr()),
@@ -1915,16 +1938,16 @@ impl Shell for WinShell {
                 )
             };
             let result = handle.and_then(|handle| {
+                // SAFETY: CreateFileW just opened this handle for us; Owned closes it once, when
+                // this closure returns.
+                let handle = unsafe { Owned::new(handle) };
                 let flags = if path.is_dir() {
                     CF_SET_PIN_FLAG_RECURSE
                 } else {
                     CF_SET_PIN_FLAG_NONE
                 };
                 // SAFETY: handle was just opened and is valid; synchronous call (no OVERLAPPED).
-                let r = unsafe { CfSetPinState(handle, state, flags, None) };
-                // SAFETY: closes the handle opened above, once.
-                let _ = unsafe { CloseHandle(handle) };
-                r
+                unsafe { CfSetPinState(*handle, state, flags, None) }
             });
             if let Err(e) = result {
                 let name = path.file_name().map_or_else(
@@ -2050,16 +2073,15 @@ impl Shell for WinShell {
             return String::new();
         }
         let flags = MULTI_BYTE_TO_WIDE_CHAR_FLAGS(0);
-        // SAFETY: pure conversion; the first call gets the length, the second fills a buffer of it.
-        unsafe {
-            let len = MultiByteToWideChar(CP_ACP, flags, bytes, None);
-            let Ok(len) = usize::try_from(len) else {
-                return String::from_utf8_lossy(bytes).into_owned();
-            };
-            let mut buf = vec![0u16; len];
-            let n = MultiByteToWideChar(CP_ACP, flags, bytes, Some(&mut buf));
-            String::from_utf16_lossy(&buf[..usize::try_from(n).unwrap_or(0)])
-        }
+        // SAFETY: pure conversion; without a buffer it only returns the length needed.
+        let len = unsafe { MultiByteToWideChar(CP_ACP, flags, bytes, None) };
+        let Ok(len) = usize::try_from(len) else {
+            return String::from_utf8_lossy(bytes).into_owned();
+        };
+        let mut buf = vec![0u16; len];
+        // SAFETY: pure conversion into buf, which has the length the first call asked for.
+        let n = unsafe { MultiByteToWideChar(CP_ACP, flags, bytes, Some(&mut buf)) };
+        String::from_utf16_lossy(&buf[..usize::try_from(n).unwrap_or(0)])
     }
 }
 
@@ -2093,12 +2115,12 @@ fn utc_offset(now: SystemTime) -> Option<i64> {
     let mut utc = SYSTEMTIME::default();
     let mut local = SYSTEMTIME::default();
     let mut local_ft = FILETIME::default();
-    // SAFETY: pure conversion on valid locals. Time zone data is cached by the system; no I/O.
-    unsafe {
-        FileTimeToSystemTime(&raw const ft, &raw mut utc).ok()?;
-        SystemTimeToTzSpecificLocalTime(None, &raw const utc, &raw mut local).ok()?;
-        SystemTimeToFileTime(&raw const local, &raw mut local_ft).ok()?;
-    }
+    // SAFETY: pure conversion on valid locals.
+    unsafe { FileTimeToSystemTime(&raw const ft, &raw mut utc) }.ok()?;
+    // SAFETY: as above. Time zone data is cached by the system; no I/O.
+    unsafe { SystemTimeToTzSpecificLocalTime(None, &raw const utc, &raw mut local) }.ok()?;
+    // SAFETY: pure conversion on valid locals.
+    unsafe { SystemTimeToFileTime(&raw const local, &raw mut local_ft) }.ok()?;
     let local_ticks =
         (u64::from(local_ft.dwHighDateTime) << 32) | u64::from(local_ft.dwLowDateTime);
     // 100 ns to seconds. Local time loses sub-ms precision, so round to whole minutes.
@@ -2128,11 +2150,10 @@ fn local_time(time: SystemTime) -> Option<SYSTEMTIME> {
     };
     let mut utc = SYSTEMTIME::default();
     let mut local = SYSTEMTIME::default();
-    // SAFETY: pure conversion on valid locals. Time zone data is cached by the system; no I/O.
-    unsafe {
-        FileTimeToSystemTime(&raw const ft, &raw mut utc).ok()?;
-        SystemTimeToTzSpecificLocalTime(None, &raw const utc, &raw mut local).ok()?;
-    }
+    // SAFETY: pure conversion on valid locals.
+    unsafe { FileTimeToSystemTime(&raw const ft, &raw mut utc) }.ok()?;
+    // SAFETY: as above. Time zone data is cached by the system; no I/O.
+    unsafe { SystemTimeToTzSpecificLocalTime(None, &raw const utc, &raw mut local) }.ok()?;
     Some(local)
 }
 
@@ -2142,6 +2163,8 @@ pub(crate) fn restore_window(window: WindowRef) {
     use windows::Win32::Foundation::HWND;
     use windows::Win32::UI::WindowsAndMessaging::{SW_RESTORE, ShowWindowAsync};
     let hwnd = window.raw();
+    // Ignored: the answer only says whether the request was queued; a window that isn't restored
+    // stays as it was, and there is nothing else to try.
     // SAFETY: hwnd is Arke's own live window.
     let _ = unsafe { ShowWindowAsync(HWND(hwnd as *mut _), SW_RESTORE) };
 }
@@ -2154,6 +2177,7 @@ pub(crate) fn open_in_explorer(target: &str) -> bool {
     use windows::Win32::UI::WindowsAndMessaging::SW_SHOWNORMAL;
     let file = wide(std::ffi::OsStr::new("explorer.exe"));
     let params = wide(std::ffi::OsStr::new(&format!("\"{target}\"")));
+    // Ignored: ShellExecuteEx is tried either way, and its result is what is returned.
     // SAFETY: initializes STA on this thread; ShellExecuteEx needs COM. The process ends soon after,
     // so there is no matching CoUninitialize.
     let _ = unsafe { CoInitializeEx(None, COINIT_APARTMENTTHREADED | COINIT_DISABLE_OLE1DDE) };
@@ -2208,15 +2232,18 @@ pub(crate) fn move_window(
         ..Default::default()
     };
     let (mut frame, mut client) = (RECT::default(), RECT::default());
-    // SAFETY: plain Win32 calls on Arke's own window and a monitor handle gpui got from Windows
-    // (a monitor unplugged since fails harmlessly); every pointer is to a local.
-    unsafe {
-        if !GetMonitorInfoW(HMONITOR(monitor as *mut _), &raw mut info).as_bool()
-            || GetWindowRect(hwnd, &raw mut frame).is_err()
-            || GetClientRect(hwnd, &raw mut client).is_err()
-        {
-            return;
-        }
+    // SAFETY: a monitor handle gpui got from Windows (a monitor unplugged since fails
+    // harmlessly); info is a local.
+    if !unsafe { GetMonitorInfoW(HMONITOR(monitor as *mut _), &raw mut info) }.as_bool() {
+        return;
+    }
+    // SAFETY: a plain Win32 call on Arke's own window; frame is a local.
+    if unsafe { GetWindowRect(hwnd, &raw mut frame) }.is_err() {
+        return;
+    }
+    // SAFETY: as above, with client.
+    if unsafe { GetClientRect(hwnd, &raw mut client) }.is_err() {
+        return;
     }
     let logical_width = f32::from(screen.size.width);
     if logical_width <= 0. {
@@ -2242,7 +2269,7 @@ pub(crate) fn move_window(
             device(bounds.size.height) + extra_height,
         )
     };
-    // SAFETY: as above.
+    // SAFETY: a plain Win32 call on Arke's own window.
     if let Err(err) = unsafe {
         SetWindowPos(
             hwnd,
@@ -2267,37 +2294,49 @@ fn raise(hwnd: isize, also: Option<u32>) -> bool {
         SetForegroundWindow, ShowWindowAsync,
     };
     let target = HWND(hwnd as *mut _);
-    // SAFETY: plain Win32 calls on Arke's own window and on thread ids that are only used for
-    // AttachThreadInput (which fails harmlessly for a thread that is gone); every attach is
-    // detached again below.
-    unsafe {
-        if IsIconic(target).as_bool() {
-            let _ = ShowWindowAsync(target, SW_RESTORE);
-        }
-        let front = GetForegroundWindow();
-        if front == target {
-            return true;
-        }
-        let me = GetCurrentThreadId();
-        let mut threads: Vec<u32> = Vec::new();
-        if !front.0.is_null() {
-            threads.push(GetWindowThreadProcessId(front, None));
-        }
-        threads.extend(also);
-        threads.retain(|&t| t != 0 && t != me);
-        threads.sort_unstable();
-        threads.dedup();
-        let attached: Vec<u32> = threads
-            .into_iter()
-            .filter(|&t| AttachThreadInput(me, t, true).as_bool())
-            .collect();
-        let _ = BringWindowToTop(target);
-        let _ = SetForegroundWindow(target);
-        for thread in attached {
-            let _ = AttachThreadInput(me, thread, false);
-        }
-        GetForegroundWindow() == target
+    // SAFETY: a plain Win32 call on Arke's own window.
+    if unsafe { IsIconic(target) }.as_bool() {
+        // Ignored: whether the window came to the front is read back at the end.
+        // SAFETY: as above.
+        let _ = unsafe { ShowWindowAsync(target, SW_RESTORE) };
     }
+    // SAFETY: no arguments.
+    let front = unsafe { GetForegroundWindow() };
+    if front == target {
+        return true;
+    }
+    // SAFETY: no arguments.
+    let me = unsafe { GetCurrentThreadId() };
+    let mut threads: Vec<u32> = Vec::new();
+    if !front.0.is_null() {
+        // SAFETY: front came from GetForegroundWindow; a window closed since gives 0, dropped
+        // below.
+        threads.push(unsafe { GetWindowThreadProcessId(front, None) });
+    }
+    threads.extend(also);
+    threads.retain(|&t| t != 0 && t != me);
+    threads.sort_unstable();
+    threads.dedup();
+    let attached: Vec<u32> = threads
+        .into_iter()
+        // SAFETY: thread ids only used for AttachThreadInput, which fails harmlessly for a thread
+        // that is gone; every attach is detached again below.
+        .filter(|&t| unsafe { AttachThreadInput(me, t, true) }.as_bool())
+        .collect();
+    // Ignored, both: whether the window came to the front is read back at the end, and the
+    // caller logs it.
+    // SAFETY: a plain Win32 call on Arke's own window.
+    let _ = unsafe { BringWindowToTop(target) };
+    // SAFETY: as above.
+    let _ = unsafe { SetForegroundWindow(target) };
+    for thread in attached {
+        // Ignored: a detach fails only for a thread that is gone, which leaves nothing attached.
+        // SAFETY: undoes an attach made above, with the same thread ids.
+        let _ = unsafe { AttachThreadInput(me, thread, false) };
+    }
+    // SAFETY: no arguments.
+    let now = unsafe { GetForegroundWindow() };
+    now == target
 }
 
 /// What `SHFormatDrive` answered: a cancelled dialog is not a failure, the other special
@@ -2819,17 +2858,18 @@ fn pinned_cloud_folders() -> Vec<crate::cloud_places::Pinned> {
 
 /// Names of a registry key's subkeys (empty if it can't be opened). Read only.
 pub(crate) fn reg_subkeys(root: windows::Win32::System::Registry::HKEY, key: &str) -> Vec<String> {
-    use windows::Win32::System::Registry::{
-        HKEY, KEY_READ, RegCloseKey, RegEnumKeyExW, RegOpenKeyExW,
-    };
+    use windows::Win32::System::Registry::{HKEY, KEY_READ, RegEnumKeyExW, RegOpenKeyExW};
+    use windows::core::Owned;
     let name = wide(std::ffi::OsStr::new(key));
     let mut handle = HKEY::default();
-    // SAFETY: name is NUL-terminated; the handle is closed below.
+    // SAFETY: name is NUL-terminated; the handle is closed by the Owned below.
     let opened =
         unsafe { RegOpenKeyExW(root, PCWSTR(name.as_ptr()), None, KEY_READ, &raw mut handle) };
     if opened.is_err() {
         return Vec::new();
     }
+    // SAFETY: RegOpenKeyExW just opened this key for us; Owned closes it once, when it drops.
+    let handle = unsafe { Owned::new(handle) };
     let mut out = Vec::new();
     let mut buf = [0u16; 256];
     for index in 0.. {
@@ -2837,7 +2877,7 @@ pub(crate) fn reg_subkeys(root: windows::Win32::System::Registry::HKEY, key: &st
         // SAFETY: buf holds len UTF-16 units; the other out params are optional.
         let result = unsafe {
             RegEnumKeyExW(
-                handle,
+                *handle,
                 index,
                 Some(windows::core::PWSTR(buf.as_mut_ptr())),
                 &raw mut len,
@@ -2852,22 +2892,21 @@ pub(crate) fn reg_subkeys(root: windows::Win32::System::Registry::HKEY, key: &st
         }
         out.push(String::from_utf16_lossy(&buf[..len as usize]));
     }
-    // SAFETY: opened above.
-    let _ = unsafe { RegCloseKey(handle) };
     out
 }
 
 /// Whether a registry key exists. Read only.
 fn reg_key_exists(root: windows::Win32::System::Registry::HKEY, key: &str) -> bool {
-    use windows::Win32::System::Registry::{HKEY, KEY_READ, RegCloseKey, RegOpenKeyExW};
+    use windows::Win32::System::Registry::{HKEY, KEY_READ, RegOpenKeyExW};
+    use windows::core::Owned;
     let name = wide(std::ffi::OsStr::new(key));
     let mut handle = HKEY::default();
     // SAFETY: name is NUL-terminated; the handle is closed right away.
     let opened =
         unsafe { RegOpenKeyExW(root, PCWSTR(name.as_ptr()), None, KEY_READ, &raw mut handle) };
     if opened.is_ok() {
-        // SAFETY: opened above.
-        let _ = unsafe { RegCloseKey(handle) };
+        // SAFETY: RegOpenKeyExW just opened this key for us; dropping the Owned closes it, once.
+        drop(unsafe { Owned::new(handle) });
     }
     opened.is_ok()
 }
@@ -2991,14 +3030,15 @@ pub(crate) fn read_shortcut(path: &Path) -> Option<(PathBuf, bool)> {
     let path_w = wide(path.as_os_str());
     let mut buf = vec![0u16; 32_768];
     let mut data = WIN32_FIND_DATAW::default();
-    // SAFETY: COM is initialized on this thread; path_w is NUL-terminated; buf and data are
-    // valid for the call. ShellLink is built in. Only the .lnk is read; no Resolve, so no UI.
-    unsafe {
-        let link: IShellLinkW = CoCreateInstance(&ShellLink, None, CLSCTX_INPROC_SERVER).ok()?;
-        let file: IPersistFile = link.cast().ok()?;
-        file.Load(PCWSTR(path_w.as_ptr()), STGM_READ).ok()?;
-        link.GetPath(&mut buf, &raw mut data, 0).ok()?;
-    }
+    // Only the .lnk is read; no Resolve, so no UI.
+    // SAFETY: COM is initialized on this thread. ShellLink is built in.
+    let link: IShellLinkW =
+        unsafe { CoCreateInstance(&ShellLink, None, CLSCTX_INPROC_SERVER) }.ok()?;
+    let file: IPersistFile = link.cast().ok()?;
+    // SAFETY: a plain call on a valid object; path_w is NUL-terminated and outlives the call.
+    unsafe { file.Load(PCWSTR(path_w.as_ptr()), STGM_READ) }.ok()?;
+    // SAFETY: a plain call on a valid link; buf and data are valid for the call.
+    unsafe { link.GetPath(&mut buf, &raw mut data, 0) }.ok()?;
     let len = buf.iter().position(|&c| c == 0).unwrap_or(buf.len());
     if len == 0 {
         return None;
