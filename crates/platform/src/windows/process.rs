@@ -289,17 +289,18 @@ pub fn on_crash(handler: fn(u32, usize, &str)) {
     };
 
     unsafe extern "system" fn filter(info: *const EXCEPTION_POINTERS) -> i32 {
-        // SAFETY: the pointer from Windows is valid for the duration of the callback; read only.
-        let (code, address) = unsafe {
-            info.as_ref()
-                .and_then(|i| i.ExceptionRecord.as_ref())
-                .map_or((0u32, 0usize), |r| {
-                    (
-                        r.ExceptionCode.0.cast_unsigned(),
-                        r.ExceptionAddress as usize,
-                    )
-                })
-        };
+        // SAFETY: the pointer from Windows is null or valid for the duration of the callback;
+        // read only.
+        let info = unsafe { info.as_ref() };
+        let (code, address) = info
+            // SAFETY: as above, for the exception record it points to.
+            .and_then(|i| unsafe { i.ExceptionRecord.as_ref() })
+            .map_or((0u32, 0usize), |r| {
+                (
+                    r.ExceptionCode.0.cast_unsigned(),
+                    r.ExceptionAddress as usize,
+                )
+            });
         let module = module_at(address);
         if let Some(handler) = CRASH_HANDLER.get() {
             handler(code, address, &module);

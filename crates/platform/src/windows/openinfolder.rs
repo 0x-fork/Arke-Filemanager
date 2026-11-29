@@ -438,9 +438,9 @@ mod com {
             if items.is_null() {
                 return Err(E_POINTER.into());
             }
-            for index in 0..count as usize {
-                // SAFETY: the caller passes `count` item id list pointers.
-                let item = unsafe { *items.add(index) };
+            // SAFETY: the caller passes `count` item id list pointers, and items isn't null.
+            let items = unsafe { std::slice::from_raw_parts(items, count as usize) };
+            for &item in items {
                 self.record(item, flags)?;
             }
             Ok(())
@@ -682,13 +682,10 @@ fn register(
     .into();
     let dispatch: IDispatch = stand_in.cast()?;
     registration.stand_in = Some(stand_in);
-    // SAFETY: the list is valid for ILGetSize bytes; the variant owns a copy.
-    let variant = unsafe {
-        InitVariantFromBuffer(
-            location.0.cast_const().cast(),
-            ILGetSize(Some(location.0.cast_const())),
-        )
-    }?;
+    // SAFETY: location is a valid item id list.
+    let size = unsafe { ILGetSize(Some(location.0.cast_const())) };
+    // SAFETY: the list is valid for size bytes; the variant owns a copy.
+    let variant = unsafe { InitVariantFromBuffer(location.0.cast_const().cast(), size) }?;
     let empty = VARIANT::default();
     // SAFETY: plain call, no arguments.
     let thread = unsafe { GetCurrentThreadId() }.cast_signed();

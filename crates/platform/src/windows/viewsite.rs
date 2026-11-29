@@ -723,46 +723,55 @@ mod tests {
             let refused = unsafe { site.QueryService::<IShellItem>(&IShellItem::IID) };
             assert!(refused.is_err());
 
-            // SAFETY: plain calls on a valid view; the id list is freed below.
-            unsafe {
-                assert_eq!(view.GetSortColumnCount().unwrap(), 2);
-                let mut cols = [SORTCOLUMN::default(); 2];
-                view.GetSortColumns(&mut cols).unwrap();
-                assert_eq!(
-                    cols.iter().map(key).collect::<Vec<_>>(),
-                    [(PKEY_Size.pid, 1), (PKEY_ItemNameDisplay.pid, 1)]
-                );
-                assert_eq!(view.GetSelectedItem(0).unwrap(), 0);
+            // SAFETY: plain call on a valid view.
+            assert_eq!(unsafe { view.GetSortColumnCount() }.unwrap(), 2);
+            let mut cols = [SORTCOLUMN::default(); 2];
+            // SAFETY: valid view; cols outlives the call.
+            unsafe { view.GetSortColumns(&mut cols) }.unwrap();
+            assert_eq!(
+                cols.iter().map(key).collect::<Vec<_>>(),
+                [(PKEY_Size.pid, 1), (PKEY_ItemNameDisplay.pid, 1)]
+            );
+            // SAFETY: plain call on a valid view.
+            assert_eq!(unsafe { view.GetSelectedItem(0) }.unwrap(), 0);
 
-                let persist: IPersistIDList = view.cast().unwrap();
-                let pidl = persist.GetIDList().unwrap();
-                let mut buf = [0u16; 1024];
-                let ok = SHGetPathFromIDListEx(pidl, &mut buf, GPFIDL_DEFAULT).as_bool();
-                CoTaskMemFree(Some(pidl.cast_const().cast()));
-                assert!(ok);
-                let len = buf.iter().position(|&c| c == 0).unwrap();
-                let got = std::path::PathBuf::from(String::from_utf16_lossy(&buf[..len]));
-                assert_eq!(got.canonicalize().unwrap(), dir.canonicalize().unwrap());
+            let persist: IPersistIDList = view.cast().unwrap();
+            // SAFETY: plain call on a valid object; the id list is freed below.
+            let pidl = unsafe { persist.GetIDList() }.unwrap();
+            let mut buf = [0u16; 1024];
+            // SAFETY: pidl is the valid id list from above; buf outlives the call.
+            let ok = unsafe { SHGetPathFromIDListEx(pidl, &mut buf, GPFIDL_DEFAULT) }.as_bool();
+            // SAFETY: the id list was allocated with the COM task allocator, and is not used
+            // after this.
+            unsafe { CoTaskMemFree(Some(pidl.cast_const().cast())) };
+            assert!(ok);
+            let len = buf.iter().position(|&c| c == 0).unwrap();
+            let got = std::path::PathBuf::from(String::from_utf16_lossy(&buf[..len]));
+            assert_eq!(got.canonicalize().unwrap(), dir.canonicalize().unwrap());
 
-                let columns: IColumnManager = view.cast().unwrap();
-                let n = columns
-                    .GetColumnCount(windows::Win32::UI::Shell::CM_ENUM_VISIBLE)
-                    .unwrap();
-                assert_eq!(n, 2, "name and size");
+            let columns: IColumnManager = view.cast().unwrap();
+            // SAFETY: plain call on a valid object.
+            let n = unsafe { columns.GetColumnCount(windows::Win32::UI::Shell::CM_ENUM_VISIBLE) }
+                .unwrap();
+            assert_eq!(n, 2, "name and size");
 
-                let selection = view.GetSelection(false).unwrap();
-                assert_eq!(selection.GetCount().unwrap(), 1);
-                let item = selection.GetItemAt(0).unwrap();
-                let name = item
-                    .GetDisplayName(windows::Win32::UI::Shell::SIGDN_FILESYSPATH)
-                    .unwrap();
-                let path = name.to_string().unwrap();
-                CoTaskMemFree(Some(name.0.cast_const().cast()));
-                assert_eq!(
-                    std::path::Path::new(&path).canonicalize().unwrap(),
-                    file.canonicalize().unwrap()
-                );
-            }
+            // SAFETY: plain call on a valid view.
+            let selection = unsafe { view.GetSelection(false) }.unwrap();
+            // SAFETY: plain call on a valid array.
+            assert_eq!(unsafe { selection.GetCount() }.unwrap(), 1);
+            // SAFETY: plain call on a valid array.
+            let item = unsafe { selection.GetItemAt(0) }.unwrap();
+            // SAFETY: plain call on a valid item; the string is freed below.
+            let name = unsafe { item.GetDisplayName(windows::Win32::UI::Shell::SIGDN_FILESYSPATH) }
+                .unwrap();
+            // SAFETY: a valid string from the shell.
+            let path = unsafe { name.to_string() }.unwrap();
+            // SAFETY: allocated by the shell with the COM task allocator, and not used after this.
+            unsafe { CoTaskMemFree(Some(name.0.cast_const().cast())) };
+            assert_eq!(
+                std::path::Path::new(&path).canonicalize().unwrap(),
+                file.canonicalize().unwrap()
+            );
         }
         if com.is_ok() {
             // SAFETY: pairs with the successful CoInitializeEx above.
@@ -796,26 +805,37 @@ mod tests {
                 std::path::PathBuf::from(path).canonicalize().unwrap()
             };
             let folder = dir.canonicalize().unwrap();
-            // SAFETY: plain calls on a valid view.
-            unsafe {
-                // The count and the items agree: one, the folder.
-                assert_eq!(view.ItemCount(SVGIO_SELECTION).unwrap(), 1);
-                let selection: IShellItemArray = view.Items(SVGIO_SELECTION).unwrap();
-                assert_eq!(selection.GetCount().unwrap(), 1);
-                assert_eq!(path_of(&selection.GetItemAt(0).unwrap()), folder);
-                let _: IDataObject = view.Items(SVGIO_SELECTION).unwrap();
-                // The folder's own items aren't listed.
-                assert_eq!(view.ItemCount(SVGIO_ALLVIEW).unwrap(), 0);
-                assert!(view.Items::<IShellItemArray>(SVGIO_ALLVIEW).is_err());
-                let background: IShellItem = view.Items(SVGIO_BACKGROUND).unwrap();
-                assert_eq!(path_of(&background), folder);
-                let array: IShellItemArray = view.Items(SVGIO_BACKGROUND).unwrap();
-                assert_eq!(array.GetCount().unwrap(), 1);
-                assert_eq!(path_of(&array.GetItemAt(0).unwrap()), folder);
-                let _: IDataObject = view.Items(SVGIO_BACKGROUND).unwrap();
-                let _: IShellFolder = view.GetFolder().unwrap();
-                assert!(view.Item(0).is_err());
-            }
+            // The count and the items agree: one, the folder.
+            // SAFETY: plain call on a valid view.
+            assert_eq!(unsafe { view.ItemCount(SVGIO_SELECTION) }.unwrap(), 1);
+            // SAFETY: plain call on a valid view.
+            let selection: IShellItemArray = unsafe { view.Items(SVGIO_SELECTION) }.unwrap();
+            // SAFETY: plain call on a valid array.
+            assert_eq!(unsafe { selection.GetCount() }.unwrap(), 1);
+            // SAFETY: plain call on a valid array.
+            assert_eq!(path_of(&unsafe { selection.GetItemAt(0) }.unwrap()), folder);
+            // SAFETY: plain call on a valid view.
+            let _: IDataObject = unsafe { view.Items(SVGIO_SELECTION) }.unwrap();
+            // The folder's own items aren't listed.
+            // SAFETY: plain call on a valid view.
+            assert_eq!(unsafe { view.ItemCount(SVGIO_ALLVIEW) }.unwrap(), 0);
+            // SAFETY: plain call on a valid view.
+            assert!(unsafe { view.Items::<IShellItemArray>(SVGIO_ALLVIEW) }.is_err());
+            // SAFETY: plain call on a valid view.
+            let background: IShellItem = unsafe { view.Items(SVGIO_BACKGROUND) }.unwrap();
+            assert_eq!(path_of(&background), folder);
+            // SAFETY: plain call on a valid view.
+            let array: IShellItemArray = unsafe { view.Items(SVGIO_BACKGROUND) }.unwrap();
+            // SAFETY: plain call on a valid array.
+            assert_eq!(unsafe { array.GetCount() }.unwrap(), 1);
+            // SAFETY: plain call on a valid array.
+            assert_eq!(path_of(&unsafe { array.GetItemAt(0) }.unwrap()), folder);
+            // SAFETY: plain call on a valid view.
+            let _: IDataObject = unsafe { view.Items(SVGIO_BACKGROUND) }.unwrap();
+            // SAFETY: plain call on a valid view.
+            let _: IShellFolder = unsafe { view.GetFolder() }.unwrap();
+            // SAFETY: plain call on a valid view.
+            assert!(unsafe { view.Item(0) }.is_err());
         }
         if com.is_ok() {
             // SAFETY: pairs with the successful CoInitializeEx above.

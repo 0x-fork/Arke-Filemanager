@@ -1647,9 +1647,9 @@ mod com {
             if items.is_null() {
                 return Err(E_POINTER.into());
             }
-            for index in 0..count as usize {
-                // SAFETY: the caller passes `count` item id list pointers.
-                let item = unsafe { *items.add(index) };
+            // SAFETY: the caller passes `count` item id list pointers, and items isn't null.
+            let items = unsafe { std::slice::from_raw_parts(items, count as usize) };
+            for (index, &item) in items.iter().enumerate() {
                 // Only the first one may deselect the others.
                 let flags = if index == 0 {
                     flags
@@ -1689,36 +1689,32 @@ mod com {
 /// A VARIANT holding a copy of `text`; freed with `VariantClear`.
 fn bstr_variant(text: &str) -> VARIANT {
     let mut v = VARIANT::default();
-    // SAFETY: a zeroed VARIANT is VT_EMPTY; it now owns a BSTR, which VariantClear frees.
-    unsafe {
-        let inner = &mut *v.Anonymous.Anonymous;
-        inner.vt = VT_BSTR;
-        inner.Anonymous.bstrVal = ManuallyDrop::new(BSTR::from(text));
-    }
+    // SAFETY: every VARIANT has its type tag in this arm of the union; a default one is VT_EMPTY.
+    let inner = unsafe { &mut *v.Anonymous.Anonymous };
+    inner.vt = VT_BSTR;
+    // The VARIANT now owns a BSTR, which VariantClear frees.
+    inner.Anonymous.bstrVal = ManuallyDrop::new(BSTR::from(text));
     v
 }
 
 /// A VARIANT holding a reference to `dispatch`; freed with `VariantClear`.
 fn dispatch_variant(dispatch: &IDispatch) -> VARIANT {
     let mut v = VARIANT::default();
-    // SAFETY: as above, with an added reference VariantClear releases.
-    unsafe {
-        let inner = &mut *v.Anonymous.Anonymous;
-        inner.vt = VT_DISPATCH;
-        inner.Anonymous.pdispVal = ManuallyDrop::new(Some(dispatch.clone()));
-    }
+    // SAFETY: every VARIANT has its type tag in this arm of the union; a default one is VT_EMPTY.
+    let inner = unsafe { &mut *v.Anonymous.Anonymous };
+    inner.vt = VT_DISPATCH;
+    // An added reference, which VariantClear releases.
+    inner.Anonymous.pdispVal = ManuallyDrop::new(Some(dispatch.clone()));
     v
 }
 
 /// A `VT_BYREF | VT_VARIANT` VARIANT pointing at `target`, which must outlive it. Owns nothing.
 fn variant_ref(target: &mut VARIANT) -> VARIANT {
     let mut v = VARIANT::default();
-    // SAFETY: a by-reference VARIANT only stores the pointer.
-    unsafe {
-        let inner = &mut *v.Anonymous.Anonymous;
-        inner.vt = VARENUM(VT_BYREF.0 | VT_VARIANT.0);
-        inner.Anonymous.pvarVal = std::ptr::from_mut(target);
-    }
+    // SAFETY: every VARIANT has its type tag in this arm of the union; a default one is VT_EMPTY.
+    let inner = unsafe { &mut *v.Anonymous.Anonymous };
+    inner.vt = VARENUM(VT_BYREF.0 | VT_VARIANT.0);
+    inner.Anonymous.pvarVal = std::ptr::from_mut(target);
     v
 }
 
@@ -1863,24 +1859,20 @@ fn tell_navigation(
 /// A `VT_BYREF | VT_BOOL` VARIANT pointing at `target`, which must outlive it. Owns nothing.
 fn bool_ref(target: &mut VARIANT_BOOL) -> VARIANT {
     let mut v = VARIANT::default();
-    // SAFETY: a by-reference VARIANT only stores the pointer.
-    unsafe {
-        let inner = &mut *v.Anonymous.Anonymous;
-        inner.vt = VARENUM(VT_BYREF.0 | VT_BOOL.0);
-        inner.Anonymous.pboolVal = std::ptr::from_mut(target);
-    }
+    // SAFETY: every VARIANT has its type tag in this arm of the union; a default one is VT_EMPTY.
+    let inner = unsafe { &mut *v.Anonymous.Anonymous };
+    inner.vt = VARENUM(VT_BYREF.0 | VT_BOOL.0);
+    inner.Anonymous.pboolVal = std::ptr::from_mut(target);
     v
 }
 
 /// A `VT_I4` VARIANT.
 fn i4_variant(value: i32) -> VARIANT {
     let mut v = VARIANT::default();
-    // SAFETY: a zeroed VARIANT is VT_EMPTY; it now holds an i32.
-    unsafe {
-        let inner = &mut *v.Anonymous.Anonymous;
-        inner.vt = VT_I4;
-        inner.Anonymous.lVal = value;
-    }
+    // SAFETY: every VARIANT has its type tag in this arm of the union; a default one is VT_EMPTY.
+    let inner = unsafe { &mut *v.Anonymous.Anonymous };
+    inner.vt = VT_I4;
+    inner.Anonymous.lVal = value;
     v
 }
 

@@ -577,14 +577,15 @@ fn badge_pixels(count: usize, color: [u8; 3]) -> Option<Thumbnail> {
     };
     let fill =
         COLORREF(u32::from(color[0]) | (u32::from(color[1]) << 8) | (u32::from(color[2]) << 16));
-    // SAFETY: the memory DC, DIB, font and brush are created and freed here; bits points to
-    // width*height*4 bytes and stays valid until the bitmap is deleted.
-    unsafe {
-        let dc = CreateCompatibleDC(None);
-        if dc.is_invalid() {
-            return None;
-        }
-        let font = CreateFontW(
+    // The memory DC, DIB, font and brush are created and freed here.
+    // SAFETY: no pointers; the DC is freed with DeleteDC below.
+    let dc = unsafe { CreateCompatibleDC(None) };
+    if dc.is_invalid() {
+        return None;
+    }
+    // SAFETY: the face name is a static NUL-terminated string; the font is freed below.
+    let font = unsafe {
+        CreateFontW(
             -13,
             0,
             0,
@@ -599,20 +600,26 @@ fn badge_pixels(count: usize, color: [u8; 3]) -> Option<Thumbnail> {
             ANTIALIASED_QUALITY,
             0,
             w!("Segoe UI"),
-        );
-        let old_font = SelectObject(dc, HGDIOBJ(font.0));
-        let mut extent = SIZE::default();
-        let _ = GetTextExtentPoint32W(dc, &text, &raw mut extent);
-        let width = (u32::try_from(extent.cx).unwrap_or(0) + BADGE_PAD * 2).max(BADGE_H);
-        let height = BADGE_H;
-        let mut bits: *mut std::ffi::c_void = std::ptr::null_mut();
-        // No early return here: a size that doesn't fit an i32 leaves no bitmap, and the font
-        // and DC are still restored and freed below.
-        let bitmap: Option<HBITMAP> = i32::try_from(width)
-            .ok()
-            .zip(i32::try_from(height).ok())
-            .and_then(|(w, h)| {
-                let info = bitmap_info(w, h);
+        )
+    };
+    // SAFETY: dc is the live memory DC; the old font is selected back before it is freed.
+    let old_font = unsafe { SelectObject(dc, HGDIOBJ(font.0)) };
+    let mut extent = SIZE::default();
+    // SAFETY: text and extent outlive the call.
+    let _ = unsafe { GetTextExtentPoint32W(dc, &text, &raw mut extent) };
+    let width = (u32::try_from(extent.cx).unwrap_or(0) + BADGE_PAD * 2).max(BADGE_H);
+    let height = BADGE_H;
+    let mut bits: *mut std::ffi::c_void = std::ptr::null_mut();
+    // No early return here: a size that doesn't fit an i32 leaves no bitmap, and the font
+    // and DC are still restored and freed below.
+    let bitmap: Option<HBITMAP> = i32::try_from(width)
+        .ok()
+        .zip(i32::try_from(height).ok())
+        .and_then(|(w, h)| {
+            let info = bitmap_info(w, h);
+            // SAFETY: info and bits outlive the call; bits then points to the DIB's
+            // width*height*4 bytes, valid until the bitmap is deleted.
+            unsafe {
                 CreateDIBSection(
                     Some(dc),
                     &raw const info,
@@ -621,43 +628,61 @@ fn badge_pixels(count: usize, color: [u8; 3]) -> Option<Thumbnail> {
                     None,
                     0,
                 )
-                .ok()
-            });
-        let mut result = None;
-        if let Some(bitmap) = bitmap
-            && !bits.is_null()
-        {
-            let old_bitmap = SelectObject(dc, HGDIOBJ(bitmap.0));
-            let brush = CreateSolidBrush(fill);
-            let mut rect = RECT {
-                left: 0,
-                top: 0,
-                right: width.cast_signed(),
-                bottom: height.cast_signed(),
-            };
-            FillRect(dc, &raw const rect, brush);
-            SetBkMode(dc, TRANSPARENT);
-            SetTextColor(dc, COLORREF(0x00FF_FFFF));
-            let mut text = text;
+            }
+            .ok()
+        });
+    let mut result = None;
+    if let Some(bitmap) = bitmap
+        && !bits.is_null()
+    {
+        // SAFETY: dc and bitmap are live; the old bitmap is selected back before the DIB
+        // is deleted.
+        let old_bitmap = unsafe { SelectObject(dc, HGDIOBJ(bitmap.0)) };
+        // SAFETY: no pointers; the brush is deleted below.
+        let brush = unsafe { CreateSolidBrush(fill) };
+        let mut rect = RECT {
+            left: 0,
+            top: 0,
+            right: width.cast_signed(),
+            bottom: height.cast_signed(),
+        };
+        // SAFETY: dc and brush are live; rect outlives the call.
+        unsafe { FillRect(dc, &raw const rect, brush) };
+        // SAFETY: dc is the live memory DC.
+        unsafe { SetBkMode(dc, TRANSPARENT) };
+        // SAFETY: dc is the live memory DC.
+        unsafe { SetTextColor(dc, COLORREF(0x00FF_FFFF)) };
+        let mut text = text;
+        // SAFETY: dc is live; text and rect outlive the call.
+        unsafe {
             DrawTextW(
                 dc,
                 &mut text,
                 &raw mut rect,
                 DT_CENTER | DT_VCENTER | DT_SINGLELINE | DT_NOPREFIX,
-            );
-            let _ = windows::Win32::Graphics::Gdi::GdiFlush();
-            let len = (width * height * 4) as usize;
-            let bgr = std::slice::from_raw_parts(bits.cast::<u8>(), len).to_vec();
-            SelectObject(dc, old_bitmap);
-            let _ = DeleteObject(HGDIOBJ(brush.0));
-            let _ = DeleteObject(HGDIOBJ(bitmap.0));
-            result = Some(pill(width, height, &bgr));
-        }
-        SelectObject(dc, old_font);
-        let _ = DeleteObject(HGDIOBJ(font.0));
-        let _ = DeleteDC(dc);
-        result
+            )
+        };
+        // SAFETY: no arguments; makes GDI finish drawing before the bits are read.
+        let _ = unsafe { windows::Win32::Graphics::Gdi::GdiFlush() };
+        let len = (width * height * 4) as usize;
+        // SAFETY: bits points to the DIB's width*height*4 bytes, still alive (the bitmap is
+        // deleted below) and no longer written now that GDI is flushed.
+        let bgr = unsafe { std::slice::from_raw_parts(bits.cast::<u8>(), len) }.to_vec();
+        // SAFETY: puts the DC's own bitmap back, so the DIB is no longer selected.
+        unsafe { SelectObject(dc, old_bitmap) };
+        // SAFETY: the brush was created above and is not selected into any DC.
+        let _ = unsafe { DeleteObject(HGDIOBJ(brush.0)) };
+        // SAFETY: the DIB is no longer selected, and bgr holds a copy of its bits.
+        let _ = unsafe { DeleteObject(HGDIOBJ(bitmap.0)) };
+        result = Some(pill(width, height, &bgr));
     }
+    // SAFETY: puts the DC's own font back, so the font is no longer selected.
+    unsafe { SelectObject(dc, old_font) };
+    // SAFETY: the font was created above and is no longer selected.
+    let _ = unsafe { DeleteObject(HGDIOBJ(font.0)) };
+    // SAFETY: the DC was created above and nothing uses it after this.
+    let _ = unsafe { DeleteDC(dc) };
+    result
 }
 
 /// Cuts opaque BGR pixels into an antialiased pill shape.
