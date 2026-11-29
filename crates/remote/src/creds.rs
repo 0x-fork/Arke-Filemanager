@@ -70,7 +70,7 @@ pub fn forget_all() -> windows::core::Result<usize> {
     }
     let mut targets = Vec::new();
     // SAFETY: CredEnumerateW succeeded: `list` holds `count` valid pointers until CredFree.
-    let entries = unsafe { std::slice::from_raw_parts(list, count as usize) };
+    let entries = unsafe { raw_slice(list.cast_const(), count as usize) };
     for &entry in entries {
         // SAFETY: each entry points to a CREDENTIALW that is valid until CredFree.
         let cred = unsafe { &*entry };
@@ -107,6 +107,24 @@ fn wide(s: &str) -> Vec<u16> {
     s.encode_utf16().chain(std::iter::once(0)).collect()
 }
 
+/// `len` items at `ptr`, or none when `ptr` is null or `len` is 0.
+///
+/// Credential Manager hands back a null `CredentialBlob` for an empty secret, and
+/// `from_raw_parts` needs a non-null, aligned pointer even for an empty slice.
+///
+/// # Safety
+/// When `ptr` is non-null and `len` is not 0, `ptr` must be aligned and point to `len`
+/// initialized items that stay valid and unchanged for `'a`.
+#[cfg(windows)]
+unsafe fn raw_slice<'a, T>(ptr: *const T, len: usize) -> &'a [T] {
+    if ptr.is_null() || len == 0 {
+        return &[];
+    }
+    // SAFETY: ptr is non-null; the caller guarantees it is aligned and points to `len` items
+    // valid for 'a.
+    unsafe { std::slice::from_raw_parts(ptr, len) }
+}
+
 #[cfg(windows)]
 impl SecretStore for CredentialManager {
     fn load(&self, url: &RemoteUrl) -> Option<String> {
@@ -128,11 +146,21 @@ impl SecretStore for CredentialManager {
         .ok()?;
         // SAFETY: CredReadW succeeded, so `found` is a valid CREDENTIALW until CredFree.
         let cred = unsafe { &*found };
-        // SAFETY: UserName is a NUL-terminated string inside the credential.
-        let user = unsafe { cred.UserName.to_string() }.unwrap_or_default();
-        // SAFETY: the blob is CredentialBlobSize bytes inside the credential.
+        // A credential written by another program may have no user name: to_string would read
+        // through the null pointer.
+        let user = if cred.UserName.is_null() {
+            String::new()
+        } else {
+            // SAFETY: UserName is a non-null, NUL-terminated string inside the credential.
+            unsafe { cred.UserName.to_string() }.unwrap_or_default()
+        };
+        // SAFETY: when not null, the blob is CredentialBlobSize bytes inside the credential,
+        // valid until CredFree.
         let blob = unsafe {
-            std::slice::from_raw_parts(cred.CredentialBlob, cred.CredentialBlobSize as usize)
+            raw_slice(
+                cred.CredentialBlob.cast_const(),
+                cred.CredentialBlobSize as usize,
+            )
         };
         let units: Vec<u16> = blob
             .as_chunks::<2>()
@@ -197,6 +225,22 @@ impl SecretStore for CredentialManager {
 #[cfg(test)]
 mod tests {
     use super::is_arke_target;
+
+    #[cfg(windows)]
+    #[test]
+    fn an_empty_secret_has_no_blob_to_read() {
+        use super::raw_slice;
+        // SAFETY: a null pointer is never read.
+        let empty: &[u8] = unsafe { raw_slice(std::ptr::null(), 0) };
+        assert!(empty.is_empty());
+        // SAFETY: a null pointer is never read, whatever the size says.
+        let lying: &[u8] = unsafe { raw_slice(std::ptr::null(), 4) };
+        assert!(lying.is_empty());
+        let bytes = [1u8, 0, 2, 0];
+        // SAFETY: bytes holds 4 initialized bytes for the whole test.
+        let read = unsafe { raw_slice(bytes.as_ptr(), bytes.len()) };
+        assert_eq!(read, &bytes);
+    }
 
     #[test]
     fn only_arke_targets_are_forgotten() {
