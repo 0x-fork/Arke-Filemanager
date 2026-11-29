@@ -322,11 +322,22 @@ fn app_name(info: &RM_PROCESS_INFO) -> Option<String> {
     text(&info.strAppName).or_else(|| text(&info.strServiceShortName))
 }
 
-/// Test helpers: another process holding a file, as an editor would.
+/// Test helpers: another process holding a file, as an editor would, or sitting in a folder.
+///
+/// The other process is this test binary run again for [`hold_open`] alone, so it is one process
+/// (no grandchild outlives the kill), opens the file itself, and needs no shell: PowerShell, used
+/// before, is slow to start and blocked by some antivirus.
 #[cfg(test)]
 pub(crate) mod test_support {
+    use std::ffi::OsStr;
+    use std::io::{BufRead as _, BufReader};
     use std::path::Path;
     use std::process::{Child, Command, Stdio};
+
+    /// What [`hold_open`] holds: a file's path, or nothing (it only waits).
+    const HOLD: &str = "ARKE_TEST_HOLD";
+    /// The line [`hold_open`] prints once it holds the file.
+    const READY: &str = "arke-test-hold: ready";
 
     /// A child process, killed on drop (only ever the one this test started).
     pub(crate) struct Helper(pub(crate) Child);
@@ -338,47 +349,93 @@ pub(crate) mod test_support {
         }
     }
 
-    /// PowerShell holding `path` open with no sharing, like an editor that locks its file. Waits
-    /// until the file really is held: right after a file is written, real-time antivirus may
-    /// have it open for a moment, and a failed open must not pass for a lock (PowerShell carries
-    /// on after a failed call, so "ready" alone proved nothing).
+    /// Another process holding `path` open for reading with no sharing, like an editor that
+    /// locks its file. Returns once the file really is held: right after a file is written,
+    /// real-time antivirus may have it open for a moment, and a failed open must not pass for a
+    /// lock.
     pub(crate) fn lock_in_other_process(path: &Path) -> Helper {
-        use std::io::Read;
+        start(path.as_os_str(), None)
+    }
+
+    /// Another process, holding nothing, whose current folder is `dir`.
+    pub(crate) fn wait_in(dir: &Path) -> Helper {
+        start(OsStr::new(""), Some(dir))
+    }
+
+    fn start(hold: &OsStr, dir: Option<&Path>) -> Helper {
         use std::os::windows::process::CommandExt;
         const CREATE_NO_WINDOW: u32 = 0x0800_0000;
-        let script = format!(
-            "$f = $null; \
-             for ($i = 0; $i -lt 100 -and -not $f; $i++) {{ \
-               try {{ $f = [System.IO.File]::Open('{}', 'Open', 'Read', 'None') }} \
-               catch {{ Start-Sleep -Milliseconds 50 }} }}; \
-             if ($f) {{ 'ready'; Start-Sleep 60 }} else {{ 'nolok' }}",
-            path.display()
-        );
-        let mut child = Command::new("powershell")
-            .args(["-NoProfile", "-NonInteractive", "-Command", &script])
+        // libtest names tests by their path without the crate's name.
+        let (_, here) = module_path!().split_once("::").unwrap();
+        let mut command = Command::new(std::env::current_exe().unwrap());
+        command
+            .args(["--exact", &format!("{here}::hold_open")])
+            .args(["--ignored", "--nocapture", "--test-threads=1"])
+            .env(HOLD, hold)
             .stdin(Stdio::null())
             .stdout(Stdio::piped())
             .stderr(Stdio::null())
-            .creation_flags(CREATE_NO_WINDOW)
-            .spawn()
-            .unwrap();
-        let mut answer = [0u8; 5];
-        child
-            .stdout
-            .take()
-            .unwrap()
-            .read_exact(&mut answer)
-            .unwrap();
-        assert_eq!(&answer, b"ready", "could not lock {}", path.display());
-        Helper(child)
+            .creation_flags(CREATE_NO_WINDOW);
+        if let Some(dir) = dir {
+            command.current_dir(dir);
+        }
+        let mut child = command.spawn().unwrap();
+        let stdout = child.stdout.take().unwrap();
+        // Killed on drop, also when the assert below fails.
+        let helper = Helper(child);
+        // libtest's own lines come first ("running 1 test", the test's name); a helper that
+        // can't open the file ends without the ready line.
+        let ready = BufReader::new(stdout)
+            .lines()
+            .map_while(Result::ok)
+            .any(|line| line.contains(READY));
+        assert!(ready, "could not hold {}", hold.display());
+        helper
+    }
+
+    /// The other process of [`lock_in_other_process`] and [`wait_in`], not a test of its own:
+    /// opens the file `ARKE_TEST_HOLD` names (if any) with no sharing, retrying for up to five
+    /// seconds, says so, and waits to be killed. Run without the variable, it does nothing.
+    #[test]
+    #[ignore = "started by lock_in_other_process and wait_in, in a process of its own"]
+    #[expect(
+        clippy::print_stdout,
+        reason = "tells the test that started it that the file is held"
+    )]
+    fn hold_open() {
+        use std::os::windows::fs::OpenOptionsExt;
+        use std::time::Duration;
+        let Some(path) = std::env::var_os(HOLD) else {
+            return;
+        };
+        let held = if path.is_empty() {
+            None
+        } else {
+            let open = || {
+                std::fs::OpenOptions::new()
+                    .read(true)
+                    .share_mode(0)
+                    .open(&path)
+            };
+            let Some(file) = (0..100).find_map(|_| {
+                open()
+                    .inspect_err(|_| std::thread::sleep(Duration::from_millis(50)))
+                    .ok()
+            }) else {
+                return;
+            };
+            Some(file)
+        };
+        println!("{READY}");
+        std::thread::sleep(Duration::from_secs(60));
+        drop(held);
     }
 }
 
 #[cfg(test)]
 mod tests {
-    use super::test_support::{Helper, lock_in_other_process};
+    use super::test_support::{lock_in_other_process, wait_in};
     use super::*;
-    use std::process::{Command, Stdio};
 
     /// Without `rstrtmgr.dll` nobody is named, whatever the path.
     #[test]
@@ -429,28 +486,13 @@ mod tests {
 
     #[test]
     fn names_the_process_whose_current_folder_it_is() {
-        use std::os::windows::process::CommandExt;
         let sb = Sandbox::new("cwd");
         let held = sb.0.join("held");
         std::fs::create_dir_all(&held).unwrap();
-        // One process (no grandchild left behind), its current folder the one to delete.
-        let child = Command::new("powershell")
-            .args([
-                "-NoProfile",
-                "-NonInteractive",
-                "-Command",
-                "Start-Sleep 60",
-            ])
-            .current_dir(&held)
-            .stdin(Stdio::null())
-            .stdout(Stdio::null())
-            .stderr(Stdio::null())
-            .creation_flags(0x0800_0000)
-            .spawn()
-            .unwrap();
-        let pid = child.id();
-        let helper = Helper(child);
-        // Give it a moment to start.
+        // One process, its current folder the one to delete.
+        let helper = wait_in(&held);
+        let pid = helper.0.id();
+        // It has started (it said so); a few tries anyway, for a slow lookup.
         let deadline = std::time::Instant::now() + std::time::Duration::from_secs(10);
         let mut found = Vec::new();
         while std::time::Instant::now() < deadline {
