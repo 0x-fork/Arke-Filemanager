@@ -845,7 +845,7 @@ impl Explorer {
     }
 
     /// Starts reading this folder's files for `query`'s content text; matches stream into the
-    /// filtered list. Replacing or dropping `content_filter` stops it.
+    /// filtered list. Replacing or dropping `filter.content` stops it.
     pub(super) fn start_content_filter(
         &mut self,
         key: FilterKey,
