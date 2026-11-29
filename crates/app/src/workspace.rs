@@ -2099,9 +2099,10 @@ impl Workspace {
                     .iter()
                     .map(|pane| PaneInput {
                         explorer: pane.view.read(cx),
+                        // Every frame, every pane: which page, not its translated name.
                         page: self
-                            .page_title(pane.view.entity_id())
-                            .map(|(_, icon)| match icon {
+                            .page_icon(pane.view.entity_id())
+                            .map(|icon| match icon {
                                 Icon::KfHome => Page::Home,
                                 Icon::Trash => Page::RecycleBin,
                                 _ => Page::Other,

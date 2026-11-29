@@ -46,23 +46,58 @@ pub(super) struct Pages {
     opener: Option<EntityId>,
 }
 
+/// Which page a list view shows.
+#[derive(Clone, Copy)]
+enum PageKind {
+    Settings,
+    Recycle,
+    Home,
+    WhatsNew,
+}
+
+impl PageKind {
+    fn title(self) -> String {
+        let title = match self {
+            Self::Settings => rust_i18n::t!("settings.title"),
+            Self::Recycle => rust_i18n::t!("recycle.title"),
+            Self::Home => rust_i18n::t!("home.title"),
+            Self::WhatsNew => rust_i18n::t!("whats_new.title"),
+        };
+        title.into_owned()
+    }
+
+    const fn icon(self) -> Icon {
+        match self {
+            Self::Settings => Icon::Settings,
+            Self::Recycle => Icon::Trash,
+            Self::Home => Icon::KfHome,
+            Self::WhatsNew => Icon::Bolt,
+        }
+    }
+}
+
 impl Pages {
-    /// The title and icon of the page the list view `view` shows, if one is open there.
-    fn title_of(&self, view: EntityId) -> Option<(String, Icon)> {
+    /// The page the list view `view` shows, if one is open there.
+    fn kind_of(&self, view: EntityId) -> Option<PageKind> {
         let owns = |owner: &Owner| owner.view == view;
         if self.settings.as_ref().is_some_and(|p| owns(&p.owner)) {
-            return Some((rust_i18n::t!("settings.title").into_owned(), Icon::Settings));
+            return Some(PageKind::Settings);
         }
         if self.recycle.as_ref().is_some_and(|p| owns(&p.owner)) {
-            return Some((rust_i18n::t!("recycle.title").into_owned(), Icon::Trash));
+            return Some(PageKind::Recycle);
         }
         if self.homes.iter().any(|p| owns(&p.owner)) {
-            return Some((rust_i18n::t!("home.title").into_owned(), Icon::KfHome));
+            return Some(PageKind::Home);
         }
         if self.whats_new.as_ref().is_some_and(|p| owns(&p.owner)) {
-            return Some((rust_i18n::t!("whats_new.title").into_owned(), Icon::Bolt));
+            return Some(PageKind::WhatsNew);
         }
         None
+    }
+
+    /// The title and icon of the page the list view `view` shows, if one is open there.
+    fn title_of(&self, view: EntityId) -> Option<(String, Icon)> {
+        self.kind_of(view).map(|kind| (kind.title(), kind.icon()))
     }
 
     /// Closes every page the list view `view` owns.
@@ -299,6 +334,12 @@ impl Workspace {
     /// Page shown in this list view, used for the tab title.
     pub(super) fn page_title(&self, view: EntityId) -> Option<(String, Icon)> {
         self.pages.title_of(view)
+    }
+
+    /// The icon of the page shown in this list view: [`Self::page_title`] without translating
+    /// its name, for what asks on every frame only which page it is, or whether there is one.
+    pub(super) fn page_icon(&self, view: EntityId) -> Option<Icon> {
+        self.pages.kind_of(view).map(PageKind::icon)
     }
 
     /// One page per tab: closes whatever page this tab already has before opening another.

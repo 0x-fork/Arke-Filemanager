@@ -4725,14 +4725,29 @@ impl Workspace {
 
     /// What a tab shows on hover: the full path of its folder (one line per side of a split
     /// tab); a page's own name for Home, Settings and the like.
+    #[cfg(test)]
     pub(crate) fn tab_tip(&self, ix: usize, cx: &App) -> Option<String> {
-        let lines: Vec<String> = self
-            .tabs
-            .get(ix)?
+        let tab = self.tabs.get(ix)?;
+        Self::tip_of(tab, &self.pane_pages(tab), cx)
+    }
+
+    /// The page over each of `tab`'s panes, as [`Self::page_title`] gives it. A tab's row asks
+    /// for them once, for its titles, its tooltip and its icon.
+    fn pane_pages(&self, tab: &Tab) -> Vec<Option<(String, Icon)>> {
+        tab.panes
+            .iter()
+            .map(|p| self.page_title(p.view.entity_id()))
+            .collect()
+    }
+
+    /// [`Self::tab_tip`] from `pages`, the [`Self::pane_pages`] of `tab`.
+    fn tip_of(tab: &Tab, pages: &[Option<(String, Icon)>], cx: &App) -> Option<String> {
+        let lines: Vec<String> = tab
             .panes
             .iter()
-            .filter_map(|p| match self.page_title(p.view.entity_id()) {
-                Some((title, _)) => Some(title),
+            .zip(pages)
+            .filter_map(|(p, page)| match page {
+                Some((title, _)) => Some(title.clone()),
                 None => p
                     .view
                     .read(cx)
@@ -4759,12 +4774,16 @@ impl Workspace {
         let split = tab.is_split();
         let group = SharedString::from(format!("tab-{ix}"));
         // Tabs showing Home, Settings or the Recycle Bin use that page's name.
+        let pages = self.pane_pages(tab);
         let titles: Vec<SharedString> = tab
             .panes
             .iter()
-            .map(|p| {
-                self.page_title(p.view.entity_id())
-                    .map_or_else(|| p.view.read(cx).tab_title(), |(title, _)| title.into())
+            .zip(&pages)
+            .map(|(p, page)| {
+                page.as_ref().map_or_else(
+                    || p.view.read(cx).tab_title(),
+                    |(title, _)| title.clone().into(),
+                )
             })
             .collect();
         let close_button = Self::tab_close_button(ix, cx);
@@ -4871,7 +4890,7 @@ impl Workspace {
             // The sidebar's tab titles are only the folder's name: the full path is on hover.
             .when_some(
                 (!horizontal)
-                    .then(|| self.tab_tip(ix, cx))
+                    .then(|| Self::tip_of(tab, &pages, cx))
                     .flatten(),
                 |d, tip| d.aria_description(tip.clone()).tooltip(tooltip_text(tip)),
             );
@@ -4898,8 +4917,8 @@ impl Workspace {
         } else {
             let title = titles.into_iter().next().unwrap_or_default();
             // Home, Settings and Recycle Bin use their own page icon.
-            let icon = match self.page_title(tab.view().entity_id()) {
-                Some((_, icon)) => svg()
+            let icon = match pages.get(tab.active_pane).and_then(Option::as_ref) {
+                Some(&(_, icon)) => svg()
                     .path(icon.path())
                     .size(theme::icon())
                     .flex_none()
