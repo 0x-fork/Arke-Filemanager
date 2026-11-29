@@ -874,10 +874,8 @@ pub(crate) struct Explorer {
     vanished_selection: Option<(Arc<str>, Instant)>,
     /// File operations running in this tab and their progress (`ops.rs` keeps them).
     pub(crate) running: ops::Running,
-    /// Progress center dropdown in the top bar is open.
-    pub(crate) ops_open: bool,
-    /// It was just dismissed and is fading out (see `motion::Leaving`).
-    pub(crate) closing_ops: Option<crate::motion::Leaving<()>>,
+    /// The progress center's dropdown in the top bar (`op_view.rs` keeps it).
+    pub(crate) ops_list: op_view::OpsList,
     /// Status bar message, e.g. "Copied 3 items".
     pub(crate) notice: Option<String>,
     /// The notice toast's timer and fade (`view.rs` keeps them).
@@ -1160,8 +1158,7 @@ impl Explorer {
             awaited: ops::Awaited::new(),
             vanished_selection: None,
             running: ops::Running::default(),
-            ops_open: false,
-            closing_ops: None,
+            ops_list: op_view::OpsList::default(),
             notice: None,
             notice_toast: view::NoticeToast::new(),
             notice_undo: None,

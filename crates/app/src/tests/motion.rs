@@ -192,8 +192,11 @@ fn op_center_list_fades_out(cx: &mut TestAppContext) {
         cx.simulate_click(bounds.center(), gpui::Modifiers::none());
         cx.run_until_parked();
     };
-    let state =
-        |cx: &mut VisualTestContext| view.update(cx, |v, _| (v.ops_open, v.closing_ops.is_some()));
+    let state = |cx: &mut VisualTestContext| {
+        view.update(cx, |v, _| {
+            (v.ops_list.is_open(), v.ops_list.closing.is_some())
+        })
+    };
     toggle(cx);
     assert_eq!(state(cx), (true, false));
     toggle(cx);

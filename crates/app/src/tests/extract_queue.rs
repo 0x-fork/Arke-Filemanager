@@ -217,7 +217,10 @@ fn a_second_extraction_waits_in_the_line_and_can_be_cancelled(cx: &mut TestAppCo
         .expect("the operation center button is drawn");
     cx.simulate_click(button.center(), gpui::Modifiers::none());
     cx.run_until_parked();
-    assert!(view.update(cx, |v, _| v.ops_open), "the list is open");
+    assert!(
+        view.update(cx, |v, _| v.ops_list.is_open()),
+        "the list is open"
+    );
     let details: Vec<String> =
         cx.update(|_, cx| OpCenter::jobs(cx).iter().map(Job::detail).collect());
     assert!(

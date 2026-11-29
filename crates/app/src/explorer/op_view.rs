@@ -114,6 +114,28 @@ struct Row {
     queued: bool,
 }
 
+/// The progress center's dropdown: whether it is open and its fade out once dismissed. Only
+/// this module changes it; tests ask whether it is open and see it fading.
+#[derive(Default)]
+pub(crate) struct OpsList {
+    open: bool,
+    /// Just dismissed and fading out (see `motion::Leaving`).
+    pub(crate) closing: Option<crate::motion::Leaving<()>>,
+}
+
+impl OpsList {
+    /// The list is open.
+    pub(crate) const fn is_open(&self) -> bool {
+        self.open
+    }
+
+    /// Opens the list without marking the jobs seen, for a test that only looks at it.
+    #[cfg(test)]
+    pub(crate) const fn open_for_test(&mut self) {
+        self.open = true;
+    }
+}
+
 impl Explorer {
     /// The ring's start and length for this frame (`overall`: progress, `None` while unknown),
     /// scheduling the next frame while it moves.
@@ -131,8 +153,8 @@ impl Explorer {
     /// Opens or closes the list from its button; closing it there fades it out.
     fn toggle_ops(&mut self, cx: &mut Context<Self>) {
         if !self.close_ops(cx) {
-            self.ops_open = true;
-            self.closing_ops = None;
+            self.ops_list.open = true;
+            self.ops_list.closing = None;
             OpCenter::mark_seen(cx);
             cx.notify();
         }
@@ -141,10 +163,10 @@ impl Explorer {
     /// Dismisses the list (its button or a click outside): it fades out. Returns whether it was
     /// open.
     fn close_ops(&mut self, cx: &mut Context<Self>) -> bool {
-        if !std::mem::take(&mut self.ops_open) {
+        if !std::mem::take(&mut self.ops_list.open) {
             return false;
         }
-        crate::motion::Leaving::start(self, (), |this| &mut this.closing_ops, cx);
+        crate::motion::Leaving::start(self, (), |this| &mut this.ops_list.closing, cx);
         cx.notify();
         true
     }
@@ -193,7 +215,7 @@ impl Explorer {
             .sum::<Option<f32>>()
             .map(|sum| sum / running.len().max(1) as f32);
         let unseen = OpCenter::unseen(cx);
-        let open = self.ops_open;
+        let open = self.ops_list.is_open();
         let tip = if running.is_empty() {
             t!("ops.center_title").into_owned()
         } else {
@@ -217,7 +239,7 @@ impl Explorer {
             .min(viewport.height - top - theme::s_8())
             .max(theme::h_ctl() * 2.);
         if !open {
-            let Some(ghost) = &self.closing_ops else {
+            let Some(ghost) = &self.ops_list.closing else {
                 return Some(button.into_any_element());
             };
             let panel = crate::motion::leave(
@@ -626,7 +648,7 @@ fn clear_button(enabled: bool, cx: &mut Context<Explorer>) -> AnyElement {
             OpCenter::clear_finished(cx);
             // Nothing left in the list once everything is cleared, so close it.
             if OpCenter::jobs(cx).is_empty() {
-                this.ops_open = false;
+                this.ops_list.open = false;
             }
             cx.notify();
         }),

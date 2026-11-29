@@ -371,7 +371,7 @@ fn the_ops_list_is_named(cx: &mut TestAppContext) {
     });
     let view = ws.update(cx, |ws, _| ws.active_view().clone());
     view.update(cx, |v, cx| {
-        v.ops_open = true;
+        v.ops_list.open_for_test();
         cx.notify();
     });
     let t = tree(cx);

@@ -63,7 +63,10 @@ fn open_list(cx: &mut VisualTestContext, view: &Entity<Explorer>) {
     let button = bounds(cx, "op-center");
     cx.simulate_click(button.center(), gpui::Modifiers::none());
     cx.run_until_parked();
-    assert!(view.update(cx, |v, _| v.ops_open), "the list is open");
+    assert!(
+        view.update(cx, |v, _| v.ops_list.is_open()),
+        "the list is open"
+    );
 }
 
 /// The header spans the rows' width and its buttons end where the rows' buttons do, set apart
@@ -171,7 +174,10 @@ fn the_ops_list_always_offers_the_same_header_buttons(cx: &mut TestAppContext) {
     cx.simulate_click(clear.center(), gpui::Modifiers::none());
     cx.run_until_parked();
     assert!(cx.update(|_, cx| OpCenter::jobs(cx).is_empty()));
-    assert!(!view.update(cx, |v, _| v.ops_open), "nothing left: closed");
+    assert!(
+        !view.update(cx, |v, _| v.ops_list.is_open()),
+        "nothing left: closed"
+    );
 }
 
 /// In a short, narrow window the list ends inside the window and scrolls, under its button
