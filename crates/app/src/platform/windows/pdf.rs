@@ -13,7 +13,7 @@ use windows::core::HSTRING;
 
 use crate::platform::types::PdfRender;
 
-use crate::shell::ShellError;
+use crate::platform::error::PlatformError;
 
 /// Largest side rendered, whatever the caller asks for (a 4K Quick Look at 200 % stays sane).
 const MAX_SIDE: u32 = 4096;
@@ -37,7 +37,7 @@ pub(crate) fn render_page(
     path: &Path,
     page: u32,
     max: (u32, u32),
-) -> Result<PdfRender, ShellError> {
+) -> Result<PdfRender, PlatformError> {
     // SAFETY: this background thread's own COM init; CoUninitialize only on success.
     let com = unsafe { CoInitializeEx(None, COINIT_MULTITHREADED) };
     let result = render(path, page, max);
@@ -48,12 +48,12 @@ pub(crate) fn render_page(
     result
 }
 
-fn render(path: &Path, page: u32, max: (u32, u32)) -> Result<PdfRender, ShellError> {
+fn render(path: &Path, page: u32, max: (u32, u32)) -> Result<PdfRender, PlatformError> {
     let file = StorageFile::GetFileFromPathAsync(&HSTRING::from(path.as_os_str()))?.join()?;
     let document = PdfDocument::LoadFromFileAsync(&file)?.join()?;
     let pages = document.PageCount()?;
     if pages == 0 {
-        return Err(ShellError::Unsupported);
+        return Err(PlatformError::Unsupported);
     }
     let pdf_page = document.GetPage(page.min(pages - 1))?;
     // Size in device-independent pixels, already rotated
@@ -67,13 +67,13 @@ fn render(path: &Path, page: u32, max: (u32, u32)) -> Result<PdfRender, ShellErr
         .RenderWithOptionsToStreamAsync(&stream, &options)?
         .join()?;
     let _ = pdf_page.Close();
-    let len = u32::try_from(stream.Size()?).map_err(|_too_big| ShellError::Unsupported)?;
+    let len = u32::try_from(stream.Size()?).map_err(|_too_big| PlatformError::Unsupported)?;
     let reader = DataReader::CreateDataReader(&stream.GetInputStreamAt(0)?)?;
     let loaded = reader.LoadAsync(len)?.join()?;
     let mut png = vec![0; loaded as usize];
     reader.ReadBytes(&mut png)?;
     let decoded = image::load_from_memory_with_format(&png, image::ImageFormat::Png)
-        .map_err(|e| ShellError::Io(std::io::Error::other(e)))?
+        .map_err(|e| PlatformError::Io(std::io::Error::other(e)))?
         .into_rgba8();
     Ok(PdfRender {
         pages,

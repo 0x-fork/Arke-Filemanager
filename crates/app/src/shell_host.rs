@@ -978,7 +978,8 @@ pub(crate) fn query(
     extended: bool,
 ) -> Result<ShellMenu, ShellError> {
     if !isolated() {
-        return crate::platform::context_menu::query(paths, background, extended);
+        return crate::platform::context_menu::query(paths, background, extended)
+            .map_err(ShellError::from);
     }
     query_host(paths, background, extended)
 }
@@ -1086,7 +1087,8 @@ pub(crate) fn query_handler(
 pub(crate) fn fill_submenu(session: u64, index: u32) -> Result<Vec<ShellMenuEntry>, ShellError> {
     let generation = session >> 32;
     if generation == IN_PROCESS {
-        return crate::platform::context_menu::fill_submenu(session, index);
+        return crate::platform::context_menu::fill_submenu(session, index)
+            .map_err(ShellError::from);
     }
     let make = |id| HostRequest::FillSubmenu {
         id,
@@ -1120,7 +1122,8 @@ pub(crate) fn invoke(
 ) -> Result<(), ShellError> {
     let generation = session >> 32;
     if generation == IN_PROCESS {
-        return crate::platform::context_menu::invoke(session, item, client_point, owner);
+        return crate::platform::context_menu::invoke(session, item, client_point, owner)
+            .map_err(ShellError::from);
     }
     let host = HOST
         .lock()

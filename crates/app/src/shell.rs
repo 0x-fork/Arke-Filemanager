@@ -15,6 +15,9 @@ pub(crate) use menu_handler::{
     COMMAND_OWNER, HandlerKind, MenuHandler, SEND_TO, VERB_OWNER, item_kind_known, kind_matches,
 };
 
+// What platform calls fail with (`platform/error.rs`); [`ShellError`] has the text for it.
+pub(crate) use crate::platform::error::{EjectError, NetError, PlatformError};
+
 // The data the platform layer works with (`platform/types.rs`).
 #[cfg(test)]
 pub(crate) use crate::platform::types::Holder;
@@ -33,45 +36,26 @@ pub(crate) fn window_ref(window: &gpui::Window) -> Option<WindowRef> {
     }
 }
 
-/// Why connecting to, disconnecting or mapping a network share failed. Display is the
-/// localized reason shown in Arke's dialog and notices.
-#[derive(Debug, thiserror::Error)]
-pub(crate) enum NetError {
-    /// Access denied, wrong password, logon failure or unknown user name.
-    #[error("{}", t!("net.bad_login"))]
-    BadLogin,
-    /// Already connected to this server with different credentials.
-    #[error("{}", t!("net.conflict"))]
-    Conflict,
-    /// The network path or share name was not found.
-    #[error("{}", t!("net.not_found"))]
-    NotFound,
-    /// The drive letter is already in use.
-    #[error("{}", t!("net.letter_used"))]
-    LetterUsed,
-    /// Any other networking error; shows the system's text.
-    #[error("{}", .0.message())]
-    Os(#[source] OsError),
+/// The localized reason a share could not be connected, disconnected or mapped, for Arke's dialog
+/// and notices.
+pub(crate) fn net_error_text(error: &NetError) -> String {
+    match error {
+        NetError::BadLogin => t!("net.bad_login").into_owned(),
+        NetError::Conflict => t!("net.conflict").into_owned(),
+        NetError::NotFound => t!("net.not_found").into_owned(),
+        NetError::LetterUsed => t!("net.letter_used").into_owned(),
+        NetError::Os(e) => e.message().to_owned(),
+    }
 }
 
-/// Why a drive could not be ejected. Display is the localized reason for the notice.
-#[derive(Debug, thiserror::Error)]
-pub(crate) enum EjectError {
-    /// The path is not a drive root.
-    #[error("{}", rust_i18n::t!("eject.not_drive"))]
-    NotDrive,
-    /// The drive's device could not be found.
-    #[error("{}", rust_i18n::t!("eject.not_found"))]
-    NotFound,
-    /// The system refused because the drive is in use, without naming who holds it.
-    #[error("{}", rust_i18n::t!("eject.busy"))]
-    Busy,
-    /// The system refused; `name` is the program or device it named as holding the drive.
-    #[error("{}", rust_i18n::t!("eject.busy_by", name = .name))]
-    BusyBy {
-        /// What the system reported as holding the drive.
-        name: String,
-    },
+/// The localized reason a drive could not be ejected, for the notice.
+pub(crate) fn eject_error_text(error: &EjectError) -> String {
+    match error {
+        EjectError::NotDrive => t!("eject.not_drive").into_owned(),
+        EjectError::NotFound => t!("eject.not_found").into_owned(),
+        EjectError::Busy => t!("eject.busy").into_owned(),
+        EjectError::BusyBy { name } => t!("eject.busy_by", name = name).into_owned(),
+    }
 }
 
 /// Errors from [`Shell`] and its platform implementations (`win*.rs`). Display is the localized,
@@ -174,7 +158,7 @@ pub(crate) enum ShellError {
     #[error("{0}")]
     Encode(#[source] serde_json::Error),
     /// Connecting to or disconnecting a network share failed.
-    #[error(transparent)]
+    #[error("{}", net_error_text(.0))]
     Net(#[from] NetError),
     /// A remote location (SFTP, WebDAV) failed.
     #[error(transparent)]
@@ -183,7 +167,7 @@ pub(crate) enum ShellError {
     #[error("{}", t!("error.not_on_remote"))]
     NotOnRemote,
     /// Ejecting a drive failed.
-    #[error(transparent)]
+    #[error("{}", eject_error_text(.0))]
     Eject(#[from] EjectError),
     /// "Verify after copy" found copies that differ from their source ("path: reason" each).
     #[error("{}", verify_failures(.failed))]
@@ -225,6 +209,9 @@ pub(crate) fn failure_text(failure: &ItemFailure) -> String {
         FailReason::BadNameInside => t!("fail.bad_name_inside", name = name),
         FailReason::DiskFull => t!("fail.disk_full", name = name),
         FailReason::Offline => t!("fail.offline", name = name),
+        FailReason::DriveGone => {
+            t!("error.path", path = name, error = t!("fail.drive_gone"))
+        }
         FailReason::Gone | FailReason::Other => {
             t!("error.path", path = name, error = failure.detail)
         }
@@ -303,6 +290,40 @@ fn verify_failures(failed: &[String]) -> String {
 impl From<windows::core::Error> for ShellError {
     fn from(e: windows::core::Error) -> Self {
         Self::Os(e.into())
+    }
+}
+
+/// A platform call's failure, with the text Arke shows for it.
+impl From<PlatformError> for ShellError {
+    fn from(e: PlatformError) -> Self {
+        match e {
+            PlatformError::Os(e) => Self::Os(e),
+            PlatformError::Io(e) => Self::Io(e),
+            PlatformError::Path { path, source } => Self::Path { path, source },
+            PlatformError::Unsupported => Self::Unsupported,
+            PlatformError::Items { failed } => Self::Items { failed },
+            PlatformError::Stopped { partial, failed } => Self::Stopped { partial, failed },
+            PlatformError::Missing { name } => Self::Missing { name },
+            PlatformError::ClipboardBusy => Self::ClipboardBusy,
+            PlatformError::ClipboardEmpty => Self::ClipboardEmpty,
+            PlatformError::ClipboardLock => Self::ClipboardLock,
+            PlatformError::GlobalMemory => Self::GlobalMemory,
+            PlatformError::MenuThreadStart => Self::MenuThreadStart,
+            PlatformError::MenuThreadGone => Self::MenuThreadGone,
+            PlatformError::MenuThreadNoReply => Self::MenuThreadNoReply,
+            PlatformError::MenuExpired => Self::MenuExpired,
+            PlatformError::HostGone => Self::HostGone,
+            PlatformError::Host(text) => Self::Host(text),
+            PlatformError::Encode(e) => Self::Encode(e),
+            PlatformError::VirtualNone => {
+                std::io::Error::other(t!("ops.virtual_none").into_owned()).into()
+            }
+            PlatformError::VirtualFailed { name, error } => {
+                let error = Self::from(*error);
+                let message = t!("ops.virtual_failed", name = name, error = error).into_owned();
+                std::io::Error::other(message).into()
+            }
+        }
     }
 }
 

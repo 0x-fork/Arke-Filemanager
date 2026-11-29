@@ -132,7 +132,7 @@ unsafe fn removed_args(removed: &IObjectArray) -> HashSet<String> {
 pub(crate) fn update(
     pinned: &[PathBuf],
     recent: &[PathBuf],
-) -> Result<(), crate::shell::ShellError> {
+) -> Result<(), crate::platform::error::PlatformError> {
     let exe = std::env::current_exe()?;
     let _com = crate::platform::windows::fileops::Com::init()?;
     let folder_icon = (r"%SystemRoot%\System32\imageres.dll", 3);
@@ -209,7 +209,7 @@ pub(crate) fn update(
 }
 
 /// Removes Arke's jump list (uninstall). Call from a background thread; initializes COM.
-pub(crate) fn clear() -> Result<(), crate::shell::ShellError> {
+pub(crate) fn clear() -> Result<(), crate::platform::error::PlatformError> {
     let _com = crate::platform::windows::fileops::Com::init()?;
     // SAFETY: COM is initialized; the list is created and used on this thread.
     let list: ICustomDestinationList =

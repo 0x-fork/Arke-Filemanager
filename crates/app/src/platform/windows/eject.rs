@@ -5,7 +5,7 @@
 //! `CM_Request_Device_EjectW`. If a program still has files open, Windows vetoes and names
 //! it; Arke reports that and never forces the eject.
 
-use crate::shell::EjectError;
+use crate::platform::error::EjectError;
 use std::path::Path;
 
 use windows::Win32::Devices::DeviceAndDriverInstallation::{

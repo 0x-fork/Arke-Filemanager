@@ -1148,7 +1148,7 @@ impl Shell for WinShell {
             !arke_core::fs::is_ui_thread(),
             "file_op must not run on the UI thread"
         );
-        fileops::perform(op, owner, false)
+        fileops::perform(op, owner, false).map_err(ShellError::from)
     }
 
     fn file_op_undoable(
@@ -1160,7 +1160,8 @@ impl Shell for WinShell {
             !arke_core::fs::is_ui_thread(),
             "file_op must not run on the UI thread"
         );
-        fileops::perform_undoable(op, owner, false)
+        let (result, undo) = fileops::perform_undoable(op, owner, false);
+        (result.map_err(ShellError::from), undo)
     }
 
     fn drive_key(&self, path: &Path) -> String {
@@ -1218,7 +1219,8 @@ impl Shell for WinShell {
                 }
             });
         }
-        fileops::perform_tracked(op, owner, progress)
+        let (result, undo) = fileops::perform_tracked(op, owner, progress);
+        (result.map_err(ShellError::from), undo)
     }
 
     fn drag_out(
@@ -1227,10 +1229,12 @@ impl Shell for WinShell {
         image: Option<&crate::shell::DragImage>,
         after_lost_press: bool,
     ) -> Result<crate::shell::DragOutEnd, ShellError> {
-        fileops::drag_out(paths, image, after_lost_press).map(|outcome| match outcome {
-            Some(fileops::DragOutcome::Returned) => crate::shell::DragOutEnd::Returned,
-            _ => crate::shell::DragOutEnd::Finished,
-        })
+        fileops::drag_out(paths, image, after_lost_press)
+            .map(|outcome| match outcome {
+                Some(fileops::DragOutcome::Returned) => crate::shell::DragOutEnd::Returned,
+                _ => crate::shell::DragOutEnd::Finished,
+            })
+            .map_err(ShellError::from)
     }
 
     fn covered_at_cursor(&self, owner: Option<WindowRef>) -> bool {
@@ -1267,7 +1271,7 @@ impl Shell for WinShell {
             !arke_core::fs::is_ui_thread(),
             "undo must not run on the UI thread"
         );
-        fileops::undo(undo, owner, false)
+        fileops::undo(undo, owner, false).map_err(ShellError::from)
     }
 
     fn undo_tracked(
@@ -1280,12 +1284,12 @@ impl Shell for WinShell {
             !arke_core::fs::is_ui_thread(),
             "undo must not run on the UI thread"
         );
-        fileops::undo_tracked(undo, owner, progress)
+        fileops::undo_tracked(undo, owner, progress).map_err(ShellError::from)
     }
 
     fn recycle_bin(&self) -> Result<Vec<crate::shell::RecycledItem>, ShellError> {
         debug_assert!(!arke_core::fs::is_ui_thread());
-        crate::platform::windows::recycle::list()
+        crate::platform::windows::recycle::list().map_err(ShellError::from)
     }
 
     fn recycle_restore(
@@ -1306,7 +1310,7 @@ impl Shell for WinShell {
                 }
             })
             .collect();
-        fileops::undo(&crate::shell::Undo::PutBack(back), owner, false)
+        fileops::undo(&crate::shell::Undo::PutBack(back), owner, false).map_err(ShellError::from)
     }
 
     fn recycle_purge(
@@ -1315,24 +1319,24 @@ impl Shell for WinShell {
         progress: &crate::shell::OpProgress,
     ) -> Result<OpOutcome, ShellError> {
         debug_assert!(!arke_core::fs::is_ui_thread());
-        fileops::purge_recycled(items, progress)
+        fileops::purge_recycled(items, progress).map_err(ShellError::from)
     }
 
     fn set_clipboard_files(&self, files: &ClipboardFiles) -> Result<u32, ShellError> {
         debug_assert!(!arke_core::fs::is_ui_thread());
-        fileops::set_clipboard_files(files)
+        fileops::set_clipboard_files(files).map_err(ShellError::from)
     }
 
     fn clipboard_files(&self) -> Result<Option<(ClipboardFiles, u32)>, ShellError> {
         debug_assert!(!arke_core::fs::is_ui_thread());
-        fileops::clipboard_files()
+        fileops::clipboard_files().map_err(ShellError::from)
     }
 
     fn clipboard_virtual_files(
         &self,
     ) -> Result<Option<crate::platform::windows::virtual_drop::VirtualDrop>, ShellError> {
         debug_assert!(!arke_core::fs::is_ui_thread());
-        crate::platform::windows::virtual_drop::clipboard_virtual_files()
+        crate::platform::windows::virtual_drop::clipboard_virtual_files().map_err(ShellError::from)
     }
 
     fn set_clipboard_remote(
@@ -1486,7 +1490,7 @@ impl Shell for WinShell {
 
     fn set_clipboard_text(&self, text: &str) -> Result<(), ShellError> {
         debug_assert!(!arke_core::fs::is_ui_thread());
-        fileops::set_clipboard_text(text)
+        fileops::set_clipboard_text(text).map_err(ShellError::from)
     }
 
     fn solid_state(&self, path: &Path) -> bool {
@@ -2027,7 +2031,7 @@ impl Shell for WinShell {
         request: &crate::shell::PickRequest,
         owner: Option<WindowRef>,
     ) -> Result<Option<PathBuf>, ShellError> {
-        crate::platform::windows::picker::pick(request, owner)
+        crate::platform::windows::picker::pick(request, owner).map_err(ShellError::from)
     }
 
     fn render_pdf(
@@ -2036,7 +2040,7 @@ impl Shell for WinShell {
         page: u32,
         max: (u32, u32),
     ) -> Result<crate::shell::PdfRender, ShellError> {
-        crate::platform::windows::pdf::render_page(path, page, max)
+        crate::platform::windows::pdf::render_page(path, page, max).map_err(ShellError::from)
     }
 
     fn pdf_thumbnail(

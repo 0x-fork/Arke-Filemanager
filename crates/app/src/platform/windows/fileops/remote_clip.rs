@@ -1026,12 +1026,12 @@ pub(crate) fn drag_out(
         return Ok(None);
     }
     let data = RemoteData::create(Arc::clone(items), DROPEFFECT_COPY, false)?;
-    super::drag_object_out(
+    Ok(super::drag_object_out(
         &data,
         image,
         after_lost_press,
         windows::Win32::System::Ole::DROPEFFECT_COPY,
-    )
+    )?)
 }
 
 #[cfg(test)]

@@ -663,6 +663,7 @@ impl Shell for FakeShell {
         let data = self.virtual_clipboard.lock().as_ref().map(|d| d.0.clone());
         data.map(|d| crate::platform::VirtualDrop::take(&d))
             .transpose()
+            .map_err(ShellError::from)
     }
 
     fn clear_clipboard_if(&self, seq: u32) {

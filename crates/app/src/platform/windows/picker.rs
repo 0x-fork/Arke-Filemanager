@@ -28,10 +28,10 @@ use windows::Win32::UI::Shell::{
 use windows::Win32::UI::WindowsAndMessaging::AllowSetForegroundWindow;
 use windows::core::PCWSTR;
 
+use crate::platform::error::PlatformError;
 use crate::platform::types::PickRequest;
 use crate::platform::types::WindowRef;
 use crate::platform::windows::fileops::{Com, wide};
-use crate::shell::ShellError;
 
 /// Starts arke.exe as a one-shot file dialog: no window of its own, no tray, no settings.
 pub(crate) const PICK_ARG: &str = "--pick-file";
@@ -72,7 +72,7 @@ pub(crate) fn run() {
 }
 
 /// Shows the dialog and waits for it to close.
-fn show(pick: &PickRequest, owner: Option<WindowRef>) -> Result<Option<PathBuf>, ShellError> {
+fn show(pick: &PickRequest, owner: Option<WindowRef>) -> Result<Option<PathBuf>, PlatformError> {
     let _com = Com::init()?;
     let title = wide(std::ffi::OsStr::new(&pick.title));
     let filter_name = wide(std::ffi::OsStr::new(&pick.filter_name));
@@ -145,13 +145,13 @@ fn show(pick: &PickRequest, owner: Option<WindowRef>) -> Result<Option<PathBuf>,
 pub(crate) fn pick(
     pick: &PickRequest,
     owner: Option<WindowRef>,
-) -> Result<Option<PathBuf>, ShellError> {
+) -> Result<Option<PathBuf>, PlatformError> {
     debug_assert!(!arke_core::fs::is_ui_thread());
     let request = serde_json::to_string(&Request {
         owner,
         pick: pick.clone(),
     })
-    .map_err(ShellError::Encode)?;
+    .map_err(PlatformError::Encode)?;
     let mut child = Command::new(std::env::current_exe()?)
         .arg(PICK_ARG)
         .stdin(Stdio::piped())
@@ -188,9 +188,9 @@ pub(crate) fn pick(
     talked?;
     let reply: Reply = serde_json::from_str(line.trim()).map_err(|e| {
         log::warn!("picker: unreadable reply from the shell host: {e}");
-        ShellError::HostGone
+        PlatformError::HostGone
     })?;
-    reply.result.map_err(ShellError::Host)
+    reply.result.map_err(PlatformError::Host)
 }
 
 #[cfg(test)]

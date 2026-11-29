@@ -37,8 +37,8 @@ use super::{
     Com, DROPEFFECT_COPY, DROPEFFECT_LINK, DROPEFFECT_MOVE, Global, OpenedClipboard,
     drop_effect_format, hdrop_bytes,
 };
+use crate::platform::error::PlatformError;
 use crate::platform::types::ClipboardFiles;
-use crate::shell::ShellError;
 
 /// A format this module puts on the clipboard.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -263,7 +263,7 @@ enum Request {
     Set {
         paths: Vec<PathBuf>,
         cut: bool,
-        reply: flume::Sender<Result<u32, ShellError>>,
+        reply: flume::Sender<Result<u32, PlatformError>>,
     },
     /// Render every promised format that was not asked for yet.
     RenderAll { reply: flume::Sender<()> },
@@ -283,15 +283,15 @@ impl Owner {
         HWND(std::ptr::with_exposed_provenance_mut(self.hwnd))
     }
 
-    fn send(&self, request: Request) -> Result<(), ShellError> {
+    fn send(&self, request: Request) -> Result<(), PlatformError> {
         if let Err(err) = self.requests.send(request) {
             log::info!("clipboard owner thread is gone: {err}");
-            return Err(ShellError::ClipboardBusy);
+            return Err(PlatformError::ClipboardBusy);
         }
         // SAFETY: posts a message to a window of the owner thread; failure means it is gone.
         unsafe { PostMessageW(Some(self.window()), WM_APP, WPARAM(0), LPARAM(0)) }.map_err(|err| {
             log::info!("clipboard owner window is gone: {err}");
-            ShellError::ClipboardBusy
+            PlatformError::ClipboardBusy
         })
     }
 }
@@ -443,7 +443,7 @@ unsafe extern "system" {
 }
 
 /// Promises `format` (delayed rendering): the data is asked for with `WM_RENDERFORMAT`.
-fn promise(format: u32) -> Result<(), ShellError> {
+fn promise(format: u32) -> Result<(), PlatformError> {
     use windows::Win32::Foundation::{GetLastError, SetLastError, WIN32_ERROR};
     // SAFETY: plain call; the last error is cleared first so a NULL return can be told from a
     // failure.
@@ -462,7 +462,7 @@ fn promise(format: u32) -> Result<(), ShellError> {
 }
 
 /// Hands `bytes` to the clipboard (open, or inside `WM_RENDERFORMAT`) as `format`.
-fn put(format: Format, bytes: &[u8]) -> Result<(), ShellError> {
+fn put(format: Format, bytes: &[u8]) -> Result<(), PlatformError> {
     let mut mem = Global::new(bytes)?;
     // SAFETY: the clipboard is open (or being rendered into); after SetClipboardData succeeds
     // the system owns the memory, hence release.
@@ -471,9 +471,9 @@ fn put(format: Format, bytes: &[u8]) -> Result<(), ShellError> {
     Ok(())
 }
 
-fn set_on_owner(hwnd: HWND, paths: Vec<PathBuf>, cut: bool) -> Result<u32, ShellError> {
+fn set_on_owner(hwnd: HWND, paths: Vec<PathBuf>, cut: bool) -> Result<u32, PlatformError> {
     if paths.is_empty() {
-        return Err(ShellError::ClipboardEmpty);
+        return Err(PlatformError::ClipboardEmpty);
     }
     let eager = paths
         .iter()
@@ -483,7 +483,7 @@ fn set_on_owner(hwnd: HWND, paths: Vec<PathBuf>, cut: bool) -> Result<u32, Shell
     let immediate = payload.immediate();
     let lazy = payload.lazy_formats();
     let shared = Rc::new(RefCell::new(payload));
-    let result = (|| -> Result<(), ShellError> {
+    let result = (|| -> Result<(), PlatformError> {
         let _clipboard = OpenedClipboard::open(Some(hwnd))?;
         // SAFETY: the clipboard is open for this window. Emptying it tells the previous
         // owner (maybe this window: WM_DESTROYCLIPBOARD), so the state is set after it.
@@ -559,8 +559,8 @@ fn render_pending(hwnd: HWND) {
 
 /// Puts the files on the clipboard: paths and drop effect now, shell IDs when asked for.
 /// Background thread.
-pub(super) fn set(files: &ClipboardFiles) -> Result<u32, ShellError> {
-    let owner = owner().ok_or(ShellError::ClipboardBusy)?;
+pub(super) fn set(files: &ClipboardFiles) -> Result<u32, PlatformError> {
+    let owner = owner().ok_or(PlatformError::ClipboardBusy)?;
     let (reply, answer) = flume::bounded(1);
     owner.send(Request::Set {
         paths: files.paths.clone(),
@@ -569,7 +569,7 @@ pub(super) fn set(files: &ClipboardFiles) -> Result<u32, ShellError> {
     })?;
     answer.recv().map_err(|err| {
         log::info!("clipboard owner did not answer: {err}");
-        ShellError::ClipboardBusy
+        PlatformError::ClipboardBusy
     })?
 }
 
@@ -580,20 +580,20 @@ pub(super) fn on_owner<T: Send + 'static>(
     start: bool,
     wait: Duration,
     job: impl FnOnce() -> T + Send + 'static,
-) -> Result<T, ShellError> {
+) -> Result<T, PlatformError> {
     let owner = if start {
         owner()
     } else {
         OWNER.get().and_then(Option::as_ref)
     }
-    .ok_or(ShellError::ClipboardBusy)?;
+    .ok_or(PlatformError::ClipboardBusy)?;
     let (reply, answer) = flume::bounded(1);
     owner.send(Request::Run(Box::new(move || {
         let _ = reply.send(job());
     })))?;
     answer.recv_timeout(wait).map_err(|err| {
         log::info!("clipboard owner did not answer: {err}");
-        ShellError::ClipboardBusy
+        PlatformError::ClipboardBusy
     })
 }
 

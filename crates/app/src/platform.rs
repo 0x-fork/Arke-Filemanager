@@ -15,6 +15,7 @@
 //! are declared on Windows alone and call `crate::platform::windows` directly.
 
 pub(crate) mod context_menu;
+pub(crate) mod error;
 pub(crate) mod http;
 pub(crate) mod menu_handler;
 pub(crate) mod sys;

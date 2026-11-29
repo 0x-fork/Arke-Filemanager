@@ -44,10 +44,10 @@ use windows::Win32::UI::WindowsAndMessaging::{
 use windows::core::{HRESULT, Interface, Owned, PCWSTR, PSTR, PWSTR};
 
 use super::{Pidls, clean_label, fill_single, menu_directory, parse_pidls, read_label};
+use crate::platform::error::PlatformError;
 use crate::platform::menu_handler::{HandlerKind, MenuHandler};
 use crate::platform::types::{ShellMenu, ShellMenuEntry};
 use crate::platform::windows::fileops::wide;
-use crate::shell::ShellError;
 use windows::Win32::Foundation::{E_FAIL, POINTL};
 use windows::Win32::Storage::FileSystem::{
     FILE_FLAGS_AND_ATTRIBUTES, GetDriveTypeW, GetLogicalDrives,
@@ -76,7 +76,7 @@ pub(super) fn build(
     background: bool,
     handler: &MenuHandler,
     window: HWND,
-) -> Result<ShellMenu, ShellError> {
+) -> Result<ShellMenu, PlatformError> {
     let Some(first) = paths.first() else {
         return Ok(ShellMenu::default());
     };
@@ -92,7 +92,7 @@ pub(super) fn build(
             let built = command(&pidls, first, background, handler)?;
             (pidls, built)
         }
-        HandlerKind::Extension => return Err(ShellError::Unsupported),
+        HandlerKind::Extension => return Err(PlatformError::Unsupported),
     };
     fill_single(menu, window, pidls, directory, entries)
 }
@@ -166,7 +166,7 @@ fn command(
     target: &Path,
     background: bool,
     handler: &MenuHandler,
-) -> Result<(IContextMenu, Vec<ShellMenuEntry>), ShellError> {
+) -> Result<(IContextMenu, Vec<ShellMenuEntry>), PlatformError> {
     let text = wide(OsStr::new(&handler.clsid));
     // SAFETY: NUL-terminated.
     let clsid = unsafe { CLSIDFromString(PCWSTR(text.as_ptr())) }?;
@@ -567,7 +567,7 @@ pub(super) fn send_to(
     paths: &[PathBuf],
     label: String,
     window: HWND,
-) -> Result<ShellMenu, ShellError> {
+) -> Result<ShellMenu, PlatformError> {
     let pidls = parse_pidls(paths)?;
     let ids: Vec<*const ITEMIDLIST> = pidls.0.iter().map(|p| p.cast_const()).collect();
     // SAFETY: the PIDLs are valid absolute ones, owned by `pidls` for the call.

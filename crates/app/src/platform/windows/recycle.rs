@@ -79,7 +79,7 @@ fn is_subst_target(device: &str) -> bool {
 }
 
 /// Lists the Recycle Bin across all drives. Call from a background thread.
-pub(crate) fn list() -> Result<Vec<RecycledItem>, crate::shell::ShellError> {
+pub(crate) fn list() -> Result<Vec<RecycledItem>, crate::platform::error::PlatformError> {
     let _com = Com::init()?;
     // Every call below runs on this thread, where COM is initialized, on interfaces freshly
     // obtained here.

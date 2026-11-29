@@ -26,7 +26,6 @@ use std::path::{Path, PathBuf};
 use std::sync::atomic::Ordering;
 use std::time::SystemTime;
 
-use rust_i18n::t;
 use windows::Win32::Foundation::{E_ABORT, E_FAIL, FILETIME, HGLOBAL, S_FALSE, S_OK};
 use windows::Win32::Globalization::{CP_ACP, MULTI_BYTE_TO_WIDE_CHAR_FLAGS, MultiByteToWideChar};
 use windows::Win32::Storage::FileSystem::FILE_ATTRIBUTE_DIRECTORY;
@@ -53,7 +52,7 @@ use windows::core::{AgileReference, HRESULT, Interface as _, PCWSTR, w};
 
 use crate::platform::types::OpProgress;
 
-use crate::shell::ShellError;
+use crate::platform::error::PlatformError;
 
 /// The most read from a stream at a time (reads start smaller, see [`reader::ChunkSize`]), and
 /// the pieces contents in memory are written in.
@@ -87,12 +86,12 @@ pub(crate) fn clipboard_has_virtual_files() -> bool {
 /// like a drop, but from the clipboard's data object. Background thread with OLE
 /// ([`ComThread::ole`]), which must stay alive until the files are written: the data object may
 /// be a proxy to the program that copied them (Remote Desktop's clipboard).
-pub(crate) fn clipboard_virtual_files() -> Result<Option<VirtualDrop>, ShellError> {
+pub(crate) fn clipboard_virtual_files() -> Result<Option<VirtualDrop>, PlatformError> {
     if !clipboard_has_virtual_files() {
         return Ok(None);
     }
     // SAFETY: plain call; OLE is initialized on this thread by the caller.
-    let data = unsafe { OleGetClipboard() }.map_err(ShellError::from)?;
+    let data = unsafe { OleGetClipboard() }.map_err(PlatformError::from)?;
     VirtualDrop::take(&data).map(Some)
 }
 
@@ -154,12 +153,12 @@ pub(crate) struct Extraction {
     pub(crate) top: Vec<PathBuf>,
     pub(crate) cancelled: bool,
     /// The first item that couldn't be written, if any.
-    pub(crate) failed: Option<ShellError>,
+    pub(crate) failed: Option<PlatformError>,
 }
 
 impl VirtualDrop {
     /// Reads the drop. Call on the thread that received it, while it is handled.
-    pub(crate) fn take(data: &IDataObject) -> Result<Self, ShellError> {
+    pub(crate) fn take(data: &IDataObject) -> Result<Self, PlatformError> {
         let items = read_descriptor(data).ok_or_else(nothing_offered)?;
         if items.is_empty() {
             return Err(nothing_offered());
@@ -268,8 +267,8 @@ impl VirtualDrop {
     }
 }
 
-fn nothing_offered() -> ShellError {
-    std::io::Error::other(t!("ops.virtual_none").into_owned()).into()
+fn nothing_offered() -> PlatformError {
+    PlatformError::VirtualNone
 }
 
 fn registered(name: PCWSTR) -> u16 {
@@ -547,7 +546,7 @@ struct Writer<'a> {
 /// Why writing stopped short.
 enum Stop {
     Cancelled,
-    Failed(ShellError),
+    Failed(PlatformError),
 }
 
 impl From<std::io::Error> for Stop {
@@ -605,12 +604,14 @@ impl<'a> Writer<'a> {
         }
     }
 
-    fn fail(&mut self, item: &Item, error: ShellError) {
+    fn fail(&mut self, item: &Item, error: PlatformError) {
         let name = item.parts.join("\\");
         log::warn!("can't take dropped {name}: {error}");
         if self.out.failed.is_none() {
-            let message = t!("ops.virtual_failed", name = name, error = error).into_owned();
-            self.out.failed = Some(std::io::Error::other(message).into());
+            self.out.failed = Some(PlatformError::VirtualFailed {
+                name,
+                error: Box::new(error),
+            });
         }
     }
 
@@ -898,7 +899,7 @@ impl Drop for AsyncOperation {
 /// COM for a worker thread, undone when dropped.
 /// The virtual files of the drop being handled, read from its source now; `None` when the drop
 /// carries no data to read (nothing to do). UI thread, while the drop is handled.
-pub(crate) fn take_dropped() -> Option<Result<VirtualDrop, ShellError>> {
+pub(crate) fn take_dropped() -> Option<Result<VirtualDrop, PlatformError>> {
     dropped_data().map(|data| VirtualDrop::take(&data))
 }
 

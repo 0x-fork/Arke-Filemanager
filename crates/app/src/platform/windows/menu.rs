@@ -57,12 +57,12 @@ use windows::Win32::UI::WindowsAndMessaging::{
 };
 use windows::core::{Interface, Owned, PCSTR, PCWSTR, PSTR, PWSTR, w};
 
+use crate::platform::error::PlatformError;
 use crate::platform::menu_handler::{HandlerKind, MenuHandler};
 use crate::platform::types::Access;
 use crate::platform::types::WindowRef;
 use crate::platform::types::{ShellMenu, ShellMenuEntry, tidy_separators};
 use crate::platform::windows::fileops::wide;
-use crate::shell::ShellError;
 
 /// Registry and packaged-app commands read on their own (#278).
 mod one;
@@ -82,7 +82,7 @@ enum Request {
         paths: Vec<PathBuf>,
         background: bool,
         extended: bool,
-        done: flume::Sender<Result<ShellMenu, ShellError>>,
+        done: flume::Sender<Result<ShellMenu, PlatformError>>,
     },
     /// One extension's menu (on a thread of its own).
     QueryHandler {
@@ -90,7 +90,7 @@ enum Request {
         background: bool,
         extended: bool,
         handler: MenuHandler,
-        done: flume::Sender<Result<ShellMenu, ShellError>>,
+        done: flume::Sender<Result<ShellMenu, PlatformError>>,
     },
     Invoke {
         session: u64,
@@ -98,14 +98,14 @@ enum Request {
         /// Physical pixels in the Arke window's client area.
         client_point: (i32, i32),
         owner: Option<WindowRef>,
-        done: flume::Sender<Result<(), ShellError>>,
+        done: flume::Sender<Result<(), PlatformError>>,
     },
     Release(u64),
     /// A submenu that was empty when the menu was read ([`Lazy`]): fill it now and read it.
     FillSubmenu {
         session: u64,
         index: u32,
-        done: flume::Sender<Result<Vec<ShellMenuEntry>, ShellError>>,
+        done: flume::Sender<Result<Vec<ShellMenuEntry>, PlatformError>>,
     },
     /// Process is exiting: hand clipboard data set by extensions (e.g. Copy) to the system.
     FlushClipboard(flume::Sender<()>),
@@ -246,10 +246,10 @@ unsafe impl Send for WakeEvent {}
 unsafe impl Sync for WakeEvent {}
 
 impl MenuThread {
-    fn send(&self, request: Request) -> Result<(), ShellError> {
+    fn send(&self, request: Request) -> Result<(), PlatformError> {
         self.tx
             .send(request)
-            .map_err(|_hung_up| ShellError::MenuThreadGone)?;
+            .map_err(|_hung_up| PlatformError::MenuThreadGone)?;
         // SAFETY: the event lives as long as `self.wake`, which this holds.
         let woken = unsafe { SetEvent(*self.wake.0) };
         // Logged: the thread then sleeps on until a message comes, and the request waits.
@@ -307,10 +307,11 @@ pub(crate) fn query_handler(
     extended: bool,
     handler: &MenuHandler,
     group: u64,
-) -> Result<ShellMenu, ShellError> {
+) -> Result<ShellMenu, PlatformError> {
     LATEST_GROUP.fetch_max(group, Ordering::Relaxed);
     release_parts_before(group);
-    let thread = MenuThread::spawn("shell-menu-part", true).ok_or(ShellError::MenuThreadStart)?;
+    let thread =
+        MenuThread::spawn("shell-menu-part", true).ok_or(PlatformError::MenuThreadStart)?;
     let (done, result) = flume::bounded(1);
     thread.send(Request::QueryHandler {
         paths: paths.to_vec(),
@@ -321,7 +322,7 @@ pub(crate) fn query_handler(
     })?;
     let menu = result
         .recv()
-        .map_err(|_hung_up| ShellError::MenuThreadNoReply)?;
+        .map_err(|_hung_up| PlatformError::MenuThreadNoReply)?;
     match menu {
         Ok(menu) if LATEST_GROUP.load(Ordering::Relaxed) <= group => {
             PARTS.lock().push(Part {
@@ -334,7 +335,7 @@ pub(crate) fn query_handler(
         other => {
             // Failed, or Arke has moved on to another menu meanwhile: end the thread.
             let _ = thread.send(Request::Release(0));
-            other.and(Err(ShellError::MenuExpired))
+            other.and(Err(PlatformError::MenuExpired))
         }
     }
 }
@@ -380,8 +381,8 @@ pub(crate) fn query(
     paths: &[PathBuf],
     background: bool,
     extended: bool,
-) -> Result<ShellMenu, ShellError> {
-    let thread = menu_thread().ok_or(ShellError::MenuThreadStart)?;
+) -> Result<ShellMenu, PlatformError> {
+    let thread = menu_thread().ok_or(PlatformError::MenuThreadStart)?;
     let (done, result) = flume::bounded(1);
     thread.send(Request::Query {
         paths: paths.to_vec(),
@@ -391,7 +392,7 @@ pub(crate) fn query(
     })?;
     result
         .recv()
-        .map_err(|_hung_up| ShellError::MenuThreadNoReply)?
+        .map_err(|_hung_up| PlatformError::MenuThreadNoReply)?
 }
 
 /// Invokes a menu item. Commands may open windows or run long, so call from a background thread.
@@ -400,11 +401,11 @@ pub(crate) fn invoke(
     id: u32,
     client_point: (i32, i32),
     owner: Option<WindowRef>,
-) -> Result<(), ShellError> {
+) -> Result<(), PlatformError> {
     let part = take_part(session);
     let thread = match &part {
         Some(part) => &part.thread,
-        None => menu_thread().ok_or(ShellError::MenuThreadStart)?,
+        None => menu_thread().ok_or(PlatformError::MenuThreadStart)?,
     };
     let (done, result) = flume::bounded(1);
     thread.send(Request::Invoke {
@@ -416,13 +417,13 @@ pub(crate) fn invoke(
     })?;
     result
         .recv()
-        .map_err(|_hung_up| ShellError::MenuThreadNoReply)?
+        .map_err(|_hung_up| PlatformError::MenuThreadNoReply)?
 }
 
 /// Fills and reads submenu `index` of menu `session`, one that was empty when the menu was read
 /// (`ShellMenuEntry::Submenu::lazy`). Its items run like the rest of the menu's. Blocks on the
 /// thread holding the menu, so call from a background thread.
-pub(crate) fn fill_submenu(session: u64, index: u32) -> Result<Vec<ShellMenuEntry>, ShellError> {
+pub(crate) fn fill_submenu(session: u64, index: u32) -> Result<Vec<ShellMenuEntry>, PlatformError> {
     let (done, result) = flume::bounded(1);
     let request = Request::FillSubmenu {
         session,
@@ -442,12 +443,12 @@ pub(crate) fn fill_submenu(session: u64, index: u32) -> Result<Vec<ShellMenuEntr
     };
     if let Some(request) = unsent {
         menu_thread()
-            .ok_or(ShellError::MenuThreadStart)?
+            .ok_or(PlatformError::MenuThreadStart)?
             .send(request)?;
     }
     result
         .recv()
-        .map_err(|_hung_up| ShellError::MenuThreadNoReply)?
+        .map_err(|_hung_up| PlatformError::MenuThreadNoReply)?
 }
 
 /// Releases a menu without waiting.
@@ -551,7 +552,7 @@ fn handle(request: Request, window: HWND) {
             let current = CURRENT.with(|c| c.borrow_mut().take());
             let result = match current {
                 Some(s) if s.id == session => invoke_in(&s, id, client_point, owner),
-                _ => Err(ShellError::MenuExpired),
+                _ => Err(PlatformError::MenuExpired),
             };
             let _ = done.send(result);
         }
@@ -699,14 +700,14 @@ impl Drop for Pidls {
 /// Session ids, shared by whole menus and single extensions' menus.
 static NEXT_SESSION: AtomicU64 = AtomicU64::new(1);
 
-fn parse_pidls(paths: &[PathBuf]) -> Result<Pidls, ShellError> {
+fn parse_pidls(paths: &[PathBuf]) -> Result<Pidls, PlatformError> {
     let mut pidls = Pidls(Vec::new());
     for path in paths {
         let w = wide(path.as_os_str());
         let mut pidl: *mut ITEMIDLIST = std::ptr::null_mut();
         // SAFETY: w is NUL-terminated; pidl is a valid out pointer, owned by Pidls on success.
         unsafe { SHParseDisplayName(PCWSTR(w.as_ptr()), None, &raw mut pidl, 0, None) }.map_err(
-            |source| ShellError::Path {
+            |source| PlatformError::Path {
                 path: path.clone(),
                 source: source.into(),
             },
@@ -721,7 +722,7 @@ fn build(
     background: bool,
     extended: bool,
     window: HWND,
-) -> Result<ShellMenu, ShellError> {
+) -> Result<ShellMenu, PlatformError> {
     if paths.is_empty() {
         return Ok(ShellMenu::default());
     }
@@ -808,7 +809,7 @@ fn fill_single(
     pidls: Pidls,
     directory: Vec<u16>,
     entries: Vec<ShellMenuEntry>,
-) -> Result<ShellMenu, ShellError> {
+) -> Result<ShellMenu, PlatformError> {
     // SAFETY: creates an empty popup menu; Session calls DestroyMenu.
     let hmenu = unsafe { CreatePopupMenu() }?;
     let session = Session {
@@ -850,7 +851,7 @@ fn fill(
     pidls: Pidls,
     directory: Vec<u16>,
     extended: bool,
-) -> Result<ShellMenu, ShellError> {
+) -> Result<ShellMenu, PlatformError> {
     // SAFETY: creates an empty popup menu; Session calls DestroyMenu.
     let hmenu = unsafe { CreatePopupMenu() }?;
     let mut session = Session {
@@ -890,7 +891,7 @@ fn build_handler(
     extended: bool,
     handler: &MenuHandler,
     window: HWND,
-) -> Result<ShellMenu, ShellError> {
+) -> Result<ShellMenu, PlatformError> {
     if paths.is_empty() {
         return Ok(ShellMenu::default());
     }
@@ -910,7 +911,7 @@ fn build_handler(
     // SAFETY: pidls.0[0] is a valid absolute PIDL; the clone is owned by Pidls.
     let folder_pidl = unsafe { ILClone(pidls.0[0]) };
     if folder_pidl.is_null() {
-        return Err(ShellError::MenuThreadNoReply);
+        return Err(PlatformError::MenuThreadNoReply);
     }
     pidls.0.push(folder_pidl);
     let data: Option<IDataObject> = if background {
@@ -995,17 +996,17 @@ fn set_background_site(menu: &IContextMenu, folder: &Path) {
 /// Submenu `index` of the current menu `session`, filled now: the extension gets
 /// `WM_INITMENUPOPUP` as when File Explorer opens it, then it is read like the rest of the menu.
 /// Submenus inside it that are still empty become lazy in turn.
-fn fill_lazy(session: u64, index: u32) -> Result<Vec<ShellMenuEntry>, ShellError> {
+fn fill_lazy(session: u64, index: u32) -> Result<Vec<ShellMenuEntry>, PlatformError> {
     let found = CURRENT.with(|c| {
         let c = c.borrow();
         let s = c.as_ref().filter(|s| s.id == session)?;
         let lazy = *s.lazy.get(index as usize)?;
         Some((s.menu.clone(), lazy, s.lazy.len()))
     });
-    let (menu, lazy, known) = found.ok_or(ShellError::MenuExpired)?;
+    let (menu, lazy, known) = found.ok_or(PlatformError::MenuExpired)?;
     // SAFETY: plain check; the menu belongs to the session, which is still current.
     if !unsafe { IsMenu(lazy.hmenu) }.as_bool() {
-        return Err(ShellError::MenuExpired);
+        return Err(PlatformError::MenuExpired);
     }
     // The current menu is not borrowed meanwhile: messages the extension sends while filling
     // reach it through the window procedure.
@@ -1387,7 +1388,7 @@ fn invoke_in(
     id: u32,
     client_point: (i32, i32),
     owner: Option<WindowRef>,
-) -> Result<(), ShellError> {
+) -> Result<(), PlatformError> {
     let owner = owner.map_or(session.owner, |h| HWND(h.raw() as *mut _));
     let mut pt = POINT {
         x: client_point.0,
@@ -1419,7 +1420,7 @@ fn invoke_in(
             .menu
             .InvokeCommand((&raw const info).cast::<CMINVOKECOMMANDINFO>())
     }
-    .map_err(ShellError::from)
+    .map_err(PlatformError::from)
 }
 
 #[cfg(test)]

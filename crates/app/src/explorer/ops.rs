@@ -529,7 +529,9 @@ fn move_virtual_drop(
         return Ok(OpOutcome::Cancelled);
     }
     if extracted.top.is_empty() {
-        return extracted.failed.map_or(Ok(OpOutcome::Done), Err);
+        return extracted
+            .failed
+            .map_or(Ok(OpOutcome::Done), |e| Err(ShellError::from(e)));
     }
     follow.arrive = Some((
         dest.clone(),
@@ -571,7 +573,7 @@ fn move_virtual_drop(
         removed @ Undo::Remove(_) => removed,
     });
     match (result, extracted.failed) {
-        (Ok(OpOutcome::Done), Some(failed)) => Err(failed),
+        (Ok(OpOutcome::Done), Some(failed)) => Err(failed.into()),
         (result, _) => result,
     }
 }

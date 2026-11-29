@@ -6,8 +6,8 @@
 //!   would persist the connection in the registry.
 //! - The network is touched only when a network folder is opened or sign-in is requested.
 
+use crate::platform::error::NetError;
 use crate::platform::types::WindowRef;
-use crate::shell::NetError;
 use std::ffi::OsString;
 use std::os::windows::ffi::{OsStrExt, OsStringExt};
 use std::path::{Path, PathBuf};

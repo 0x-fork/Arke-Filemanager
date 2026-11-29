@@ -43,10 +43,10 @@ use windows::Win32::UI::WindowsAndMessaging::{
 };
 use windows::core::{HRESULT, PCWSTR, w};
 
+use crate::platform::error::PlatformError;
 use crate::platform::types::WindowRef;
 use crate::platform::types::{ClipboardFiles, FileOp, ItemFailure, OpOutcome, PutBack, Undo};
 use crate::platform::windows::{fast_copy, fast_move, fast_recycle, purge};
-use crate::shell::ShellError;
 
 mod lazy_clipboard;
 mod remote_clip;
@@ -84,7 +84,7 @@ pub(crate) struct Com {
 }
 
 impl Com {
-    pub(crate) fn init() -> Result<Self, ShellError> {
+    pub(crate) fn init() -> Result<Self, PlatformError> {
         // SAFETY: initializes an STA on the caller's thread; on success (including S_FALSE)
         // Drop pairs it with CoUninitialize.
         let hr = unsafe { CoInitializeEx(None, COINIT_APARTMENTTHREADED | COINIT_DISABLE_OLE1DDE) };
@@ -123,11 +123,11 @@ pub(crate) fn run_on_sta<T: Send>(f: impl FnOnce() -> T + Send) -> std::io::Resu
     })
 }
 
-fn shell_item(path: &Path) -> Result<IShellItem, ShellError> {
+fn shell_item(path: &Path) -> Result<IShellItem, PlatformError> {
     let w = wide(path.as_os_str());
     // SAFETY: w is a NUL-terminated wide string that outlives the call.
     unsafe { SHCreateItemFromParsingName(PCWSTR(w.as_ptr()), None) }.map_err(|source| {
-        ShellError::Path {
+        PlatformError::Path {
             path: path.to_path_buf(),
             source: source.into(),
         }
@@ -596,7 +596,7 @@ pub(crate) fn perform(
     op: &FileOp,
     owner: Option<WindowRef>,
     silent: bool,
-) -> Result<OpOutcome, ShellError> {
+) -> Result<OpOutcome, PlatformError> {
     perform_undoable(op, owner, silent).0
 }
 
@@ -605,7 +605,7 @@ pub(crate) fn perform_undoable(
     op: &FileOp,
     owner: Option<WindowRef>,
     silent: bool,
-) -> (Result<OpOutcome, ShellError>, Option<Undo>) {
+) -> (Result<OpOutcome, PlatformError>, Option<Undo>) {
     let (result, undo) = perform_recorded(op, owner, silent, None);
     (result, undo.recorded())
 }
@@ -621,7 +621,7 @@ pub(crate) fn perform_tracked(
     op: &FileOp,
     owner: Option<WindowRef>,
     progress: &std::sync::Arc<crate::platform::types::OpProgress>,
-) -> (Result<OpOutcome, ShellError>, Option<Undo>) {
+) -> (Result<OpOutcome, PlatformError>, Option<Undo>) {
     // Permanent deletes are done by Arke (no Windows error UI, links removed without touching
     // their targets; see platform/windows/purge.rs). Nothing to undo.
     if let FileOp::Delete {
@@ -765,7 +765,7 @@ fn copy_tracked(
     dest: &Path,
     owner: Option<WindowRef>,
     progress: &std::sync::Arc<crate::platform::types::OpProgress>,
-) -> (Result<OpOutcome, ShellError>, Option<Undo>) {
+) -> (Result<OpOutcome, PlatformError>, Option<Undo>) {
     use std::sync::atomic::Ordering;
     let fast = fast_copy::copy(sources, dest, progress);
     if fast.cancelled {
@@ -801,9 +801,9 @@ fn copy_tracked(
 /// cancel, or a failure of the whole operation, stays what is reported; those items are still
 /// where they were.
 fn with_too_big(
-    result: Result<OpOutcome, ShellError>,
+    result: Result<OpOutcome, PlatformError>,
     too_big: Vec<PathBuf>,
-) -> Result<OpOutcome, ShellError> {
+) -> Result<OpOutcome, PlatformError> {
     use arke_core::failure::FailReason;
     let big = too_big
         .into_iter()
@@ -815,17 +815,17 @@ fn with_too_big(
 /// `result` with `failed` added to its failures. A cancel, or a failure of the whole operation,
 /// stays what is reported.
 fn with_failures(
-    result: Result<OpOutcome, ShellError>,
+    result: Result<OpOutcome, PlatformError>,
     failed: Vec<ItemFailure>,
-) -> Result<OpOutcome, ShellError> {
+) -> Result<OpOutcome, PlatformError> {
     if failed.is_empty() {
         return result;
     }
     match result {
-        Ok(OpOutcome::Done) => Err(ShellError::Items { failed }),
-        Err(ShellError::Items { failed: mut all }) => {
+        Ok(OpOutcome::Done) => Err(PlatformError::Items { failed }),
+        Err(PlatformError::Items { failed: mut all }) => {
             all.extend(failed);
-            Err(ShellError::Items { failed: all })
+            Err(PlatformError::Items { failed: all })
         }
         other => other,
     }
@@ -845,7 +845,7 @@ fn perform_recorded(
     owner: Option<WindowRef>,
     silent: bool,
     progress: Option<std::sync::Arc<crate::platform::types::OpProgress>>,
-) -> (Result<OpOutcome, ShellError>, EngineUndo) {
+) -> (Result<OpOutcome, PlatformError>, EngineUndo) {
     let recycled = match op {
         FileOp::Delete {
             paths,
@@ -886,7 +886,7 @@ fn perform_recorded(
     explain(&mut failed);
     // With Arke's own progress there is no error UI (FOF_NOERRORUI); report failures at the end.
     let result = match result {
-        Ok(_) if !failed.is_empty() => Err(ShellError::Items { failed }),
+        Ok(_) if !failed.is_empty() => Err(PlatformError::Items { failed }),
         other => other,
     };
     if unrecorded {
@@ -1050,7 +1050,7 @@ pub(crate) fn undo(
     undo: &Undo,
     owner: Option<WindowRef>,
     silent: bool,
-) -> Result<OpOutcome, ShellError> {
+) -> Result<OpOutcome, PlatformError> {
     undo_with(undo, owner, silent, None)
 }
 
@@ -1059,7 +1059,7 @@ pub(crate) fn undo_tracked(
     undo: &Undo,
     owner: Option<WindowRef>,
     progress: &std::sync::Arc<crate::platform::types::OpProgress>,
-) -> Result<OpOutcome, ShellError> {
+) -> Result<OpOutcome, PlatformError> {
     let recorder: IFileOperationProgressSink = Recorder {
         done: std::cell::RefCell::new(Vec::new()),
         progress: Some(Arc::clone(progress)),
@@ -1082,7 +1082,7 @@ fn undo_with(
     owner: Option<WindowRef>,
     silent: bool,
     sink: Option<&IFileOperationProgressSink>,
-) -> Result<OpOutcome, ShellError> {
+) -> Result<OpOutcome, PlatformError> {
     match undo {
         // Created items already gone count as undone.
         Undo::Remove(paths) => run(
@@ -1109,7 +1109,7 @@ fn undo_with(
                 }
                 .map_err(|e| {
                     log::warn!("undo: {} can't be found: {e}", item.now);
-                    ShellError::Missing {
+                    PlatformError::Missing {
                         name: item.name.clone(),
                     }
                 })?;
@@ -1175,12 +1175,12 @@ pub(crate) fn in_recycle_bin(path: &Path) -> bool {
 pub(crate) fn purge_recycled(
     items: &[crate::platform::types::RecycledItem],
     progress: &crate::platform::types::OpProgress,
-) -> Result<OpOutcome, ShellError> {
+) -> Result<OpOutcome, PlatformError> {
     if let Some(stray) = items
         .iter()
         .find(|item| !in_recycle_bin(Path::new(&item.now)))
     {
-        return Err(ShellError::Missing {
+        return Err(PlatformError::Missing {
             name: stray.now.clone(),
         });
     }
@@ -1234,7 +1234,7 @@ fn run(
     sink: Option<&IFileOperationProgressSink>,
     skipped: &mut Vec<ItemFailure>,
     unrecorded: &mut bool,
-) -> Result<OpOutcome, ShellError> {
+) -> Result<OpOutcome, PlatformError> {
     let _com = Com::init()?;
     // SAFETY: COM is initialized on this thread.
     let fo: IFileOperation = unsafe { CoCreateInstance(&FileOperation, None, CLSCTX_ALL) }?;
@@ -1361,7 +1361,7 @@ unsafe fn finish(
     flags: FILEOPERATION_FLAGS,
     owner: Option<WindowRef>,
     silent: bool,
-) -> Result<OpOutcome, ShellError> {
+) -> Result<OpOutcome, PlatformError> {
     let flags = if silent { flags | FOF_NO_UI } else { flags };
     // With Arke's own progress: no progress window (FOF_SILENT) and no error UI
     // (FOF_NOERRORUI; failures are skipped and reported at the end). Confirmations remain.
@@ -1433,7 +1433,7 @@ pub(crate) fn drag_out(
     paths: &[PathBuf],
     image: Option<&crate::platform::types::DragImage>,
     after_lost_press: bool,
-) -> Result<Option<DragOutcome>, ShellError> {
+) -> Result<Option<DragOutcome>, PlatformError> {
     use windows::Win32::System::Ole::{DROPEFFECT_COPY, DROPEFFECT_LINK, DROPEFFECT_MOVE};
 
     if paths.is_empty() {
@@ -1456,7 +1456,7 @@ fn drag_object_out(
     image: Option<&crate::platform::types::DragImage>,
     after_lost_press: bool,
     effects: windows::Win32::System::Ole::DROPEFFECT,
-) -> Result<Option<DragOutcome>, ShellError> {
+) -> Result<Option<DragOutcome>, PlatformError> {
     use windows::Win32::System::Ole::{DROPEFFECT_COPY, DROPEFFECT_LINK, DROPEFFECT_MOVE};
     use windows::Win32::UI::Shell::SHDoDragDrop;
 
@@ -1505,7 +1505,7 @@ fn drag_home() -> HWND {
 fn add_hdrop(
     data: &windows::Win32::System::Com::IDataObject,
     paths: &[PathBuf],
-) -> Result<(), ShellError> {
+) -> Result<(), PlatformError> {
     use std::mem::ManuallyDrop;
     use windows::Win32::System::Com::{
         DVASPECT_CONTENT, FORMATETC, STGMEDIUM, STGMEDIUM_0, TYMED_HGLOBAL,
@@ -1519,7 +1519,7 @@ fn add_hdrop(
         tymed: TYMED_HGLOBAL.0.cast_unsigned(),
     };
     let Some(handle) = mem.handle() else {
-        return Err(ShellError::GlobalMemory);
+        return Err(PlatformError::GlobalMemory);
     };
     let medium = STGMEDIUM {
         tymed: TYMED_HGLOBAL.0.cast_unsigned(),
@@ -1835,7 +1835,7 @@ mod drag_source {
 struct Global(Option<HGLOBAL>);
 
 impl Global {
-    fn new(bytes: &[u8]) -> Result<Self, ShellError> {
+    fn new(bytes: &[u8]) -> Result<Self, PlatformError> {
         // SAFETY: allocates movable global memory, owned by the guard below.
         let h = unsafe { GlobalAlloc(GMEM_MOVEABLE, bytes.len()) }?;
         // Freed on drop until released, also when it can't be locked below.
@@ -1843,7 +1843,7 @@ impl Global {
         // SAFETY: h was just allocated; unlocked below.
         let ptr = unsafe { GlobalLock(h) }.cast::<u8>();
         if ptr.is_null() {
-            return Err(ShellError::ClipboardLock);
+            return Err(PlatformError::ClipboardLock);
         }
         // SAFETY: the locked block has room for bytes.len() bytes and doesn't overlap bytes.
         unsafe { std::ptr::copy_nonoverlapping(bytes.as_ptr(), ptr, bytes.len()) };
@@ -1894,7 +1894,7 @@ struct OpenedClipboard;
 
 impl OpenedClipboard {
     /// Retries for about 0.5 s while another app holds the clipboard.
-    fn open(owner: Option<HWND>) -> Result<Self, ShellError> {
+    fn open(owner: Option<HWND>) -> Result<Self, PlatformError> {
         for _ in 0..25 {
             // SAFETY: owner is None or a window created on this thread.
             if unsafe { OpenClipboard(owner) }.is_ok() {
@@ -1902,7 +1902,7 @@ impl OpenedClipboard {
             }
             std::thread::sleep(Duration::from_millis(20));
         }
-        Err(ShellError::ClipboardBusy)
+        Err(PlatformError::ClipboardBusy)
     }
 }
 
@@ -1920,7 +1920,7 @@ impl Drop for OpenedClipboard {
 struct MessageWindow(HWND);
 
 impl MessageWindow {
-    fn new() -> Result<Self, ShellError> {
+    fn new() -> Result<Self, PlatformError> {
         // SAFETY: creates a message-only window (parent HWND_MESSAGE) with the built-in STATIC class.
         let hwnd = unsafe {
             CreateWindowExW(
@@ -1962,7 +1962,7 @@ fn drop_effect_format() -> u32 {
 pub(crate) fn shell_data_object(
     paths: &[PathBuf],
     cut: bool,
-) -> Result<windows::Win32::System::Com::IDataObject, ShellError> {
+) -> Result<windows::Win32::System::Com::IDataObject, PlatformError> {
     use std::mem::ManuallyDrop;
     use windows::Win32::System::Com::{
         CoTaskMemFree, DVASPECT_CONTENT, FORMATETC, IDataObject, STGMEDIUM, STGMEDIUM_0,
@@ -1983,7 +1983,7 @@ pub(crate) fn shell_data_object(
         }
     }
     if paths.is_empty() {
-        return Err(ShellError::ClipboardEmpty);
+        return Err(PlatformError::ClipboardEmpty);
     }
     let mut pidls = Pidls(Vec::with_capacity(paths.len()));
     for path in paths {
@@ -2006,7 +2006,7 @@ pub(crate) fn shell_data_object(
     };
     let mut mem = Global::new(&effect.to_le_bytes())?;
     let Some(handle) = mem.handle() else {
-        return Err(ShellError::GlobalMemory);
+        return Err(PlatformError::GlobalMemory);
     };
     let format = FORMATETC {
         cfFormat: u16::try_from(drop_effect_format()).unwrap_or_default(),
@@ -2037,7 +2037,7 @@ pub(crate) fn shell_data_object(
 
 /// Puts a shell data object on the clipboard and flushes it (`OleFlushClipboard`) so the
 /// data no longer depends on this thread or object staying alive.
-fn set_clipboard_shell(files: &ClipboardFiles) -> Result<(), ShellError> {
+fn set_clipboard_shell(files: &ClipboardFiles) -> Result<(), PlatformError> {
     use windows::Win32::System::Ole::{
         OleFlushClipboard, OleInitialize, OleSetClipboard, OleUninitialize,
     };
@@ -2048,14 +2048,14 @@ fn set_clipboard_shell(files: &ClipboardFiles) -> Result<(), ShellError> {
         // SAFETY: object is a valid data object; OLE is initialized on this thread.
         unsafe { OleSetClipboard(&object) }?;
         // SAFETY: OLE is initialized on this thread, which put the object on the clipboard.
-        unsafe { OleFlushClipboard() }.map_err(ShellError::from)
+        unsafe { OleFlushClipboard() }.map_err(PlatformError::from)
     })();
     // SAFETY: pairs with the successful OleInitialize above.
     unsafe { OleUninitialize() };
     result
 }
 
-pub(crate) fn set_clipboard_files(files: &ClipboardFiles) -> Result<u32, ShellError> {
+pub(crate) fn set_clipboard_files(files: &ClipboardFiles) -> Result<u32, PlatformError> {
     // Paths and drop effect at once, shell IDs only when a program asks for them: nothing is
     // parsed here, so thousands of files cost no more than a few.
     match lazy_clipboard::set(files) {
@@ -2106,7 +2106,7 @@ pub(crate) fn render_clipboard_on_quit() {
     remote_clip::clear_on_quit();
 }
 
-pub(crate) fn set_clipboard_text(text: &str) -> Result<(), ShellError> {
+pub(crate) fn set_clipboard_text(text: &str) -> Result<(), PlatformError> {
     let units: Vec<u16> = text.encode_utf16().chain(std::iter::once(0)).collect();
     let bytes: Vec<u8> = units.iter().flat_map(|u| u.to_le_bytes()).collect();
     let mut mem = Global::new(&bytes)?;
@@ -2120,7 +2120,7 @@ pub(crate) fn set_clipboard_text(text: &str) -> Result<(), ShellError> {
     Ok(())
 }
 
-pub(crate) fn clipboard_files() -> Result<Option<(ClipboardFiles, u32)>, ShellError> {
+pub(crate) fn clipboard_files() -> Result<Option<(ClipboardFiles, u32)>, PlatformError> {
     // SAFETY: only queries the sequence number; the clipboard isn't opened.
     let seq = unsafe { GetClipboardSequenceNumber() };
     // SAFETY: only queries the format; the clipboard isn't opened.
@@ -2676,14 +2676,14 @@ mod tests {
 
     /// Runs an operation the way the app does (Arke's progress, no Windows error UI), failing the
     /// test instead of hanging if Windows shows a dialog.
-    fn tracked(op: FileOp) -> (Result<OpOutcome, ShellError>, Option<Undo>) {
+    fn tracked(op: FileOp) -> (Result<OpOutcome, PlatformError>, Option<Undo>) {
         tracked_with(op, &Arc::new(crate::platform::types::OpProgress::default()))
     }
 
     fn tracked_with(
         op: FileOp,
         progress: &Arc<crate::platform::types::OpProgress>,
-    ) -> (Result<OpOutcome, ShellError>, Option<Undo>) {
+    ) -> (Result<OpOutcome, PlatformError>, Option<Undo>) {
         let progress = Arc::clone(progress);
         let (tx, rx) = std::sync::mpsc::channel();
         std::thread::spawn(move || {
@@ -2855,9 +2855,9 @@ mod tests {
         assert_eq!(done(), 4);
     }
 
-    fn failures_of(result: &Result<OpOutcome, ShellError>) -> Vec<(String, FailReason)> {
+    fn failures_of(result: &Result<OpOutcome, PlatformError>) -> Vec<(String, FailReason)> {
         match result {
-            Err(ShellError::Items { failed }) => {
+            Err(PlatformError::Items { failed }) => {
                 failed.iter().map(|f| (f.name(), f.reason)).collect()
             }
             other => panic!("expected item failures, got {other:?}"),
@@ -2896,7 +2896,7 @@ mod tests {
             ],
             "{error}"
         );
-        if let Err(ShellError::Items { failed }) = &result {
+        if let Err(PlatformError::Items { failed }) = &result {
             let held = &failed[1].holders;
             assert!(held.iter().any(|h| h.pid == pid), "{held:?}");
         }

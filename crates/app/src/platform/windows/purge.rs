@@ -25,18 +25,17 @@ use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 
 use arke_core::fs::Fs as _;
 use arke_core::{EntryKind, RealFs};
-use rust_i18n::t;
 
 use crate::platform::types::{ItemFailure, OpOutcome, OpProgress};
 
-use crate::shell::ShellError;
+use crate::platform::error::PlatformError;
 
 const FILE_ATTRIBUTE_READONLY: u32 = 0x1;
 const FILE_ATTRIBUTE_DIRECTORY: u32 = 0x10;
 
 /// Deletes the trees at `paths`. Failures are reported as an error listing the items and why
 /// (with the programs holding in-use files); everything else is still deleted.
-pub(crate) fn purge(paths: &[PathBuf], progress: &OpProgress) -> Result<OpOutcome, ShellError> {
+pub(crate) fn purge(paths: &[PathBuf], progress: &OpProgress) -> Result<OpOutcome, PlatformError> {
     let mut failed: Vec<(PathBuf, io::Error)> = Vec::new();
     for path in paths {
         if remove_tree(&arke_core::path::verbatim(path), progress, &mut failed) {
@@ -51,7 +50,7 @@ pub(crate) fn purge(paths: &[PathBuf], progress: &OpProgress) -> Result<OpOutcom
         .map(|(path, e)| ItemFailure::io(arke_core::path::unverbatim(&path), &e))
         .collect();
     crate::platform::windows::fileops::explain(&mut failed);
-    Err(ShellError::Items { failed })
+    Err(PlatformError::Items { failed })
 }
 
 /// A Recycle Bin item to delete for good.
@@ -69,15 +68,18 @@ pub(crate) struct BinItem {
 /// left, and is reported by its original name ("report.docx is in use by Word") while the rest
 /// continues. When the drive holding the bin is gone (a USB drive pulled out), its items are
 /// reported as such instead of counting as already deleted. Cancel stops before the next file;
-/// failures so far and an item left half deleted are still reported ([`ShellError::Stopped`]).
+/// failures so far and an item left half deleted are still reported ([`PlatformError::Stopped`]).
 /// `work_done` counts finished items out of `work_total`; `done` counts files and folders
 /// removed.
 ///
 /// Every item must be a `$R...` entry of a `$Recycle.Bin\<SID>` folder (or of `$Recycle.Bin`
 /// itself on exFAT and FAT drives), or nothing is deleted.
-pub(crate) fn purge_bin(items: &[BinItem], progress: &OpProgress) -> Result<OpOutcome, ShellError> {
+pub(crate) fn purge_bin(
+    items: &[BinItem],
+    progress: &OpProgress,
+) -> Result<OpOutcome, PlatformError> {
     if let Some(stray) = items.iter().find(|item| !bin_entry(&item.data)) {
-        return Err(ShellError::Missing {
+        return Err(PlatformError::Missing {
             name: stray.data.display().to_string(),
         });
     }
@@ -106,8 +108,8 @@ pub(crate) fn purge_bin(items: &[BinItem], progress: &OpProgress) -> Result<OpOu
             if volume_gone(&data) {
                 here.push(ItemFailure::new(
                     arke_core::path::unverbatim(&data),
-                    arke_core::failure::FailReason::Other,
-                    t!("fail.drive_gone").into_owned(),
+                    arke_core::failure::FailReason::DriveGone,
+                    String::new(),
                 ));
             } else if let Some(info) = info_record(&data)
                 && let Err(e) = remove_info(&info)
@@ -129,12 +131,12 @@ pub(crate) fn purge_bin(items: &[BinItem], progress: &OpProgress) -> Result<OpOu
     }
     match (cancelled, partial) {
         (true, None) if failed.is_empty() => Ok(OpOutcome::Cancelled),
-        (true, partial) => Err(ShellError::Stopped {
+        (true, partial) => Err(PlatformError::Stopped {
             partial: partial.map(|ix| shown_name(&items[ix])),
             failed,
         }),
         (false, _) if failed.is_empty() => Ok(OpOutcome::Done),
-        (false, _) => Err(ShellError::Items { failed }),
+        (false, _) => Err(PlatformError::Items { failed }),
     }
 }
 
@@ -687,7 +689,7 @@ mod tests {
         let result = purge(&[sb.0.join("t")], &progress);
         drop(handle);
         let error = result.unwrap_err();
-        let ShellError::Items { failed } = &error else {
+        let PlatformError::Items { failed } = &error else {
             panic!("{error:?}");
         };
         assert_eq!(failed.len(), 1, "{failed:?}");
@@ -911,7 +913,7 @@ mod tests {
         drop(handle);
 
         let error = result.unwrap_err();
-        let ShellError::Stopped { partial, failed } = &error else {
+        let PlatformError::Stopped { partial, failed } = &error else {
             panic!("{error:?}");
         };
         assert_eq!(partial.as_deref(), Some("photos"));
@@ -956,7 +958,7 @@ mod tests {
             crate::platform::windows::fileops::explain_calls() - before,
             1
         );
-        let Err(ShellError::Items { failed }) = result else {
+        let Err(PlatformError::Items { failed }) = result else {
             panic!("{:?}", result.map_err(|e| e.to_string()));
         };
         assert_eq!(failed.len(), 4);
@@ -973,16 +975,12 @@ mod tests {
         fs::write(&item.data, "n").unwrap();
         fs::remove_dir_all(&drive).unwrap();
         let error = purge_bin(&[item], &OpProgress::default()).unwrap_err();
-        let ShellError::Items { failed } = &error else {
+        let PlatformError::Items { failed } = &error else {
             panic!("{error:?}");
         };
         assert_eq!(failed.len(), 1);
         assert_eq!(failed[0].path, Path::new(r"C:\orig\notes.txt"));
-        let message = error.to_string();
-        assert!(
-            message.contains(&*t!("fail.drive_gone")) && message.contains("notes.txt"),
-            "{message}"
-        );
+        assert_eq!(failed[0].reason, arke_core::failure::FailReason::DriveGone);
     }
 
     /// Anything that isn't a `$R` entry of a `$Recycle.Bin\<SID>` folder rejects the whole batch
@@ -1128,7 +1126,7 @@ mod tests {
         let result = purge_bin(&items, &progress);
         drop(handles);
         let error = result.unwrap_err();
-        let ShellError::Items { failed } = &error else {
+        let PlatformError::Items { failed } = &error else {
             panic!("{error:?}");
         };
         let paths: Vec<&Path> = failed.iter().map(|f| f.path.as_path()).collect();
@@ -1274,7 +1272,7 @@ mod tests {
         }
         let result = purge(&[sb.0.join("t")], &OpProgress::default());
         drop(handles);
-        let Err(ShellError::Items { failed }) = result else {
+        let Err(PlatformError::Items { failed }) = result else {
             panic!("{:?}", result.map_err(|e| e.to_string()));
         };
         let mut paths: Vec<PathBuf> = failed.iter().map(|f| f.path.clone()).collect();
