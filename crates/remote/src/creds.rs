@@ -70,18 +70,23 @@ pub fn forget_all() -> windows::core::Result<usize> {
     }
     let mut targets = Vec::new();
     // SAFETY: CredEnumerateW succeeded: `list` holds `count` valid pointers until CredFree.
-    unsafe {
-        for i in 0..count as usize {
-            let cred = &**list.add(i);
-            if cred.Type == CRED_TYPE_GENERIC
-                && let Ok(name) = cred.TargetName.to_string()
-                && is_arke_target(&name)
-            {
-                targets.push(name);
-            }
+    let entries = unsafe { std::slice::from_raw_parts(list, count as usize) };
+    for &entry in entries {
+        // SAFETY: each entry points to a CREDENTIALW that is valid until CredFree.
+        let cred = unsafe { &*entry };
+        if cred.Type != CRED_TYPE_GENERIC {
+            continue;
         }
-        CredFree(list.cast());
+        // SAFETY: TargetName is a NUL-terminated string inside the list, valid until CredFree.
+        let name = unsafe { cred.TargetName.to_string() };
+        if let Ok(name) = name
+            && is_arke_target(&name)
+        {
+            targets.push(name);
+        }
     }
+    // SAFETY: the list CredEnumerateW allocated; nothing points into it after this.
+    unsafe { CredFree(list.cast()) };
     let mut removed = 0;
     for name in targets {
         let target = wide(&name);
@@ -122,22 +127,24 @@ impl SecretStore for CredentialManager {
         }
         .ok()?;
         // SAFETY: CredReadW succeeded, so `found` is a valid CREDENTIALW until CredFree.
-        unsafe {
-            let cred = &*found;
-            let user = cred.UserName.to_string().unwrap_or_default();
-            let blob =
-                std::slice::from_raw_parts(cred.CredentialBlob, cred.CredentialBlobSize as usize);
-            let units: Vec<u16> = blob
-                .as_chunks::<2>()
-                .0
-                .iter()
-                .map(|c| u16::from_le_bytes(*c))
-                .collect();
-            let secret = String::from_utf16(&units).ok();
-            CredFree(found.cast());
-            // Another account on the same server: not ours to use.
-            secret.filter(|_| url.user.as_deref() == Some(user.as_str()))
-        }
+        let cred = unsafe { &*found };
+        // SAFETY: UserName is a NUL-terminated string inside the credential.
+        let user = unsafe { cred.UserName.to_string() }.unwrap_or_default();
+        // SAFETY: the blob is CredentialBlobSize bytes inside the credential.
+        let blob = unsafe {
+            std::slice::from_raw_parts(cred.CredentialBlob, cred.CredentialBlobSize as usize)
+        };
+        let units: Vec<u16> = blob
+            .as_chunks::<2>()
+            .0
+            .iter()
+            .map(|c| u16::from_le_bytes(*c))
+            .collect();
+        let secret = String::from_utf16(&units).ok();
+        // SAFETY: the buffer CredReadW allocated; `cred` and `blob` are not used after this.
+        unsafe { CredFree(found.cast()) };
+        // Another account on the same server: not ours to use.
+        secret.filter(|_| url.user.as_deref() == Some(user.as_str()))
     }
 
     fn save(&self, url: &RemoteUrl, secret: &str) {
@@ -175,8 +182,15 @@ impl SecretStore for CredentialManager {
             return;
         }
         let target = wide(&target_name(url));
+        // Logged, not returned: forgetting is a best effort, as saving is.
         // SAFETY: target is NUL-terminated.
-        let _ = unsafe { CredDeleteW(PCWSTR(target.as_ptr()), CRED_TYPE_GENERIC, None) };
+        let deleted = unsafe { CredDeleteW(PCWSTR(target.as_ptr()), CRED_TYPE_GENERIC, None) };
+        if let Err(err) = deleted {
+            log::warn!(
+                "Credential Manager did not delete the credentials for {}: {err}",
+                url.host
+            );
+        }
     }
 }
 
