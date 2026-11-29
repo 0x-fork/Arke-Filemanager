@@ -98,7 +98,7 @@ impl Explorer {
     pub(super) fn search_query(&self) -> iq::Query {
         iq::Query {
             names: self.search_names(),
-            ..iq::Query::parse(&self.query, crate::win::clock())
+            ..iq::Query::parse(&self.query, crate::platform::sys::clock())
         }
     }
 

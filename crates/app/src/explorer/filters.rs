@@ -329,7 +329,10 @@ impl Explorer {
         match facet {
             Facet::Type => state_label(&iq::type_state(text), type_label),
             Facet::Size => state_label(&iq::size_state(text), size_label),
-            Facet::Date => state_label(&iq::date_state(text, crate::win::clock()), date_label),
+            Facet::Date => state_label(
+                &iq::date_state(text, crate::platform::sys::clock()),
+                date_label,
+            ),
             Facet::Content => iq::has_content_term(text).then(|| facet_name(facet).into_owned()),
         }
     }
@@ -359,7 +362,7 @@ impl Explorer {
             ),
             Facet::Date => choices(
                 facet,
-                &iq::date_state(text, crate::win::clock()),
+                &iq::date_state(text, crate::platform::sys::clock()),
                 &DatePreset::ALL,
                 date_label,
                 DatePreset::term,

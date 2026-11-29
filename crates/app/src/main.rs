@@ -83,6 +83,7 @@ mod op_queue;
 mod palette;
 mod paths;
 mod place_names;
+mod platform;
 mod prefs;
 mod press_guard;
 mod properties;
@@ -162,7 +163,7 @@ use crate::assets::Assets;
 use crate::bench::{Bench, BenchMode};
 use crate::explorer::Services;
 use crate::instance::{NEW_WINDOW_ARG, OpenRequest, Page, Request, SendOutcome};
-use crate::win::WinShell;
+use crate::platform::SystemShell;
 use crate::workspace::Workspace;
 use arke_core::takeover::Target;
 
@@ -349,7 +350,7 @@ fn main() -> std::process::ExitCode {
     }
     // Before app_main: no log file (it would hold %LOCALAPPDATA%\Arke open), residency or window.
     if args.get(1).map(String::as_str) == Some(uninstall::ARG) {
-        rust_i18n::set_locale(&win::ui_locale());
+        rust_i18n::set_locale(&platform::sys::ui_locale());
         return uninstall::run_cli(&args[2..]);
     }
     // `arke.exe --api <json>`: asks the running Arke, prints its reply and exits (`api.rs`).
@@ -389,14 +390,14 @@ fn main() -> std::process::ExitCode {
     if let Some(target) = args.path.as_deref().and_then(Path::to_str) {
         match arke_core::takeover::route_argument(target) {
             arke_core::takeover::Route::Explorer(target) => {
-                win::open_in_explorer(&target);
+                platform::sys::open_in_explorer(&target);
                 return std::process::ExitCode::SUCCESS;
             }
             // Home, This PC and Quick access are where File Explorer starts from Start or the
             // taskbar: File Explorer started on purpose stays File Explorer unless Win+E is meant to
             // open Arke too.
             arke_core::takeover::Route::Arke(Target::Home) if !settings::home_opens_arke() => {
-                win::open_in_explorer(target);
+                platform::sys::open_in_explorer(target);
                 return std::process::ExitCode::SUCCESS;
             }
             // Win+E, Start or the taskbar meant "open the file explorer": start like Arke itself
@@ -447,8 +448,8 @@ fn app_main(mut args: Args) {
     }
     let launched_unix_ms = unix_ms_now();
     crashlog::init();
-    win::refresh_ui_settings();
-    rust_i18n::set_locale(&win::ui_locale());
+    platform::sys::refresh_ui_settings();
+    rust_i18n::set_locale(&platform::sys::ui_locale());
     theme::set_mica_available(use_mica());
     // From here any filesystem call on this thread trips a debug assertion.
     arke_core::fs::mark_ui_thread();
@@ -595,7 +596,7 @@ fn app_main(mut args: Args) {
     };
     app.run(move |cx: &mut App| {
         start_type_names(cx);
-        win::sync_ui_settings(cx);
+        platform::sys::sync_ui_settings(cx);
         frame_probe::init();
         // Settings load in the background; benchmarks neither read nor write, so test folders don't
         // land in Recent.
@@ -654,7 +655,7 @@ fn app_main(mut args: Args) {
                 Arc::clone(&remotes),
             )),
             shell: Arc::new(remote_shell::RemoteShell::new(
-                Arc::new(WinShell),
+                Arc::new(SystemShell),
                 Arc::clone(&remotes),
             )),
             remotes,
@@ -1408,7 +1409,7 @@ fn pick_tab_host<H: Copy + PartialEq>(windows: &[H], last: Option<H>) -> Option<
 /// opened for a File Explorer window that was just replaced, or by a folder the shell handed over).
 fn bring_to_front(window: &gpui::Window, explorer_thread: Option<u32>) {
     if let Some(hwnd) = explorer::Explorer::owner_from(window) {
-        win::bring_to_front(hwnd, explorer_thread.filter(|&t| t != 0));
+        platform::sys::bring_to_front(hwnd, explorer_thread.filter(|&t| t != 0));
     }
 }
 
@@ -1550,7 +1551,7 @@ fn follow_language_setting(store: &gpui::Entity<settings::SettingsStore>, cx: &m
 fn start_type_names(cx: &mut App) {
     let (tx, rx) = flume::bounded::<()>(1);
     let notify = tx.clone();
-    arke_core::format::set_windows_language(win::system_display_locale());
+    arke_core::format::set_windows_language(platform::sys::system_display_locale());
     arke_core::format::start_type_names(win_dragimage::registered_type_name, move || {
         let _ = tx.try_send(());
     });
@@ -1569,8 +1570,8 @@ fn start_type_names(cx: &mut App) {
 fn apply_language(locale: &str, cx: &mut App) {
     // Text is laid out in the UI language's locale, so DirectWrite falls back to fonts of that
     // language: Simplified text gets Simplified glyphs on a Traditional system and vice versa
-    // (see `win::text_locale`).
-    let text_locale = win::text_locale(locale, &win::user_locale_name());
+    // (see `platform::sys::text_locale`).
+    let text_locale = platform::sys::text_locale(locale, &platform::sys::user_locale_name());
     let mut changed = cx.text_system().set_locale(text_locale);
     if changed {
         theme::touch();
@@ -1603,7 +1604,7 @@ fn quit_with_last_window_unless_resident(cx: &mut App) {
 /// Mica backdrop on Windows 11. Off when ARKE_THEME forces light or dark, since Mica follows the
 /// system theme and a mismatch looks washed out. `ARKE_NO_MICA` disables it.
 fn use_mica() -> bool {
-    win::supports_mica()
+    platform::sys::supports_mica()
         && std::env::var_os("ARKE_NO_MICA").is_none()
         && std::env::var_os("ARKE_THEME").is_none()
 }
@@ -1702,7 +1703,7 @@ pub(crate) fn move_to_place(window: &mut gpui::Window, place: settings::WindowPl
             .and_then(|id| cx.find_display(id))
             .or_else(|| cx.primary_display());
         if let Some(screen) = screen {
-            win::move_window(hwnd, u64::from(screen.id()), screen.bounds(), bounds);
+            platform::sys::move_window(hwnd, u64::from(screen.id()), screen.bounds(), bounds);
         }
     }
     if matches!(restored.bounds, WindowBounds::Maximized(_)) && !window.is_maximized() {
@@ -1732,7 +1733,7 @@ fn run_shell_host() -> bool {
     {
         return false;
     }
-    rust_i18n::set_locale(&win::ui_locale());
+    rust_i18n::set_locale(&platform::sys::ui_locale());
     shell_host::run();
     true
 }
@@ -1918,7 +1919,7 @@ fn apply_api(cx: &mut App, services: &Services, action: api::Action) {
 fn run_api_cli(json: &str) -> std::process::ExitCode {
     // A GUI program has no console of its own: write to the one it was started from.
     bench_index::console::attach();
-    rust_i18n::set_locale(&win::ui_locale());
+    rust_i18n::set_locale(&platform::sys::ui_locale());
     api::print_reply(&api_cli_reply(json))
 }
 

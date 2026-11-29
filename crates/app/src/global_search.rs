@@ -215,7 +215,7 @@ impl GlobalSearch {
         let want_net = if want {
             let real = matches!(self.roots, Roots::LocalDrives);
             let drives = if real {
-                crate::win::network_drive_roots()
+                crate::platform::sys::network_drive_roots()
             } else {
                 Vec::new()
             };
@@ -396,7 +396,7 @@ impl GlobalSearch {
                 // Each listing waits on the server: several at once, but few enough that the NAS
                 // still answers everyone else.
                 threads: NET_THREADS,
-                thread_init: Arc::new(crate::win::lower_io_priority),
+                thread_init: Arc::new(crate::platform::sys::lower_io_priority),
                 // The watcher keeps it current while Arke runs; changes made while it was closed come
                 // in with a daily rewalk, which lists again only folders that may have changed.
                 refresh_after: std::time::Duration::from_hours(24),
@@ -561,7 +561,7 @@ impl GlobalSearch {
         let flag = Arc::clone(&cancel);
         crate::explorer::spawn_thread("global-search", move || {
             let cancel = flag.as_ref();
-            let clock = crate::win::clock();
+            let clock = crate::platform::sys::clock();
             // Top hits from each index, merged and ordered by match quality, then by what the
             // user opens and where it is (`arke_core::rank`).
             let pass = |names: NameMatch| -> Option<Vec<IndexHit>> {
@@ -629,7 +629,7 @@ impl GlobalSearch {
             } else {
                 "--indexd uninstall".to_string()
             };
-            let ok = match crate::win::run_elevated(&exe, &args) {
+            let ok = match crate::platform::sys::run_elevated(&exe, &args) {
                 Ok(0) => true,
                 Ok(code) => {
                     log::warn!(
@@ -730,7 +730,7 @@ pub(crate) fn local_index_options(
         roots,
         cache,
         threads,
-        thread_init: Arc::new(crate::win::lower_io_priority),
+        thread_init: Arc::new(crate::platform::sys::lower_io_priority),
         // An index under a day old is used as is, no rescan at startup (changes while closed wait
         // for the scheduled rebuild).
         refresh_after: std::time::Duration::from_hours(24),
@@ -756,7 +756,7 @@ pub(crate) fn without_skipped(roots: Vec<PathBuf>, skipped: &[PathBuf]) -> Vec<P
 /// saver); fake test drives always can.
 fn can_build(real: bool) -> Arc<dyn Fn() -> bool + Send + Sync> {
     if real {
-        Arc::new(crate::win::background_work_ok)
+        Arc::new(crate::platform::sys::background_work_ok)
     } else {
         Arc::new(|| true)
     }
@@ -914,7 +914,7 @@ pub(crate) fn local_drives(shell: &dyn Shell) -> Vec<PathBuf> {
         .collect();
     distinct_volumes(roots, |root| {
         drive_of(root)
-            .and_then(crate::win::dos_device)
+            .and_then(crate::platform::sys::dos_device)
             .map(|device| DriveTarget::parse(&device))
     })
 }
@@ -1038,7 +1038,7 @@ pub(crate) fn is_network_path(path: &std::path::Path) -> bool {
     }
     path.components().next().is_some_and(|first| {
         let root = PathBuf::from(format!("{}\\", first.as_os_str().to_string_lossy()));
-        crate::win::network_drive_roots().contains(&root)
+        crate::platform::sys::network_drive_roots().contains(&root)
     })
 }
 
@@ -1052,7 +1052,9 @@ pub(crate) fn is_searched(st: &crate::settings::Settings, path: &std::path::Path
 fn auto_covered(st: &crate::settings::Settings, path: &std::path::Path) -> bool {
     st.search_network_auto
         && (st.net_places.iter().any(|p| p == path)
-            || crate::win::network_drive_roots().iter().any(|p| p == path))
+            || crate::platform::sys::network_drive_roots()
+                .iter()
+                .any(|p| p == path))
 }
 
 /// Add to or remove from "this PC" search (sidebar and folder context menus). Auto-added locations
@@ -1207,7 +1209,7 @@ mod tests {
     /// The real DOS device table: a fixed drive maps to a volume device, never to a folder.
     #[test]
     fn the_system_drive_is_a_volume() {
-        let device = crate::win::dos_device('C').expect("C: exists");
+        let device = crate::platform::sys::dos_device('C').expect("C: exists");
         assert!(
             matches!(DriveTarget::parse(&device), DriveTarget::Volume(v) if v.starts_with(r"\device\")),
             "{device}"

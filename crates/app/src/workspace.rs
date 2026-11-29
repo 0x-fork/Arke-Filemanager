@@ -721,7 +721,7 @@ pub(crate) fn chosen_accent(accent: crate::settings::Accent) -> Option<u32> {
     match accent {
         crate::settings::Accent::Arke => None,
         // Fall back to the default if the system color cannot be read.
-        crate::settings::Accent::Windows => crate::win::system_accent(),
+        crate::settings::Accent::Windows => crate::platform::sys::system_accent(),
         crate::settings::Accent::Color(color) => Some(color),
     }
 }
@@ -782,7 +782,7 @@ pub(crate) fn apply_theme(window: &mut Window, cx: &mut App) {
     if theme::mica()
         && let Some(hwnd) = Explorer::owner_from(window)
     {
-        crate::win::set_dark_frame(hwnd, dark);
+        crate::platform::sys::set_dark_frame(hwnd, dark);
     }
 }
 
@@ -846,7 +846,7 @@ impl Workspace {
                 return;
             }
             crate::session::activated(window.window_handle(), cx);
-            crate::win::sync_ui_settings(cx);
+            crate::platform::sys::sync_ui_settings(cx);
             // "Follow Windows" accent: the system color may have just changed.
             this.sync_look(window, cx);
             this.recycle_refresh(cx);

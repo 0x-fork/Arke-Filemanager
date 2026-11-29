@@ -2862,7 +2862,7 @@ impl Explorer {
             return;
         }
         let entries = Arc::clone(&model.entries);
-        let query = Query::parse(&self.query, crate::win::clock());
+        let query = Query::parse(&self.query, crate::platform::sys::clock());
         if query.content_needle().is_some() {
             self.start_content_filter(key, entries, query, cx);
             return;
@@ -3049,7 +3049,7 @@ impl Explorer {
             self.search_results = None;
             self.search_cursor = None;
             if self.search_root.is_some() {
-                self.search.set_query("", crate::win::clock());
+                self.search.set_query("", crate::platform::sys::clock());
             }
             cx.notify();
             return;
@@ -3926,7 +3926,7 @@ impl Explorer {
         {
             return;
         }
-        let wait = crate::win::double_click_time();
+        let wait = crate::platform::sys::double_click_time();
         self.rename_wait = Some(cx.spawn_in(window, async move |this, cx| {
             cx.background_executor().timer(wait).await;
             let _ = this.update_in(cx, |this, window, cx| {
@@ -3965,7 +3965,7 @@ impl Explorer {
             || self.renaming.is_some()
             || self.marquee.is_some()
             || cx.has_active_drag()
-            || crate::win::pointer_is_touch_or_pen()
+            || crate::platform::sys::pointer_is_touch_or_pen()
         {
             // Not a resting pointer: whatever was pending is off.
             self.hover_pick = None;
@@ -3984,7 +3984,7 @@ impl Explorer {
         {
             return;
         }
-        let wait = crate::win::mouse_hover_time();
+        let wait = crate::platform::sys::mouse_hover_time();
         let task = cx.spawn_in(window, {
             let name = Arc::clone(&name);
             async move |this, cx| {

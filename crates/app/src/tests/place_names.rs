@@ -368,7 +368,7 @@ fn a_drive_menu_has_drive_things(cx: &mut TestAppContext) {
 fn network_menus_keep_the_folder_order(cx: &mut TestAppContext) {
     let (ws, cx) = window(cx);
     // Not added to PC search by themselves: whether a mapped drive is would depend on the
-    // drives this PC has mapped (`win::network_drive_roots`).
+    // drives this PC has mapped (`platform::sys::network_drive_roots`).
     change(cx, |st| st.search_network_auto = false);
     let drawn = |ws: &Entity<Workspace>, cx: &mut VisualTestContext, path: &str| {
         let path = PathBuf::from(path);

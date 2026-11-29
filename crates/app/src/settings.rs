@@ -476,10 +476,10 @@ impl Language {
     /// Locale for this option. `ARKE_LANG` always wins (tests, debugging).
     pub(crate) fn locale(self) -> String {
         if std::env::var_os("ARKE_LANG").is_some() {
-            return crate::win::ui_locale();
+            return crate::platform::sys::ui_locale();
         }
         match self {
-            Self::System => crate::win::ui_locale(),
+            Self::System => crate::platform::sys::ui_locale(),
             Self::ZhTw => "zh-TW".into(),
             Self::ZhCn => "zh-CN".into(),
             Self::En => "en".into(),

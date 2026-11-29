@@ -4049,7 +4049,7 @@ impl Workspace {
             SidebarAction::WindowMaximize => window.zoom_window(),
             SidebarAction::WindowRestore => {
                 if let Some(hwnd) = Explorer::owner_from(window) {
-                    crate::win::restore_window(hwnd);
+                    crate::platform::sys::restore_window(hwnd);
                 }
             }
             SidebarAction::WindowClose => window.remove_window(),

@@ -99,7 +99,7 @@ impl gpui::Global for ReportNote {}
 
 /// Version, Windows build and language.
 fn environment() -> String {
-    let windows = crate::win::windows_version()
+    let windows = crate::platform::sys::windows_version()
         .map_or_else(String::new, |(a, b, c)| format!("{a}.{b} (build {c})"));
     format!(
         "- Arke: {}\n- Windows: {windows}\n- Locale: {}\n",
@@ -224,7 +224,7 @@ const MAX_URL: usize = 7_500;
 /// and in Log the report itself (already scrubbed) with as many of the latest log lines as the URL
 /// can hold. The whole report is on the clipboard as well.
 pub(super) fn issue_url(repo: &str, report: &str) -> String {
-    let windows = crate::win::windows_version()
+    let windows = crate::platform::sys::windows_version()
         .map_or_else(String::new, |(a, b, c)| format!("{a}.{b} (build {c})"));
     let arch = if cfg!(target_arch = "aarch64") {
         "ARM64"

@@ -428,11 +428,11 @@ fn multi_select_survives_sort_and_watcher(cx: &mut TestAppContext) {
 #[test]
 fn profile_folder_is_named_after_the_account() {
     assert_eq!(
-        crate::win::profile_label(Path::new(r"C:\Users\alex.CONTOSO")),
+        crate::platform::sys::profile_label(Path::new(r"C:\Users\alex.CONTOSO")),
         "alex.CONTOSO"
     );
     assert_eq!(
-        crate::win::profile_label(Path::new(r"C:\")),
+        crate::platform::sys::profile_label(Path::new(r"C:\")),
         t!("place.profile")
     );
 }

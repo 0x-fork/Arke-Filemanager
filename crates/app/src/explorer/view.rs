@@ -3262,7 +3262,7 @@ pub(super) fn caption_group(window: &Window) -> gpui::Div {
                 WindowControlArea::Min => window.minimize_window(),
                 WindowControlArea::Max if maximized => {
                     if let Some(hwnd) = super::Explorer::owner_from(window) {
-                        crate::win::restore_window(hwnd);
+                        crate::platform::sys::restore_window(hwnd);
                     }
                 }
                 WindowControlArea::Max => window.zoom_window(),

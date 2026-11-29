@@ -18,7 +18,7 @@ struct Folder(
 
 impl Folder {
     fn new(tag: &str) -> Self {
-        let guard = crate::win::long_tempdir(&format!("arke-test-presave-{tag}-"));
+        let guard = crate::platform::sys::long_tempdir(&format!("arke-test-presave-{tag}-"));
         Self(guard.path().to_path_buf(), guard)
     }
 }

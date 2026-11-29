@@ -556,7 +556,9 @@ impl Properties {
                 // message Windows sends it, which would arrive in the middle of the frame.
                 let (monitor, screen) = (u64::from(screen.id()), screen.bounds());
                 cx.foreground_executor()
-                    .spawn(async move { crate::win::move_window(hwnd, monitor, screen, to) })
+                    .spawn(
+                        async move { crate::platform::sys::move_window(hwnd, monitor, screen, to) },
+                    )
                     .detach();
                 return;
             }

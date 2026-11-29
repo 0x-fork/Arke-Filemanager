@@ -278,7 +278,7 @@ fn slow_second_click_on_the_name_renames(cx: &mut TestAppContext) {
     cx.run_until_parked();
     assert_eq!(renaming(cx), None, "not right away");
     // The wait is the system's double-click time, not a guess of ours.
-    let time = crate::win::double_click_time();
+    let time = crate::platform::sys::double_click_time();
     cx.executor()
         .advance_clock(time.saturating_sub(Duration::from_millis(50)));
     cx.run_until_parked();

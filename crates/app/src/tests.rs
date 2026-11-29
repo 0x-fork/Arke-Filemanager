@@ -1852,6 +1852,6 @@ fn renaming(view: &Entity<Explorer>, cx: &mut VisualTestContext) -> Option<Strin
 /// Lets the system double-click time pass, after which a pending click-to-rename starts.
 fn past_double_click_time(cx: &mut VisualTestContext) {
     cx.executor()
-        .advance_clock(crate::win::double_click_time() + Duration::from_millis(50));
+        .advance_clock(crate::platform::sys::double_click_time() + Duration::from_millis(50));
     cx.run_until_parked();
 }

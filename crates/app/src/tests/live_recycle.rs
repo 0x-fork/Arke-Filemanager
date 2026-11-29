@@ -12,7 +12,7 @@ use arke_core::fs::RealFs;
 use gpui::px;
 
 use super::*;
-use crate::win::WinShell;
+use crate::platform::SystemShell;
 use crate::win_fast_recycle::test_support::{Sandbox, recycled_from};
 use crate::win_fast_recycle::{TAKEN, enabled};
 
@@ -70,7 +70,7 @@ fn delete_and_undo_through_arke_with_the_switch_on_and_off(cx: &mut TestAppConte
     let start = sb.0.clone();
     let services = Services {
         fs: Arc::new(RealFs),
-        shell: Arc::new(WinShell),
+        shell: Arc::new(SystemShell),
         remotes: crate::remote_shell::test_remotes(),
     };
     let (ws, cx) = setup_workspace_services(cx, services, start.clone());

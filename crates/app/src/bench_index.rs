@@ -102,7 +102,7 @@ fn measure() -> Result<Report, BenchError> {
     // Default settings, not the user's: the point is a number others can reproduce.
     let defaults = Settings::default();
     let roots = crate::global_search::without_skipped(
-        crate::global_search::local_drives(&crate::win::WinShell),
+        crate::global_search::local_drives(&crate::platform::SystemShell),
         &defaults.search_skipped_drives,
     );
     if roots.is_empty() {

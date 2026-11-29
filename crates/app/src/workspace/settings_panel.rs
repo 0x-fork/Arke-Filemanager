@@ -3461,7 +3461,7 @@ fn accent_body(
                 )
             }),
     );
-    if let Some(system) = crate::win::system_accent() {
+    if let Some(system) = crate::platform::sys::system_accent() {
         options.push((
             ("accent-windows", 0),
             t!("settings.accent_windows").into_owned(),
@@ -4394,7 +4394,7 @@ fn search_page(s: &Settings, cx: &mut Context<Workspace>) -> Vec<AnyElement> {
     let scope = group_with(
         Some(t!("settings.search_scope")),
         Some(t!("settings.search_scope_desc")),
-        search_scope_rows(s, crate::win::fixed_drive_roots()),
+        search_scope_rows(s, crate::platform::sys::fixed_drive_roots()),
     );
     let network = group_with(
         Some(t!("settings.search_network")),
@@ -4435,7 +4435,7 @@ fn needs(on: bool, section: AnyElement) -> AnyElement {
 /// Locations are added from the sidebar network context menu.
 fn network_search_rows(s: &crate::settings::Settings, cx: &App) -> Vec<AnyElement> {
     let global = crate::global_search::GlobalSearch::global(cx);
-    let drives = crate::win::network_drive_roots();
+    let drives = crate::platform::sys::network_drive_roots();
     let searched = s.searched_network(&drives);
     let state_of = |root: &PathBuf| -> Option<String> {
         let g = global.as_ref()?.read(cx);
