@@ -60,7 +60,7 @@ use std::path::{Component, Path, PathBuf, Prefix};
 use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 
 use parking_lot::Mutex;
-use windows::Win32::Foundation::{CloseHandle, FILETIME};
+use windows::Win32::Foundation::FILETIME;
 use windows::Win32::Storage::FileSystem::{
     COPY_FILE_FAIL_IF_EXISTS, COPY_FILE_NO_BUFFERING, COPY_FILE_REQUEST_COMPRESSED_TRAFFIC,
     COPYFILE_FLAGS, COPYFILE2_CALLBACK_CHUNK_FINISHED, COPYFILE2_EXTENDED_PARAMETERS,
@@ -72,7 +72,7 @@ use windows::Win32::Storage::FileSystem::{
     GetVolumeInformationW, GetVolumeNameForVolumeMountPointW, GetVolumePathNameW, OPEN_EXISTING,
     SetFileAttributesW, SetFileTime, WIN32_FIND_DATAW,
 };
-use windows::core::HSTRING;
+use windows::core::{HSTRING, Owned};
 
 use crate::shell::{ItemFailure, OpProgress, Undo};
 
@@ -505,7 +505,7 @@ fn seek_penalty(volume: &str) -> Option<bool> {
     // The volume device itself, without the trailing backslash; no access rights are needed to
     // ask about it.
     let device = HSTRING::from(volume.trim_end_matches('\\'));
-    // SAFETY: device is NUL-terminated; the handle is closed below.
+    // SAFETY: device is NUL-terminated.
     let handle = unsafe {
         CreateFileW(
             &device,
@@ -518,6 +518,8 @@ fn seek_penalty(volume: &str) -> Option<bool> {
         )
     }
     .ok()?;
+    // SAFETY: CreateFileW opened the handle for this function alone; it is closed once, on drop.
+    let handle = unsafe { Owned::new(handle) };
     let query = STORAGE_PROPERTY_QUERY {
         PropertyId: StorageDeviceSeekPenaltyProperty,
         QueryType: PropertyStandardQuery,
@@ -531,7 +533,7 @@ fn seek_penalty(volume: &str) -> Option<bool> {
     // are passed with them; no OVERLAPPED, so the call completes before it returns.
     let asked = unsafe {
         DeviceIoControl(
-            handle,
+            *handle,
             IOCTL_STORAGE_QUERY_PROPERTY,
             Some((&raw const query).cast()),
             size_of::<STORAGE_PROPERTY_QUERY>() as u32,
@@ -541,8 +543,6 @@ fn seek_penalty(volume: &str) -> Option<bool> {
             None,
         )
     };
-    // SAFETY: opened above, closed once.
-    let _ = unsafe { CloseHandle(handle) };
     asked.ok()?;
     (written >= 9).then_some(answer[2] & 0xFF != 0)
 }
@@ -623,7 +623,9 @@ fn find(pattern: &Path, mut each: impl FnMut(Entry)) -> windows::core::Result<()
             Err(e) => break Err(e),
         }
     };
-    // SAFETY: opened above, closed once.
+    // FindClose only fails for a handle that isn't a search handle, and the listing is done:
+    // nothing to do. (Not an `Owned` handle: that would close it with CloseHandle.)
+    // SAFETY: the search handle opened above, closed once.
     let _ = unsafe { FindClose(handle) };
     result
 }
@@ -1246,8 +1248,10 @@ unsafe extern "system" fn on_chunk(
     message: *const COPYFILE2_MESSAGE,
     context: *const c_void,
 ) -> COPYFILE2_MESSAGE_ACTION {
-    // SAFETY: as the function's contract says.
-    let (message, chunks) = unsafe { (&*message, &*context.cast::<Chunks<'_>>()) };
+    // SAFETY: as the function's contract says, `message` points to a valid message.
+    let message = unsafe { &*message };
+    // SAFETY: as the function's contract says, `context` points to the call's `Chunks`.
+    let chunks = unsafe { &*context.cast::<Chunks<'_>>() };
     if chunks.progress.cancel.load(Ordering::Relaxed) {
         return COPYFILE2_PROGRESS_CANCEL;
     }
@@ -1270,7 +1274,7 @@ unsafe extern "system" fn on_chunk(
 /// Gives the folder at `path` (`\\?\`) the last write time `written` (FILETIME).
 fn stamp(path: &Path, written: u64) -> windows::core::Result<()> {
     let wide = HSTRING::from(path.as_os_str());
-    // SAFETY: wide is NUL-terminated; the handle is closed below.
+    // SAFETY: wide is NUL-terminated.
     let handle = unsafe {
         CreateFileW(
             &wide,
@@ -1282,15 +1286,14 @@ fn stamp(path: &Path, written: u64) -> windows::core::Result<()> {
             None,
         )
     }?;
+    // SAFETY: CreateFileW opened the handle for this function alone; it is closed once, on drop.
+    let handle = unsafe { Owned::new(handle) };
     let time = FILETIME {
         dwLowDateTime: written as u32,
         dwHighDateTime: (written >> 32) as u32,
     };
     // SAFETY: a handle opened with FILE_WRITE_ATTRIBUTES; the time outlives the call.
-    let set = unsafe { SetFileTime(handle, None, None, Some(&raw const time)) };
-    // SAFETY: opened above, closed once.
-    let _ = unsafe { CloseHandle(handle) };
-    set
+    unsafe { SetFileTime(*handle, None, None, Some(&raw const time)) }
 }
 
 /// Tells Explorer windows and the desktop about the new top-level items: one by one up to
