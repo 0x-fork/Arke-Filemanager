@@ -44,7 +44,7 @@ impl Workspace {
     /// Exports to Downloads, falling back to the user profile folder.
     pub(super) fn export_settings(&mut self, cx: &mut Context<Self>) {
         let explorer = self.active_view().read(cx);
-        let places = explorer.places.clone();
+        let places = Arc::clone(&explorer.places);
         let shell = Arc::clone(&explorer.services.shell);
         let folder = places
             .iter()

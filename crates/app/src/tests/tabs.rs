@@ -2665,7 +2665,7 @@ fn the_tab_menu_adds_its_folder_to_the_favorites(cx: &mut TestAppContext) {
     let unpin = t!("sidebar.remove_favorite").into_owned();
     let on_sidebar = |cx: &mut VisualTestContext| {
         ws.update(cx, |ws, cx| {
-            let places = ws.active_view().read(cx).places.clone();
+            let places = Arc::clone(&ws.active_view().read(cx).places);
             crate::settings::SettingsStore::global(cx)
                 .read(cx)
                 .settings

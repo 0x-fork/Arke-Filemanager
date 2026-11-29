@@ -2787,7 +2787,7 @@ impl Explorer {
                     None => self.current_path().map(PathBuf::from),
                 };
                 if let Some(path) = path {
-                    let places = self.places.clone();
+                    let places = Arc::clone(&self.places);
                     let mut went = None;
                     SettingsStore::global(cx).update(cx, |s, cx| {
                         s.update(|st| went = st.toggle_pin(&path, &places), cx);

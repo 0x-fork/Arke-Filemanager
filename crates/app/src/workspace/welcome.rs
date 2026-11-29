@@ -228,7 +228,7 @@ impl Workspace {
             }
             Step::Pins => {
                 if let Pins::Read(list) = pins {
-                    let places = self.active_view().read(cx).places.clone();
+                    let places = Arc::clone(&self.active_view().read(cx).places);
                     set(cx, |s| {
                         for (path, _) in list.iter().filter(|(_, on)| *on) {
                             s.pin(path, &places);
@@ -256,7 +256,7 @@ impl Workspace {
     fn read_pins(&self, cx: &mut Context<Self>) {
         guide(cx).pins = Pins::Reading;
         let shell = Arc::clone(&self.services.shell);
-        let places = self.active_view().read(cx).places.clone();
+        let places = Arc::clone(&self.active_view().read(cx).places);
         let (tx, rx) = flume::bounded(1);
         crate::explorer::spawn_thread("guide-pins", move || {
             let _ = tx.send(shell.quick_access_pinned());

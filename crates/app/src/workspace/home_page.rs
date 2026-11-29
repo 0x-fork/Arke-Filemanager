@@ -145,14 +145,14 @@ impl Workspace {
     /// history is the caller's: this only draws the page.
     pub(super) fn show_home(&mut self, new_tab: bool, window: &mut Window, cx: &mut Context<Self>) {
         let shell = Arc::clone(&self.services.shell);
-        let places = self.active_view().read(cx).places.clone();
+        let places = Arc::clone(&self.active_view().read(cx).places);
         let shares = SettingsStore::global(cx)
             .read(cx)
             .settings
             .net_places
             .clone();
         let favorites = sidebar_favorites(&places, cx);
-        let view = cx.new(|cx| HomePage::new(shell, places, favorites, shares, cx));
+        let view = cx.new(|cx| HomePage::new(shell, places.to_vec(), favorites, shares, cx));
         let events = cx.subscribe_in(&view, window, Self::on_home_event);
         let owner = self.owner_here(new_tab, cx);
         // One page per tab: a page this tab already has is replaced.
@@ -339,7 +339,7 @@ impl Workspace {
         let Some(page) = self.home_here() else {
             return;
         };
-        let places = self.active_view().read(cx).places.clone();
+        let places = Arc::clone(&self.active_view().read(cx).places);
         let shares = SettingsStore::global(cx)
             .read(cx)
             .settings
@@ -357,7 +357,7 @@ impl Workspace {
             .map(|r| (r.path.clone(), r.input.clone()));
         let favorites = sidebar_favorites(&places, cx);
         page.view.update(cx, |home, _| {
-            home.set_locations(places, shares);
+            home.set_locations(places.to_vec(), shares);
             home.set_favorites(favorites);
             home.set_names(names, rename);
         });

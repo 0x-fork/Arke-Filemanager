@@ -536,22 +536,33 @@ impl Workspace {
     /// The pinned list: pinned folders, then the Recycle Bin (when pinned) and the Shelf. With
     /// Favorites hidden (#323) only the Shelf stays, as in the full sidebar.
     fn rail_pins(&self, cx: &mut Context<Self>) -> Vec<AnyElement> {
-        let settings = &SettingsStore::global(cx).read(cx).settings;
-        let (pinned, recycle_pinned) = if settings.is_hidden(SidebarSection::Favorites) {
-            (Vec::new(), false)
-        } else {
-            (settings.pinned.clone(), settings.recycle_pinned)
+        // Named first, with the settings borrowed rather than the names copied on every frame:
+        // drawing the buttons needs `cx` to itself.
+        let (pinned, recycle_pinned): (Vec<(PathBuf, String)>, bool) = {
+            let settings = &SettingsStore::global(cx).read(cx).settings;
+            if settings.is_hidden(SidebarSection::Favorites) {
+                (Vec::new(), false)
+            } else {
+                // A favorite's own name (#259) shows here too.
+                let named = settings
+                    .pinned
+                    .iter()
+                    .map(|path| {
+                        let label = settings
+                            .favorite_names
+                            .get(&crate::place_names::key(path))
+                            .cloned()
+                            .unwrap_or_else(|| display_name(path));
+                        (path.clone(), label)
+                    })
+                    .collect();
+                (named, settings.recycle_pinned)
+            }
         };
-        // A favorite's own name (#259) shows here too.
-        let names = settings.favorite_names.clone();
         let current = self.rail_here(cx);
         let mut out = Vec::new();
-        for (ix, path) in pinned.into_iter().enumerate() {
+        for (ix, (path, label)) in pinned.into_iter().enumerate() {
             let here = current.as_deref() == Some(path.as_path());
-            let label = names
-                .get(&crate::place_names::key(&path))
-                .cloned()
-                .unwrap_or_else(|| display_name(&path));
             out.push(Self::rail_folder(
                 ("rail-pin", ix),
                 kind_icon(FileKind::Folder, theme::icon()),
@@ -652,18 +663,26 @@ impl Workspace {
     /// The drives, local and network, as their letters.
     fn rail_drives(&self, cx: &mut Context<Self>) -> Vec<AnyElement> {
         let current = self.rail_here(cx);
-        let places = self.active_view().read(cx).places.clone();
-        let names = SettingsStore::global(cx)
-            .read(cx)
-            .settings
-            .place_names
-            .clone();
-        places
+        // Named first, with the places and the names borrowed rather than copied on every frame:
+        // drawing the buttons needs `cx` to itself.
+        let drives: Vec<(PathBuf, String)> = {
+            let names = &SettingsStore::global(cx).read(cx).settings.place_names;
+            self.active_view()
+                .read(cx)
+                .places
+                .iter()
+                .filter(|p| matches!(p.kind, PlaceKind::Drive { .. }))
+                .map(|place| {
+                    let label = crate::place_names::place_label(names, place);
+                    (place.path.clone(), label)
+                })
+                .collect()
+        };
+        drives
             .into_iter()
-            .filter(|p| matches!(p.kind, PlaceKind::Drive { .. }))
             .enumerate()
-            .map(|(ix, place)| {
-                let here = current.as_deref() == Some(place.path.as_path());
+            .map(|(ix, (path, label))| {
+                let here = current.as_deref() == Some(path.as_path());
                 let letter = div()
                     .text_size(theme::fs_12())
                     .font_weight(gpui::FontWeight::MEDIUM)
@@ -672,16 +691,9 @@ impl Workspace {
                     } else {
                         theme::text_muted()
                     })
-                    .child(drive_letter(&place.path))
+                    .child(drive_letter(&path))
                     .into_any_element();
-                Self::rail_folder(
-                    ("rail-drive", ix),
-                    letter,
-                    &crate::place_names::place_label(&names, &place),
-                    place.path,
-                    here,
-                    cx,
-                )
+                Self::rail_folder(("rail-drive", ix), letter, &label, path, here, cx)
             })
             .collect()
     }

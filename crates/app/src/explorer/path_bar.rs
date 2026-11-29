@@ -453,7 +453,7 @@ impl Explorer {
             });
         }
         let mut group = true;
-        for place in &self.places {
+        for place in self.places.iter() {
             let PlaceKind::Drive { remote, space } = place.kind else {
                 continue;
             };

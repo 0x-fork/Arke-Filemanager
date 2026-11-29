@@ -33,7 +33,7 @@ impl Workspace {
         if settings.sidebar_collapsed && !self.home_open() {
             return;
         }
-        let places = self.active_view().read(cx).places.clone();
+        let places = std::sync::Arc::clone(&self.active_view().read(cx).places);
         let Some(default) = super::sidebar::place_default_name(settings, &places, path) else {
             return;
         };

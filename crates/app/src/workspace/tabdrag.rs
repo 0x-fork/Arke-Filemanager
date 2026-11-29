@@ -612,7 +612,7 @@ impl Workspace {
         if cells.iter().any(|cell| cell.contains(&at)) {
             return;
         }
-        let places = self.active_view().read(cx).places.clone();
+        let places = std::sync::Arc::clone(&self.active_view().read(cx).places);
         if crate::settings::SettingsStore::global(cx)
             .read(cx)
             .settings

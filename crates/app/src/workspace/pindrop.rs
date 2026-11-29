@@ -365,7 +365,7 @@ impl Workspace {
         if paths.is_empty() {
             return;
         }
-        let places = self.active_view().read(cx).places.clone();
+        let places = Arc::clone(&self.active_view().read(cx).places);
         SettingsStore::global(cx).update(cx, |s, cx| {
             s.update(
                 |st| {

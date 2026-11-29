@@ -931,7 +931,9 @@ pub(crate) struct Explorer {
     /// Another action offered on the notice (e.g. the sidebar's Undo for a removed favorite):
     /// ignored once the notice shows something else.
     pub(crate) notice_action: Option<NoticeAction>,
-    pub(crate) places: Vec<Place>,
+    /// The sidebar's places, shared: the sidebar, the rail and Home take them on every frame,
+    /// before drawing needs `cx` to itself, and a copy of the list would be made each time.
+    pub(crate) places: Arc<[Place]>,
     pub(crate) pane: PaneInfo,
     /// Dual pane folder compare: how this pane's items differ from the other side's, by name.
     /// Dropped on navigation.
@@ -1238,7 +1240,7 @@ impl Explorer {
             notice_toast: view::NoticeToast::new(),
             notice_undo: None,
             notice_action: None,
-            places: Vec::new(),
+            places: Arc::default(),
             pane: PaneInfo::default(),
             compare: None,
             click_select: None,
@@ -2029,22 +2031,29 @@ impl Explorer {
             AppEvent::Places(places) => {
                 // The first places of a window: Quick Access pins from File Explorer (#45).
                 crate::quick_access::refresh(&self.services.shell, places.clone(), cx);
-                self.places = places;
+                self.places = places.into();
                 self.folder_view_on_places(cx);
                 cx.notify();
             }
             AppEvent::DiskSpace(spaces) => {
-                let mut changed = false;
-                for place in &mut self.places {
-                    if let crate::shell::PlaceKind::Drive { space, .. } = &mut place.kind
-                        && let Some((_, now)) = spaces.iter().find(|(root, _)| *root == place.path)
-                        && *space != Some(*now)
-                    {
-                        *space = Some(*now);
-                        changed = true;
+                // A drive's new space, where it changed.
+                let news = |place: &Place| match place.kind {
+                    crate::shell::PlaceKind::Drive { space, .. } => spaces
+                        .iter()
+                        .find(|(root, _)| *root == place.path)
+                        .map(|(_, now)| *now)
+                        .filter(|now| space != Some(*now)),
+                    _ => None,
+                };
+                // The list is shared with what drew it last: copied only when a space changed.
+                if self.places.iter().any(|p| news(p).is_some()) {
+                    for place in Arc::make_mut(&mut self.places) {
+                        if let Some(now) = news(place)
+                            && let crate::shell::PlaceKind::Drive { space, .. } = &mut place.kind
+                        {
+                            *space = Some(now);
+                        }
                     }
-                }
-                if changed {
                     cx.notify();
                 }
             }

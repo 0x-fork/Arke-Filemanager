@@ -665,7 +665,7 @@ impl Workspace {
             this.recycle_refresh(cx);
             this.home_refresh(cx);
             // A folder pinned to Quick Access in File Explorer shows up in the favorites (#45).
-            let places = this.active_view().read(cx).places.clone();
+            let places = this.active_view().read(cx).places.to_vec();
             crate::quick_access::refresh(&this.services.shell, places, cx);
             // Another program may have added or deleted files.
             this.refresh_disk_space(cx);
@@ -2630,7 +2630,7 @@ impl Workspace {
                 Source::Recent,
             );
         }
-        for place in &self.active_view().read(cx).places {
+        for place in self.active_view().read(cx).places.iter() {
             push(
                 place.path.display().to_string(),
                 Some(sidebar::place_icon(place.kind)),

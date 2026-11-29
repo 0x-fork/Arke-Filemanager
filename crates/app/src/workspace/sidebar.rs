@@ -1456,7 +1456,7 @@ impl Workspace {
             cx.notify();
             return;
         }
-        let places = self.active_view().read(cx).places.clone();
+        let places = Arc::clone(&self.active_view().read(cx).places);
         SettingsStore::global(cx).update(cx, |s, cx| {
             s.update(
                 |st| {
@@ -1475,7 +1475,7 @@ impl Workspace {
         slot: crate::settings::PinSlot,
         cx: &mut Context<Self>,
     ) {
-        let places = self.active_view().read(cx).places.clone();
+        let places = Arc::clone(&self.active_view().read(cx).places);
         SettingsStore::global(cx).update(cx, |s, cx| {
             s.update(|st| st.place_pin(path, slot, &places), cx);
         });
@@ -2294,7 +2294,7 @@ impl Workspace {
 
     /// Takes `path` off the favorites (tiles or list) and offers Undo on a toast for a while.
     fn remove_favorite(&mut self, path: &Path, cx: &mut Context<Self>) {
-        let places = self.active_view().read(cx).places.clone();
+        let places = Arc::clone(&self.active_view().read(cx).places);
         let (slot, name) = {
             let settings = &SettingsStore::global(cx).read(cx).settings;
             let slot = settings
@@ -2342,7 +2342,7 @@ impl Workspace {
 
     /// Undo on the toast: the favorite goes back to its slot, with its name.
     fn undo_favorite_removal(&mut self, removed: &RemovedFavorite, cx: &mut Context<Self>) {
-        let places = self.active_view().read(cx).places.clone();
+        let places = Arc::clone(&self.active_view().read(cx).places);
         SettingsStore::global(cx).update(cx, |s, cx| {
             s.update(
                 |st| {
@@ -2474,7 +2474,7 @@ impl Workspace {
             self.reveal_sidebar_row(row);
         }
         let current = self.sidebar_here(cx);
-        let places = self.active_view().read(cx).places.clone();
+        let places = Arc::clone(&self.active_view().read(cx).places);
         let (this_pc_collapsed, this_pc_hidden, network_collapsed, network_hidden) = {
             let settings = &SettingsStore::global(cx).read(cx).settings;
             (
@@ -3447,7 +3447,7 @@ impl Workspace {
             // A page covers the folder: the tree stays as it is.
             return;
         };
-        let places = self.active_view().read(cx).places.clone();
+        let places = Arc::clone(&self.active_view().read(cx).places);
         // Followed again when This PC's places change too: they load after the first frame.
         let settings = &SettingsStore::global(cx).read(cx).settings;
         let mapped = settings.is_hidden(SidebarSection::Network);
@@ -3732,7 +3732,7 @@ impl Workspace {
     /// Starts renaming a favorite in its tile or row. The name is Arke's own and shows only for
     /// the favorite; the folder keeps its name everywhere else.
     fn start_favorite_rename(&mut self, path: &Path, window: &mut Window, cx: &mut Context<Self>) {
-        let places = self.active_view().read(cx).places.clone();
+        let places = Arc::clone(&self.active_view().read(cx).places);
         let settings = &SettingsStore::global(cx).read(cx).settings;
         // The box is drawn in the full sidebar, so it has to show.
         if settings.sidebar_collapsed && !self.peek.is_open() {
@@ -4067,7 +4067,7 @@ impl Workspace {
                 self.open_folder_tab(path, at, true, window, cx);
             }
             SidebarAction::TogglePin(path) => {
-                let places = self.active_view().read(cx).places.clone();
+                let places = Arc::clone(&self.active_view().read(cx).places);
                 let mut went = None;
                 SettingsStore::global(cx).update(cx, |s, cx| {
                     s.update(|st| went = st.toggle_pin(&path, &places), cx);
@@ -4081,13 +4081,13 @@ impl Workspace {
                 }
             }
             SidebarAction::MoveToList(path) => {
-                let places = self.active_view().read(cx).places.clone();
+                let places = Arc::clone(&self.active_view().read(cx).places);
                 SettingsStore::global(cx).update(cx, |s, cx| {
                     s.update(|st| st.move_to_list(&path, &places), cx);
                 });
             }
             SidebarAction::MoveToTiles(path) => {
-                let places = self.active_view().read(cx).places.clone();
+                let places = Arc::clone(&self.active_view().read(cx).places);
                 SettingsStore::global(cx).update(cx, |s, cx| {
                     s.update(
                         |st| {
