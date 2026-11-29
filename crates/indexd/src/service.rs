@@ -57,8 +57,12 @@ fn report(state: SERVICE_STATUS_CURRENT_STATE, exit_code: u32) {
             3000
         },
     };
+    // Logged only: there is no one else to tell, and the service goes on either way.
     // SAFETY: handle came from RegisterServiceCtrlHandlerExW; status is valid for the call.
-    let _ = unsafe { SetServiceStatus(handle.0, &raw const status) };
+    let reported = unsafe { SetServiceStatus(handle.0, &raw const status) };
+    if let Err(err) = reported {
+        log::warn!("cannot report service state {}: {err}", state.0);
+    }
 }
 
 unsafe extern "system" fn handler(
