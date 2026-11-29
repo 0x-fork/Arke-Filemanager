@@ -378,7 +378,7 @@ impl Explorer {
                 "view-icons",
                 Icon::ViewGrid,
                 self.view_mode == ViewMode::Icons,
-                self.icon_size.tooltip(),
+                self.icons.size.tooltip(),
                 cx.listener(|this, _: &ClickEvent, _, cx| this.show_icons(cx)),
             ))
             .child(segment(
@@ -1525,7 +1525,7 @@ impl Explorer {
             - layout::list_gutter();
         let tile = self.tile();
         self.measured.grid_cols = ((avail / tile.w).floor() as usize).max(1);
-        if std::mem::take(&mut self.recenter_grid)
+        if std::mem::take(&mut self.icons.recenter)
             && let Some(ix) = self.cursor
         {
             self.scroll_to_index(ix, gpui::ScrollStrategy::Center);

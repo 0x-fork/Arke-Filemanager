@@ -15,7 +15,7 @@ fn sep(parts: &[&str]) -> String {
 }
 
 fn icons_of(view: &Entity<Explorer>, cx: &mut VisualTestContext) -> (ViewMode, IconSize) {
-    view.update(cx, |v, _| (v.view_mode, v.icon_size))
+    view.update(cx, |v, _| (v.view_mode, v.icons.size))
 }
 
 fn ctrl_wheel(cx: &mut VisualTestContext, view: &Entity<Explorer>, notches: f32) {

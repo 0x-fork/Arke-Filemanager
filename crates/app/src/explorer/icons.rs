@@ -45,6 +45,19 @@ const ANCHORS: [(IconSize, theme::Tile); 5] = [
     (IconSize::LARGEST, theme::TILE_LARGEST),
 ];
 
+/// The Icons view's size and its zoom: the icon size, whether the cursor goes back into view
+/// once the grid's new column count is known, and Ctrl+wheel movement not yet worth a step.
+#[derive(Default)]
+pub(crate) struct IconZoom {
+    /// Icon size of the Icons view, remembered per folder with the view.
+    pub(crate) size: IconSize,
+    /// The grid's column count is about to change (new icon size or view): scroll the cursor
+    /// back into view once the new count is known.
+    pub(super) recenter: bool,
+    /// Ctrl+wheel movement not yet worth a whole step (touchpads send small amounts).
+    wheel: f32,
+}
+
 impl Default for IconSize {
     /// The size the Icons view always had; what new folders get.
     fn default() -> Self {
@@ -234,7 +247,7 @@ impl Explorer {
     /// closer together, like File Explorer's compact view (#438): the tile loses the room left
     /// under its two name lines (they still fit).
     pub(crate) fn tile(&self) -> theme::Tile {
-        let tile = self.icon_size.tile();
+        let tile = self.icons.size.tile();
         if self.display.density == crate::settings::Density::Compact {
             theme::Tile {
                 h: tile.h - theme::s_4(),
@@ -247,7 +260,7 @@ impl Explorer {
 
     /// The user picked an icon size: show Icons at that size and remember it for this folder.
     pub(crate) fn pick_icon_size(&mut self, size: IconSize, cx: &mut Context<Self>) {
-        if self.view_mode == ViewMode::Icons && self.icon_size == size {
+        if self.view_mode == ViewMode::Icons && self.icons.size == size {
             return;
         }
         // Another layout brightens in; a size change within Icons (slider, Ctrl+wheel) is direct
@@ -263,10 +276,10 @@ impl Explorer {
 
     /// Shows `size` without recording it anywhere.
     pub(super) fn set_icon_size(&mut self, size: IconSize) {
-        if self.icon_size != size {
-            self.icon_size = size;
+        if self.icons.size != size {
+            self.icons.size = size;
             // Column count changes with the tile width: keep the cursor in view once it's known.
-            self.recenter_grid = self.view_mode == ViewMode::Icons;
+            self.icons.recenter = self.view_mode == ViewMode::Icons;
         }
     }
 
@@ -303,7 +316,7 @@ impl Explorer {
 
     /// The view switcher's Icons button: Icons at the size this folder last had.
     pub(super) fn show_icons(&mut self, cx: &mut Context<Self>) {
-        self.pick_icon_size(self.icon_size, cx);
+        self.pick_icon_size(self.icons.size, cx);
     }
 
     /// Ctrl+wheel over the list. Returns whether the event was used (so the list doesn't scroll).
@@ -316,15 +329,15 @@ impl Explorer {
             ScrollDelta::Lines(p) => p.y,
             ScrollDelta::Pixels(p) => f32::from(p.y) / PIXELS_PER_STEP,
         };
-        self.zoom_accum += notches;
-        let whole = self.zoom_accum.trunc();
+        self.icons.wheel += notches;
+        let whole = self.icons.wheel.trunc();
         if whole == 0. {
             return true;
         }
-        self.zoom_accum -= whole;
+        self.icons.wheel -= whole;
         // Clamped by `zoom` anyway; a wheel never sends anywhere near i32's range.
         let steps = whole.clamp(-16., 16.) as i32;
-        match zoom(self.view_mode, self.icon_size, steps) {
+        match zoom(self.view_mode, self.icons.size, steps) {
             Some(ZoomTarget::Icons(size)) => self.pick_icon_size(size, cx),
             Some(ZoomTarget::Details) => {
                 self.set_view_mode(ViewMode::Details, cx);

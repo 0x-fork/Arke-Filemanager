@@ -1468,10 +1468,10 @@ fn the_view_options_flyout_works_from_the_keyboard(cx: &mut TestAppContext) {
         focused(&tree(cx)),
         ("Slider".to_owned(), t!("view.icon_size").into_owned())
     );
-    let before = view.update(cx, |v, _| v.icon_size);
+    let before = view.update(cx, |v, _| v.icons.size);
     cx.simulate_keystrokes("right");
     assert!(
-        view.update(cx, |v, _| v.icon_size) > before,
+        view.update(cx, |v, _| v.icons.size) > before,
         "Right makes them bigger"
     );
     cx.simulate_keystrokes("down");

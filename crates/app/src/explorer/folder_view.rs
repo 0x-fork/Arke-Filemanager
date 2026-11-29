@@ -147,7 +147,7 @@ impl Explorer {
             .unwrap_or(Before {
                 sort: self.sort,
                 view: self.view_mode,
-                icons: self.icon_size,
+                icons: self.icons.size,
                 applied: self.folder_view.applied,
                 downloads: self.folder_view.downloads,
             });
@@ -257,7 +257,7 @@ impl Explorer {
         self.folder_view.downloads = false;
         let view = FolderView {
             view: self.view_mode,
-            icons: self.icon_size,
+            icons: self.icons.size,
             column: self.sort.column,
             ascending: self.sort.ascending,
             then: self.sort.then,

@@ -360,7 +360,7 @@ impl Explorer {
                         div()
                             .text_size(theme::fs_12())
                             .text_color(theme::text_muted())
-                            .child(self.icon_size.label().into_owned()),
+                            .child(self.icons.size.label().into_owned()),
                     ),
             )
             .child(
@@ -368,7 +368,7 @@ impl Explorer {
                     .id("vo-icon-size")
                     .a11y(gpui::Role::Slider, t!("view.icon_size"))
                     .when(crate::a11y::active(), |d| {
-                        d.aria_value(self.icon_size.label().into_owned())
+                        d.aria_value(self.icons.size.label().into_owned())
                     })
                     .when(
                         claim,
@@ -384,7 +384,7 @@ impl Explorer {
                     .child(glyph(theme::icon_sm()))
                     .child(
                         crate::slider::slider(
-                            self.icon_size.fraction(),
+                            self.icons.size.fraction(),
                             Rc::clone(&self.view_options.slider_drag),
                             on_slide,
                         )

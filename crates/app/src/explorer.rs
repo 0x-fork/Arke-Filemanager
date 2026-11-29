@@ -738,10 +738,6 @@ impl RowFold {
     }
 }
 
-#[expect(
-    clippy::struct_excessive_bools,
-    reason = "UI flags are independent (editing path, loading, show hidden, ...) and don't fit a state machine"
-)]
 pub(crate) struct Explorer {
     pub(crate) services: Services,
     events_tx: flume::Sender<AppEvent>,
@@ -822,13 +818,8 @@ pub(crate) struct Explorer {
     pc_query: scope::PcQuery,
     typeahead: TypeAhead,
     pub(crate) view_mode: ViewMode,
-    /// Icon size of the Icons view (`explorer/icons.rs`), remembered per folder with the view.
-    pub(crate) icon_size: IconSize,
-    /// The grid's column count is about to change (new icon size or view): scroll the cursor back
-    /// into view once the new count is known.
-    recenter_grid: bool,
-    /// Ctrl+wheel movement not yet worth a whole step (touchpads send small amounts).
-    zoom_accum: f32,
+    /// The Icons view's icon size and its zoom (`icons.rs` keeps them).
+    pub(crate) icons: icons::IconZoom,
     /// The view options flyout (`viewopts.rs` keeps it).
     pub(crate) view_options: viewopts::ViewOptions,
     /// The sort flyout (`sortopts.rs` keeps it).
@@ -1142,9 +1133,7 @@ impl Explorer {
             } else {
                 defaults.1
             },
-            icon_size: IconSize::default(),
-            recenter_grid: false,
-            zoom_accum: 0.,
+            icons: icons::IconZoom::default(),
             view_options: viewopts::ViewOptions::new(),
             sort_options: sortopts::SortOptions::new(),
             tree: tree::Tree::new(settings.read(cx).settings.details_tree),
@@ -2988,7 +2977,7 @@ impl Explorer {
         self.view_mode = mode;
         // Grouped by a date, folders go into the date sections only outside column view.
         self.ensure_sorted(cx);
-        self.recenter_grid |= mode == ViewMode::Icons;
+        self.icons.recenter |= mode == ViewMode::Icons;
         if mode != ViewMode::Details {
             self.tree_clear();
         }

@@ -85,7 +85,7 @@ fn ctrl_wheel_zooms_text_in_quick_look(cx: &mut TestAppContext) {
     let tall =
         |cx: &mut VisualTestContext| view.update(cx, |v, _| v.previewer.look_scroll.max_offset().y);
     let before = tall(cx);
-    let icons = view.update(cx, |v, _| v.icon_size);
+    let icons = view.update(cx, |v, _| v.icons.size);
     assert!((view.update(cx, |v, _| v.doc_zoom()) - 1.).abs() < f32::EPSILON);
 
     wheel(cx, 3., ctrl());
@@ -97,7 +97,7 @@ fn ctrl_wheel_zooms_text_in_quick_look(cx: &mut TestAppContext) {
         px(0.)
     );
     assert!(tall(cx) > before, "larger text makes the page longer");
-    assert_eq!(view.update(cx, |v, _| v.icon_size), icons);
+    assert_eq!(view.update(cx, |v, _| v.icons.size), icons);
     assert!(cx.debug_bounds("ql-doc-zoom").is_some(), "zoom chip shown");
 
     cx.simulate_keystrokes("ctrl--");

@@ -523,9 +523,9 @@ impl Explorer {
         let to = match (key, m.shift) {
             ("left" | "right", false) if choices[at] == Choice::IconSize => {
                 let size = if key == "right" {
-                    self.icon_size.larger()
+                    self.icons.size.larger()
                 } else {
-                    self.icon_size.smaller()
+                    self.icons.size.smaller()
                 };
                 if let Some(size) = size {
                     self.pick_icon_size(size, cx);
