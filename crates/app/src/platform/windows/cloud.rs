@@ -13,7 +13,7 @@
 use std::path::Path;
 use std::sync::Arc;
 
-use windows::Win32::Foundation::{CloseHandle, ERROR_MORE_DATA};
+use windows::Win32::Foundation::ERROR_MORE_DATA;
 use windows::Win32::Storage::CloudFilters::{
     CF_IN_SYNC_STATE_NOT_IN_SYNC, CF_PLACEHOLDER_BASIC_INFO, CF_PLACEHOLDER_INFO_BASIC,
     CF_SYNC_ROOT_BASIC_INFO, CF_SYNC_ROOT_INFO_BASIC, CF_SYNC_ROOT_INFO_STANDARD,
@@ -23,7 +23,7 @@ use windows::Win32::Storage::FileSystem::{
     CreateFileW, FILE_FLAG_BACKUP_SEMANTICS, FILE_FLAG_OPEN_REPARSE_POINT, FILE_READ_ATTRIBUTES,
     FILE_SHARE_DELETE, FILE_SHARE_READ, FILE_SHARE_WRITE, OPEN_EXISTING,
 };
-use windows::core::{HSTRING, PCWSTR};
+use windows::core::{HSTRING, Owned, PCWSTR};
 
 use crate::platform::windows::dll::system_dll;
 use crate::shell::CloudScan;
@@ -100,7 +100,7 @@ fn not_in_sync(path: &Path, buffer: &mut [u64]) -> Option<bool> {
         return None;
     }
     let wide = HSTRING::from(path.as_os_str());
-    // SAFETY: plain CreateFileW with a NUL-terminated path; the handle is closed below.
+    // SAFETY: plain CreateFileW with a NUL-terminated path.
     let handle = unsafe {
         CreateFileW(
             PCWSTR(wide.as_ptr()),
@@ -113,19 +113,20 @@ fn not_in_sync(path: &Path, buffer: &mut [u64]) -> Option<bool> {
         )
     }
     .ok()?;
+    // SAFETY: CreateFileW returned a new handle that only this function holds.
+    let handle = unsafe { Owned::new(handle) };
     let len = std::mem::size_of_val(buffer) as u32;
     // SAFETY: `buffer` is u64-aligned (enough for CF_PLACEHOLDER_BASIC_INFO) and `len` bytes long.
     let result = unsafe {
         CfGetPlaceholderInfo(
-            handle,
+            *handle,
             CF_PLACEHOLDER_INFO_BASIC,
             buffer.as_mut_ptr().cast(),
             len,
             None,
         )
     };
-    // SAFETY: the handle came from CreateFileW above.
-    let _ = unsafe { CloseHandle(handle) };
+    drop(handle);
     // The fixed part is filled even when the file identity didn't fit.
     if result.is_err_and(|e| e.code() != ERROR_MORE_DATA.to_hresult()) {
         return None;
@@ -190,25 +191,28 @@ fn log_placeholder_mode() {
     static ONCE: std::sync::Once = std::sync::Once::new();
     ONCE.call_once(|| {
         use windows::Win32::System::LibraryLoader::{GetModuleHandleW, GetProcAddress};
-        // SAFETY: ntdll is always loaded; the function takes nothing and returns a CHAR, and is
-        // only called if this Windows has it (1803 and later).
-        let mode = unsafe {
-            GetModuleHandleW(windows::core::w!("ntdll.dll"))
-                .ok()
-                .and_then(|ntdll| {
-                    GetProcAddress(
-                        ntdll,
-                        windows::core::s!("RtlQueryProcessPlaceholderCompatibilityMode"),
-                    )
-                })
-                .map(|query| {
-                    let query = std::mem::transmute::<
-                        unsafe extern "system" fn() -> isize,
-                        unsafe extern "system" fn() -> i8,
-                    >(query);
-                    query()
-                })
-        };
+        // SAFETY: ntdll is always loaded; the name is a NUL-terminated literal.
+        let ntdll = unsafe { GetModuleHandleW(windows::core::w!("ntdll.dll")) }.ok();
+        let query = ntdll.and_then(|ntdll| {
+            // SAFETY: ntdll is loaded; the name is a NUL-terminated literal.
+            unsafe {
+                GetProcAddress(
+                    ntdll,
+                    windows::core::s!("RtlQueryProcessPlaceholderCompatibilityMode"),
+                )
+            }
+        });
+        let mode = query.map(|query| {
+            // SAFETY: the function takes nothing and returns a CHAR.
+            let query = unsafe {
+                std::mem::transmute::<
+                    unsafe extern "system" fn() -> isize,
+                    unsafe extern "system" fn() -> i8,
+                >(query)
+            };
+            // SAFETY: only called when this Windows has it (1803 and later); no arguments.
+            unsafe { query() }
+        });
         log::info!("placeholder compatibility mode of this process: {mode:?}");
     });
 }
