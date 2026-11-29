@@ -693,6 +693,21 @@ fn press_selection(
 /// type name version) it was started with.
 type SortJob = (Gen, u64, SortSpec, Option<u64>, Option<u32>);
 
+/// What the list's current order was made with, and the background sort making the next one
+/// ([`Explorer::ensure_sorted`]).
+#[derive(Default)]
+struct Resort {
+    /// The sort running in the background.
+    inflight: Option<SortJob>,
+    task: Option<Task<()>>,
+    /// Version of the system type names the current order was sorted with (`None`: the sort
+    /// doesn't use the Type column). Names arrive after the first sort.
+    type_names: Option<u32>,
+    /// Folder size version the current order was sorted with (dir, content version, size
+    /// version). `None` if sizes weren't used.
+    sizes: Option<(Gen, u64, u64)>,
+}
+
 /// What the pane row decided on this frame that others act on (#474).
 #[derive(Clone, Copy, Debug, Default)]
 pub(crate) struct RowFold {
@@ -775,13 +790,8 @@ pub(crate) struct Explorer {
     pub(crate) place_names: crate::place_names::Names,
     /// Language currently used for input placeholders.
     language: crate::settings::Language,
-    sort_inflight: Option<SortJob>,
-    /// Version of the system type names the current order was sorted with (`None`: the sort
-    /// doesn't use the Type column). Names arrive after the first sort.
-    type_order: Option<u32>,
-    /// Folder size version the current order was sorted with (dir, content version, size version).
-    /// `None` if sizes weren't used.
-    size_order: Option<(Gen, u64, u64)>,
+    /// What the list's order was made with and the sort running now (`ensure_sorted`).
+    resort: Resort,
     show_hidden: bool,
     /// Hidden-rules version the list was built with.
     hidden_rules: u32,
@@ -961,7 +971,6 @@ pub(crate) struct Explorer {
     pub(crate) metrics: Metrics,
     bench: Option<Bench>,
     loading_task: Option<Task<()>>,
-    sort_task: Option<Task<()>>,
     /// Watcher changes too many for the UI thread in a large folder, merged in the background
     delta_merge: Option<DeltaMerge>,
     _event_loop: Task<()>,
@@ -1121,9 +1130,7 @@ impl Explorer {
             network_thumbnails: settings.read(cx).settings.network_thumbnails,
             place_names: settings.read(cx).settings.place_names.clone(),
             language: crate::settings::Language::System,
-            sort_inflight: None,
-            type_order: None,
-            size_order: None,
+            resort: Resort::default(),
             show_hidden: settings.read(cx).settings.show_hidden,
             hidden_rules: arke_core::entry::hidden_rules_version(),
             hidden_count: 0,
@@ -1226,7 +1233,6 @@ impl Explorer {
             metrics: Metrics::default(),
             bench,
             loading_task: None,
-            sort_task: None,
             delta_merge: None,
             _event_loop: event_loop,
             _subscriptions: subscriptions,
@@ -2550,7 +2556,8 @@ impl Explorer {
             .then(|| self.folder_sizes.revision())
             .flatten();
         let have = self
-            .size_order
+            .resort
+            .sizes
             .filter(|o| (o.0, o.1) == (model.generation, model.version))
             .map(|o| o.2);
         let want_type = self
@@ -2561,14 +2568,15 @@ impl Explorer {
         let key = (model.generation, model.version, list_sort, want, want_type);
         // Column and direction already match; only folder sizes (or type names) are out of date.
         let only_sizes = model.sorted_by == list_sort;
-        if (only_sizes && have == want && self.type_order == want_type)
-            || self.sort_inflight == Some(key)
+        if (only_sizes && have == want && self.resort.type_names == want_type)
+            || self.resort.inflight == Some(key)
         {
             return;
         }
         // The order was sorted by folder sizes, but for an older listing.
         let listing_changed = self
-            .size_order
+            .resort
+            .sizes
             .is_some_and(|o| (o.0, o.1) != (model.generation, model.version));
         if only_sizes
             && self.sort.uses(SortColumn::Size)
@@ -2591,15 +2599,15 @@ impl Explorer {
             self.apply_sorted(sorted, spec, want, want_type, cx);
             return;
         }
-        self.sort_inflight = Some(key);
+        self.resort.inflight = Some(key);
         let entries = Arc::clone(&model.entries);
-        self.sort_task = Some(cx.spawn(async move |this, cx| {
+        self.resort.task = Some(cx.spawn(async move |this, cx| {
             let sorted = cx
                 .background_executor()
                 .spawn(async move { sort_entries(&entries, spec, sizes.as_deref()) })
                 .await;
             let _ = this.update(cx, |this, cx| {
-                this.sort_inflight = None;
+                this.resort.inflight = None;
                 if let Some(model) = this.model.as_ref()
                     && model.generation == generation
                     && model.version == version
@@ -2631,8 +2639,8 @@ impl Explorer {
             return;
         };
         model.replace_sorted(Arc::new(sorted), spec);
-        self.type_order = type_rev;
-        self.size_order = sizes_rev.map(|rev| (model.generation, model.version, rev));
+        self.resort.type_names = type_rev;
+        self.resort.sizes = sizes_rev.map(|rev| (model.generation, model.version, rev));
         self.ensure_filtered(cx);
         self.resolve_cursor();
         cx.notify();
