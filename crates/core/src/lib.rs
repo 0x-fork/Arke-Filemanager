@@ -110,6 +110,7 @@ pub mod format;
 pub mod frecency;
 pub mod fs;
 pub mod gzip;
+pub mod hash;
 pub mod history;
 pub mod index;
 pub mod index_query;

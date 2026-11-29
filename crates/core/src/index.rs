@@ -150,9 +150,7 @@ const _: () = assert!(size_of::<Node>() == 8 && align_of::<Node>() == 4);
 
 /// Name hash (FNV-1a; only finds candidate duplicates, contents are compared afterwards).
 fn name_hash(name: &str) -> u64 {
-    name.bytes().fold(0xcbf2_9ce4_8422_2325, |h, b| {
-        (h ^ u64::from(b)).wrapping_mul(0x0100_0000_01b3)
-    })
+    crate::hash::fnv1a(name.as_bytes())
 }
 
 /// File format magic (a version mismatch fails to load and we just rebuild). 7 (0.10): 8-byte
@@ -494,10 +492,9 @@ impl BuildRules {
         let mut keys: Vec<String> = self.excluded.iter().map(|p| path_key(p)).collect();
         keys.sort();
         keys.dedup();
-        let hash = keys.iter().fold(0xcbf2_9ce4_8422_2325u64, |h, k| {
-            k.bytes()
-                .chain(std::iter::once(0))
-                .fold(h, |h, b| (h ^ u64::from(b)).wrapping_mul(0x0100_0000_01b3))
+        // Each key with a NUL after it, so `ab`,`c` and `a`,`bc` differ.
+        let hash = keys.iter().fold(crate::hash::FNV1A_START, |h, k| {
+            crate::hash::fnv1a_more(crate::hash::fnv1a_more(h, k.as_bytes()), &[0])
         });
         // 31 bits (the lowest bit of the saved options field is "skip build folders"); never 0.
         ((hash ^ (hash >> 31) ^ (hash >> 62)) as u32 & 0x7FFF_FFFF).max(1)

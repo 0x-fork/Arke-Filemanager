@@ -793,12 +793,7 @@ fn net_cache_name(root: &std::path::Path, target: Option<&std::path::Path>) -> S
 
 /// Hash for network cache file names (FNV-1a, case-insensitive, stable across versions).
 fn fnv(path: &std::path::Path) -> u64 {
-    path.to_string_lossy()
-        .to_lowercase()
-        .bytes()
-        .fold(0xcbf2_9ce4_8422_2325, |h, b| {
-            (h ^ u64::from(b)).wrapping_mul(0x0100_0000_01b3)
-        })
+    arke_core::hash::fnv1a(path.to_string_lossy().to_lowercase().as_bytes())
 }
 
 /// Network locations to index, each part of a share once: a mapped drive and the same
