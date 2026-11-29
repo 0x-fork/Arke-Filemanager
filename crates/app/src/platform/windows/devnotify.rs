@@ -359,7 +359,7 @@ extern "system" fn window_proc(hwnd: HWND, msg: u32, wparam: WPARAM, lparam: LPA
 /// Starts the device notification thread. Drive events arrive on the returned channel.
 pub(crate) fn start() -> flume::Receiver<DriveEvent> {
     let (tx, rx) = flume::unbounded();
-    crate::explorer::spawn_thread("device-notify", move || {
+    crate::platform::spawn_thread("device-notify", move || {
         if let Err(err) = run(tx) {
             log::warn!("removal notices unavailable: {err}");
         }

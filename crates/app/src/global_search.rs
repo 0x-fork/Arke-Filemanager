@@ -1024,18 +1024,7 @@ pub(crate) fn default_cache_path() -> Option<PathBuf> {
     crate::paths::index_cache_file()
 }
 
-/// Whether a path is on the network (`\\server\share\…` or a mapped drive). Uses the path and the
-/// drive type Windows records, no network access.
-pub(crate) fn is_network_path(path: &std::path::Path) -> bool {
-    let text = path.to_string_lossy();
-    if text.starts_with(r"\\") && !text.starts_with(r"\\?\") && !text.starts_with(r"\\.\") {
-        return true;
-    }
-    path.components().next().is_some_and(|first| {
-        let root = PathBuf::from(format!("{}\\", first.as_os_str().to_string_lossy()));
-        crate::platform::sys::network_drive_roots().contains(&root)
-    })
-}
+pub(crate) use crate::platform::sys::is_network_path;
 
 /// Whether a network location is in "this PC" search: added explicitly, or (in auto mode) a mapped
 /// drive or recent share that isn't excluded.

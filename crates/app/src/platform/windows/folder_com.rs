@@ -195,14 +195,14 @@ pub(crate) fn serve() -> flume::Receiver<bool> {
         let _ = done_tx.send(true);
         return done;
     }
-    crate::explorer::spawn_thread("folder-com-open", move || {
+    crate::platform::spawn_thread("folder-com-open", move || {
         while let Ok(names) = folders.recv() {
             for name in names {
                 open(&name);
             }
         }
     });
-    crate::explorer::spawn_thread("folder-com", move || {
+    crate::platform::spawn_thread("folder-com", move || {
         // SAFETY: first COM call on this thread, which stays in the MTA until the process ends.
         let joined = unsafe { CoInitializeEx(None, COINIT_MULTITHREADED) };
         if let Err(err) = joined.ok() {

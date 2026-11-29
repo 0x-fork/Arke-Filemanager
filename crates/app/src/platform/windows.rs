@@ -1210,7 +1210,7 @@ impl Shell for WinShell {
         };
         if let Some(sources) = sources {
             let progress = Arc::clone(progress);
-            crate::explorer::spawn_thread("op-size", move || {
+            crate::platform::spawn_thread("op-size", move || {
                 if let Some(total) = total_size(&sources) {
                     progress
                         .bytes_total
@@ -2746,6 +2746,19 @@ pub(crate) fn network_drive_roots() -> Vec<PathBuf> {
         })
         .map(PathBuf::from)
         .collect()
+}
+
+/// Whether a path is on the network (`\\server\share\…` or a mapped drive). Uses the path and the
+/// drive type Windows records, no network access.
+pub(crate) fn is_network_path(path: &Path) -> bool {
+    let text = path.to_string_lossy();
+    if text.starts_with(r"\\") && !text.starts_with(r"\\?\") && !text.starts_with(r"\\.\") {
+        return true;
+    }
+    path.components().next().is_some_and(|first| {
+        let root = PathBuf::from(format!("{}\\", first.as_os_str().to_string_lossy()));
+        network_drive_roots().contains(&root)
+    })
 }
 
 /// Cloud sync roots registered with Windows via the Cloud Files API, as (label, path). Only reads

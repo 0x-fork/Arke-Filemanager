@@ -1059,11 +1059,7 @@ pub(crate) struct NoticeAction {
     pub(crate) run: std::rc::Rc<dyn Fn(&mut App)>,
 }
 
-pub(crate) fn spawn_thread(name: &str, f: impl FnOnce() + Send + 'static) {
-    if let Err(err) = std::thread::Builder::new().name(name.into()).spawn(f) {
-        log::error!("failed to spawn thread {name}: {err}");
-    }
-}
+pub(crate) use crate::platform::spawn_thread;
 
 /// Most folders the back and forward buttons' menu lists.
 pub(crate) const HISTORY_MENU_MAX: usize = 15;

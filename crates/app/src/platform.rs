@@ -37,6 +37,13 @@ pub(crate) use windows::virtual_drop::VirtualDrop;
 #[cfg(all(windows, test))]
 pub(crate) use ::windows::Win32::System::Com::IDataObject as DropData;
 
+/// Starts a named thread for `f`; a thread that can't be started is logged, and `f` dropped.
+pub(crate) fn spawn_thread(name: &str, f: impl FnOnce() + Send + 'static) {
+    if let Err(err) = std::thread::Builder::new().name(name.into()).spawn(f) {
+        log::error!("failed to spawn thread {name}: {err}");
+    }
+}
+
 /// A drive or a device came or went ([`sys::watch_drives`]); sent to the UI thread.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub(crate) enum DriveEvent {

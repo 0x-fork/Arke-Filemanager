@@ -189,7 +189,7 @@ fn allowed_here(is_set: impl Fn(&str) -> bool) -> bool {
 pub(crate) fn follow_setting(store: &Entity<SettingsStore>, handler: Handler, cx: &mut App) {
     let (tx, rx) = flume::unbounded::<(bool, bool)>();
     let handler = Arc::new(handler);
-    crate::explorer::spawn_thread("folder-handler", move || {
+    crate::platform::spawn_thread("folder-handler", move || {
         while let Ok(mut wanted) = rx.recv() {
             while let Ok(newer) = rx.try_recv() {
                 wanted = newer;

@@ -51,6 +51,9 @@ pub(crate) use super::windows::{connection_metered, shutting_down};
 pub(crate) use super::windows::eject::seeks as drive_seeks;
 #[cfg(windows)]
 pub(crate) use super::windows::{dos_device, fixed_drive_roots, network_drive_roots};
+// Whether a path is on the network (a UNC path or a mapped drive), without network access
+#[cfg(windows)]
+pub(crate) use super::windows::is_network_path;
 
 // Network: where a mapped drive points, whether a server answers
 #[cfg(windows)]

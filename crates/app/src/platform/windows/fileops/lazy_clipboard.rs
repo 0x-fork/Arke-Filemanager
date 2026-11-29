@@ -476,7 +476,7 @@ fn set_on_owner(hwnd: HWND, paths: Vec<PathBuf>, cut: bool) -> Result<u32, Shell
     }
     let eager = paths
         .iter()
-        .any(|p| crate::global_search::is_network_path(p));
+        .any(|p| crate::platform::windows::is_network_path(p));
     let mut payload = Payload::new(paths, cut, eager, Box::new(ids_for_paths));
     // Made before the clipboard is opened, so a slow one doesn't hold it.
     let immediate = payload.immediate();

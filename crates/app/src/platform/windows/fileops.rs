@@ -1575,7 +1575,7 @@ fn drag_data_object(
     };
     if paths
         .iter()
-        .any(|p| crate::global_search::is_network_path(p))
+        .any(|p| crate::platform::windows::is_network_path(p))
     {
         return plain();
     }

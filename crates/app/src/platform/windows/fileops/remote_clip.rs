@@ -278,7 +278,7 @@ fn delete_moved(remotes: &Arc<Remotes>, moved: Vec<(RemoteUrl, PathBuf)>) {
     }
     log::debug!(target: LOG, "deleting originals moved to another program: {moved:?}");
     let remotes = Arc::clone(remotes);
-    crate::explorer::spawn_thread("remote-moved-out", move || {
+    crate::platform::spawn_thread("remote-moved-out", move || {
         let mut folders: Vec<PathBuf> = Vec::new();
         for (url, path) in moved {
             match remotes.delete(&url, &arke_remote::NoProgress) {
@@ -386,7 +386,7 @@ impl Download {
         );
         // If the thread can't start, the sender is dropped with the closure and the first read
         // fails (no end was sent).
-        crate::explorer::spawn_thread("remote-stream", move || {
+        crate::platform::spawn_thread("remote-stream", move || {
             let mut pipe = Pipe(tx.clone());
             let piece = remotes
                 .download_to(&url, &mut pipe, &Halt(halt))
