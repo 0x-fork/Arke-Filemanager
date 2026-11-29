@@ -433,8 +433,12 @@ cargo lint                     # clippy, as strict as CI
 | Path | |
 | --- | --- |
 | `crates/core` | Platform-independent model: listing, sorting, filtering, search, index |
-| `crates/app` | The GPUI app and Windows integration |
+| `crates/formats` | File formats for previews and content search: Office, Markdown, EXIF, text encodings, highlighting |
+| `crates/app` | The GPUI app, and the Windows code that needs it |
+| `crates/platform` | The operating system layer, without the app: file operations, the shell's menus, drives, the Recycle Bin (Windows only so far) |
+| `crates/ui` | The design system and GPUI widgets: theme, icons, motion, text input, popups |
 | `crates/indexd` | The optional background service (MFT and USN journal) |
+| `crates/notes` | Release notes: the changeset format and the changelogs (the What's new page and xtask) |
 | `tools/xtask` | Release tooling: changesets, versioning, packaging, publishing |
 
 Arke doesn't accept pull requests for now, but bug reports and ideas are very welcome as
