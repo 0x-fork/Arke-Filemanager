@@ -18,20 +18,20 @@ use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::time::{Duration, Instant};
 
-use arke_core::Entry;
 use arke_core::content::{ContentMatcher, worth_reading};
 use arke_core::filter::filter_by_query;
 use arke_core::index_query::{
     self as iq, DatePreset, Facet, FacetState, Query, SizePreset, TypeFilter,
 };
+use arke_core::{Entry, Gen, SortSpec};
 use gpui::{
     AnimationExt as _, AnyElement, Bounds, ClickEvent, Context, Focusable as _, MouseButton,
-    MouseDownEvent, Pixels, Window, canvas, div, prelude::*, px, svg,
+    MouseDownEvent, Pixels, Task, Window, canvas, div, prelude::*, px, svg,
 };
 use rust_i18n::t;
 
 use super::scope::{PanelItem, Scope};
-use super::{Explorer, FilterKey, Filtered, spawn_thread};
+use super::{Explorer, spawn_thread};
 use crate::a11y::A11yExt as _;
 use crate::assets::Icon;
 use crate::theme;
@@ -44,6 +44,40 @@ const NET_READERS: usize = 8;
 
 /// The dropdown filters, in panel order.
 pub(crate) const FACETS: [Facet; 3] = [Facet::Type, Facet::Size, Facet::Date];
+
+/// Inputs a filter result depends on: directory, content version, sort, query. Any change means
+/// recompute.
+pub(super) type FilterKey = (Gen, u64, SortSpec, String);
+
+/// A filter result and the inputs it was made from.
+pub(super) struct Filtered {
+    pub(super) key: FilterKey,
+    pub(super) entries: Arc<Vec<Entry>>,
+}
+
+/// The filter box's query applied to the folder shown: the last result, and the filter
+/// computing the next one (in the background, or reading files for `content:`).
+#[derive(Default)]
+pub(super) struct ListFilter {
+    /// The last result; shown while the next one is computed so the full list doesn't flash
+    /// back.
+    pub(super) result: Option<Filtered>,
+    /// The inputs of the filter running now.
+    pub(super) inflight: Option<FilterKey>,
+    pub(super) task: Option<Task<()>>,
+    /// Content search (`content:`) running over this folder's files.
+    pub(super) content: Option<ContentFilter>,
+}
+
+impl ListFilter {
+    /// No filter: the result goes, and a running filter or content search stops.
+    pub(super) fn clear(&mut self) {
+        self.result = None;
+        self.inflight = None;
+        self.task = None;
+        self.content = None;
+    }
+}
 
 /// A running content search over the current folder. Dropping it stops the reader thread.
 pub(crate) struct ContentFilter {
@@ -790,12 +824,12 @@ impl Explorer {
 
     /// Content search in this folder is running.
     pub(crate) const fn content_searching(&self) -> bool {
-        self.content_filter.is_some() && self.filter_inflight.is_some()
+        self.filter.content.is_some() && self.filter.inflight.is_some()
     }
 
     /// Context bar text for a content search in this folder.
     pub(super) fn content_info(&self) -> Option<String> {
-        let filter = self.content_filter.as_ref()?;
+        let filter = self.filter.content.as_ref()?;
         let read = filter.read.load(Ordering::Relaxed);
         let total = filter.total.load(Ordering::Relaxed);
         Some(if self.content_searching() {
@@ -827,9 +861,9 @@ impl Explorer {
         };
         // On a server every file would be downloaded: no matches, and say why.
         if arke_core::remote::is_remote(&dir) {
-            self.content_filter = None;
-            self.filter_inflight = None;
-            self.filtered = Some(Filtered {
+            self.filter.content = None;
+            self.filter.inflight = None;
+            self.filter.result = Some(Filtered {
                 key,
                 entries: Arc::default(),
             });
@@ -847,13 +881,13 @@ impl Explorer {
             Arc::clone(&filter.read),
             Arc::clone(&filter.total),
         );
-        self.content_filter = Some(filter);
+        self.filter.content = Some(filter);
         // Start empty: the last query's matches would be wrong for this one.
-        self.filtered = Some(Filtered {
+        self.filter.result = Some(Filtered {
             key: key.clone(),
             entries: Arc::default(),
         });
-        self.filter_inflight = Some(key.clone());
+        self.filter.inflight = Some(key.clone());
         let fs = Arc::clone(&self.services.fs);
         let (tx, rx) = flume::unbounded::<Found>();
         spawn_thread("content-filter", move || {
@@ -869,7 +903,7 @@ impl Explorer {
                 let _ = tx.send(Found::Done);
             }
         });
-        self.filter_task = Some(cx.spawn(async move |this, cx| {
+        self.filter.task = Some(cx.spawn(async move |this, cx| {
             let mut found: Vec<(usize, Entry)> = Vec::new();
             loop {
                 let mut done = rx
@@ -883,15 +917,15 @@ impl Explorer {
                 let entries = Arc::new(found.iter().map(|(_, e)| e.clone()).collect());
                 let current = this
                     .update(cx, |this, cx| {
-                        if this.filter_inflight.as_ref() != Some(&key) {
+                        if this.filter.inflight.as_ref() != Some(&key) {
                             return false;
                         }
-                        this.filtered = Some(Filtered {
+                        this.filter.result = Some(Filtered {
                             key: key.clone(),
                             entries,
                         });
                         if done {
-                            this.filter_inflight = None;
+                            this.filter.inflight = None;
                         }
                         this.drop_filtered_out();
                         this.resolve_cursor();

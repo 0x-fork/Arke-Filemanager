@@ -97,6 +97,7 @@ use crate::shell::WindowRef;
 use crate::shell::{Place, Shell};
 use crate::text_input::{InputEvent, TextInput};
 use crate::theme;
+use filters::{FilterKey, Filtered};
 
 actions!(
     explorer,
@@ -644,10 +645,6 @@ pub(crate) fn claim_cold_start(started_at: Instant) -> bool {
         && !CLAIMED.swap(true, std::sync::atomic::Ordering::Relaxed)
 }
 
-/// Inputs a filter result depends on: directory, content version, sort, query. Any change means
-/// recompute.
-type FilterKey = (Gen, u64, SortSpec, String);
-
 /// When only folder sizes changed and the list is this small, resort inline (about 10k comparisons,
 /// well under 1 ms).
 const INLINE_SORT_MAX: usize = 1_000;
@@ -695,11 +692,6 @@ fn press_selection(
 /// A sort running in the background: (folder, content version, sort, folder size version, system
 /// type name version) it was started with.
 type SortJob = (Gen, u64, SortSpec, Option<u64>, Option<u32>);
-
-struct Filtered {
-    key: FilterKey,
-    entries: Arc<Vec<Entry>>,
-}
 
 /// What the pane row decided on this frame that others act on (#474).
 #[derive(Clone, Copy, Debug, Default)]
@@ -823,11 +815,9 @@ pub(crate) struct Explorer {
     filter_input: Entity<TextInput>,
     /// Filter box text, excluding uncommitted IME composition.
     pub(crate) query: String,
-    filtered: Option<Filtered>,
-    filter_inflight: Option<FilterKey>,
-    filter_task: Option<Task<()>>,
-    /// Content search (`content:`) running over this folder's files.
-    content_filter: Option<filters::ContentFilter>,
+    /// The query's result over this folder and the filter computing it (`filters.rs` keeps
+    /// it).
+    filter: filters::ListFilter,
     /// The search panel under the box: its filter menu, keyboard position and whether it is
     /// open (`scope.rs` keeps it).
     panel: scope::SearchPanel,
@@ -1154,10 +1144,7 @@ impl Explorer {
             flyout: toolbar::FlyoutKeys::new(cx.focus_handle()),
             filter_input,
             query: String::new(),
-            filtered: None,
-            filter_inflight: None,
-            filter_task: None,
-            content_filter: None,
+            filter: filters::ListFilter::default(),
             panel: scope::SearchPanel::new(cx.focus_handle()),
             search_pick: search_select::SearchPick::default(),
             similar: similar::Similar::new(),
@@ -2488,7 +2475,7 @@ impl Explorer {
             pending.generation,
             sorted_by,
         ));
-        self.filtered = None;
+        self.filter.result = None;
         self.show_loading = false;
         self.loading_task = None;
         stepped
@@ -2658,7 +2645,8 @@ impl Explorer {
         let model = self.model.as_ref()?;
         if self.is_filtering()
             && let Some(f) = self
-                .filtered
+                .filter
+                .result
                 .as_ref()
                 .filter(|f| f.key.0 == model.generation)
         {
@@ -2684,10 +2672,7 @@ impl Explorer {
 
     fn ensure_filtered(&mut self, cx: &mut Context<Self>) {
         if !self.is_filtering() {
-            self.filtered = None;
-            self.filter_inflight = None;
-            self.filter_task = None;
-            self.content_filter = None;
+            self.filter.clear();
             return;
         }
         let Some(model) = &self.model else { return };
@@ -2697,8 +2682,8 @@ impl Explorer {
             model.sorted_by,
             self.query.clone(),
         );
-        if self.filtered.as_ref().is_some_and(|f| f.key == key)
-            || self.filter_inflight.as_ref() == Some(&key)
+        if self.filter.result.as_ref().is_some_and(|f| f.key == key)
+            || self.filter.inflight.as_ref() == Some(&key)
         {
             return;
         }
@@ -2708,32 +2693,32 @@ impl Explorer {
             self.start_content_filter(key, entries, query, cx);
             return;
         }
-        self.content_filter = None;
+        self.filter.content = None;
         if entries.len() <= INLINE_FILTER_MAX {
             let result = filter_by_query(&entries, &query).unwrap_or_default();
-            self.filtered = Some(Filtered {
+            self.filter.result = Some(Filtered {
                 key,
                 entries: Arc::new(result),
             });
-            self.filter_inflight = None;
-            self.filter_task = None;
+            self.filter.inflight = None;
+            self.filter.task = None;
             self.drop_filtered_out();
             return;
         }
-        self.filter_inflight = Some(key.clone());
-        self.filter_task = Some(cx.spawn(async move |this, cx| {
+        self.filter.inflight = Some(key.clone());
+        self.filter.task = Some(cx.spawn(async move |this, cx| {
             let result = cx
                 .background_executor()
                 .spawn(async move { filter_by_query(&entries, &query).unwrap_or_default() })
                 .await;
             let _ = this.update(cx, |this, cx| {
-                this.filter_inflight = None;
+                this.filter.inflight = None;
                 let current = this
                     .model
                     .as_ref()
                     .map(|m| (m.generation, m.version, m.sorted_by, this.query.clone()));
                 if this.is_filtering() && current.as_ref() == Some(&key) {
-                    this.filtered = Some(Filtered {
+                    this.filter.result = Some(Filtered {
                         key,
                         entries: Arc::new(result),
                     });
