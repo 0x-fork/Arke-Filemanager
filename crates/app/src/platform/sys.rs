@@ -88,6 +88,16 @@ pub(crate) use super::windows::icons::video_thumbnail as make_video_thumbnail;
 #[cfg(all(windows, not(test)))]
 pub(crate) use super::windows::pdf::render_page as render_pdf_page;
 
+// Arke's own pipe: the resident process listens on it, later launches send it what to open
+#[cfg(windows)]
+pub(crate) use super::windows::pipe::{
+    Listener, ask, listen, process_exe, quit_resident_of, resident_exists, send, serve,
+};
+
+// OS strings as the system's 16-bit units, exactly (protocols, the command line)
+#[cfg(windows)]
+pub(crate) use super::windows::{os_str_to_wide, os_string_from_wide};
+
 // Drives and devices coming and going
 #[cfg(windows)]
 pub(crate) use super::windows::devnotify::start as watch_drives;

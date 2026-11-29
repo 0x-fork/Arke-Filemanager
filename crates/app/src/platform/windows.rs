@@ -27,6 +27,7 @@ pub(crate) mod openinfolder;
 pub(crate) mod packaged;
 pub(crate) mod pdf;
 pub(crate) mod picker;
+pub(crate) mod pipe;
 pub(crate) mod power;
 pub(crate) mod process;
 pub(crate) mod purge;
@@ -449,6 +450,17 @@ pub(crate) fn windows_version() -> Option<(u32, u32, u32)> {
     status
         .is_ok()
         .then_some((info.dwMajorVersion, info.dwMinorVersion, info.dwBuildNumber))
+}
+
+/// `s` as UTF-16 units, exactly (an unpaired surrogate stays as it is).
+pub(crate) fn os_str_to_wide(s: &std::ffi::OsStr) -> Vec<u16> {
+    s.encode_wide().collect()
+}
+
+/// The OS string `units` ([`os_str_to_wide`]) stand for.
+pub(crate) fn os_string_from_wide(units: &[u16]) -> std::ffi::OsString {
+    use std::os::windows::ffi::OsStringExt as _;
+    std::ffi::OsString::from_wide(units)
 }
 
 /// The one-shot helper commands of arke.exe that only Windows has, run before anything else:
