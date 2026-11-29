@@ -734,7 +734,7 @@ pub(crate) fn drop_external_into(
     window: &mut Window,
     cx: &mut App,
 ) {
-    if crate::win_virtual_drop::is_virtual(paths.paths()) {
+    if crate::platform::sys::is_virtual_drop(paths.paths()) {
         drop_virtual_into(dest, target, cx);
         return;
     }

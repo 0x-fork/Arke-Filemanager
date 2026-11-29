@@ -251,7 +251,7 @@ impl Workspace {
             }))
             .on_drop(cx.listener(|this, paths: &ExternalPaths, _, cx| {
                 // Virtual files aren't anywhere the shelf could point to.
-                if crate::win_virtual_drop::is_virtual(paths.paths()) {
+                if crate::platform::sys::is_virtual_drop(paths.paths()) {
                     return;
                 }
                 // Windows doesn't say which are folders; the recheck finds out. Files a source

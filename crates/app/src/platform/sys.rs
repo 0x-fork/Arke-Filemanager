@@ -7,6 +7,8 @@ pub(crate) use super::windows::{system_display_locale, text_locale, ui_locale, u
 
 // System UI preferences
 #[cfg(windows)]
+pub(crate) use super::windows::menu::keyboard_cues_always;
+#[cfg(windows)]
 pub(crate) use super::windows::{
     double_click_time, mouse_hover_time, pointer_is_touch_or_pen, refresh_ui_settings,
     set_dark_frame, supports_mica, sync_ui_settings, system_accent,
@@ -24,7 +26,25 @@ pub(crate) use super::windows::{
 
 // Drives
 #[cfg(windows)]
+pub(crate) use super::windows::eject::seeks as drive_seeks;
+#[cfg(windows)]
 pub(crate) use super::windows::{dos_device, fixed_drive_roots, network_drive_roots};
+
+// Network: where a mapped drive points, whether a server answers
+#[cfg(windows)]
+pub(crate) use super::windows::net::WinNetProbe as SystemNetProbe;
+
+// File operations: the settings for the fast paths, and drops that stand for virtual files
+#[cfg(windows)]
+pub(crate) use super::windows::fast_copy::set_enabled as set_fast_copy;
+#[cfg(windows)]
+pub(crate) use super::windows::fast_recycle::set_enabled as set_fast_recycle;
+#[cfg(windows)]
+pub(crate) use super::windows::virtual_drop::is_virtual as is_virtual_drop;
+
+// Cloud files: whether the system's cloud file API is there
+#[cfg(windows)]
+pub(crate) use super::windows::cloud::available as cloud_files_available;
 
 // Tests: a temp folder whose path is longer than `MAX_PATH`, and the profile folder's label.
 #[cfg(all(windows, test))]

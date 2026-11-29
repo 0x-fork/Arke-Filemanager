@@ -222,7 +222,7 @@ impl GlobalSearch {
             // Where a mapped drive points comes from Windows' own record, no network access.
             one_walk_per_share(settings.searched_network(&drives), |root| {
                 use arke_core::net::NetProbe as _;
-                real.then(|| crate::win_net::WinNetProbe.unc(root))
+                real.then(|| crate::platform::sys::SystemNetProbe.unc(root))
                     .flatten()
             })
         } else {
@@ -386,7 +386,7 @@ impl GlobalSearch {
             let target = real
                 .then(|| {
                     use arke_core::net::NetProbe as _;
-                    crate::win_net::WinNetProbe.unc(&root)
+                    crate::platform::sys::SystemNetProbe.unc(&root)
                 })
                 .flatten();
             let cache = cache_dir.map(|dir| dir.join(net_cache_name(&root, target.as_deref())));
@@ -766,7 +766,7 @@ fn can_build(real: bool) -> Arc<dyn Fn() -> bool + Send + Sync> {
 /// seconds at most; call from a background thread.
 fn reachable(root: &std::path::Path) -> bool {
     use arke_core::net::{NetProbe, Reach};
-    let probe = crate::win_net::WinNetProbe;
+    let probe = crate::platform::sys::SystemNetProbe;
     let Some(server) = probe
         .unc(root)
         .and_then(|unc| arke_core::net::server_of(&unc))

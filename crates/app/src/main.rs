@@ -88,11 +88,10 @@ mod platform;
 // (`crate::win`, `crate::win_fileops`, ...).
 #[cfg(windows)]
 use platform::windows::{
-    self as win, cloud as win_cloud, devnotify as win_devnotify, dll as win_dll,
-    dragimage as win_dragimage, e_hook as win_e_hook, eject as win_eject,
-    fast_copy as win_fast_copy, fast_recycle as win_fast_recycle, fileops as win_fileops,
+    self as win, devnotify as win_devnotify, dll as win_dll, dragimage as win_dragimage,
+    e_hook as win_e_hook, fast_recycle as win_fast_recycle, fileops as win_fileops,
     folder_com as win_folder_com, folder_visit as win_folder_visit, http as win_http,
-    jumplist as win_jumplist, menu as win_menu, menu_parts as win_menu_parts, net as win_net,
+    jumplist as win_jumplist, menu as win_menu, menu_parts as win_menu_parts,
     openinfolder as win_openinfolder, picker as win_picker, registry as win_registry,
     takeover as win_takeover, virtual_drop as win_virtual_drop,
 };

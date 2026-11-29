@@ -1566,7 +1566,7 @@ impl Explorer {
     fn cloud_state(&self, targets: &[(PathBuf, bool)]) -> Option<bool> {
         if self.search_mode
             || targets.is_empty()
-            || !crate::win_cloud::available()
+            || !crate::platform::sys::cloud_files_available()
             || !targets.iter().all(|(p, _)| self.in_cloud(p))
         {
             return None;
@@ -1783,7 +1783,7 @@ impl Explorer {
     fn show_menu(&mut self, mut menu: ContextMenu, window: &mut Window, cx: &mut Context<Self>) {
         menu.owner = Some(window.window_handle());
         // Asked once, as the menu opens.
-        if crate::win_menu::keyboard_cues_always() {
+        if crate::platform::sys::keyboard_cues_always() {
             menu.cues.pressed();
         }
         menu.at = crate::popup::to_screen(window, menu.position);

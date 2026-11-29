@@ -593,7 +593,7 @@ impl Properties {
                 table: table.as_deref(),
                 table_times: &table_times,
                 profiles: profiles.as_ref(),
-                seeks: crate::win_eject::seeks,
+                seeks: crate::platform::sys::drive_seeks,
             };
             count_space(
                 &count_services,
@@ -1689,7 +1689,7 @@ struct Fast<'a> {
         &'a parking_lot::Mutex<std::collections::BTreeMap<String, crate::settings::TableTime>>,
     /// The profiles the service lists without contents (for the index and the file table).
     profiles: Option<&'a dirsize::Profiles>,
-    /// Whether a drive is a spinning disk (`win_eject::seeks`), where two reads at once slow each
+    /// Whether a drive is a spinning disk (`platform::sys::drive_seeks`), where two reads at once slow each
     /// other down.
     seeks: fn(&Path) -> bool,
 }
