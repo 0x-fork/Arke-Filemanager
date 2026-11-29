@@ -14,10 +14,12 @@
 //!   per listing.
 
 use rust_i18n::t;
+use std::cell::RefCell;
 use std::collections::HashMap;
 use std::path::PathBuf;
 use std::rc::Rc;
 use std::sync::Arc;
+use std::time::{SystemTime, UNIX_EPOCH};
 
 use arke_core::{Entry, Gen, SearchColumn};
 use gpui::{
@@ -62,6 +64,8 @@ pub(super) struct DetailsView {
     drag: Option<(Col, Pixels, Pixels)>,
     /// Where the symlinks and junctions in this folder point (Link target column).
     link_targets: LinkTargets,
+    /// Dates as their columns show them (see [`DateTexts`]); drawing reads them through `&self`.
+    dates: RefCell<DateTexts>,
 }
 
 impl DetailsView {
@@ -70,6 +74,7 @@ impl DetailsView {
             resized: false,
             drag: None,
             link_targets: LinkTargets::default(),
+            dates: RefCell::default(),
         }
     }
 
@@ -522,16 +527,16 @@ impl Explorer {
         w
     }
 
-    /// A date as its column shows it (full date-times, or short forms like "Today 07:49").
-    pub(super) fn date_text(&self, time: Option<std::time::SystemTime>, full: bool) -> String {
-        let shell = &self.services.shell;
-        time.map_or_default(|t| {
-            if full {
-                shell.format_time(t)
-            } else {
-                shell.format_time_short(t)
-            }
-        })
+    /// A date as its column shows it (full date-times, or short forms like "Today 07:49"),
+    /// formatted once a minute at most (see [`DateTexts`]).
+    pub(super) fn date_text(&self, time: Option<SystemTime>, full: bool) -> SharedString {
+        let Some(time) = time else {
+            return SharedString::default();
+        };
+        self.details
+            .dates
+            .borrow_mut()
+            .text(time, full, self.services.shell.as_ref())
     }
 
     /// Widths of `col`'s cells in the Details rows on screen, measured with `text_w`.
@@ -634,11 +639,7 @@ impl Explorer {
     // ───────────────────────── Cells ─────────────────────────
 
     /// A Details row's cells after Name, in the header's order.
-    pub(super) fn detail_cells(
-        &self,
-        entry: &Entry,
-        shell: &dyn crate::shell::Shell,
-    ) -> Vec<AnyElement> {
+    pub(super) fn detail_cells(&self, entry: &Entry) -> Vec<AnyElement> {
         self.detail_columns()
             .map(|col| match col {
                 Col::Modified | Col::Created => {
@@ -647,7 +648,8 @@ impl Explorer {
                     } else {
                         entry.created
                     };
-                    date_cell(time, crate::prefs::width(col), shell).into_any_element()
+                    let text = self.date_text(time, crate::prefs::full_dates());
+                    date_cell(text, crate::prefs::width(col)).into_any_element()
                 }
                 Col::Size => size_cell(entry, self.folder_size(&entry.name)).into_any_element(),
                 Col::Type => text_cell(col, arke_core::format::type_label(entry)),
@@ -802,6 +804,58 @@ fn drop_side(moved: Col, target: Col) -> Option<bool> {
     let order = crate::prefs::order();
     let at = |c: Col| order.iter().position(|o| *o == c);
     Some(at(moved) < at(target))
+}
+
+/// Date texts as the date columns show them, kept for the minute they were made in. Drawing a
+/// frame used to format every date on screen again: a few Win32 time conversions per cell (one
+/// of them for the current time) and a translation.
+#[derive(Default)]
+struct DateTexts {
+    /// The minute (UTC, since 1970) and the language the texts were made in. A short form
+    /// ("Today 07:49") changes when the local day does, and local midnight always falls on a
+    /// minute boundary (time zone offsets are whole minutes), so it can't change within one.
+    made: Option<(u64, String)>,
+    /// By time, and whether it is the full form.
+    texts: HashMap<(SystemTime, bool), SharedString>,
+}
+
+impl DateTexts {
+    /// Most texts kept: scrolling through a big folder within a minute starts over past this.
+    const MAX: usize = 4096;
+
+    fn text(
+        &mut self,
+        time: SystemTime,
+        full: bool,
+        shell: &dyn crate::shell::Shell,
+    ) -> SharedString {
+        let minute = SystemTime::now()
+            .duration_since(UNIX_EPOCH)
+            .map_or(0, |d| d.as_secs() / 60);
+        let fresh = {
+            let locale = rust_i18n::locale();
+            self.made
+                .as_ref()
+                .is_some_and(|(m, l)| *m == minute && **l == *locale)
+        };
+        if !fresh {
+            self.texts.clear();
+            self.made = Some((minute, rust_i18n::locale().to_string()));
+        }
+        if let Some(text) = self.texts.get(&(time, full)) {
+            return text.clone();
+        }
+        if self.texts.len() >= Self::MAX {
+            self.texts.clear();
+        }
+        let text = SharedString::from(if full {
+            shell.format_time(time)
+        } else {
+            shell.format_time_short(time)
+        });
+        self.texts.insert((time, full), text.clone());
+        text
+    }
 }
 
 /// Small muted text in a fixed-width column.

@@ -1227,7 +1227,6 @@ impl Explorer {
         let Some(entries) = self.view() else {
             return Vec::new();
         };
-        let shell = Arc::clone(&self.services.shell);
         let cursor = self.cursor;
         let in_cloud = self.current_path().is_some_and(|p| self.in_cloud(p));
         let sync = self.cloud.snapshot();
@@ -1292,7 +1291,7 @@ impl Explorer {
                     )
                     .when(columns, |d| d.children(Self::column_row_tail(entry)))
                     .when(!columns, |d| {
-                        d.children(self.detail_cells(entry, shell.as_ref()))
+                        d.children(self.detail_cells(entry))
                     })
                     .into_any_element()
             })
@@ -1902,11 +1901,7 @@ impl Explorer {
                     .flex_none()
                     .text_size(theme::fs_12())
                     .text_color(theme::text_muted())
-                    .child(
-                        entry
-                            .modified
-                            .map_or_default(|t| shell.format_time(t)),
-                    ),
+                    .child(self.date_text(entry.modified, true)),
             )
             .child(size_cell(entry, super::sizes::FolderSize::Unknown))
             .into_any_element()
@@ -4144,24 +4139,14 @@ fn backdrop_layer() -> Option<impl IntoElement> {
     )
 }
 
-/// Date column (modified, created); short or full format per settings.
-pub(super) fn date_cell(
-    time: Option<std::time::SystemTime>,
-    width: Pixels,
-    shell: &dyn crate::shell::Shell,
-) -> impl IntoElement {
+/// Date column (modified, created) showing `text`, from [`Explorer::date_text`].
+pub(super) fn date_cell(text: SharedString, width: Pixels) -> impl IntoElement {
     div()
         .w(width)
         .flex_none()
         .text_size(theme::fs_12())
         .text_color(theme::text_muted())
-        .child(time.map_or_default(|t| {
-            if crate::prefs::full_dates() {
-                shell.format_time(t)
-            } else {
-                shell.format_time_short(t)
-            }
-        }))
+        .child(text)
 }
 
 /// Cloud file state after the name, like Explorer: a cloud for online-only; inside sync roots a
