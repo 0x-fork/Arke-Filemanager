@@ -113,7 +113,7 @@ impl Explorer {
             .focus_handle(cx)
             .contains_focused(window, cx);
         // The search panel below counts as part of the box.
-        if in_box || self.panel_focus.contains_focused(window, cx) {
+        if in_box || self.panel.focus.contains_focused(window, cx) {
             return SearchBox::Typing;
         }
         SearchBox::Idle {
@@ -603,7 +603,7 @@ impl Explorer {
         let text = self.filter_input.read(cx).text().to_owned();
         let left = self.top_row.summary_text.get().left();
         let offset = text_offset(&text, at.x - left, theme::fs_14(), window);
-        self.panel_dismissed = false;
+        self.panel.dismissed = false;
         self.filter_input.update(cx, |input, cx| {
             input.select_range(offset..offset, cx);
             if menu {

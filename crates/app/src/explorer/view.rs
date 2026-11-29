@@ -195,8 +195,8 @@ impl Explorer {
             // what was asked for.
             .when(
                 focused
-                    && !self.panel_dismissed
-                    && (self.query.is_empty() || self.scope_strip_open)
+                    && !self.panel.dismissed
+                    && (self.query.is_empty() || self.panel.strip_open)
                     && !self.filter_input.read(cx).menu_open(),
                 |d| d.child(self.render_scope_strip(width, window, cx)),
             )

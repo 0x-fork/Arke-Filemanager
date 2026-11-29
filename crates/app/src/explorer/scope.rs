@@ -15,7 +15,9 @@
 //! so open, open location, context menu and preview need no separate code.
 
 use std::borrow::Cow;
+use std::cell::RefCell;
 use std::path::PathBuf;
+use std::rc::Rc;
 use std::sync::Arc;
 
 use arke_core::format::format_count;
@@ -23,12 +25,13 @@ use arke_core::index_query as iq;
 use arke_core::index_query::Facet;
 use arke_core::{Entry, EntryKind, SearchHit, SearchResults};
 use gpui::{
-    AnyElement, App, ClickEvent, Context, Focusable, KeyBinding, KeyDownEvent, MouseButton,
-    MouseDownEvent, Pixels, SharedString, Window, actions, anchored, deferred, div, prelude::*,
-    svg,
+    AnyElement, App, ClickEvent, Context, FocusHandle, Focusable, KeyBinding, KeyDownEvent,
+    MouseButton, MouseDownEvent, Pixels, SharedString, Window, actions, anchored, deferred, div,
+    prelude::*, svg,
 };
 use rust_i18n::t;
 
+use super::filters::PanelGeometry;
 use super::{Explorer, ExplorerEvent};
 use crate::a11y::A11yExt as _;
 use crate::assets::Icon;
@@ -91,6 +94,59 @@ pub(crate) enum PanelItem {
     Filter(Facet),
     ClearFilters,
     Contents,
+}
+
+/// The search panel's own state: the filter menu open in it and its highlighted row, the
+/// keyboard position, where it was drawn, and whether it is open or was dismissed.
+pub(super) struct SearchPanel {
+    /// Filter whose menu is open in the panel.
+    pub(super) menu: Option<Facet>,
+    /// Highlighted row of that menu.
+    pub(super) menu_cursor: usize,
+    /// Whether that row is lit: only once a key moved it or the menu was opened with the keys.
+    /// Opened with the mouse, the row under the pointer is the only one lit.
+    pub(super) menu_keys: bool,
+    /// Keyboard focus inside the panel (Tab from the box). Mouse use keeps focus in the box so
+    /// typing goes on there.
+    pub(super) focus: FocusHandle,
+    /// Keyboard position in the panel.
+    pub(super) cursor: PanelItem,
+    /// Where the panel and its filter buttons were drawn (to place a filter's menu).
+    pub(super) geometry: Rc<RefCell<PanelGeometry>>,
+    /// Esc closed the panel; it stays closed until the box is focused again or Tab.
+    pub(super) dismissed: bool,
+    /// The scope strip collapses once typing starts so it doesn't cover the list. Tab or the
+    /// scope chip reopens it.
+    pub(super) strip_open: bool,
+}
+
+impl SearchPanel {
+    pub(super) fn new(focus: FocusHandle) -> Self {
+        Self {
+            menu: None,
+            menu_cursor: 0,
+            menu_keys: false,
+            focus,
+            cursor: PanelItem::Scope(Scope::Here),
+            geometry: Rc::default(),
+            dismissed: false,
+            strip_open: false,
+        }
+    }
+
+    /// Opens the panel with the keyboard at `at` and no menu open.
+    fn open_at(&mut self, at: PanelItem) {
+        self.dismissed = false;
+        self.strip_open = true;
+        self.menu = None;
+        self.cursor = at;
+    }
+
+    /// Esc: closed until the box is focused again or Tab.
+    const fn dismiss(&mut self) {
+        self.dismissed = true;
+        self.strip_open = false;
+    }
 }
 
 /// A move inside the panel.
@@ -314,7 +370,7 @@ impl Explorer {
         } else {
             self.set_scope(Scope::Subfolders, cx);
         }
-        self.panel_cursor = PanelItem::Scope(Scope::Subfolders);
+        self.panel.cursor = PanelItem::Scope(Scope::Subfolders);
         self.focus_filter_input(window, cx);
     }
 
@@ -391,7 +447,7 @@ impl Explorer {
     /// The keyboard position, moved to a neighbour when its item went away (Clear filters after
     /// clearing, index controls after leaving "this PC").
     pub(crate) fn panel_at(&self, rows: &[Vec<PanelItem>]) -> PanelItem {
-        let at = self.panel_cursor;
+        let at = self.panel.cursor;
         if rows.iter().any(|row| row.contains(&at)) {
             return at;
         }
@@ -403,41 +459,38 @@ impl Explorer {
 
     /// Moves keyboard focus into the panel at `at`, opening it.
     fn focus_panel(&mut self, at: PanelItem, window: &mut Window, cx: &mut Context<Self>) {
-        self.panel_dismissed = false;
-        self.scope_strip_open = true;
-        self.filter_menu = None;
-        self.panel_cursor = at;
-        window.focus(&self.panel_focus, cx);
+        self.panel.open_at(at);
+        window.focus(&self.panel.focus, cx);
         cx.notify();
     }
 
     /// Back to the box, the panel staying open.
     fn panel_to_box(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        self.filter_menu = None;
+        self.panel.menu = None;
         self.keep_filter_focus(window, cx);
     }
 
     fn panel_move(&mut self, mv: Move, window: &mut Window, cx: &mut Context<Self>) {
-        if let Some(facet) = self.filter_menu {
+        if let Some(facet) = self.panel.menu {
             let count = self.menu_choices(facet).len().max(1);
-            self.menu_keys = true;
+            self.panel.menu_keys = true;
             match mv {
-                Move::Up => self.menu_cursor = (self.menu_cursor + count - 1) % count,
-                Move::Down => self.menu_cursor = (self.menu_cursor + 1) % count,
-                Move::Home => self.menu_cursor = 0,
-                Move::End => self.menu_cursor = count - 1,
+                Move::Up => self.panel.menu_cursor = (self.panel.menu_cursor + count - 1) % count,
+                Move::Down => self.panel.menu_cursor = (self.panel.menu_cursor + 1) % count,
+                Move::Home => self.panel.menu_cursor = 0,
+                Move::End => self.panel.menu_cursor = count - 1,
                 // Like a menu bar: the neighbouring filter's menu opens instead.
                 Move::Left | Move::Right => {
                     let rows = self.panel_rows(cx);
                     if let Some(PanelItem::Filter(next)) = step(&rows, PanelItem::Filter(facet), mv)
                         && next != facet
                     {
-                        self.filter_menu = None;
+                        self.panel.menu = None;
                         self.toggle_filter_menu(next, true, window, cx);
                     }
                 }
                 Move::NextRow | Move::PrevRow => {
-                    self.filter_menu = None;
+                    self.panel.menu = None;
                     self.panel_move(mv, window, cx);
                     return;
                 }
@@ -459,19 +512,19 @@ impl Explorer {
         match (next, mv) {
             // Scopes are radio buttons: Left, Right, Home and End select.
             (PanelItem::Scope(scope), Move::Left | Move::Right | Move::Home | Move::End) => {
-                self.panel_cursor = next;
+                self.panel.cursor = next;
                 self.set_scope(scope, cx);
             }
             // Coming into the scope row from another row: the selected one.
-            (PanelItem::Scope(_), _) => self.panel_cursor = PanelItem::Scope(self.scope()),
-            _ => self.panel_cursor = next,
+            (PanelItem::Scope(_), _) => self.panel.cursor = PanelItem::Scope(self.scope()),
+            _ => self.panel.cursor = next,
         }
         cx.notify();
     }
 
     fn panel_activate(&mut self, _: &PanelActivate, window: &mut Window, cx: &mut Context<Self>) {
-        if let Some(facet) = self.filter_menu {
-            let ix = self.menu_cursor;
+        if let Some(facet) = self.panel.menu {
+            let ix = self.panel.menu_cursor;
             self.pick_menu_choice(facet, ix, window, cx);
             return;
         }
@@ -481,7 +534,7 @@ impl Explorer {
             PanelItem::Filter(facet) => self.toggle_filter_menu(facet, true, window, cx),
             PanelItem::ClearFilters => {
                 self.clear_filters(window, cx);
-                self.panel_cursor = PanelItem::Filter(Facet::Type);
+                self.panel.cursor = PanelItem::Filter(Facet::Type);
             }
             PanelItem::Contents => {
                 if self.contents_usable() {
@@ -507,19 +560,18 @@ impl Explorer {
 
     /// Esc: closes the open menu, else the panel (back to the box, which keeps its text).
     fn panel_close(&mut self, _: &PanelClose, window: &mut Window, cx: &mut Context<Self>) {
-        if self.filter_menu.take().is_some() {
+        if self.panel.menu.take().is_some() {
             cx.notify();
             return;
         }
-        self.panel_dismissed = true;
-        self.scope_strip_open = false;
+        self.panel.dismiss();
         self.keep_filter_focus(window, cx);
     }
 
     /// Delete on a filter removes it.
     fn panel_clear(&mut self, _: &PanelClear, window: &mut Window, cx: &mut Context<Self>) {
-        if self.filter_menu.is_none()
-            && let PanelItem::Filter(facet) = self.panel_cursor
+        if self.panel.menu.is_none()
+            && let PanelItem::Filter(facet) = self.panel.cursor
         {
             self.set_facet(facet, None, window, cx);
         }
@@ -546,8 +598,8 @@ impl Explorer {
             input.select_range(end..end, cx);
         });
         self.query = query;
-        self.filter_menu = None;
-        self.scope_strip_open = false;
+        self.panel.menu = None;
+        self.panel.strip_open = false;
         self.on_query_changed(cx);
         self.keep_filter_focus(window, cx);
         cx.stop_propagation();
@@ -941,14 +993,14 @@ impl Explorer {
                 .child(self.scope_chip_label())
                 // No tooltip while the strip it opens is showing: it would cover the strip.
                 .when(
-                    !(focused && (self.query.is_empty() || self.scope_strip_open)),
+                    !(focused && (self.query.is_empty() || self.panel.strip_open)),
                     |d| d.tooltip_below(t!("scope.chip_tip")),
                 )
                 .on_click(cx.listener(|this, _: &ClickEvent, window, cx| {
                     // Don't let the box's click select all text again.
                     cx.stop_propagation();
-                    this.scope_strip_open = !this.scope_strip_open;
-                    this.panel_dismissed = false;
+                    this.panel.strip_open = !this.panel.strip_open;
+                    this.panel.dismissed = false;
                     this.keep_filter_focus(window, cx);
                 }))
                 .into_any_element(),
@@ -1009,8 +1061,8 @@ impl Explorer {
             .child(div().min_w_0().truncate().child(scope.label().to_string()))
             .on_click(cx.listener(move |this, _: &ClickEvent, window, cx| {
                 this.set_scope(scope, cx);
-                this.panel_cursor = PanelItem::Scope(scope);
-                if !this.panel_focus.is_focused(window) {
+                this.panel.cursor = PanelItem::Scope(scope);
+                if !this.panel.focus.is_focused(window) {
                     this.keep_filter_focus(window, cx);
                 }
             }))
@@ -1026,10 +1078,10 @@ impl Explorer {
         cx: &mut Context<Self>,
     ) -> AnyElement {
         let current = self.scope();
-        let keyboard = self.panel_focus.is_focused(window);
+        let keyboard = self.panel.focus.is_focused(window);
         let rows = self.panel_rows(cx);
         // The keyboard position, while the panel has focus and no menu is open.
-        let cursor = (keyboard && self.filter_menu.is_none()).then(|| self.panel_at(&rows));
+        let cursor = (keyboard && self.panel.menu.is_none()).then(|| self.panel_at(&rows));
         let segments = Scope::ALL.map(|scope| {
             Self::scope_segment(
                 scope,
@@ -1071,7 +1123,7 @@ impl Explorer {
         let panel = div()
             .id("search-panel")
             .key_context(PANEL_CONTEXT)
-            .track_focus(&self.panel_focus)
+            .track_focus(&self.panel.focus)
             .a11y(gpui::Role::Group, t!("search.panel"))
             .relative()
             // At least as wide as the box above it, so the two line up.
@@ -1091,7 +1143,7 @@ impl Explorer {
             .on_mouse_down(MouseButton::Left, |_: &MouseDownEvent, _, cx| {
                 cx.stop_propagation();
             })
-            .child(super::filters::panel_measure(&self.panel_geometry))
+            .child(super::filters::panel_measure(&self.panel.geometry))
             .child(
                 div()
                     .flex()
@@ -1174,19 +1226,19 @@ impl Explorer {
         window: &Window,
     ) -> (bool, PanelItem, Option<(Facet, usize)>) {
         (
-            self.panel_focus.is_focused(window),
-            self.panel_cursor,
-            self.filter_menu.map(|f| (f, self.menu_cursor)),
+            self.panel.focus.is_focused(window),
+            self.panel.cursor,
+            self.panel.menu.map(|f| (f, self.panel.menu_cursor)),
         )
     }
 
     /// Whether the open filter menu's keyboard row is lit.
     pub(crate) const fn filter_menu_keys_for_test(&self) -> bool {
-        self.menu_keys
+        self.panel.menu_keys
     }
 
     pub(crate) const fn panel_dismissed_for_test(&self) -> bool {
-        self.panel_dismissed
+        self.panel.dismissed
     }
 }
 

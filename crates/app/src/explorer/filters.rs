@@ -265,10 +265,10 @@ impl Explorer {
             input.select_range(at..at, cx);
         });
         self.query = text;
-        self.scope_strip_open = true;
+        self.panel.strip_open = true;
         self.on_query_changed(cx);
         let focus = self.filter_input.read(cx).focus_handle(cx);
-        if focus_box || !self.panel_focus.is_focused(window) {
+        if focus_box || !self.panel.focus.is_focused(window) {
             window.focus(&focus, cx);
         }
         cx.notify();
@@ -282,7 +282,7 @@ impl Explorer {
         cx: &mut Context<Self>,
     ) {
         let text = iq::set_facet(&self.query, facet, term);
-        self.filter_menu = None;
+        self.panel.menu = None;
         self.write_query(text, None, false, window, cx);
     }
 
@@ -292,7 +292,7 @@ impl Explorer {
         // Empty `content:""`: put the caret between the quotes, ready to type.
         let empty = on && text.ends_with("\"\"");
         let caret = empty.then(|| text.len() - 1);
-        self.filter_menu = None;
+        self.panel.menu = None;
         self.write_query(text, caret, empty, window, cx);
     }
 
@@ -302,7 +302,7 @@ impl Explorer {
         for facet in FACETS {
             text = iq::set_facet(&text, facet, None);
         }
-        self.filter_menu = None;
+        self.panel.menu = None;
         self.write_query(text, None, false, window, cx);
     }
 
@@ -381,20 +381,20 @@ impl Explorer {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        if self.filter_menu == Some(facet) {
-            self.filter_menu = None;
+        if self.panel.menu == Some(facet) {
+            self.panel.menu = None;
         } else {
-            self.filter_menu = Some(facet);
-            self.menu_keys = keys;
-            self.menu_cursor = self
+            self.panel.menu = Some(facet);
+            self.panel.menu_keys = keys;
+            self.panel.menu_cursor = self
                 .menu_choices(facet)
                 .iter()
                 .position(|c| c.selected)
                 .unwrap_or(0);
         }
-        self.panel_cursor = PanelItem::Filter(facet);
-        self.scope_strip_open = true;
-        window.focus(&self.panel_focus, cx);
+        self.panel.cursor = PanelItem::Filter(facet);
+        self.panel.strip_open = true;
+        window.focus(&self.panel.focus, cx);
         cx.notify();
     }
 
@@ -409,7 +409,7 @@ impl Explorer {
         if let Some(choice) = self.menu_choices(facet).into_iter().nth(ix) {
             self.set_facet(facet, choice.term.as_deref(), window, cx);
         }
-        self.filter_menu = None;
+        self.panel.menu = None;
         cx.notify();
     }
 
@@ -473,7 +473,7 @@ impl Explorer {
     fn filter_button(&self, facet: Facet, at: bool, cx: &mut Context<Self>) -> AnyElement {
         let value = self.facet_value(facet);
         let set = value.is_some();
-        let open = self.filter_menu == Some(facet);
+        let open = self.panel.menu == Some(facet);
         let name = facet_name(facet).into_owned();
         let spoken = value
             .clone()
@@ -548,7 +548,7 @@ impl Explorer {
                 .hover(|s| s.bg(theme::wash_strong()))
             })
             .child(measure(
-                &self.panel_geometry,
+                &self.panel.geometry,
                 Measured::Button(facet_slot(facet)),
             ))
             .child(div().child(if set { format!("{name}:") } else { name }))
@@ -634,9 +634,9 @@ impl Explorer {
         keyboard: bool,
         cx: &mut Context<Self>,
     ) -> Option<AnyElement> {
-        let facet = self.filter_menu?;
+        let facet = self.panel.menu?;
         let (left, top) = {
-            let g = self.panel_geometry.borrow();
+            let g = self.panel.geometry.borrow();
             let (panel, button) = (g.panel?, g.buttons[facet_slot(facet)]?);
             // Under the button, but not past the panel's right edge (the window edge may be
             // right there).
@@ -650,14 +650,14 @@ impl Explorer {
         let count = choices.len();
         let mut rows: Vec<AnyElement> = Vec::with_capacity(count + 1);
         for (ix, choice) in choices.into_iter().enumerate() {
-            let at = ix == self.menu_cursor;
+            let at = ix == self.panel.menu_cursor;
             rows.push(Self::menu_row(
                 facet,
                 ix,
                 count,
                 choice,
                 keyboard && at,
-                self.menu_keys && at,
+                self.panel.menu_keys && at,
                 cx,
             ));
             // "Any …" stands apart from the choices.
@@ -690,12 +690,12 @@ impl Explorer {
                         // A press anywhere else closes it, like any menu. Its own button is left
                         // to the button's click, which closes it (closing here would reopen it).
                         .on_mouse_down_out({
-                            let geometry = Rc::clone(&self.panel_geometry);
+                            let geometry = Rc::clone(&self.panel.geometry);
                             cx.listener(move |this, e: &MouseDownEvent, _, cx| {
                                 let on_button = geometry.borrow().buttons[facet_slot(facet)]
                                     .is_some_and(|b| b.contains(&e.position));
-                                if !on_button && this.filter_menu == Some(facet) {
-                                    this.filter_menu = None;
+                                if !on_button && this.panel.menu == Some(facet) {
+                                    this.panel.menu = None;
                                     cx.notify();
                                 }
                             })
@@ -781,7 +781,7 @@ impl Explorer {
             .child(switch_look(on, usable))
             .on_click(cx.listener(move |this, _: &ClickEvent, window, cx| {
                 if this.contents_usable() {
-                    this.panel_cursor = PanelItem::Contents;
+                    this.panel.cursor = PanelItem::Contents;
                     this.toggle_contents(window, cx);
                 }
             }))
@@ -1034,7 +1034,7 @@ impl Explorer {
         &self,
         facet: Facet,
     ) -> (Option<Bounds<Pixels>>, Option<Bounds<Pixels>>) {
-        let g = self.panel_geometry.borrow();
+        let g = self.panel.geometry.borrow();
         (g.panel, g.buttons[facet_slot(facet)])
     }
 }

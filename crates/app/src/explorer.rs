@@ -12,7 +12,7 @@ use std::sync::Arc;
 use std::time::{Duration, Instant};
 
 use arke_core::filter::filter_by_query;
-use arke_core::index_query::{Clock, Facet, Query};
+use arke_core::index_query::{Clock, Query};
 use arke_core::net::FailKind;
 use arke_core::service::resort;
 use arke_core::{
@@ -828,22 +828,9 @@ pub(crate) struct Explorer {
     filter_task: Option<Task<()>>,
     /// Content search (`content:`) running over this folder's files.
     content_filter: Option<filters::ContentFilter>,
-    /// Filter whose menu is open in the search panel.
-    filter_menu: Option<Facet>,
-    /// Highlighted row of that menu.
-    menu_cursor: usize,
-    /// Whether that row is lit: only once a key moved it or the menu was opened with the keys.
-    /// Opened with the mouse, the row under the pointer is the only one lit.
-    menu_keys: bool,
-    /// Keyboard focus inside the search panel (Tab from the box). Mouse use keeps focus in the
-    /// box so typing goes on there.
-    panel_focus: FocusHandle,
-    /// Keyboard position in the search panel.
-    panel_cursor: scope::PanelItem,
-    /// Where the panel and its filter buttons were drawn (to place a filter's menu).
-    panel_geometry: std::rc::Rc<std::cell::RefCell<filters::PanelGeometry>>,
-    /// Esc closed the panel; it stays closed until the box is focused again or Tab.
-    panel_dismissed: bool,
+    /// The search panel under the box: its filter menu, keyboard position and whether it is
+    /// open (`scope.rs` keeps it).
+    panel: scope::SearchPanel,
     /// Filter box is in subfolder search mode.
     pub(crate) search_mode: bool,
     /// Root and include-hidden flag of the running walk. If neither changes, only the query is
@@ -871,9 +858,6 @@ pub(crate) struct Explorer {
     search_global: bool,
     /// The "this PC" query against the index (`scope.rs` keeps it).
     pc_query: scope::PcQuery,
-    /// The scope strip collapses once typing starts so it doesn't cover the list. Tab or the scope
-    /// chip reopens it.
-    scope_strip_open: bool,
     search_scroll: UniformListScrollHandle,
     typeahead: TypeAhead,
     pub(crate) view_mode: ViewMode,
@@ -1186,13 +1170,7 @@ impl Explorer {
             filter_inflight: None,
             filter_task: None,
             content_filter: None,
-            filter_menu: None,
-            menu_cursor: 0,
-            menu_keys: false,
-            panel_focus: cx.focus_handle(),
-            panel_cursor: scope::PanelItem::Scope(scope::Scope::Here),
-            panel_geometry: std::rc::Rc::default(),
-            panel_dismissed: false,
+            panel: scope::SearchPanel::new(cx.focus_handle()),
             search_mode: false,
             search_root: None,
             search_in: None,
@@ -1205,7 +1183,6 @@ impl Explorer {
             similar: similar::Similar::new(),
             search_global: false,
             pc_query: scope::PcQuery::new(),
-            scope_strip_open: false,
             search_scroll: UniformListScrollHandle::new(),
             typeahead: TypeAhead::default(),
             // The grid scroll benchmark starts in large icons.
@@ -2823,8 +2800,8 @@ impl Explorer {
                 let query = self.filter_input.read(cx).committed_text();
                 if query != self.query {
                     self.query = query;
-                    self.scope_strip_open = false;
-                    self.filter_menu = None;
+                    self.panel.strip_open = false;
+                    self.panel.menu = None;
                     self.on_query_changed(cx);
                 }
             }
@@ -3167,7 +3144,7 @@ impl Explorer {
     }
 
     fn focus_filter_input(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        self.panel_dismissed = false;
+        self.panel.dismissed = false;
         self.filter_input.update(cx, TextInput::select_all_text);
         let focus = self.filter_input.read(cx).focus_handle(cx);
         window.focus(&focus, cx);
@@ -4100,7 +4077,7 @@ impl Explorer {
 
     /// The search panel under the box has the keyboard.
     pub(crate) fn panel_held(&self, window: &Window) -> bool {
-        self.panel_focus.is_focused(window)
+        self.panel.focus.is_focused(window)
     }
 
     /// Something over the list owns Tab: Quick Look, or an open menu or rename.
