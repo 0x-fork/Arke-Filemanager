@@ -134,7 +134,7 @@ impl Machine {
         Some(Self {
             others: other_copies(&exe),
             ours: Ours {
-                folder_handler: crate::folder_handler::handled_by_this_exe(),
+                folder_handler: crate::platform::windows::folder_handler::handled_by_this_exe(),
                 start_menu: start_menu_ours,
                 startup: startup_ours,
             },
@@ -582,7 +582,7 @@ fn run_step(step: &Step, exe: &Path) -> Outcome {
             }
         }
         Step::RestoreFolderHandler { settings } => {
-            if let Err(err) = crate::folder_handler::restore_folder_handler() {
+            if let Err(err) = crate::platform::windows::folder_handler::restore_folder_handler() {
                 return Outcome::Failed(err.to_string());
             }
             if settings

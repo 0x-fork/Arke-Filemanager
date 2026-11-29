@@ -234,9 +234,9 @@ fn with_single_window_off_each_folder_gets_a_window(cx: &mut TestAppContext) {
 
 /// What "Open folders in Arke" asks for: from the early path (File Explorer's launcher ended) or
 /// from the watcher (a File Explorer window).
-fn taken_over(path: &str, select: &[&str], early: bool) -> crate::win_takeover::OpenRequest {
+fn taken_over(path: &str, select: &[&str], early: bool) -> crate::platform::takeover::OpenRequest {
     let (reply, _) = flume::bounded(1);
-    crate::win_takeover::OpenRequest {
+    crate::platform::takeover::OpenRequest {
         target: arke_core::takeover::Target::Folder(p(path)),
         select: select.iter().map(|name| (*name).to_owned()).collect(),
         explorer_thread: 0,
@@ -305,7 +305,7 @@ fn a_late_explorer_window_uses_the_early_tab_once(cx: &mut TestAppContext) {
     let cx = &mut vcx.cx;
     settings(cx, |s| s.single_window = false);
     let services = services(&fs);
-    let open = |cx: &mut TestAppContext, request: crate::win_takeover::OpenRequest| {
+    let open = |cx: &mut TestAppContext, request: crate::platform::takeover::OpenRequest| {
         cx.update(|cx| crate::open_taken_over(cx, &services, &request))
     };
 
@@ -359,7 +359,7 @@ fn two_quick_launches_each_get_their_own_merge(cx: &mut TestAppContext) {
     let cx = &mut vcx.cx;
     settings(cx, |s| s.single_window = false);
     let services = services(&fs);
-    let open = |cx: &mut TestAppContext, request: crate::win_takeover::OpenRequest| {
+    let open = |cx: &mut TestAppContext, request: crate::platform::takeover::OpenRequest| {
         cx.update(|cx| crate::open_taken_over(cx, &services, &request))
     };
 
@@ -400,9 +400,14 @@ fn two_quick_launches_each_get_their_own_merge(cx: &mut TestAppContext) {
 }
 
 /// A network folder the early path took without looking (#285), with the receiver of its answer.
-fn unchecked(path: &str) -> (crate::win_takeover::OpenRequest, flume::Receiver<bool>) {
+fn unchecked(
+    path: &str,
+) -> (
+    crate::platform::takeover::OpenRequest,
+    flume::Receiver<bool>,
+) {
     let (reply, answer) = flume::bounded(1);
-    let request = crate::win_takeover::OpenRequest {
+    let request = crate::platform::takeover::OpenRequest {
         target: arke_core::takeover::Target::Folder(p(path)),
         select: Vec::new(),
         explorer_thread: 0,

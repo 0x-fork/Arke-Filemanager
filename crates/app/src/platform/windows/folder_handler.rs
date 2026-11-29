@@ -12,7 +12,7 @@ use gpui::{App, Entity};
 
 use crate::settings::SettingsStore;
 
-/// Whether the shell reaches Arke's folder-open COM class (`win_folder_com::works`).
+/// Whether the shell reaches Arke's folder-open COM class (`folder_com::works`).
 pub(crate) type ComCheck = Arc<dyn Fn() -> bool + Send + Sync>;
 
 /// Registers and unregisters Arke as the folder handler.
@@ -38,7 +38,7 @@ impl Handler {
         let exe = std::env::current_exe().ok()?;
         let dir = settings_dir()?;
         Some(Self::new(
-            Arc::new(crate::win_registry::UserRegistry),
+            Arc::new(super::registry::UserRegistry),
             Arc::new(FileBackup(dir.join(folder_handler::BACKUP_FILE))),
             exe,
         ))
@@ -156,7 +156,7 @@ impl Handler {
 
 /// How the folder verbs reach Arke when COM is not known to: the check failed (DCOM was seen to
 /// refuse the per-user class on some per-machine installs under Program Files; see
-/// `win_folder_com`), or this Arke is not resident and cannot check while the verbs aren't using
+/// `folder_com.rs`), or this Arke is not resident and cannot check while the verbs aren't using
 /// COM yet. For now they run the command, which takes an empty
 /// `DelegateExecute`: the shape some antivirus programs flag (#540). This is the one place to
 /// change once per-machine installs have been tried on a real machine.
@@ -214,6 +214,36 @@ pub(crate) fn follow_setting(store: &Entity<SettingsStore>, handler: Handler, cx
     follow(store.read(cx));
     cx.observe(store, move |store, cx| follow(store.read(cx)))
         .detach();
+}
+
+/// Keeps the registration in step with the setting ([`follow_setting`]) in every Arke that runs,
+/// resident or not (a standalone Arke started through the folder verb keeps it repaired too). Only
+/// the resident Arke answers COM, so only it decides whether the verbs use it.
+pub(crate) fn follow_registration(store: &Entity<SettingsStore>, resident: bool, cx: &mut App) {
+    let Some(handler) = Handler::real() else {
+        return;
+    };
+    let handler = if resident {
+        handler.with_com_check(Arc::new(super::folder_com::works))
+    } else {
+        handler
+    };
+    follow_setting(store, handler, cx);
+}
+
+/// Who the registry says handles folders and Win+E now, and whether Windows sends Win+E straight
+/// to File Explorer, one line each (read only, for a bug report). Reads the registry.
+pub(crate) fn describe() -> Vec<String> {
+    let Ok(exe) = std::env::current_exe() else {
+        return Vec::new();
+    };
+    let mut lines = folder_handler::describe(&super::registry::UserRegistry, &exe);
+    // Where this is on, Win+E skips the registration and Arke takes it with a hook (#34).
+    lines.push(format!(
+        "- Windows sends Win+E straight to File Explorer: {}",
+        super::e_hook::direct_launch_active()
+    ));
+    lines
 }
 
 /// `arke --restore-explorer`: undoes the registration and turns the setting off so it is not

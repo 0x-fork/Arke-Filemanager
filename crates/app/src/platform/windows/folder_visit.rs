@@ -229,7 +229,7 @@ fn path_key(path: &Path) -> String {
 
 /// Whether `item` (from a shell notification) is the visited `folder` itself, in it, or
 /// elsewhere. Compares paths: the shell's item id lists for one folder may differ (see
-/// `win_openinfolder::folder_locations`).
+/// `openinfolder::folder_locations`).
 fn target_of(item: &Path, folder: &Path) -> Target {
     let folder = path_key(folder);
     if path_key(item) == folder {

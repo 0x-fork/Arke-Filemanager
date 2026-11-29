@@ -102,6 +102,7 @@ use windows::Win32::UI::WindowsAndMessaging::{
 };
 use windows::core::{GUID, Interface, PCWSTR, PWSTR, implement};
 
+use crate::platform::takeover::OpenRequest;
 use crate::shell::Shell as _;
 
 /// How long a new window may take to show its first folder before it is given up on.
@@ -130,26 +131,6 @@ pub(crate) fn note_reveal(path: &Path, select: bool) {
         return;
     }
     BYPASS.lock().add(path, select, Instant::now());
-}
-
-/// A folder to show in Arke.
-pub(crate) struct OpenRequest {
-    pub(crate) target: Target,
-    /// File names to select (items directly in the folder).
-    pub(crate) select: Vec<String>,
-    /// Thread of the Explorer window being replaced; it owns the foreground until it goes.
-    pub(crate) explorer_thread: u32,
-    /// From the early path (#285): File Explorer's launcher was ended, no window to replace. The
-    /// tab it opens is marked, and a File Explorer window on the same target that comes anyway
-    /// (the launcher had handed it over already) shows in that tab while it still shows it.
-    pub(crate) early: bool,
-    /// From the early path, on the network: nobody looked whether the folder is there
-    /// ([`OnDisk::Network`]). Arke checks it off the UI thread first, answers `false` when it is
-    /// not a folder it can list (File Explorer then gets it back), and opens nothing once `reply`
-    /// is no longer awaited (no answer in time: File Explorer has it already).
-    pub(crate) unchecked: bool,
-    /// Answered `true` once Arke has a window for it; Explorer's window is closed only then.
-    pub(crate) reply: flume::Sender<bool>,
 }
 
 /// The running watcher; dropping it (or [`Watcher::stop`]) ends the thread.

@@ -87,10 +87,9 @@ mod platform;
 // (`crate::win`, `crate::win_fileops`, ...).
 #[cfg(windows)]
 use platform::windows::{
-    dll as win_dll, e_hook as win_e_hook, fileops as win_fileops, folder_com as win_folder_com,
-    folder_handler, http as win_http, menu as win_menu, menu_parts as win_menu_parts,
-    openinfolder as win_openinfolder, picker as win_picker, registry as win_registry,
-    takeover as win_takeover, virtual_drop as win_virtual_drop,
+    dll as win_dll, fileops as win_fileops, folder_com as win_folder_com, http as win_http,
+    menu as win_menu, menu_parts as win_menu_parts, picker as win_picker,
+    virtual_drop as win_virtual_drop,
 };
 mod prefs;
 mod press_guard;
@@ -246,7 +245,7 @@ fn parse_args_from(mut it: impl Iterator<Item = std::ffi::OsString>) -> Args {
                 let _ = it.next();
                 update::mark_just_updated();
             }
-            Some(flag) if win_folder_com::is_embedding_arg(flag) => args.embedding = true,
+            Some(flag) if platform::takeover::is_server_start_arg(flag) => args.embedding = true,
             // An empty argument (`arke.exe ""`, a shortcut with an empty %1) names no folder.
             _ if arg.is_empty() => {}
             _ => args.path = Some(path_arg(&arg)),
@@ -392,7 +391,7 @@ fn main() -> std::process::ExitCode {
     }
     // Nothing else starts: no log file, tray, window or resident process.
     if args.restore_explorer {
-        return if folder_handler::restore_cli() {
+        return if platform::takeover::restore_cli() {
             std::process::ExitCode::SUCCESS
         } else {
             std::process::ExitCode::FAILURE
@@ -493,7 +492,7 @@ fn app_main(mut args: Args) {
             Some(_) if elevated => return,
             Some(listener) => Some(listener),
             None if args.embedding => {
-                win_folder_com::forward_until_idle();
+                platform::takeover::forward_until_idle();
                 return;
             }
             None => return,
@@ -553,8 +552,8 @@ fn app_main(mut args: Args) {
     let start_search = args.search;
     let resident = listener.is_some();
     // The folder verbs may call the resident Arke over COM (#340).
-    if resident && bench.is_none() && folder_handler::shell_allowed() {
-        let _ = win_folder_com::serve();
+    if resident && bench.is_none() && platform::takeover::registration_allowed() {
+        let _ = platform::takeover::serve();
     }
     log::info!(
         "{}",
@@ -650,17 +649,9 @@ fn app_main(mut args: Args) {
             follow_win_e_hook(&store, &services, cx);
         }
         // The shell registration follows the setting in every process that is running, resident
-        // or not (a standalone Arke started through the folder verb keeps it repaired too).
-        // Only the resident Arke answers COM, so only it decides whether the verbs use it.
-        if bench.is_none()
-            && let Some(handler) = folder_handler::Handler::real()
-        {
-            let handler = if resident {
-                handler.with_com_check(Arc::new(win_folder_com::works))
-            } else {
-                handler
-            };
-            folder_handler::follow_setting(&store, handler, cx);
+        // or not; only the resident Arke decides whether the folder verbs call it.
+        if bench.is_none() {
+            platform::takeover::follow_registration(&store, resident, cx);
         }
         if bench.is_none() {
             follow_jump_list(&store, cx);
@@ -872,7 +863,7 @@ fn follow_takeover_setting(
     services: &Services,
     cx: &mut App,
 ) {
-    let (tx, rx) = flume::unbounded::<win_takeover::OpenRequest>();
+    let (tx, rx) = flume::unbounded::<platform::takeover::OpenRequest>();
     let services = services.clone();
     cx.spawn(async move |cx| {
         while let Ok(request) = rx.recv_async().await {
@@ -880,7 +871,7 @@ fn follow_takeover_setting(
         }
     })
     .detach();
-    let watcher: std::rc::Rc<std::cell::RefCell<Option<win_takeover::Watcher>>> =
+    let watcher: std::rc::Rc<std::cell::RefCell<Option<platform::takeover::Watcher>>> =
         std::rc::Rc::default();
     let apply = move |store: &settings::SettingsStore| {
         // Before settings load the values are defaults.
@@ -892,7 +883,7 @@ fn follow_takeover_setting(
         let mut watcher = watcher.borrow_mut();
         if wanted && watcher.is_none() {
             log::info!("takeover: starting");
-            *watcher = win_takeover::Watcher::start(tx.clone());
+            *watcher = platform::takeover::Watcher::start(tx.clone());
         } else if !wanted {
             *watcher = None;
         }
@@ -918,7 +909,7 @@ fn follow_win_e_hook(
     // `ARKE_WIN_E_HOOK` acts as if Windows sent Win+E straight to File Explorer, so the hook can be
     // checked end to end on a PC without that (live checks also set `ARKE_NO_FOLDER_HANDLER`).
     let forced = std::env::var_os("ARKE_WIN_E_HOOK").is_some();
-    if !forced && !folder_handler::shell_allowed() {
+    if !forced && !platform::takeover::registration_allowed() {
         return;
     }
     let (tx, rx) = flume::bounded::<()>(4);
@@ -931,7 +922,7 @@ fn follow_win_e_hook(
         }
     })
     .detach();
-    let hook: Rc<RefCell<Option<win_e_hook::Hook>>> = Rc::default();
+    let hook: Rc<RefCell<Option<platform::takeover::KeyHook>>> = Rc::default();
     let direct_launch = Rc::new(Cell::new(false));
     let apply = {
         let direct_launch = Rc::clone(&direct_launch);
@@ -947,7 +938,7 @@ fn follow_win_e_hook(
                 && direct_launch.get();
             let mut hook = hook.borrow_mut();
             if wanted && hook.is_none() {
-                *hook = win_e_hook::Hook::start(tx.clone());
+                *hook = platform::takeover::KeyHook::start(tx.clone());
             } else if !wanted && hook.is_some() {
                 *hook = None;
             }
@@ -964,7 +955,7 @@ fn follow_win_e_hook(
         loop {
             let active = cx
                 .background_executor()
-                .spawn(async move { forced || win_e_hook::direct_launch_active() })
+                .spawn(async move { forced || platform::takeover::key_skips_handler() })
                 .await;
             if direct_launch.replace(active) != active {
                 log::info!(
@@ -985,10 +976,10 @@ fn follow_win_e_hook(
 }
 
 /// Answers one request of "Open folders in Arke" ([`open_taken_over`]). A network folder the early
-/// path took without looking ([`win_takeover::OpenRequest::unchecked`]) is looked at off the UI
-/// thread first ([`open_unchecked`]) and answered once that is done; requests after it don't wait
-/// for it.
-fn answer_taken_over(cx: &mut App, services: &Services, request: win_takeover::OpenRequest) {
+/// path took without looking ([`platform::takeover::OpenRequest::unchecked`]) is looked at off the
+/// UI thread first ([`open_unchecked`]) and answered once that is done; requests after it don't
+/// wait for it.
+fn answer_taken_over(cx: &mut App, services: &Services, request: platform::takeover::OpenRequest) {
     if !request.unchecked {
         let opened = open_taken_over(cx, services, &request);
         let _ = request.reply.send(opened);
@@ -1010,7 +1001,7 @@ fn answer_taken_over(cx: &mut App, services: &Services, request: win_takeover::O
 async fn open_unchecked(
     cx: &mut gpui::AsyncApp,
     services: &Services,
-    request: &win_takeover::OpenRequest,
+    request: &platform::takeover::OpenRequest,
 ) -> bool {
     let Target::Folder(folder) = &request.target else {
         return cx.update(|cx| open_taken_over(cx, services, request));
@@ -1057,7 +1048,11 @@ async fn open_unchecked(
 /// marked tab still shows that folder, it comes forward with the window's selection instead of a
 /// second tab or window. The same happens for any other window on it then; nothing is closed
 /// without Arke showing it.
-fn open_taken_over(cx: &mut App, services: &Services, request: &win_takeover::OpenRequest) -> bool {
+fn open_taken_over(
+    cx: &mut App,
+    services: &Services,
+    request: &platform::takeover::OpenRequest,
+) -> bool {
     let explorer_thread = Some(request.explorer_thread);
     if !request.early && merge_into_early_tab(cx, &request.target, &request.select, explorer_thread)
     {
@@ -1390,7 +1385,7 @@ fn bring_to_front(window: &gpui::Window, explorer_thread: Option<u32>) {
 
 /// "Show in folder" while Arke is the folder handler: a stand-in shell window for the folder that
 /// collects what the caller selects (`platform/windows/openinfolder.rs`) and forwards it to the running Arke.
-fn shell_window(args: &Args) -> Option<win_openinfolder::Linger> {
+fn shell_window(args: &Args) -> Option<platform::takeover::ShowInFolder> {
     let folder = args.path.as_ref().filter(|p| p.is_absolute())?;
     // `--new-window` is Arke's own "Open in new window": no caller selects anything.
     if args.background
@@ -1407,7 +1402,7 @@ fn shell_window(args: &Args) -> Option<win_openinfolder::Linger> {
         "opened with {:?}",
         std::env::args_os().skip(1).collect::<Vec<_>>()
     );
-    win_openinfolder::start(folder.clone(), |folder, items| {
+    platform::takeover::catch_show_in_folder(folder.clone(), |folder, items| {
         let count = items.len();
         let outcome = instance::send(&Request::Select { folder, items }, instance::CLIENT_TIMEOUT);
         log::info!("shell window: {count} selected items forwarded: {outcome:?}");

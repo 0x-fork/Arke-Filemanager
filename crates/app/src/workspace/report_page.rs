@@ -149,22 +149,15 @@ fn settings_summary(s: &Settings) -> String {
 /// "Open folders in Arke" and Win+E: the settings, and who the registry says handles folders and
 /// Win+E now (read only). `with_registry` is false on the UI thread (the issue URL).
 fn shell_integration(s: &Settings, with_registry: bool) -> String {
-    use std::fmt::Write as _;
     let mut out = format!(
         "- open folders in Arke {}, Win+E too {}, single window {}\n",
         s.open_folders_in_arke, s.win_e_opens_arke, s.single_window
     );
-    if with_registry && let Ok(exe) = std::env::current_exe() {
-        for line in arke_core::folder_handler::describe(&crate::win_registry::UserRegistry, &exe) {
+    if with_registry {
+        for line in crate::platform::takeover::describe_registration() {
             out.push_str(&line);
             out.push('\n');
         }
-        // Where this is on, Win+E skips the registration and Arke takes it with a hook (#34).
-        let _ = writeln!(
-            out,
-            "- Windows sends Win+E straight to File Explorer: {}",
-            crate::win_e_hook::direct_launch_active()
-        );
     }
     out
 }
