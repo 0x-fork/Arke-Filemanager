@@ -68,7 +68,7 @@ fn wheel_scrolls_text_in_quick_look(cx: &mut TestAppContext) {
     let (view, cx) = long_text(cx);
     let list_before = view.update(cx, |v, _| v.list_scroll_for_test().y);
     wheel(cx, -5., Modifiers::none());
-    let offset = view.update(cx, |v, _| v.look_scroll.offset().y);
+    let offset = view.update(cx, |v, _| v.previewer.look_scroll.offset().y);
     assert!(offset < px(0.), "the text should scroll, offset {offset:?}");
     assert_eq!(
         view.update(cx, |v, _| v.list_scroll_for_test().y),
@@ -82,7 +82,8 @@ fn wheel_scrolls_text_in_quick_look(cx: &mut TestAppContext) {
 #[gpui::test]
 fn ctrl_wheel_zooms_text_in_quick_look(cx: &mut TestAppContext) {
     let (view, cx) = long_text(cx);
-    let tall = |cx: &mut VisualTestContext| view.update(cx, |v, _| v.look_scroll.max_offset().y);
+    let tall =
+        |cx: &mut VisualTestContext| view.update(cx, |v, _| v.previewer.look_scroll.max_offset().y);
     let before = tall(cx);
     let icons = view.update(cx, |v, _| v.icon_size);
     assert!((view.update(cx, |v, _| v.doc_zoom()) - 1.).abs() < f32::EPSILON);
@@ -91,7 +92,10 @@ fn ctrl_wheel_zooms_text_in_quick_look(cx: &mut TestAppContext) {
     wheel(cx, 3., ctrl());
     let zoom = view.update(cx, |v, _| v.doc_zoom());
     assert!(zoom > 1.2, "two notches in, zoom {zoom}");
-    assert_eq!(view.update(cx, |v, _| v.look_scroll.offset().y), px(0.));
+    assert_eq!(
+        view.update(cx, |v, _| v.previewer.look_scroll.offset().y),
+        px(0.)
+    );
     assert!(tall(cx) > before, "larger text makes the page longer");
     assert_eq!(view.update(cx, |v, _| v.icon_size), icons);
     assert!(cx.debug_bounds("ql-doc-zoom").is_some(), "zoom chip shown");
@@ -166,11 +170,11 @@ fn wheel_turns_pdf_pages_after_scrolling_them(cx: &mut TestAppContext) {
         rendered_larger()
     });
     assert_eq!(view.update(cx, |v, _| pdf_page(v)), Some(0));
-    assert!(view.update(cx, |v, _| v.look_scroll.max_offset().y) > px(0.));
+    assert!(view.update(cx, |v, _| v.previewer.look_scroll.max_offset().y) > px(0.));
 
     wheel(cx, -1., Modifiers::none());
     assert!(
-        view.update(cx, |v, _| v.look_scroll.offset().y) < px(0.),
+        view.update(cx, |v, _| v.previewer.look_scroll.offset().y) < px(0.),
         "the first notch scrolls the page"
     );
     assert_eq!(view.update(cx, |v, _| pdf_page(v)), Some(0));
@@ -190,7 +194,7 @@ fn wheel_turns_pdf_pages_after_scrolling_them(cx: &mut TestAppContext) {
         pdf_page(v) == Some(1)
     });
     assert_eq!(
-        view.update(cx, |v, _| v.look_scroll.offset().y),
+        view.update(cx, |v, _| v.previewer.look_scroll.offset().y),
         px(0.),
         "the next page starts at its top"
     );

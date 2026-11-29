@@ -771,10 +771,6 @@ pub(crate) struct Explorer {
     pub(crate) column_resized: bool,
     /// Pressed on a Details column divider: which column, where (x), and its width then.
     column_drag: Option<(crate::prefs::Col, Pixels, Pixels)>,
-    /// The preview pane's edge was dragged (or reset) but the width is not saved yet.
-    pub(crate) preview_resized: bool,
-    /// Pressed on the preview pane's edge: where (x), and the pane's width then (until released).
-    preview_drag_start: Option<(Pixels, Pixels)>,
     /// A column view column was dragged but its width is not saved yet (saved on release).
     pub(crate) view_column_resized: Option<crate::prefs::ViewColumn>,
     /// Pressed on a column view divider: which column, where (x), and the column's width then
@@ -1033,14 +1029,11 @@ pub(crate) struct Explorer {
     /// Subfolder sizes, computed in the background.
     folder_sizes: sizes::FolderSizes,
     pub(crate) preview: Option<preview::Preview>,
+    /// The preview pane's and Quick Look's reads, scrolling, zoom and dividers (`preview.rs` keeps
+    /// them).
+    pub(crate) previewer: preview::Previewer,
     /// Left column of the column view (parent folder).
     parent_column: Option<columns::ParentColumn>,
-    pub(crate) preview_gen: u64,
-    preview_task: Option<Task<()>>,
-    /// Quick Look actual-size mode.
-    pub(crate) zoom: preview::Zoom,
-    /// Recently rendered PDF pages, so paging back and moving between files is instant.
-    pdf_cache: preview::PdfCache,
     /// Window size and scale factor at the last render (PDF pages render in device pixels).
     screen: (gpui::Size<Pixels>, f32),
     /// Cloud sync states of the current folder (`explorer/cloud.rs`).
@@ -1055,14 +1048,6 @@ pub(crate) struct Explorer {
     /// Sideways scroll the header was drawn at in this render (`None`: no header), to redraw it
     /// if the list clamps its own.
     header_x: std::rc::Rc<std::cell::Cell<Option<Pixels>>>,
-    /// Height the side preview's frame got at the last layout (less than asked for in a short
-    /// window), so a PDF's pages fit what is shown.
-    pane_frame_h: std::rc::Rc<std::cell::Cell<Option<Pixels>>>,
-    /// Where the side preview's content frame and column were drawn, and the drag of the boundary
-    /// between the frame and the details below it.
-    pane_split: std::rc::Rc<std::cell::Cell<preview::PaneSplit>>,
-    /// The side preview's details, which scroll (with a scrollbar) in a window too short for them.
-    pane_info_scroll: (gpui::ScrollHandle, crate::scrollbar::ScrollbarDrag),
     /// Full pane width including the preview pane. The top bar and context bar span it, so it
     /// decides which buttons collapse.
     pub(crate) bar_width: Pixels,
@@ -1077,17 +1062,8 @@ pub(crate) struct Explorer {
     pub(crate) scrollbar_drag: crate::scrollbar::ScrollbarDrag,
     /// The same for the sideways scrollbar under Details columns wider than the pane.
     pub(crate) hscrollbar_drag: crate::scrollbar::ScrollbarDrag,
-    /// Scroll position and scrollbar for scrollable content in the preview pane and Quick Look
-    /// (text, folders, archives).
-    pub(crate) preview_scroll: gpui::ScrollHandle,
     /// Where the progress ring is drawn now (eases toward the real progress), and its next frame.
     pub(crate) ring: std::rc::Rc<op_view::RingState>,
-    pub(crate) preview_scrollbar: crate::scrollbar::ScrollbarDrag,
-    /// Sideways scrollbars of the same two, for previews wider than their frame (sheets, CSV).
-    pub(crate) preview_hscrollbar: crate::scrollbar::ScrollbarDrag,
-    pub(crate) look_scroll: gpui::ScrollHandle,
-    pub(crate) look_scrollbar: crate::scrollbar::ScrollbarDrag,
-    pub(crate) look_hscrollbar: crate::scrollbar::ScrollbarDrag,
     /// Error banner button (server unreachable: retry; login needed: log in).
     pub(crate) error_action: Option<ErrorAction>,
     /// Showing the last cached contents of a network folder (fresh listing pending, or the server
@@ -1227,8 +1203,6 @@ impl Explorer {
             show_checkboxes: settings.read(cx).settings.show_checkboxes,
             column_resized: false,
             column_drag: None,
-            preview_resized: false,
-            preview_drag_start: None,
             view_column_resized: None,
             view_column_drag: None,
             link_targets: details::LinkTargets::default(),
@@ -1360,10 +1334,8 @@ impl Explorer {
             too_big_ask: None,
             folder_sizes: sizes::FolderSizes::default(),
             preview: None,
+            previewer: preview::Previewer::new(),
             parent_column: None,
-            preview_gen: 0,
-            zoom: preview::Zoom::default(),
-            pdf_cache: preview::PdfCache,
             screen: (
                 gpui::size(
                     crate::theme::scaled_px(1280.),
@@ -1372,14 +1344,10 @@ impl Explorer {
                 1.,
             ),
             cloud: cloud::CloudStates::default(),
-            preview_task: None,
             pane_width: crate::theme::scaled_px(1000.),
             fit: layout::Fit::default(),
             cols: None,
             header_x: std::rc::Rc::default(),
-            pane_frame_h: std::rc::Rc::default(),
-            pane_split: std::rc::Rc::default(),
-            pane_info_scroll: Default::default(),
             bar_width: crate::theme::scaled_px(1000.),
             paper_width: crate::theme::scaled_px(1000.),
             show_loading: false,
@@ -1387,13 +1355,7 @@ impl Explorer {
             failed: None,
             scrollbar_drag: crate::scrollbar::ScrollbarDrag::default(),
             hscrollbar_drag: crate::scrollbar::ScrollbarDrag::default(),
-            preview_scroll: gpui::ScrollHandle::new(),
             ring: std::rc::Rc::default(),
-            preview_scrollbar: crate::scrollbar::ScrollbarDrag::default(),
-            preview_hscrollbar: crate::scrollbar::ScrollbarDrag::default(),
-            look_scroll: gpui::ScrollHandle::new(),
-            look_scrollbar: crate::scrollbar::ScrollbarDrag::default(),
-            look_hscrollbar: crate::scrollbar::ScrollbarDrag::default(),
             error_action: None,
             showing_cached: false,
             retry_token: 0,

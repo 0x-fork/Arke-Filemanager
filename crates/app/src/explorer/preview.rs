@@ -61,6 +61,7 @@ mod office;
 mod pdf_pane;
 mod text;
 use crate::a11y::A11yExt as _;
+use crate::scrollbar::ScrollbarDrag;
 use crate::shell::Shell;
 use crate::splitter::{DragEnd, Splitter};
 use crate::theme::{self, UiFont as _};
@@ -324,7 +325,7 @@ pub(crate) const fn turned(page: u32, pages: u32, turn: PageTurn) -> Option<u32>
 /// One cache for all tabs: kept per tab, 12 pages each, a few tabs on large pages could hold
 /// hundreds of MB. A tab's handle onto it (the pages are only touched on the UI thread).
 #[derive(Default)]
-pub(crate) struct PdfCache;
+struct PdfCache;
 
 thread_local! {
     static PDF_PAGES: std::cell::RefCell<std::collections::VecDeque<(PdfKey, PdfPage)>> =
@@ -811,6 +812,81 @@ pub(crate) fn saved_since(shown: &Entry, now: &Entry) -> Saved {
     }
 }
 
+/// The preview pane's and Quick Look's own state: the read in flight, the pane's edge and the
+/// boundary under its frame, the scroll positions and scrollbars of both, Quick Look's zoom and
+/// the PDF pages kept. Only this module and its children change it; tests read the scroll
+/// handles and the generation.
+pub(crate) struct Previewer {
+    /// Bumped by every read; a result of an older one is dropped when it arrives.
+    pub(crate) generation: u64,
+    task: Option<gpui::Task<()>>,
+    /// The pane's edge was dragged (or reset) but the width is not saved yet.
+    resized: bool,
+    /// Pressed on the pane's edge: where (x), and the pane's width then (until released).
+    drag_start: Option<(Pixels, Pixels)>,
+    /// Quick Look actual-size mode.
+    zoom: Zoom,
+    /// Recently rendered PDF pages, so paging back and moving between files is instant.
+    pdf_cache: PdfCache,
+    /// Height the pane's frame got at the last layout (less than asked for in a short window), so
+    /// a PDF's pages fit what is shown.
+    frame_h: Rc<Cell<Option<Pixels>>>,
+    /// Where the pane's content frame and column were drawn, and the drag of the boundary between
+    /// the frame and the details below it.
+    split: Rc<Cell<PaneSplit>>,
+    /// The pane's details, which scroll (with a scrollbar) in a window too short for them.
+    info_scroll: (gpui::ScrollHandle, ScrollbarDrag),
+    /// Scroll position and scrollbars of the pane's scrollable content (text, folders, archives);
+    /// the sideways one is for previews wider than their frame (sheets, CSV).
+    pub(crate) scroll: gpui::ScrollHandle,
+    scrollbar: ScrollbarDrag,
+    hscrollbar: ScrollbarDrag,
+    /// The same for Quick Look.
+    pub(crate) look_scroll: gpui::ScrollHandle,
+    look_scrollbar: ScrollbarDrag,
+    look_hscrollbar: ScrollbarDrag,
+}
+
+impl Previewer {
+    pub(super) fn new() -> Self {
+        Self {
+            generation: 0,
+            task: None,
+            resized: false,
+            drag_start: None,
+            zoom: Zoom::default(),
+            pdf_cache: PdfCache,
+            frame_h: Rc::default(),
+            split: Rc::default(),
+            info_scroll: Default::default(),
+            scroll: gpui::ScrollHandle::new(),
+            scrollbar: ScrollbarDrag::default(),
+            hscrollbar: ScrollbarDrag::default(),
+            look_scroll: gpui::ScrollHandle::new(),
+            look_scrollbar: ScrollbarDrag::default(),
+            look_hscrollbar: ScrollbarDrag::default(),
+        }
+    }
+
+    /// Starts a new generation, so results of the reads before it are dropped, and returns it.
+    const fn next_generation(&mut self) -> u64 {
+        self.generation += 1;
+        self.generation
+    }
+
+    /// Drops the read in flight, and its result should it arrive anyway.
+    fn drop_read(&mut self) {
+        self.generation += 1;
+        self.task = None;
+    }
+
+    /// The pane's edge or the boundary under its frame is being dragged.
+    #[cfg(test)]
+    fn dragging(&self) -> bool {
+        self.drag_start.is_some() || self.split.get().held
+    }
+}
+
 impl Explorer {
     /// The item to preview: the cursor item when it's selected, otherwise the only selected item.
     /// With nothing selected (Esc, a click on empty space, back from another folder) there's
@@ -913,14 +989,14 @@ impl Explorer {
         pdf_target: (u32, u32),
         cx: &mut Context<Self>,
     ) {
-        self.preview_gen += 1;
-        let generation = self.preview_gen;
+        let generation = self.previewer.next_generation();
         let show_hidden = self.show_hidden;
         let sort = self.sort;
         let target = entry.clone();
         if file_kind(&entry) == FileKind::Pdf
             && !entry.is_cloud_placeholder()
             && let Some(render) = self
+                .previewer
                 .pdf_cache
                 .get(&PdfKey::new(&path, &entry, 0, pdf_target))
         {
@@ -964,7 +1040,7 @@ impl Explorer {
         cx.spawn(async move |this, cx| {
             cx.background_executor().timer(LOADING_GRACE).await;
             let _ = this.update(cx, |this, cx| {
-                if this.preview_gen == generation
+                if this.previewer.generation == generation
                     && matches!(
                         this.preview.as_ref().map(|p| &p.body),
                         Some(PreviewBody::Loading(_))
@@ -979,12 +1055,12 @@ impl Explorer {
         let shell = Arc::clone(&self.services.shell);
         let tx = self.events_tx.clone();
         let svg = cx.svg_renderer();
-        self.preview_task = Some(cx.spawn(async move |this, cx| {
+        self.previewer.task = Some(cx.spawn(async move |this, cx| {
             if !PREVIEW_DELAY.is_zero() {
                 cx.background_executor().timer(PREVIEW_DELAY).await;
             }
             let still = this
-                .read_with(cx, |this, _| this.preview_gen == generation)
+                .read_with(cx, |this, _| this.previewer.generation == generation)
                 .unwrap_or(false);
             if !still {
                 return;
@@ -1040,8 +1116,8 @@ impl Explorer {
         }
         // Different item: scroll back to the top.
         if self.preview.as_ref().map(|p| &p.path) != preview.as_ref().map(|p| &p.path) {
-            self.preview_scroll.set_offset(point(px(0.), px(0.)));
-            self.look_scroll.set_offset(point(px(0.), px(0.)));
+            self.previewer.scroll.set_offset(point(px(0.), px(0.)));
+            self.previewer.look_scroll.set_offset(point(px(0.), px(0.)));
         }
         self.preview = preview;
     }
@@ -1052,7 +1128,7 @@ impl Explorer {
         data: PreviewData,
         cx: &mut Context<Self>,
     ) {
-        if generation != self.preview_gen {
+        if generation != self.previewer.generation {
             match data {
                 PreviewData::Image { image, .. }
                 | PreviewData::Slides {
@@ -1115,7 +1191,7 @@ impl Explorer {
                     target,
                     render,
                 } => {
-                    self.pdf_cache.put(
+                    self.previewer.pdf_cache.put(
                         PdfKey::new(&preview.path, &preview.entry, page, target),
                         render.clone(),
                     );
@@ -1172,23 +1248,13 @@ impl Explorer {
         since: std::time::Instant,
         cx: &mut Context<Self>,
     ) {
-        self.preview_gen += 1;
-        self.preview_task = None;
+        self.previewer.drop_read();
         self.preview = Some(Preview {
             path,
             entry,
             body: PreviewBody::Loading(since),
         });
         cx.notify();
-    }
-
-    /// Tests: the preview pane's scroll position and how far it can scroll each way.
-    #[cfg(test)]
-    pub(crate) fn preview_scroll_for_test(&self) -> (Point<Pixels>, Point<Pixels>) {
-        (
-            self.preview_scroll.offset(),
-            self.preview_scroll.max_offset(),
-        )
     }
 
     /// Tests: the Info list's rows (label, value) for the item on screen.
@@ -1205,7 +1271,7 @@ impl Explorer {
         created: std::time::SystemTime,
         cx: &mut Context<Self>,
     ) {
-        if generation != self.preview_gen {
+        if generation != self.previewer.generation {
             return;
         }
         if let Some(preview) = self.preview.as_mut() {
@@ -1293,8 +1359,8 @@ impl Explorer {
     /// preview pane shows it.
     fn after_quick_look(&mut self, cx: &mut Context<Self>) {
         self.reset_zoom(cx);
-        self.zoom.doc = DOC_ZOOM_NORMAL;
-        self.zoom.wheel = 0.;
+        self.previewer.zoom.doc = DOC_ZOOM_NORMAL;
+        self.previewer.zoom.wheel = 0.;
         if !self.preview_pane {
             self.set_preview(None, cx);
         }
@@ -1352,8 +1418,7 @@ impl Explorer {
         let lost_host = self.pane.preview_host.is_some() && info.preview_host.is_none();
         self.pane = info;
         if lost_host && !self.quick_look && !self.preview_shown() {
-            self.preview_gen += 1;
-            self.preview_task = None;
+            self.previewer.drop_read();
             self.set_preview(None, cx);
         }
     }
@@ -1385,7 +1450,7 @@ impl Explorer {
     /// while the current page stays up.
     fn request_pdf_page(&mut self, page: u32, cx: &mut Context<Self>) {
         let target = self.pdf_target();
-        let generation = self.preview_gen;
+        let generation = self.previewer.generation;
         let Some(preview) = self.preview.as_mut() else {
             return;
         };
@@ -1393,7 +1458,8 @@ impl Explorer {
             return;
         };
         if let Some(render) =
-            self.pdf_cache
+            self.previewer
+                .pdf_cache
                 .get(&PdfKey::new(&preview.path, &preview.entry, page, target))
         {
             let old = std::mem::replace(&mut view.render, render);
@@ -1430,7 +1496,7 @@ impl Explorer {
                 target,
                 render,
             } => {
-                self.pdf_cache.put(
+                self.previewer.pdf_cache.put(
                     PdfKey::new(&preview.path, &preview.entry, *page, *target),
                     render.clone(),
                 );
@@ -2222,12 +2288,12 @@ impl Explorer {
             .when(in_gap, |d| d.rounded(theme::R_FULL));
         Splitter::new("preview-resize", gpui::CursorStyle::ResizeColumn)
             .round(in_gap)
-            .dragging(self.preview_drag_start.is_some())
+            .dragging(self.previewer.drag_start.is_some())
             // Where the press started and the width then: the drag moves the edge by as much as
             // the cursor moved, so it neither jumps to the cursor nor lags behind it.
             .on_start(cx.listener(move |this, e: &MouseDownEvent, window, cx| {
                 this.pressed_preview(window, cx);
-                this.preview_drag_start = Some((e.position.x, this.preview_w()));
+                this.previewer.drag_start = Some((e.position.x, this.preview_w()));
                 // In the column view this edge is the current folder column's divider.
                 this.view_column_drag = (this.columns_active() && !in_gap).then(|| {
                     let current = crate::prefs::ViewColumn::Current;
@@ -2240,7 +2306,7 @@ impl Explorer {
                     this.fit_view_column(crate::prefs::ViewColumn::Current, window, cx);
                 } else {
                     crate::prefs::set_preview_width(None);
-                    this.preview_resized = true;
+                    this.previewer.resized = true;
                     this.save_preview_width(cx);
                 }
             }))
@@ -2248,7 +2314,7 @@ impl Explorer {
                 this.drag_preview_edge(e.position.x, cx);
             }))
             .on_end(cx.listener(|this, _: &DragEnd, _, cx| {
-                if this.preview_drag_start.take().is_some() {
+                if this.previewer.drag_start.take().is_some() {
                     this.view_column_drag = None;
                     this.save_view_column_widths(cx);
                     this.save_preview_width(cx);
@@ -2273,7 +2339,7 @@ impl Explorer {
             self.drag_view_column(col, start + x - from, cx);
             return;
         }
-        let Some((from, start)) = self.preview_drag_start else {
+        let Some((from, start)) = self.previewer.drag_start else {
             return;
         };
         let room = match self.pane.preview_host {
@@ -2284,13 +2350,13 @@ impl Explorer {
         };
         let width = (start + from - x).clamp(super::layout::preview_min(), room);
         crate::prefs::set_preview_width(Some(width));
-        self.preview_resized = true;
+        self.previewer.resized = true;
         cx.notify();
     }
 
     /// After dragging the preview pane's edge: save its width to settings (shared by all windows).
     pub(super) fn save_preview_width(&mut self, cx: &mut Context<Self>) {
-        if !std::mem::take(&mut self.preview_resized) {
+        if !std::mem::take(&mut self.previewer.resized) {
             return;
         }
         let width = crate::prefs::stored_preview_width();
@@ -2305,7 +2371,7 @@ impl Explorer {
     /// column isn't measured yet).
     fn dragged_frame_h(&self) -> Option<Pixels> {
         let share = crate::prefs::preview_split()?;
-        let column = self.pane_split.get().column;
+        let column = self.previewer.split.get().column;
         (column > px(0.)).then(|| (column * share).max(pane_frame_min_h()))
     }
 
@@ -2327,32 +2393,32 @@ impl Explorer {
         let hit = div().absolute().left_0().right_0().top_0().h(theme::s_12());
         let line = div().absolute().left_0().right_0().top_0().h(px(2.));
         Splitter::new("preview-split", gpui::CursorStyle::ResizeRow)
-            .dragging(self.pane_split.get().held)
+            .dragging(self.previewer.split.get().held)
             // Where the press landed relative to the frame's bottom edge: the drag then moves the
             // edge by as much as the cursor moved.
             .on_start(cx.listener(|this, e: &MouseDownEvent, window, cx| {
                 this.pressed_preview(window, cx);
-                let mut split = this.pane_split.get();
-                let bottom = split.top + this.pane_frame_h.get().unwrap_or_default();
+                let mut split = this.previewer.split.get();
+                let bottom = split.top + this.previewer.frame_h.get().unwrap_or_default();
                 split.grab = e.position.y - bottom;
                 split.held = true;
-                this.pane_split.set(split);
+                this.previewer.split.set(split);
             }))
             .on_double_click(cx.listener(|this, _: &MouseDownEvent, window, cx| {
                 this.pressed_preview(window, cx);
                 crate::prefs::set_preview_split(None);
-                let mut split = this.pane_split.get();
+                let mut split = this.previewer.split.get();
                 split.unsaved = true;
-                this.pane_split.set(split);
+                this.previewer.split.set(split);
                 this.save_preview_split(cx);
             }))
             .on_drag(cx.listener(|this, e: &MouseMoveEvent, _, cx| {
                 this.drag_preview_split(e.position.y, cx);
             }))
             .on_end(cx.listener(|this, _: &DragEnd, _, cx| {
-                let mut split = this.pane_split.get();
+                let mut split = this.previewer.split.get();
                 if std::mem::take(&mut split.held) {
-                    this.pane_split.set(split);
+                    this.previewer.split.set(split);
                     this.save_preview_split(cx);
                     cx.notify();
                 }
@@ -2363,14 +2429,14 @@ impl Explorer {
     /// The boundary moved during a drag, to `y`: the frame's bottom edge follows the cursor, kept
     /// as a share of the pane's height within the limits in `prefs`.
     fn drag_preview_split(&mut self, y: Pixels, cx: &mut Context<Self>) {
-        let mut split = self.pane_split.get();
+        let mut split = self.previewer.split.get();
         if !split.held || split.column <= px(0.) {
             return;
         }
         let height = y - split.grab - split.top;
         crate::prefs::set_preview_split(Some(f32::from(height) / f32::from(split.column)));
         split.unsaved = true;
-        self.pane_split.set(split);
+        self.previewer.split.set(split);
         cx.notify();
     }
 
@@ -2378,19 +2444,16 @@ impl Explorer {
     /// preview's edge or its boundary) is being dragged.
     #[cfg(test)]
     pub(crate) fn divider_drag_for_test(&self) -> bool {
-        self.column_drag.is_some()
-            || self.view_column_drag.is_some()
-            || self.preview_drag_start.is_some()
-            || self.pane_split.get().held
+        self.column_drag.is_some() || self.view_column_drag.is_some() || self.previewer.dragging()
     }
 
     /// After dragging the boundary (or resetting it): save the share to settings (all windows).
     pub(super) fn save_preview_split(&mut self, cx: &mut Context<Self>) {
-        let mut split = self.pane_split.get();
+        let mut split = self.previewer.split.get();
         if !std::mem::take(&mut split.unsaved) {
             return;
         }
-        self.pane_split.set(split);
+        self.previewer.split.set(split);
         let share = crate::prefs::stored_preview_split();
         log::info!("preview split: {share:?}");
         crate::settings::SettingsStore::global(cx).update(cx, |store, cx| {
@@ -2483,8 +2546,8 @@ impl Explorer {
                 _ => "\u{a0}".to_owned(),
             };
             let (scroll, drag) = (
-                self.preview_scroll.clone(),
-                Rc::clone(&self.preview_scrollbar),
+                self.previewer.scroll.clone(),
+                Rc::clone(&self.previewer.scrollbar),
             );
             let list = match &preview.body {
                 PreviewBody::Archive(listing) => Self::with_preview_scrollbar(
@@ -2563,12 +2626,13 @@ impl Explorer {
         // layout; drawn once more when that changes).
         let shown = gpui::size(
             frame_w,
-            self.pane_frame_h
+            self.previewer
+                .frame_h
                 .get()
                 .map_or(frame_h, |h| h.clamp(pane_frame_min_h(), frame_h)),
         );
-        let measured = std::rc::Rc::clone(&self.pane_frame_h);
-        let frame_split = Rc::clone(&self.pane_split);
+        let measured = std::rc::Rc::clone(&self.previewer.frame_h);
+        let frame_split = Rc::clone(&self.previewer.split);
         let measure = gpui::canvas(
             move |bounds, _, _| {
                 measured.set(Some(bounds.size.height));
@@ -2588,8 +2652,8 @@ impl Explorer {
         .size_full();
         // The whole column's height, which the dragged share is of. It is known only after the
         // first layout and changes with the window: draw again when it differs from the one used.
-        let used_column = self.pane_split.get().column;
-        let column_split = Rc::clone(&self.pane_split);
+        let used_column = self.previewer.split.get().column;
+        let column_split = Rc::clone(&self.previewer.split);
         let share_set = crate::prefs::preview_split().is_some();
         let column_measure = gpui::canvas(
             move |bounds, _, _| {
@@ -2635,17 +2699,17 @@ impl Explorer {
                             && view.deck.slides.len() > 1
                         {
                             Self::with_preview_scrollbar(
-                                office::slides_list(view, frame_w, &self.preview_scroll),
-                                &self.preview_scroll,
-                                &self.preview_scrollbar,
+                                office::slides_list(view, frame_w, &self.previewer.scroll),
+                                &self.previewer.scroll,
+                                &self.previewer.scrollbar,
                             )
                         } else {
                             let body = Self::preview_body(
                                 preview,
-                                &self.preview_scroll,
+                                &self.previewer.scroll,
                                 (
-                                    Rc::clone(&self.preview_scrollbar),
-                                    Rc::clone(&self.preview_hscrollbar),
+                                    Rc::clone(&self.previewer.scrollbar),
+                                    Rc::clone(&self.previewer.hscrollbar),
                                 ),
                                 f32::from(shown.width) / f32::from(shown.height).max(1.),
                             );
@@ -2653,10 +2717,10 @@ impl Explorer {
                                 // A table reaches past the frame sideways: its own bar.
                                 Self::with_preview_scrollbars(
                                     body,
-                                    &self.preview_scroll,
-                                    &self.preview_scrollbar,
+                                    &self.previewer.scroll,
+                                    &self.previewer.scrollbar,
                                     Self::is_table_text(preview)
-                                        .then_some(&self.preview_hscrollbar),
+                                        .then_some(&self.previewer.hscrollbar),
                                 )
                             } else {
                                 body
@@ -2684,12 +2748,12 @@ impl Explorer {
                     .flex_initial()
                     .min_h_0()
                     .overflow_y_scroll()
-                    .track_scroll(&self.pane_info_scroll.0)
+                    .track_scroll(&self.previewer.info_scroll.0)
                     .child(self.pane_info(preview, false, cx)),
             )
             .child(crate::scrollbar::scrollbar(
-                self.pane_info_scroll.0.clone(),
-                Rc::clone(&self.pane_info_scroll.1),
+                self.previewer.info_scroll.0.clone(),
+                Rc::clone(&self.previewer.info_scroll.1),
             ))
             .into_any_element()
     }
@@ -2805,7 +2869,7 @@ impl Explorer {
     /// Document zoom chip ("150%"), shown only while zoomed; a click goes back to 100%. Images
     /// have their own.
     fn doc_zoom_chip(&self, preview: &Preview, cx: &mut Context<Self>) -> Option<AnyElement> {
-        if self.zoom.doc == DOC_ZOOM_NORMAL
+        if self.previewer.zoom.doc == DOC_ZOOM_NORMAL
             || matches!(
                 preview.body,
                 PreviewBody::Image { .. }
@@ -2878,7 +2942,7 @@ impl Explorer {
             .id("ql-pdf-scroll")
             .size_full()
             .overflow_scroll()
-            .track_scroll(&self.look_scroll)
+            .track_scroll(&self.previewer.look_scroll)
             .child(
                 div()
                     .w(width)
@@ -2895,8 +2959,8 @@ impl Explorer {
             .size_full()
             .child(Self::with_preview_scrollbar(
                 scroller,
-                &self.look_scroll,
-                &self.look_scrollbar,
+                &self.previewer.look_scroll,
+                &self.previewer.look_scrollbar,
             ))
             .children(controls)
             .into_any_element()
@@ -2968,8 +3032,8 @@ impl Explorer {
     /// size, like a click on the image.
     fn zoom_chip(&self, width: u32, height: u32, scale: f32, cx: &mut Context<Self>) -> AnyElement {
         let actual = actual_size(width, height, scale);
-        let label = if self.zoom.on {
-            format!("{:.0}%", self.zoom.scale * 100.)
+        let label = if self.previewer.zoom.on {
+            format!("{:.0}%", self.previewer.zoom.scale * 100.)
         } else {
             let shown = shown_rect(
                 Bounds::new(Point::default(), self.look_area()),
@@ -2999,7 +3063,7 @@ impl Explorer {
                     .hover(|s| s.bg(theme::wash_strong()).text_color(theme::text()))
                     .tooltip(super::tooltip(tip))
                     .on_click(cx.listener(|this, _: &ClickEvent, window, cx| {
-                        let view = this.zoom.view.get();
+                        let view = this.previewer.zoom.view.get();
                         this.toggle_zoom(view.center(), window.scale_factor(), cx);
                     }))
                     .child(label),
@@ -3539,7 +3603,7 @@ fn pdf_pad_bottom() -> gpui::Pixels {
 /// actual size (one image pixel per screen pixel), and a drag pans. Everything else (text,
 /// documents, listings, PDF pages) zooms in steps with Ctrl+wheel, kept from item to item until
 /// Quick Look closes.
-pub(crate) struct Zoom {
+struct Zoom {
     /// Step in [`DOC_ZOOMS`] for everything but images
     doc: usize,
     /// Wheel notches not yet turned into a document zoom step or a page turn (touchpads send
@@ -3590,7 +3654,7 @@ const PANE_IMAGE_RATIO: f32 = 268. / 200.;
 /// content frame and its details. Measured while drawing and read by the drag, which works from
 /// the cursor's position, so it is a `Cell` shared with the drawing callbacks.
 #[derive(Clone, Copy, Default)]
-pub(crate) struct PaneSplit {
+struct PaneSplit {
     /// Window y of the frame's top edge.
     top: Pixels,
     /// Height of the whole pane column, padding included.
@@ -3696,12 +3760,12 @@ fn clamp_pan(
 impl Explorer {
     /// Back to fit-to-window, dropping the high-res image.
     pub(super) fn reset_zoom(&mut self, cx: &mut Context<Self>) {
-        if let Some(image) = self.zoom.full.take() {
+        if let Some(image) = self.previewer.zoom.full.take() {
             crate::media::drop_image_later(image, cx);
         }
-        self.zoom.on = false;
-        self.zoom.press = None;
-        self.zoom.generation += 1;
+        self.previewer.zoom.on = false;
+        self.previewer.zoom.press = None;
+        self.previewer.zoom.generation += 1;
     }
 
     pub(super) fn handle_zoom_image(
@@ -3711,8 +3775,10 @@ impl Explorer {
         cx: &mut Context<Self>,
     ) {
         match image {
-            Some(image) if generation == self.zoom.generation && self.zoom.on => {
-                if let Some(old) = self.zoom.full.replace(image) {
+            Some(image)
+                if generation == self.previewer.zoom.generation && self.previewer.zoom.on =>
+            {
+                if let Some(old) = self.previewer.zoom.full.replace(image) {
                     crate::media::drop_image_later(old, cx);
                 }
                 cx.notify();
@@ -3733,12 +3799,12 @@ impl Explorer {
             return;
         };
         let (width, height, path) = (*width, *height, path.clone());
-        if self.zoom.on {
-            self.zoom.on = false;
+        if self.previewer.zoom.on {
+            self.previewer.zoom.on = false;
             cx.notify();
             return;
         }
-        let view = self.zoom.view.get();
+        let view = self.previewer.zoom.view.get();
         let fit = shown_rect(view, width, height, scale);
         let fx = ((at.x - fit.origin.x) / fit.size.width).clamp(0., 1.);
         let fy = ((at.y - fit.origin.y) / fit.size.height).clamp(0., 1.);
@@ -3747,9 +3813,9 @@ impl Explorer {
             view.size.width / 2. - content.width * fx,
             view.size.height / 2. - content.height * fy,
         );
-        self.zoom.pan = clamp_pan(pan, content, view.size);
-        self.zoom.on = true;
-        self.zoom.scale = 1.;
+        self.previewer.zoom.pan = clamp_pan(pan, content, view.size);
+        self.previewer.zoom.on = true;
+        self.previewer.zoom.scale = 1.;
         self.load_full_image(path, width, height);
         cx.notify();
     }
@@ -3766,7 +3832,7 @@ impl Explorer {
             return;
         };
         let (width, height, path) = (*width, *height, path.clone());
-        let view = self.zoom.view.get();
+        let view = self.previewer.zoom.view.get();
         if view.size.width <= px(0.) || notches == 0. {
             return;
         }
@@ -3779,14 +3845,14 @@ impl Explorer {
             scale,
         );
         let fit_scale = fit.size.width / actual.width;
-        let (current, pan) = if self.zoom.on {
-            (self.zoom.scale, self.zoom.pan)
+        let (current, pan) = if self.previewer.zoom.on {
+            (self.previewer.zoom.scale, self.previewer.zoom.pan)
         } else {
             (fit_scale, fit.origin)
         };
         let next = (current * ZOOM_STEP.powf(notches)).min(ZOOM_MAX);
         if next <= fit_scale {
-            self.zoom.on = false;
+            self.previewer.zoom.on = false;
             cx.notify();
             return;
         }
@@ -3799,9 +3865,9 @@ impl Explorer {
             pointer.x - content.width * fx,
             pointer.y - content.height * fy,
         );
-        self.zoom.pan = clamp_pan(pan, content, view.size);
-        self.zoom.scale = next;
-        self.zoom.on = true;
+        self.previewer.zoom.pan = clamp_pan(pan, content, view.size);
+        self.previewer.zoom.scale = next;
+        self.previewer.zoom.on = true;
         self.load_full_image(path, width, height);
         cx.notify();
     }
@@ -3809,9 +3875,9 @@ impl Explorer {
     /// The preview image is at most `IMAGE_SIDE` on the long side; when zoomed, load a sharp one
     /// in the background if the original is larger.
     fn load_full_image(&mut self, path: PathBuf, width: u32, height: u32) {
-        if self.zoom.full.is_none() && width.max(height) > IMAGE_SIDE {
-            self.zoom.generation += 1;
-            let generation = self.zoom.generation;
+        if self.previewer.zoom.full.is_none() && width.max(height) > IMAGE_SIDE {
+            self.previewer.zoom.generation += 1;
+            let generation = self.previewer.zoom.generation;
             let fs = Arc::clone(&self.services.fs);
             let tx = self.events_tx.clone();
             spawn_thread("zoom-image", move || {
@@ -3829,8 +3895,8 @@ impl Explorer {
     fn zoomed_size(&self, width: u32, height: u32, scale: f32) -> gpui::Size<Pixels> {
         let actual = actual_size(width, height, scale);
         gpui::size(
-            actual.width * self.zoom.scale,
-            actual.height * self.zoom.scale,
+            actual.width * self.previewer.zoom.scale,
+            actual.height * self.previewer.zoom.scale,
         )
     }
 
@@ -3840,7 +3906,11 @@ impl Explorer {
             return;
         };
         let content = self.zoomed_size(*width, *height, scale);
-        self.zoom.pan = clamp_pan(self.zoom.pan + delta, content, self.zoom.view.get().size);
+        self.previewer.zoom.pan = clamp_pan(
+            self.previewer.zoom.pan + delta,
+            content,
+            self.previewer.zoom.view.get().size,
+        );
         cx.notify();
     }
 
@@ -3877,7 +3947,7 @@ impl Explorer {
 
     /// Quick Look's document zoom (1.0 = normal).
     pub(crate) fn doc_zoom(&self) -> f32 {
-        DOC_ZOOMS[self.zoom.doc.min(DOC_ZOOMS.len() - 1)]
+        DOC_ZOOMS[self.previewer.zoom.doc.min(DOC_ZOOMS.len() - 1)]
     }
 
     /// Ctrl+wheel in Quick Look: `notches` (positive = in) zoom an image around `at`, or step the
@@ -3896,10 +3966,10 @@ impl Explorer {
             self.wheel_zoom(at, notches, scale, cx);
             return;
         }
-        self.zoom.wheel += notches;
-        let whole = self.zoom.wheel.trunc();
+        self.previewer.zoom.wheel += notches;
+        let whole = self.previewer.zoom.wheel.trunc();
         if whole != 0. {
-            self.zoom.wheel -= whole;
+            self.previewer.zoom.wheel -= whole;
             // A wheel never sends anywhere near i32's range; the steps are clamped anyway.
             self.step_doc_zoom(whole.clamp(-16., 16.) as i32, cx);
         }
@@ -3909,12 +3979,13 @@ impl Explorer {
     fn step_doc_zoom(&mut self, steps: i32, cx: &mut Context<Self>) {
         let last = DOC_ZOOMS.len() - 1;
         let next = self
+            .previewer
             .zoom
             .doc
             .saturating_add_signed(steps as isize)
             .min(last);
-        if next != self.zoom.doc {
-            self.zoom.doc = next;
+        if next != self.previewer.zoom.doc {
+            self.previewer.zoom.doc = next;
             cx.notify();
         }
     }
@@ -3937,12 +4008,12 @@ impl Explorer {
         );
         match steps {
             Some(steps) if image => {
-                let center = self.zoom.view.get().center();
+                let center = self.previewer.zoom.view.get().center();
                 self.wheel_zoom(center, steps as f32, window.scale_factor(), cx);
             }
             Some(steps) => self.step_doc_zoom(steps, cx),
             None if image => {
-                self.zoom.on = false;
+                self.previewer.zoom.on = false;
                 cx.notify();
             }
             None => self.reset_doc_zoom(cx),
@@ -3951,8 +4022,8 @@ impl Explorer {
 
     /// Document zoom back to 100%.
     fn reset_doc_zoom(&mut self, cx: &mut Context<Self>) {
-        if self.zoom.doc != DOC_ZOOM_NORMAL {
-            self.zoom.doc = DOC_ZOOM_NORMAL;
+        if self.previewer.zoom.doc != DOC_ZOOM_NORMAL {
+            self.previewer.zoom.doc = DOC_ZOOM_NORMAL;
             cx.notify();
         }
     }
@@ -3975,33 +4046,36 @@ impl Explorer {
         }
         let down = delta.y < px(0.);
         if scrolls {
-            let (offset, max) = (self.look_scroll.offset().y, self.look_scroll.max_offset().y);
+            let (offset, max) = (
+                self.previewer.look_scroll.offset().y,
+                self.previewer.look_scroll.max_offset().y,
+            );
             let at_edge = if down {
                 offset <= -max + px(0.5)
             } else {
                 offset >= px(-0.5)
             };
             if !at_edge {
-                self.zoom.wheel = 0.;
+                self.previewer.zoom.wheel = 0.;
                 return false;
             }
         }
         let line = crate::theme::scaled_px(20.);
-        self.zoom.wheel += delta.y / (line * 3.);
-        if self.zoom.wheel.abs() < 1. {
+        self.previewer.zoom.wheel += delta.y / (line * 3.);
+        if self.previewer.zoom.wheel.abs() < 1. {
             return true;
         }
-        self.zoom.wheel = 0.;
+        self.previewer.zoom.wheel = 0.;
         let turn = if down { PageTurn::Next } else { PageTurn::Prev };
-        let x = self.look_scroll.offset().x;
+        let x = self.previewer.look_scroll.offset().x;
         let before = self.look_page();
         self.turn_pdf_page(turn, cx);
         // At the first or last page nothing turns and the page stays where it is.
         if self.look_page() != before {
-            self.look_scroll.set_offset(point(x, px(0.)));
+            self.previewer.look_scroll.set_offset(point(x, px(0.)));
             if !down {
                 // Going back lands at the page's end.
-                self.look_scroll.scroll_to_bottom();
+                self.previewer.look_scroll.scroll_to_bottom();
             }
         }
         true
@@ -4091,10 +4165,10 @@ impl Explorer {
             PreviewBody::Text { doc, .. } => {
                 let wrap = !Self::is_table_text(preview);
                 return Self::with_preview_scrollbars(
-                    text::code_view(doc, Some(zoom), wrap, &self.look_scroll),
-                    &self.look_scroll,
-                    &self.look_scrollbar,
-                    (!wrap).then_some(&self.look_hscrollbar),
+                    text::code_view(doc, Some(zoom), wrap, &self.previewer.look_scroll),
+                    &self.previewer.look_scroll,
+                    &self.previewer.look_scrollbar,
+                    (!wrap).then_some(&self.previewer.look_hscrollbar),
                 );
             }
             PreviewBody::Markdown(text) => {
@@ -4105,7 +4179,7 @@ impl Explorer {
                     .flex_col()
                     .items_center()
                     .overflow_y_scroll()
-                    .track_scroll(&self.look_scroll)
+                    .track_scroll(&self.previewer.look_scroll)
                     .p(theme::s_24())
                     .child(
                         div()
@@ -4119,7 +4193,11 @@ impl Explorer {
                             .child(super::markdown_view::markdown_at(text, true, zoom)),
                     )
                     .into_any_element();
-                return Self::with_preview_scrollbar(page, &self.look_scroll, &self.look_scrollbar);
+                return Self::with_preview_scrollbar(
+                    page,
+                    &self.previewer.look_scroll,
+                    &self.previewer.look_scrollbar,
+                );
             }
             PreviewBody::Gzip(inner) => {
                 let detail = format!(
@@ -4165,9 +4243,9 @@ impl Explorer {
             }
             PreviewBody::Document(doc) => {
                 return Self::with_preview_scrollbar(
-                    office::document_at(doc, Some(zoom), &self.look_scroll),
-                    &self.look_scroll,
-                    &self.look_scrollbar,
+                    office::document_at(doc, Some(zoom), &self.previewer.look_scroll),
+                    &self.previewer.look_scroll,
+                    &self.previewer.look_scrollbar,
                 );
             }
             PreviewBody::Workbook(view) => {
@@ -4190,28 +4268,32 @@ impl Explorer {
             PreviewBody::Loading(_) | PreviewBody::Folder { .. } | PreviewBody::Archive(_) => {
                 let body = match &preview.body {
                     PreviewBody::Archive(listing) => {
-                        Self::archive_list_at(listing, Some(zoom), &self.look_scroll)
+                        Self::archive_list_at(listing, Some(zoom), &self.previewer.look_scroll)
                     }
                     PreviewBody::Folder { entries, total } => Self::folder_list_at(
                         &preview.path,
                         entries,
                         *total,
                         Some(zoom),
-                        &self.look_scroll,
+                        &self.previewer.look_scroll,
                         None,
                     ),
                     _ => Self::preview_body(
                         preview,
-                        &self.look_scroll,
+                        &self.previewer.look_scroll,
                         (
-                            Rc::clone(&self.look_scrollbar),
-                            Rc::clone(&self.look_hscrollbar),
+                            Rc::clone(&self.previewer.look_scrollbar),
+                            Rc::clone(&self.previewer.look_hscrollbar),
                         ),
                         PANE_IMAGE_RATIO,
                     ),
                 };
                 let body = if Self::scrolls(&preview.body) {
-                    Self::with_preview_scrollbar(body, &self.look_scroll, &self.look_scrollbar)
+                    Self::with_preview_scrollbar(
+                        body,
+                        &self.previewer.look_scroll,
+                        &self.previewer.look_scrollbar,
+                    )
                 } else {
                     body
                 };
@@ -4222,17 +4304,22 @@ impl Explorer {
                     .into_any_element();
             }
         };
-        let view = Rc::clone(&self.zoom.view);
+        let view = Rc::clone(&self.previewer.zoom.view);
         let capture = canvas(move |bounds, _, _| view.set(bounds), |_, (), _, _| {})
             .absolute()
             .size_full();
-        let picture = if self.zoom.on {
+        let picture = if self.previewer.zoom.on {
             let content = self.zoomed_size(width, height, window.scale_factor());
-            let source = self.zoom.full.clone().unwrap_or_else(|| Arc::clone(image));
+            let source = self
+                .previewer
+                .zoom
+                .full
+                .clone()
+                .unwrap_or_else(|| Arc::clone(image));
             img(source)
                 .absolute()
-                .left(self.zoom.pan.x)
-                .top(self.zoom.pan.y)
+                .left(self.previewer.zoom.pan.x)
+                .top(self.previewer.zoom.pan.y)
                 .w(content.width)
                 .h(content.height)
                 .into_any_element()
@@ -4254,34 +4341,34 @@ impl Explorer {
             .relative()
             .size_full()
             .overflow_hidden()
-            .when(self.zoom.on, |d| d.cursor(gpui::CursorStyle::OpenHand))
-            .when(!self.zoom.on, |d| d.cursor(gpui::CursorStyle::PointingHand))
+            .when(self.previewer.zoom.on, |d| d.cursor(gpui::CursorStyle::OpenHand))
+            .when(!self.previewer.zoom.on, |d| d.cursor(gpui::CursorStyle::PointingHand))
             .child(capture)
             .child(picture)
             .on_mouse_down(
                 MouseButton::Left,
                 cx.listener(|this, e: &MouseDownEvent, _, cx| {
-                    this.zoom.press = Some((e.position, e.position));
+                    this.previewer.zoom.press = Some((e.position, e.position));
                     cx.stop_propagation();
                 }),
             )
             .on_mouse_move(cx.listener(|this, e: &MouseMoveEvent, window, cx| {
-                let Some((start, last)) = this.zoom.press else {
+                let Some((start, last)) = this.previewer.zoom.press else {
                     return;
                 };
                 if e.pressed_button != Some(MouseButton::Left) {
-                    this.zoom.press = None;
+                    this.previewer.zoom.press = None;
                     return;
                 }
-                if this.zoom.on {
+                if this.previewer.zoom.on {
                     this.pan_zoom(e.position - last, window.scale_factor(), cx);
                 }
-                this.zoom.press = Some((start, e.position));
+                this.previewer.zoom.press = Some((start, e.position));
             }))
             .on_mouse_up(
                 MouseButton::Left,
                 cx.listener(|this, e: &MouseUpEvent, window, cx| {
-                    let Some((start, _)) = this.zoom.press.take() else {
+                    let Some((start, _)) = this.previewer.zoom.press.take() else {
                         return;
                     };
                     let moved = e.position - start;

@@ -817,7 +817,7 @@ fn the_pane_lists_every_slide(cx: &mut TestAppContext) {
 /// The pane's scroll position (x, y) and how far it can scroll (x, y).
 fn pane_scroll(cx: &mut VisualTestContext, view: &Entity<Explorer>) -> ((f32, f32), (f32, f32)) {
     view.update(cx, |v, _| {
-        let (at, max) = v.preview_scroll_for_test();
+        let (at, max) = (v.previewer.scroll.offset(), v.previewer.scroll.max_offset());
         (
             (at.x.as_f32(), at.y.as_f32()),
             (max.x.as_f32(), max.y.as_f32()),

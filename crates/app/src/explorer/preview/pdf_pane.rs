@@ -209,7 +209,7 @@ impl Explorer {
             .child(list)
             .child(crate::scrollbar::scrollbar(
                 base,
-                std::rc::Rc::clone(&self.preview_scrollbar),
+                std::rc::Rc::clone(&self.previewer.scrollbar),
             ))
             .child(
                 div()
@@ -255,7 +255,7 @@ impl Explorer {
     ) -> Vec<AnyElement> {
         let scale = self.screen.1;
         let target = (device(width, scale), device(slot, scale));
-        let generation = self.preview_gen;
+        let generation = self.previewer.generation;
         let shell = Arc::clone(&self.services.shell);
         let tx = self.events_tx.clone();
         let Some(preview) = self.preview.as_mut() else {
@@ -362,7 +362,7 @@ impl Explorer {
             render,
         } = rendered;
         // Another item (or nothing) by now: the pixels never reached the GPU, dropping is enough.
-        if generation != self.preview_gen {
+        if generation != self.previewer.generation {
             return;
         }
         let Some(PreviewBody::Pdf(view)) = self.preview.as_mut().map(|p| &mut p.body) else {

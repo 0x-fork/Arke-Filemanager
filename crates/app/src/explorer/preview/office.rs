@@ -196,8 +196,8 @@ impl Explorer {
         match data {
             PreviewData::Workbook(book) => {
                 *view = WorkbookView::new(book);
-                self.preview_scroll.set_offset(point(px(0.), px(0.)));
-                self.look_scroll.set_offset(point(px(0.), px(0.)));
+                self.previewer.scroll.set_offset(point(px(0.), px(0.)));
+                self.previewer.look_scroll.set_offset(point(px(0.), px(0.)));
             }
             // A sheet that failed to read: stay on the current one.
             _ => view.pending = None,
@@ -209,7 +209,7 @@ impl Explorer {
     /// Shows sheet `index` of the workbook on screen, read in the background while the current
     /// one stays up.
     pub(crate) fn select_sheet(&mut self, index: usize, cx: &mut Context<Self>) {
-        let generation = self.preview_gen;
+        let generation = self.previewer.generation;
         let Some(preview) = self.preview.as_mut() else {
             return;
         };
@@ -242,7 +242,7 @@ impl Explorer {
         let page = u32::try_from(view.page).unwrap_or(0);
         if let Some(next) = super::turned(page, pages, turn) {
             view.page = next as usize;
-            self.look_scroll.set_offset(point(px(0.), px(0.)));
+            self.previewer.look_scroll.set_offset(point(px(0.), px(0.)));
             cx.notify();
         }
         Some(true)
@@ -253,10 +253,10 @@ impl Explorer {
         let grid = sheet_grid_at(
             view,
             Some(self.doc_zoom()),
-            &self.look_scroll,
+            &self.previewer.look_scroll,
             Some((
-                std::rc::Rc::clone(&self.look_scrollbar),
-                std::rc::Rc::clone(&self.look_hscrollbar),
+                std::rc::Rc::clone(&self.previewer.look_scrollbar),
+                std::rc::Rc::clone(&self.previewer.look_hscrollbar),
             )),
         );
         if view.book.names.len() < 2 {
@@ -316,7 +316,7 @@ impl Explorer {
             Some(fit.size),
             true,
             self.doc_zoom(),
-            &self.look_scroll,
+            &self.previewer.look_scroll,
         );
         // Zoomed text can outgrow the card, which then scrolls.
         let card = div()
@@ -326,8 +326,8 @@ impl Explorer {
             .h(fit.size.height)
             .child(card)
             .child(crate::scrollbar::scrollbar(
-                self.look_scroll.clone(),
-                std::rc::Rc::clone(&self.look_scrollbar),
+                self.previewer.look_scroll.clone(),
+                std::rc::Rc::clone(&self.previewer.look_scrollbar),
             ));
         div()
             .size_full()

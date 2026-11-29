@@ -74,8 +74,8 @@ fn rows_of_a_frame(cx: &mut VisualTestContext, view: &Entity<Explorer>) -> usize
 /// Scrolls the pane's text to its end.
 fn scroll_to_end(cx: &mut VisualTestContext, view: &Entity<Explorer>) {
     view.update(cx, |v, cx| {
-        let max = v.preview_scroll.max_offset();
-        v.preview_scroll.set_offset(point(px(0.), -max.y));
+        let max = v.previewer.scroll.max_offset();
+        v.previewer.scroll.set_offset(point(px(0.), -max.y));
         cx.notify();
     });
     cx.run_until_parked();
@@ -148,8 +148,8 @@ fn a_large_log_lays_out_only_the_lines_on_screen(cx: &mut TestAppContext) {
     );
     // A line from the middle of the file, read when scrolled to.
     view.update(cx, |v, cx| {
-        let max = v.preview_scroll.max_offset();
-        v.preview_scroll.set_offset(point(px(0.), -max.y / 2.));
+        let max = v.previewer.scroll.max_offset();
+        v.previewer.scroll.set_offset(point(px(0.), -max.y / 2.));
         cx.notify();
     });
     wait_until(cx, &view, "the middle", |v| {
@@ -179,7 +179,7 @@ fn a_large_table_reaches_its_last_row_unwrapped(cx: &mut TestAppContext) {
         last.size.height, before.size.height,
         "the long row is one line"
     );
-    let (_, max) = view.update(cx, |v, _| v.preview_scroll_for_test());
+    let max = view.update(cx, |v, _| v.previewer.scroll.max_offset());
     assert!(max.x > px(0.), "the long row scrolls sideways: {max:?}");
 }
 
@@ -206,7 +206,7 @@ fn long_lines_wrap_in_a_large_text(cx: &mut TestAppContext) {
         wrapped.size.height > short.size.height * 2.5,
         "the long line wraps: {wrapped:?} vs {short:?}"
     );
-    let (_, max) = view.update(cx, |v, _| v.preview_scroll_for_test());
+    let max = view.update(cx, |v, _| v.previewer.scroll.max_offset());
     assert_eq!(max.x, px(0.), "nothing scrolls sideways");
     let built = rows_of_a_frame(cx, &view);
     assert!(built > 0 && built < ON_SCREEN_MAX, "{built} rows");

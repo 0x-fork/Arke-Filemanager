@@ -126,11 +126,11 @@ fn a_save_during_a_slow_load_does_not_keep_the_old_text(cx: &mut TestAppContext)
 fn an_unchanged_entry_keeps_the_preview(cx: &mut TestAppContext) {
     let fs = FakeFs::new();
     let (view, cx) = previewed_note(cx, &fs, "same");
-    let gen_before = view.update(cx, |v, _| v.preview_gen);
+    let gen_before = view.update(cx, |v, _| v.previewer.generation);
     fs.emit_changed(Path::new(r"C:\r"), &["note.txt"]);
     std::thread::sleep(Duration::from_millis(400));
     cx.run_until_parked();
-    assert_eq!(view.update(cx, |v, _| v.preview_gen), gen_before);
+    assert_eq!(view.update(cx, |v, _| v.previewer.generation), gen_before);
     assert_eq!(
         view.update(cx, |v, _| shown_text(v)).as_deref(),
         Some("same")
