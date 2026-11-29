@@ -27,8 +27,8 @@ use windows::Win32::UI::Shell::{
     SHDRAGIMAGE, SHFILEINFOW, SHGFI_SYSICONINDEX, SHGFI_TYPENAME, SHGFI_USEFILEATTRIBUTES,
     SHGetFileInfoW, SHGetImageList, SHIL_EXTRALARGE, SHIL_JUMBO, SHIL_LARGE, SHIL_SMALL,
 };
-use windows::Win32::UI::WindowsAndMessaging::{DestroyIcon, GetIconInfo, ICONINFO};
-use windows::core::{Interface, PCWSTR, w};
+use windows::Win32::UI::WindowsAndMessaging::{GetIconInfo, ICONINFO};
+use windows::core::{Interface, Owned, PCWSTR, w};
 
 use crate::platform::windows::fileops::{Com, wide};
 use crate::platform::windows::icons::{file_icon, icon_pixels};
@@ -76,52 +76,60 @@ pub(crate) fn attach(data: &IDataObject, image: &DragImage) {
         return;
     }
     let info = bitmap_info(width, height);
-    // SAFETY: a 32-bit top-down DIB; bits points to width*height*4 bytes, exactly the size of
-    // image.bgra. The helper owns the bitmap on success; we free it on failure.
-    unsafe {
-        let mut bits = std::ptr::null_mut();
-        let Ok(bitmap) = CreateDIBSection(
+    let mut bits = std::ptr::null_mut();
+    // SAFETY: a 32-bit top-down DIB as `info` describes it; bits is a valid out pointer.
+    let Ok(bitmap) = (unsafe {
+        CreateDIBSection(
             None,
             &raw const info,
             DIB_RGB_COLORS,
             &raw mut bits,
             None,
             0,
-        ) else {
-            return;
-        };
-        if bits.is_null() {
-            let _ = DeleteObject(HGDIOBJ(bitmap.0));
-            return;
-        }
+        )
+    }) else {
+        return;
+    };
+    // SAFETY: a new bitmap that only this function holds: deleted on drop when anything below
+    // fails, handed to the helper when it is taken.
+    let bitmap = unsafe { Owned::new(bitmap) };
+    if bits.is_null() {
+        return;
+    }
+    // SAFETY: bits points to width*height*4 bytes, exactly the size of image.bgra.
+    unsafe {
         std::ptr::copy_nonoverlapping(image.bgra.as_ptr(), bits.cast::<u8>(), image.bgra.len());
-        let helper: windows::core::Result<IDragSourceHelper> =
-            CoCreateInstance(&CLSID_DragDropHelper, None, CLSCTX_INPROC_SERVER);
-        let Ok(helper) = helper else {
-            let _ = DeleteObject(HGDIOBJ(bitmap.0));
-            return;
-        };
-        // Lets drop targets show descriptions like "Copy to Desktop".
-        if let Ok(helper2) = helper.cast::<IDragSourceHelper2>() {
-            let _ = helper2.SetFlags(DSH_ALLOWDROPDESCRIPTIONTEXT.0.cast_unsigned());
-        }
-        let drag = SHDRAGIMAGE {
-            sizeDragImage: SIZE {
-                cx: width,
-                cy: height,
-            },
-            // Cursor at the bottom center, as in Explorer.
-            ptOffset: POINT {
-                x: width / 2,
-                y: height - height / 8,
-            },
-            hbmpDragImage: bitmap,
-            // Use the alpha channel, no color key.
-            crColorKey: COLORREF(0xFFFF_FFFF),
-        };
-        if helper.InitializeFromBitmap(&raw const drag, data).is_err() {
-            let _ = DeleteObject(HGDIOBJ(bitmap.0));
-        }
+    }
+    // SAFETY: plain COM activation on this thread.
+    let helper: windows::core::Result<IDragSourceHelper> =
+        unsafe { CoCreateInstance(&CLSID_DragDropHelper, None, CLSCTX_INPROC_SERVER) };
+    let Ok(helper) = helper else {
+        return;
+    };
+    // Lets drop targets show descriptions like "Copy to Desktop".
+    if let Ok(helper2) = helper.cast::<IDragSourceHelper2>() {
+        // Ignored: without it drop targets show no description; the drag works the same.
+        // SAFETY: a COM call on the helper made above.
+        let _ = unsafe { helper2.SetFlags(DSH_ALLOWDROPDESCRIPTIONTEXT.0.cast_unsigned()) };
+    }
+    let drag = SHDRAGIMAGE {
+        sizeDragImage: SIZE {
+            cx: width,
+            cy: height,
+        },
+        // Cursor at the bottom center, as in Explorer.
+        ptOffset: POINT {
+            x: width / 2,
+            y: height - height / 8,
+        },
+        hbmpDragImage: *bitmap,
+        // Use the alpha channel, no color key.
+        crColorKey: COLORREF(0xFFFF_FFFF),
+    };
+    // SAFETY: drag and its bitmap are valid for the call.
+    if unsafe { helper.InitializeFromBitmap(&raw const drag, data) }.is_ok() {
+        // The helper owns the bitmap now.
+        std::mem::forget(bitmap);
     }
 }
 
@@ -259,9 +267,9 @@ pub(crate) fn registered_default_icon(ext: &str) -> Option<String> {
 mod registry {
     use windows::Win32::System::Registry::{
         HKEY, HKEY_CLASSES_ROOT, HKEY_CURRENT_USER, KEY_READ, RRF_RT_REG_EXPAND_SZ, RRF_RT_REG_SZ,
-        RegCloseKey, RegGetValueW, RegOpenKeyExW,
+        RegGetValueW, RegOpenKeyExW,
     };
-    use windows::core::PCWSTR;
+    use windows::core::{Owned, PCWSTR};
 
     use crate::platform::windows::fileops::wide;
 
@@ -325,8 +333,9 @@ mod registry {
         if code.0 != 0 {
             return false;
         }
-        // SAFETY: handle was just opened.
-        let _ = unsafe { RegCloseKey(handle) };
+        // SAFETY: RegOpenKeyExW opened a new key that only this function holds; closed right
+        // away.
+        drop(unsafe { Owned::new(handle) });
         true
     }
 }
@@ -447,24 +456,22 @@ fn crop(image: &Thumbnail, x: u32, y: u32, w: u32, h: u32) -> Thumbnail {
 }
 
 fn list_icon(list: u32, index: i32) -> Option<Thumbnail> {
-    // SAFETY: the system image list is a process-wide COM object. We free the HICON from
-    // GetIcon and both bitmaps from GetIconInfo.
-    unsafe {
-        let images: IImageList = SHGetImageList(i32::try_from(list).ok()?).ok()?;
-        let icon = images.GetIcon(index, ILD_TRANSPARENT.0).ok()?;
-        let mut parts = ICONINFO::default();
-        let got = GetIconInfo(icon, &raw mut parts);
-        let pixels = got
-            .is_ok()
-            .then(|| icon_pixels(parts.hbmColor, parts.hbmMask))
-            .flatten();
-        if got.is_ok() {
-            let _ = DeleteObject(HGDIOBJ(parts.hbmColor.0));
-            let _ = DeleteObject(HGDIOBJ(parts.hbmMask.0));
-        }
-        let _ = DestroyIcon(icon);
-        pixels
-    }
+    let list = i32::try_from(list).ok()?;
+    // SAFETY: the system image list is a process-wide COM object.
+    let images: IImageList = unsafe { SHGetImageList(list) }.ok()?;
+    // SAFETY: a COM call on the image list.
+    let icon = unsafe { images.GetIcon(index, ILD_TRANSPARENT.0) }.ok()?;
+    // SAFETY: GetIcon made a new icon that only this function holds; destroyed on drop.
+    let icon = unsafe { Owned::new(icon) };
+    let mut parts = ICONINFO::default();
+    // SAFETY: icon is a valid icon; parts is a valid out struct.
+    unsafe { GetIconInfo(*icon, &raw mut parts) }.ok()?;
+    // SAFETY: GetIconInfo made both bitmaps for this caller; deleted on drop, after they are
+    // read.
+    let color = unsafe { Owned::new(parts.hbmColor) };
+    // SAFETY: as above.
+    let mask = unsafe { Owned::new(parts.hbmMask) };
+    icon_pixels(*color, *mask)
 }
 
 /// Shrinks to fit [`SIDE`]; smaller images are not enlarged.
