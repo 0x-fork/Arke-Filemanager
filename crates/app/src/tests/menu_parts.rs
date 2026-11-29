@@ -3,7 +3,7 @@
 
 use super::*;
 use crate::shell::ShellMenuEntry;
-use crate::win_menu_parts::{HandlerKind, MenuHandler};
+use crate::shell::{HandlerKind, MenuHandler};
 
 fn seven_zip() -> MenuHandler {
     MenuHandler {

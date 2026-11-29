@@ -1277,7 +1277,7 @@ impl Shell for WinShell {
         debug_assert!(!arke_core::fs::is_ui_thread());
         crate::platform::windows::packaged::commands()
             .into_iter()
-            .filter(|(_, types)| crate::platform::windows::menu_parts::kind_matches(types, kind))
+            .filter(|(_, types)| crate::shell::kind_matches(types, kind))
             .map(|(clsid, _)| clsid)
             .collect()
     }
@@ -1286,7 +1286,7 @@ impl Shell for WinShell {
         &self,
         paths: &[PathBuf],
         background: bool,
-    ) -> Result<Vec<crate::platform::windows::menu_parts::MenuHandler>, ShellError> {
+    ) -> Result<Vec<crate::shell::MenuHandler>, ShellError> {
         debug_assert!(!arke_core::fs::is_ui_thread());
         crate::shell_host::menu_handlers(paths, background)
     }
@@ -1296,7 +1296,7 @@ impl Shell for WinShell {
         paths: &[PathBuf],
         background: bool,
         extended: bool,
-        handler: &crate::platform::windows::menu_parts::MenuHandler,
+        handler: &crate::shell::MenuHandler,
         group: u64,
     ) -> Result<(crate::shell::ShellMenu, std::time::Duration), ShellError> {
         debug_assert!(!arke_core::fs::is_ui_thread());

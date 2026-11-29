@@ -44,8 +44,8 @@ use crate::a11y::A11yExt as _;
 use crate::assets::Icon;
 use crate::media::MenuIcon;
 use crate::settings::SettingsStore;
+use crate::shell::Access;
 use crate::shell::{OpProgress, ShellMenu, ShellMenuEntry};
-use crate::win_menu::Access;
 
 mod lazy;
 mod parts;

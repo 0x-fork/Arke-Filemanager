@@ -51,9 +51,9 @@ use windows::Win32::UI::WindowsAndMessaging::{
 };
 use windows::core::BOOL;
 
+use crate::shell::MenuHandler;
 use crate::shell::WindowRef;
 use crate::shell::{ShellError, ShellMenu, ShellMenuEntry};
-use crate::win_menu_parts::MenuHandler;
 
 /// Starts arke.exe as a menu host only: no window, no tray, no settings.
 pub(crate) const HOST_ARG: &str = "--shell-host";

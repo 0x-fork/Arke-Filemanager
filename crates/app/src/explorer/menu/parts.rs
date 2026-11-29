@@ -38,8 +38,8 @@ use gpui::Context;
 use super::{ContextMenu, MenuEntry, find_pinned, pin_key};
 use crate::explorer::{AppEvent, Explorer, spawn_thread};
 use crate::settings::SettingsStore;
+use crate::shell::{COMMAND_OWNER, HandlerKind, MenuHandler, VERB_OWNER, kind_matches};
 use crate::shell::{ShellError, ShellMenu, ShellMenuEntry};
-use crate::win_menu_parts::{COMMAND_OWNER, HandlerKind, MenuHandler, VERB_OWNER, kind_matches};
 
 /// A pinned command learned to come from none of the sources read on their own.
 pub(crate) const NO_OWNER: &str = "-";
@@ -116,7 +116,7 @@ impl Explorer {
         // Rows known to show for this kind of item are drawn now, with the menu, from what was
         // seen before (#325: they came a moment after it, once the registry had been read).
         // The sources still say, and a row that doesn't show this time goes.
-        let now = crate::win_menu_parts::item_kind_known(menu.targets.first(), background)
+        let now = crate::shell::item_kind_known(menu.targets.first(), background)
             .map_or_else(Vec::new, |kind| drawn_now(&owned, &types, &seen, &kind));
         if !now.is_empty() {
             menu.coming = now;
@@ -303,7 +303,7 @@ impl Explorer {
                 .collect();
             cx.defer(move |cx| note_pin_seen(seen, cx));
         }
-        if owner.eq_ignore_ascii_case(crate::win_menu_parts::SEND_TO)
+        if owner.eq_ignore_ascii_case(crate::shell::SEND_TO)
             && let Some(MenuEntry::Submenu {
                 label, children, ..
             }) = entries.first()

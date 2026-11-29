@@ -1230,7 +1230,7 @@ impl Shell for RemoteShell {
         &self,
         paths: &[PathBuf],
         background: bool,
-    ) -> Result<Vec<crate::win_menu_parts::MenuHandler>, ShellError> {
+    ) -> Result<Vec<crate::shell::MenuHandler>, ShellError> {
         if paths.iter().any(|p| remote(p).is_some()) {
             return Err(ShellError::NotOnRemote);
         }
@@ -1241,7 +1241,7 @@ impl Shell for RemoteShell {
         paths: &[PathBuf],
         background: bool,
         extended: bool,
-        handler: &crate::win_menu_parts::MenuHandler,
+        handler: &crate::shell::MenuHandler,
         group: u64,
     ) -> Result<(ShellMenu, std::time::Duration), ShellError> {
         if paths.iter().any(|p| remote(p).is_some()) {

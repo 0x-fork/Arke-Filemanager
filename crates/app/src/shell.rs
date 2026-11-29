@@ -10,6 +10,11 @@ use std::time::SystemTime;
 use arke_core::failure::FailReason;
 use rust_i18n::t;
 
+pub(crate) mod menu_handler;
+pub(crate) use menu_handler::{
+    COMMAND_OWNER, HandlerKind, MenuHandler, SEND_TO, VERB_OWNER, item_kind_known, kind_matches,
+};
+
 /// The window a dialog or an operation belongs to, so the system can parent its dialogs to it and
 /// keep them in front: on Windows, its HWND. Shared code only gets one ([`WindowRef::of`]) and
 /// hands it on; the platform layer reads it ([`WindowRef::raw`]).
@@ -74,6 +79,65 @@ impl From<windows::core::Error> for OsError {
             code: e.code().0,
             message: e.message(),
         }
+    }
+}
+
+/// Why connecting to, disconnecting or mapping a network share failed. Display is the
+/// localized reason shown in Arke's dialog and notices.
+#[derive(Debug, thiserror::Error)]
+pub(crate) enum NetError {
+    /// Access denied, wrong password, logon failure or unknown user name.
+    #[error("{}", t!("net.bad_login"))]
+    BadLogin,
+    /// Already connected to this server with different credentials.
+    #[error("{}", t!("net.conflict"))]
+    Conflict,
+    /// The network path or share name was not found.
+    #[error("{}", t!("net.not_found"))]
+    NotFound,
+    /// The drive letter is already in use.
+    #[error("{}", t!("net.letter_used"))]
+    LetterUsed,
+    /// Any other networking error; shows the system's text.
+    #[error("{}", .0.message())]
+    Os(#[source] OsError),
+}
+
+/// Why a drive could not be ejected. Display is the localized reason for the notice.
+#[derive(Debug, thiserror::Error)]
+pub(crate) enum EjectError {
+    /// The path is not a drive root.
+    #[error("{}", rust_i18n::t!("eject.not_drive"))]
+    NotDrive,
+    /// The drive's device could not be found.
+    #[error("{}", rust_i18n::t!("eject.not_found"))]
+    NotFound,
+    /// The system refused because the drive is in use, without naming who holds it.
+    #[error("{}", rust_i18n::t!("eject.busy"))]
+    Busy,
+    /// The system refused; `name` is the program or device it named as holding the drive.
+    #[error("{}", rust_i18n::t!("eject.busy_by", name = .name))]
+    BusyBy {
+        /// What the system reported as holding the drive.
+        name: String,
+    },
+}
+
+/// The access key of a menu label (`&O` in Windows' text): the letter that picks the item while
+/// the menu is open.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+pub(crate) struct Access {
+    /// The key as written; compared without regard to case.
+    pub(crate) key: char,
+    /// Where it sits in the clean label (byte offset). `None` for the CJK form, `Open(&O)`,
+    /// where the label is kept without the key and it is shown after the text, as `(O)`.
+    pub(crate) at: Option<usize>,
+}
+
+impl Access {
+    /// Whether typing `typed` picks this key.
+    pub(crate) fn matches(self, typed: char) -> bool {
+        self.key.to_lowercase().eq(typed.to_lowercase())
     }
 }
 
@@ -178,7 +242,7 @@ pub(crate) enum ShellError {
     Encode(#[source] serde_json::Error),
     /// Connecting to or disconnecting a network share failed.
     #[error(transparent)]
-    Net(#[from] crate::win_net::NetError),
+    Net(#[from] NetError),
     /// A remote location (SFTP, WebDAV) failed.
     #[error(transparent)]
     Remote(#[from] arke_remote::RemoteError),
@@ -187,7 +251,7 @@ pub(crate) enum ShellError {
     NotOnRemote,
     /// Ejecting a drive failed.
     #[error(transparent)]
-    Eject(#[from] crate::win_eject::EjectError),
+    Eject(#[from] EjectError),
     /// "Verify after copy" found copies that differ from their source ("path: reason" each).
     #[error("{}", verify_failures(.failed))]
     Verify {
@@ -439,7 +503,7 @@ pub(crate) enum ShellMenuEntry {
         label: String,
         /// Its access key (`&O` in Windows' text), kept apart from `label`.
         #[serde(default)]
-        access: Option<crate::win_menu::Access>,
+        access: Option<Access>,
         enabled: bool,
         checked: bool,
         /// Default command (Windows draws it bold).
@@ -450,7 +514,7 @@ pub(crate) enum ShellMenuEntry {
     Submenu {
         label: String,
         #[serde(default)]
-        access: Option<crate::win_menu::Access>,
+        access: Option<Access>,
         enabled: bool,
         #[serde(with = "icon_wire")]
         icon: Option<arke_core::thumbs::Thumbnail>,
@@ -1196,7 +1260,7 @@ pub(crate) trait Shell: Send + Sync + 'static {
         &self,
         _paths: &[PathBuf],
         _background: bool,
-    ) -> Result<Vec<crate::win_menu_parts::MenuHandler>, ShellError> {
+    ) -> Result<Vec<crate::shell::MenuHandler>, ShellError> {
         Ok(Vec::new())
     }
     /// One extension's menu, read on its own beside the whole menu, and how long that took.
@@ -1207,7 +1271,7 @@ pub(crate) trait Shell: Send + Sync + 'static {
         _paths: &[PathBuf],
         _background: bool,
         _extended: bool,
-        _handler: &crate::win_menu_parts::MenuHandler,
+        _handler: &crate::shell::MenuHandler,
         _group: u64,
     ) -> Result<(ShellMenu, std::time::Duration), ShellError> {
         Err(ShellError::Unsupported)

@@ -6,12 +6,12 @@
 //!   would persist the connection in the registry.
 //! - The network is touched only when a network folder is opened or sign-in is requested.
 
+use crate::shell::NetError;
 use crate::shell::WindowRef;
 use std::ffi::OsString;
 use std::os::windows::ffi::{OsStrExt, OsStringExt};
 use std::path::{Path, PathBuf};
 
-use rust_i18n::t;
 use std::time::Duration;
 
 use arke_core::net::{NetProbe, Reach, Share};
@@ -23,27 +23,6 @@ use windows::Win32::Storage::FileSystem::GetDriveTypeW;
 use windows::core::{PCWSTR, PWSTR};
 
 const DRIVE_REMOTE: u32 = 4;
-
-/// Why connecting to, disconnecting or mapping a network share failed. Display is the
-/// localized reason shown in Arke's dialog and notices.
-#[derive(Debug, thiserror::Error)]
-pub(crate) enum NetError {
-    /// Access denied, wrong password, logon failure or unknown user name.
-    #[error("{}", t!("net.bad_login"))]
-    BadLogin,
-    /// Already connected to this server with different credentials.
-    #[error("{}", t!("net.conflict"))]
-    Conflict,
-    /// The network path or share name was not found.
-    #[error("{}", t!("net.not_found"))]
-    NotFound,
-    /// The drive letter is already in use.
-    #[error("{}", t!("net.letter_used"))]
-    LetterUsed,
-    /// Any other Windows networking error; shows the system message.
-    #[error("{}", .0.message())]
-    Windows(#[source] windows::core::Error),
-}
 
 impl NetError {
     /// Maps a WNet result code to an error.
@@ -57,7 +36,7 @@ impl NetError {
             53 | 67 => Self::NotFound,
             // Drive letter already in use.
             85 => Self::LetterUsed,
-            _ => Self::Windows(windows::core::Error::from_hresult(code.to_hresult())),
+            _ => Self::Os(windows::core::Error::from_hresult(code.to_hresult()).into()),
         }
     }
 }
@@ -77,9 +56,7 @@ fn mpr() -> bool {
 
 /// The error for a `WNet*` call without `mpr.dll`.
 fn no_mpr() -> NetError {
-    NetError::Windows(windows::core::Error::from_hresult(
-        WIN32_ERROR(MOD_NOT_FOUND).to_hresult(),
-    ))
+    NetError::Os(windows::core::Error::from_hresult(WIN32_ERROR(MOD_NOT_FOUND).to_hresult()).into())
 }
 
 fn wide(s: &std::ffi::OsStr) -> Vec<u16> {
@@ -508,9 +485,9 @@ pub(crate) fn disconnect(drive: &Path) -> Result<(), NetError> {
     if result == WIN32_ERROR(0) {
         Ok(())
     } else {
-        Err(NetError::Windows(windows::core::Error::from_hresult(
-            result.to_hresult(),
-        )))
+        Err(NetError::Os(
+            windows::core::Error::from_hresult(result.to_hresult()).into(),
+        ))
     }
 }
 
@@ -535,9 +512,9 @@ pub(crate) fn drive_dialog(owner: Option<WindowRef>, map: bool) -> Result<bool, 
         0 => Ok(true),
         // Cancelled (-1).
         u32::MAX => Ok(false),
-        _ => Err(NetError::Windows(windows::core::Error::from_hresult(
-            result.to_hresult(),
-        ))),
+        _ => Err(NetError::Os(
+            windows::core::Error::from_hresult(result.to_hresult()).into(),
+        )),
     }
 }
 
@@ -608,12 +585,9 @@ mod tests {
         let _missing = crate::platform::windows::dll::pretend_missing(&["mpr.dll", "netapi32.dll"]);
         assert!(matches!(
             disconnect(Path::new(r"Z:\")),
-            Err(NetError::Windows(_))
+            Err(NetError::Os(_))
         ));
-        assert!(matches!(
-            drive_dialog(None, true),
-            Err(NetError::Windows(_))
-        ));
+        assert!(matches!(drive_dialog(None, true), Err(NetError::Os(_))));
         assert!(drive_target('Z').is_none());
         assert!(mapped_drive_label('Z').is_none());
         assert!(reconnect_drive('Z').is_err());

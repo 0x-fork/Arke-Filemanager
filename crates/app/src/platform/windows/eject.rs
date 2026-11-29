@@ -5,6 +5,7 @@
 //! `CM_Request_Device_EjectW`. If a program still has files open, Windows vetoes and names
 //! it; Arke reports that and never forces the eject.
 
+use crate::shell::EjectError;
 use std::path::Path;
 
 use windows::Win32::Devices::DeviceAndDriverInstallation::{
@@ -262,26 +263,6 @@ fn disk_devinst(number: &STORAGE_DEVICE_NUMBER) -> Option<u32> {
     // SAFETY: set was obtained above and not yet freed.
     let _ = unsafe { SetupDiDestroyDeviceInfoList(set) };
     found
-}
-
-/// Why a drive could not be ejected. Display is the localized reason for the notice.
-#[derive(Debug, thiserror::Error)]
-pub(crate) enum EjectError {
-    /// The path is not a drive root.
-    #[error("{}", rust_i18n::t!("eject.not_drive"))]
-    NotDrive,
-    /// The drive's device could not be found.
-    #[error("{}", rust_i18n::t!("eject.not_found"))]
-    NotFound,
-    /// Windows refused because the drive is in use, without naming who holds it.
-    #[error("{}", rust_i18n::t!("eject.busy"))]
-    Busy,
-    /// Windows refused; `name` is the program or device it named as holding the drive.
-    #[error("{}", rust_i18n::t!("eject.busy_by", name = .name))]
-    BusyBy {
-        /// What Windows reported as holding the drive.
-        name: String,
-    },
 }
 
 /// Asks Windows to eject the device holding `root`. When vetoed, returns the program or

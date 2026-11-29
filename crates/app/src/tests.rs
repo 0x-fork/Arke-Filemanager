@@ -172,12 +172,7 @@ struct FakeShell {
     /// Submenus the whole menu says are still filling ([`crate::shell::ShellMenu::filling`]).
     pub(crate) filling_menu: Mutex<Vec<(u32, String)>>,
     /// Context menu extensions and their menus, read on their own (sessions from 100).
-    extensions: Mutex<
-        Vec<(
-            crate::win_menu_parts::MenuHandler,
-            Vec<crate::shell::ShellMenuEntry>,
-        )>,
-    >,
+    extensions: Mutex<Vec<(crate::shell::MenuHandler, Vec<crate::shell::ShellMenuEntry>)>>,
     /// Names of the extensions read on their own.
     extensions_read: Mutex<Vec<String>>,
     /// Names of extensions whose menu comes back only partly read (#278).
@@ -466,7 +461,7 @@ impl Shell for FakeShell {
         // Fake server: rejects the password "wrong".
         match &request.credentials {
             Some((_, password)) if password == "wrong" => {
-                Err(crate::win_net::NetError::BadLogin.into())
+                Err(crate::shell::NetError::BadLogin.into())
             }
             _ => Ok(()),
         }
@@ -847,7 +842,7 @@ impl Shell for FakeShell {
         self.packaged_types
             .lock()
             .iter()
-            .filter(|(_, types)| crate::win_menu_parts::kind_matches(types, kind))
+            .filter(|(_, types)| crate::shell::kind_matches(types, kind))
             .map(|(clsid, _)| clsid.clone())
             .collect()
     }
@@ -856,7 +851,7 @@ impl Shell for FakeShell {
         &self,
         _paths: &[PathBuf],
         _background: bool,
-    ) -> Result<Vec<crate::win_menu_parts::MenuHandler>, ShellError> {
+    ) -> Result<Vec<crate::shell::MenuHandler>, ShellError> {
         assert!(!arke_core::fs::is_ui_thread());
         Ok(self
             .extensions
@@ -871,7 +866,7 @@ impl Shell for FakeShell {
         _paths: &[PathBuf],
         _background: bool,
         _extended: bool,
-        handler: &crate::win_menu_parts::MenuHandler,
+        handler: &crate::shell::MenuHandler,
         _group: u64,
     ) -> Result<(crate::shell::ShellMenu, Duration), ShellError> {
         assert!(!arke_core::fs::is_ui_thread());

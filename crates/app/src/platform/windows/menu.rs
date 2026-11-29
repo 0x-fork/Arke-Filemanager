@@ -61,8 +61,9 @@ use windows::Win32::UI::WindowsAndMessaging::{
 use windows::core::{Interface, PCSTR, PCWSTR, PSTR, PWSTR, w};
 
 use crate::platform::windows::fileops::wide;
-use crate::platform::windows::menu_parts::{HandlerKind, MenuHandler};
+use crate::shell::Access;
 use crate::shell::WindowRef;
+use crate::shell::{HandlerKind, MenuHandler};
 use crate::shell::{ShellError, ShellMenu, ShellMenuEntry, tidy_separators};
 
 /// Registry and packaged-app commands read on their own (#278).
@@ -1248,24 +1249,6 @@ fn item_icon(bitmap: HBITMAP) -> Option<arke_core::thumbs::Thumbnail> {
         return None;
     }
     crate::platform::windows::icons::bitmap_pixels(bitmap)
-}
-
-/// The access key of a menu label (`&O` in Windows' text): the letter that picks the item while
-/// the menu is open.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
-pub(crate) struct Access {
-    /// The key as written; compared without regard to case.
-    pub(crate) key: char,
-    /// Where it sits in the clean label (byte offset). `None` for the CJK form, `Open(&O)`,
-    /// where the label is kept without the key and it is shown after the text, as `(O)`.
-    pub(crate) at: Option<usize>,
-}
-
-impl Access {
-    /// Whether typing `typed` picks this key.
-    pub(crate) fn matches(self, typed: char) -> bool {
-        self.key.to_lowercase().eq(typed.to_lowercase())
-    }
 }
 
 /// The label and its access key from Windows' menu text: `&Open` is "Open" with key O,

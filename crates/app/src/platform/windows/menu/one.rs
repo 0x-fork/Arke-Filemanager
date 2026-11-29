@@ -48,7 +48,7 @@ use windows::core::{HRESULT, Interface, PCWSTR, PSTR, PWSTR};
 
 use super::{Pidls, clean_label, fill_single, menu_directory, parse_pidls, read_label};
 use crate::platform::windows::fileops::wide;
-use crate::platform::windows::menu_parts::{HandlerKind, MenuHandler};
+use crate::shell::{HandlerKind, MenuHandler};
 use crate::shell::{ShellError, ShellMenu, ShellMenuEntry};
 use windows::Win32::Foundation::{E_FAIL, POINTL};
 use windows::Win32::Storage::FileSystem::{
