@@ -82,7 +82,7 @@ fn ui_text_comes_from_locales() {
     let mut used: BTreeSet<String> = BTreeSet::new();
     let mut defined: BTreeMap<String, BTreeSet<String>> = BTreeMap::new();
 
-    for krate in ["app", "core", "formats", "ui"] {
+    for krate in ["app", "core", "formats", "platform", "ui"] {
         let dir = crates.join(krate);
         for (name, path) in rust_sources(&dir.join("src")) {
             if name == "tests.rs" {
@@ -153,7 +153,8 @@ fn ui_text_comes_from_locales() {
                 counted_key_next = code.trim_end().ends_with("tn!(");
             }
         }
-        // arke-ui has no strings of its own: the app hands it the few it shows.
+        // arke-ui and arke-platform have no strings of their own: the app hands them the few
+        // they show, and words the platform's errors itself.
         if dir.join("locales").is_dir() {
             read_locale_keys(&dir.join("locales"), &mut defined);
         }
