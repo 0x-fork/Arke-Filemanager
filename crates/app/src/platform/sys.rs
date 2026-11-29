@@ -74,9 +74,19 @@ pub(crate) use super::windows::redirection_guard::{
 // Arke's processes: priority and memory while waiting in the background, and starting helpers
 #[cfg(windows)]
 pub(crate) use super::windows::process::{
-    allow_foreground, cap_working_set, has_visible_window, lift_working_set_cap,
-    set_background_priority, set_memory_priority_low, trim_working_set, without_console,
+    allow_foreground, as_background_helper, cap_working_set, end_with_arke, has_visible_window,
+    lift_working_set_cap, set_background_priority, set_memory_priority_low, trim_working_set,
+    without_console,
 };
+#[cfg(all(windows, test))]
+pub(crate) use super::windows::process::{in_helper_job, process_alive};
+
+// Thumbnails made in this process (`thumb_host.rs` runs these in its helper process): a video's,
+// as the system's file manager shows it, and a PDF page. Test builds fake what the host makes.
+#[cfg(all(windows, not(test)))]
+pub(crate) use super::windows::icons::video_thumbnail as make_video_thumbnail;
+#[cfg(all(windows, not(test)))]
+pub(crate) use super::windows::pdf::render_page as render_pdf_page;
 
 // Drives and devices coming and going
 #[cfg(windows)]

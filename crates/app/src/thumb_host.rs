@@ -18,8 +18,6 @@
 //! ([`arke_core::thumb_cache::encode`]) as hex. Only Arke's background loader thread talks to it.
 
 use std::io::{BufRead, BufReader, Write};
-use std::os::windows::io::AsRawHandle;
-use std::os::windows::process::CommandExt;
 use std::path::{Path, PathBuf};
 use std::process::{Child, ChildStdin, Command, Stdio};
 use std::sync::OnceLock;
@@ -46,8 +44,6 @@ const IDLE: Duration = Duration::from_millis(400);
 const SPAWN_COOLDOWN: Duration = Duration::from_secs(60);
 #[cfg(test)]
 const SPAWN_COOLDOWN: Duration = Duration::from_millis(300);
-const CREATE_NO_WINDOW: u32 = 0x0800_0000;
-const BELOW_NORMAL_PRIORITY_CLASS: u32 = 0x0000_4000;
 
 /// What a request asks the host to make.
 #[derive(Clone, Copy, Debug, Default, Serialize, Deserialize)]
@@ -122,8 +118,8 @@ pub(crate) fn run() {
 #[cfg(not(test))]
 fn make(kind: Kind, path: &Path, max_side: u32) -> Option<Thumbnail> {
     match kind {
-        Kind::Video => crate::platform::windows::icons::video_thumbnail(path, max_side),
-        Kind::Pdf => crate::platform::windows::pdf::render_page(path, 0, (max_side, max_side))
+        Kind::Video => crate::platform::sys::make_video_thumbnail(path, max_side),
+        Kind::Pdf => crate::platform::sys::render_pdf_page(path, 0, (max_side, max_side))
             .ok()
             .map(|r| r.image),
     }
@@ -333,13 +329,13 @@ fn spawn() -> std::io::Result<Host> {
     if BLOCK_SPAWN.load(std::sync::atomic::Ordering::Relaxed) {
         return Err(std::io::Error::other("blocked (test)"));
     }
-    let mut child = host_command()?
+    let mut command = host_command()?;
+    command
         .stdin(Stdio::piped())
         .stdout(Stdio::piped())
-        .stderr(Stdio::null())
-        .creation_flags(CREATE_NO_WINDOW | BELOW_NORMAL_PRIORITY_CLASS)
-        .spawn()?;
-    end_with_arke(&child);
+        .stderr(Stdio::null());
+    let mut child = crate::platform::sys::as_background_helper(&mut command).spawn()?;
+    crate::platform::sys::end_with_arke(&child);
     let (Some(stdin), Some(stdout)) = (child.stdin.take(), child.stdout.take()) else {
         let _ = child.kill();
         return Err(std::io::Error::other("no pipes to the thumbnail host"));
@@ -363,48 +359,6 @@ fn spawn() -> std::io::Result<Host> {
         stdin,
         replies,
     })
-}
-
-/// The job hosts run in, created once and kept open until Arke exits (as a raw value: handles
-/// aren't Send).
-static JOB: OnceLock<Option<isize>> = OnceLock::new();
-
-/// Puts the host in a job object that ends its processes when Arke's last handle to it closes,
-/// which happens when Arke exits however it exits. Without it a host stuck in a decoder would
-/// outlive Arke.
-fn end_with_arke(child: &Child) {
-    use windows::Win32::Foundation::HANDLE;
-    use windows::Win32::System::JobObjects::{
-        AssignProcessToJobObject, CreateJobObjectW, JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE,
-        JOBOBJECT_EXTENDED_LIMIT_INFORMATION, JobObjectExtendedLimitInformation,
-        SetInformationJobObject,
-    };
-    let job = JOB.get_or_init(|| {
-        // SAFETY: plain Win32 calls; the job handle is deliberately kept open for the process's
-        // lifetime, and the limit struct is fully initialized.
-        unsafe {
-            let job = CreateJobObjectW(None, None).ok()?;
-            let mut limits = JOBOBJECT_EXTENDED_LIMIT_INFORMATION::default();
-            limits.BasicLimitInformation.LimitFlags = JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE;
-            SetInformationJobObject(
-                job,
-                JobObjectExtendedLimitInformation,
-                (&raw const limits).cast(),
-                size_of::<JOBOBJECT_EXTENDED_LIMIT_INFORMATION>() as u32,
-            )
-            .ok()?;
-            Some(job.0 as isize)
-        }
-    });
-    if let Some(job) = *job {
-        // SAFETY: both handles are valid: the job is kept open, the child is alive here.
-        let assigned = unsafe {
-            AssignProcessToJobObject(HANDLE(job as *mut _), HANDLE(child.as_raw_handle().cast()))
-        };
-        if let Err(err) = assigned {
-            log::info!("thumbnail host: not in a job ({err}); it may outlive Arke if stuck");
-        }
-    }
 }
 
 fn to_hex(bytes: &[u8]) -> String {
@@ -491,7 +445,7 @@ pub(crate) mod tests {
         assert!(started.elapsed() >= TIMEOUT, "waited for the timeout");
         assert!(started.elapsed() < TIMEOUT * 3, "no second try of a hang");
         assert!(host_pid().is_none(), "the stuck host was ended");
-        assert!(!process_alive(first), "and is gone");
+        assert!(!crate::platform::sys::process_alive(first), "and is gone");
         assert!(ask_for("holiday.mkv").unwrap().is_some());
         assert_ne!(host_pid(), Some(first));
     }
@@ -524,7 +478,7 @@ pub(crate) mod tests {
         assert!(ask_for("trip.mp4").unwrap().is_some());
         let first = host_pid().expect("a host");
         let deadline = Instant::now() + Duration::from_secs(10);
-        while process_alive(first) {
+        while crate::platform::sys::process_alive(first) {
             assert!(Instant::now() < deadline, "the idle host didn't exit");
             std::thread::sleep(Duration::from_millis(50));
         }
@@ -560,48 +514,17 @@ pub(crate) mod tests {
     /// The host is in Arke's job, so it ends with Arke even when stuck in a decoder.
     #[test]
     fn the_host_ends_with_arke() {
-        use windows::Win32::Foundation::HANDLE;
-        use windows::Win32::System::JobObjects::IsProcessInJob;
         let _serial = SERIAL.lock();
         assert!(ask_for("trip.mp4").unwrap().is_some());
         // The host stays alive (these tests run one at a time), so its handle stays valid.
-        let process = STATE
+        let inside = STATE
             .get()
             .expect("a host was started")
             .lock()
             .host
             .as_ref()
-            .map(|h| h.child.as_raw_handle() as isize)
+            .map(|h| crate::platform::sys::in_helper_job(&h.child))
             .expect("a host");
-        let job = JOB.get().copied().flatten().expect("a job");
-        let mut inside = windows::core::BOOL::default();
-        // SAFETY: both handles are valid while the host is alive and the job is kept open.
-        unsafe {
-            IsProcessInJob(
-                HANDLE(process as *mut _),
-                Some(HANDLE(job as *mut _)),
-                &raw mut inside,
-            )
-        }
-        .expect("IsProcessInJob");
-        assert!(inside.as_bool());
-    }
-
-    fn process_alive(pid: u32) -> bool {
-        use windows::Win32::Foundation::{CloseHandle, STILL_ACTIVE};
-        use windows::Win32::System::Threading::{
-            GetExitCodeProcess, OpenProcess, PROCESS_QUERY_LIMITED_INFORMATION,
-        };
-        // SAFETY: the handle is closed below; the exit code is a valid out pointer.
-        unsafe {
-            let Ok(process) = OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, false, pid) else {
-                return false;
-            };
-            let mut code = 0u32;
-            let alive =
-                GetExitCodeProcess(process, &raw mut code).is_ok() && code == STILL_ACTIVE.0 as u32;
-            let _ = CloseHandle(process);
-            alive
-        }
+        assert!(inside);
     }
 }
