@@ -53,6 +53,7 @@ mod path_bar;
 mod preview;
 pub(crate) mod scope;
 pub(crate) mod search_select;
+mod selection_totals;
 mod shelf_ops;
 pub(crate) mod similar;
 mod sizes;
@@ -975,6 +976,9 @@ pub(crate) struct Explorer {
     pub(crate) too_big_ask: Option<(Vec<PathBuf>, ops::OpFollowUp)>,
     /// Subfolder sizes, computed in the background.
     folder_sizes: sizes::FolderSizes,
+    /// The selection's totals, kept until the list or the selection changes
+    /// (`selection_totals.rs`).
+    sel_totals: selection_totals::TotalsCache,
     pub(crate) preview: Option<preview::Preview>,
     /// The preview pane's and Quick Look's reads, scrolling, zoom and dividers (`preview.rs` keeps
     /// them).
@@ -1257,6 +1261,7 @@ impl Explorer {
             confirm_dialog: confirm::ConfirmDialog::new(),
             too_big_ask: None,
             folder_sizes: sizes::FolderSizes::default(),
+            sel_totals: selection_totals::TotalsCache::default(),
             preview: None,
             previewer: preview::Previewer::new(),
             screen: (

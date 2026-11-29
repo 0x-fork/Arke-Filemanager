@@ -80,8 +80,8 @@ const EXTRACT_TOAST: &str = "extract";
 fn rename_balloon_w() -> gpui::Pixels {
     crate::theme::scaled_px(440.)
 }
-/// Above this many selected items the total size isn't computed (avoids a long walk on every
-/// render)
+/// Above this many selected items their totals aren't computed (total size, the preview's
+/// summary): only the count is shown
 pub(super) const SIZE_SUM_MAX: usize = 5_000;
 /// Below this pane width context bar buttons show icons only
 fn compact_bar() -> gpui::Pixels {
@@ -869,28 +869,10 @@ impl Explorer {
         arke_core::tree::parent(&entry.name).map(|parent| (model.path.join(parent), false))
     }
 
-    /// Total size of the selection (folders excluded). Skipped when too many are selected.
+    /// Total size of the selection: its files, and its folders whose size is known. Skipped
+    /// when too many are selected (see [`Self::selection_totals`]).
     pub(crate) fn selected_size(&self) -> Option<u64> {
-        if self.selection.is_empty() || self.selection.len() > SIZE_SUM_MAX {
-            return None;
-        }
-        // The list on screen, so items in expanded tree folders count too.
-        let view = self.view()?;
-        let mut total = 0u64;
-        let mut any_file = false;
-        for entry in view.iter().filter(|e| self.selection.contains(&e.name)) {
-            if !entry.is_dir_like() {
-                total += entry.size;
-                any_file = true;
-            } else if let super::sizes::FolderSize::Known { bytes, .. } =
-                self.folder_size(&entry.name)
-            {
-                // Include folders whose size is known.
-                total += bytes;
-                any_file = true;
-            }
-        }
-        any_file.then_some(total)
+        self.selection_totals()?.size
     }
 
     /// Info on the left of the context bar (replaces the old status bar).

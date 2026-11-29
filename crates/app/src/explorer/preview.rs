@@ -3695,8 +3695,6 @@ const ZOOM_SIDE: u32 = 4096;
 const ZOOM_STEP: f32 = 1.2;
 /// Largest zoom (relative to actual size)
 const ZOOM_MAX: f32 = 16.;
-/// Max items counted for the multi-select summary (beyond that only the count is shown)
-const SUMMARY_MAX: usize = 5_000;
 /// Number of kinds listed in the multi-select summary
 const KINDS_SHOWN: usize = 6;
 
@@ -4395,12 +4393,15 @@ impl Explorer {
             .into_any_element()
     }
 
-    /// Modified-date range of the selection (a single value if all share the same minute).
-    fn modified_range(&self, entries: &[&Entry]) -> Option<String> {
-        let times: Vec<std::time::SystemTime> = entries.iter().filter_map(|e| e.modified).collect();
-        let (first, last) = (times.iter().min()?, times.iter().max()?);
+    /// Modified-date range of the selection, from its oldest and newest modified time (a single
+    /// value if all share the same minute).
+    fn modified_range(
+        &self,
+        range: Option<(std::time::SystemTime, std::time::SystemTime)>,
+    ) -> Option<String> {
+        let (first, last) = range?;
         let shell = &self.services.shell;
-        let (a, b) = (shell.format_time(*first), shell.format_time(*last));
+        let (a, b) = (shell.format_time(first), shell.format_time(last));
         Some(if a == b {
             a
         } else {
@@ -4424,23 +4425,22 @@ impl Explorer {
                 .child(tn!("preview.selected", count).into_owned()),
         );
         // The list on screen, so items in expanded tree folders count too.
-        let Some(view) = self.view() else {
+        if self.view().is_none() {
             return pane.into_any_element();
-        };
-        if count > SUMMARY_MAX {
+        }
+        if count > super::view::SIZE_SUM_MAX {
             return pane
                 .child(subtle(t!("preview.too_many").into_owned()))
                 .into_any_element();
         }
-        let entries: Vec<&Entry> = view
-            .iter()
-            .filter(|e| self.selection.contains(&e.name))
-            .collect();
-        let dirs = entries.iter().filter(|e| e.is_dir_like()).count();
-        let files = entries.len() - dirs;
+        // Counted once for the list and the selection, not on every frame.
+        let (Some(totals), Some(kinds)) = (self.selection_totals(), self.selection_kinds()) else {
+            return pane.into_any_element();
+        };
+        let (files, dirs) = (totals.files, totals.dirs);
         let mut rows: Vec<(String, String)> = Vec::new();
         if files > 0 {
-            let size = format_size(self.selected_size().unwrap_or(0));
+            let size = format_size(totals.size.unwrap_or(0));
             rows.push((
                 t!("preview.total_size").into_owned(),
                 if dirs > 0 {
@@ -4450,10 +4450,9 @@ impl Explorer {
                 },
             ));
         }
-        if let Some(range) = self.modified_range(&entries) {
+        if let Some(range) = self.modified_range(totals.modified) {
             rows.push((t!("preview.modified_range").into_owned(), range));
         }
-        let kinds = kind_counts(&entries);
         let other: usize = kinds.iter().skip(KINDS_SHOWN).map(|k| k.2).sum();
         // Don't write "0 files" when there are only files or only folders.
         let parts = match (files, dirs) {
@@ -4497,20 +4496,6 @@ impl Explorer {
             })
             .into_any_element()
     }
-}
-
-/// Counts by kind, largest first (ties by name).
-fn kind_counts(entries: &[&Entry]) -> Vec<(String, FileKind, usize)> {
-    let mut kinds: Vec<(String, FileKind, usize)> = Vec::new();
-    for entry in entries {
-        let label = type_label(entry);
-        match kinds.iter_mut().find(|k| k.0 == label) {
-            Some(k) => k.2 += 1,
-            None => kinds.push((label, file_kind(entry), 1)),
-        }
-    }
-    kinds.sort_by(|a, b| b.2.cmp(&a.2).then_with(|| a.0.cmp(&b.0)));
-    kinds
 }
 
 #[cfg(test)]

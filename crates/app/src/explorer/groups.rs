@@ -60,11 +60,13 @@ pub(crate) enum Row {
 pub(crate) struct ListOf(std::sync::Weak<Vec<Entry>>);
 
 impl ListOf {
-    fn new(list: &Arc<Vec<Entry>>) -> Self {
+    /// Remembers `list` (weakly, see [`ListOf`]).
+    pub(crate) fn new(list: &Arc<Vec<Entry>>) -> Self {
         Self(Arc::downgrade(list))
     }
 
-    fn is(&self, list: &Arc<Vec<Entry>>) -> bool {
+    /// Whether `list` is the remembered list, items unchanged.
+    pub(crate) fn is(&self, list: &Arc<Vec<Entry>>) -> bool {
         std::ptr::eq(self.0.as_ptr(), Arc::as_ptr(list))
     }
 }
