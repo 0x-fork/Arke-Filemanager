@@ -19,7 +19,7 @@ use windows::Win32::UI::Shell::{
 };
 use windows::core::{Owned, PCWSTR};
 
-use crate::platform::windows::fileops::{Com, wide};
+use crate::windows::fileops::{Com, wide};
 
 /// `GetDriveTypeW` results (WinBase.h).
 const DRIVE_REMOVABLE: u32 = 2;
@@ -49,18 +49,18 @@ fn drive_type_of(path: &Path) -> Option<u32> {
 
 /// Whether the path is on a local disk: internal, USB, SD card or RAM disk (not UNC, network or
 /// optical). See [`is_local_drive_type`].
-pub(crate) fn is_local_disk(path: &Path) -> bool {
+pub fn is_local_disk(path: &Path) -> bool {
     drive_type_of(path).is_some_and(is_local_drive_type)
 }
 
 /// Whether the path is on an internal fixed disk (not removable media). For what should not
 /// touch a USB stick on its own, such as the global search index.
-pub(crate) fn is_fixed_disk(path: &Path) -> bool {
+pub fn is_fixed_disk(path: &Path) -> bool {
     drive_type_of(path) == Some(DRIVE_FIXED)
 }
 
 /// System icon for a file as straight-alpha RGBA. `None` means use the theme icon.
-pub(crate) fn file_icon(path: &Path, size: u32) -> Option<Thumbnail> {
+pub fn file_icon(path: &Path, size: u32) -> Option<Thumbnail> {
     let _com = Com::init().ok()?;
     let w = wide(path.as_os_str());
     // SAFETY: COM is initialized on this thread; w is NUL-terminated and outlives the call.
@@ -77,14 +77,7 @@ pub(crate) fn file_icon(path: &Path, size: u32) -> Option<Thumbnail> {
 /// Windows' thumbnail of a file (for videos: a frame), fitted within `size`. `None` if Windows
 /// has none (no thumbnail provider or codec for it). Loads thumbnail providers, which Windows runs
 /// in its own surrogate process; Arke calls this only in its thumbnail host (`thumb_host.rs`).
-#[cfg_attr(
-    test,
-    expect(
-        dead_code,
-        reason = "only the host process calls it; tests use a stand-in host"
-    )
-)]
-pub(crate) fn video_thumbnail(path: &Path, size: u32) -> Option<Thumbnail> {
+pub fn video_thumbnail(path: &Path, size: u32) -> Option<Thumbnail> {
     let _com = Com::init().ok()?;
     let w = wide(path.as_os_str());
     // SAFETY: COM is initialized on this thread; w is NUL-terminated and outlives the call.

@@ -88,7 +88,7 @@ struct Pidl(*mut ITEMIDLIST);
 
 impl Pidl {
     fn parse(path: &Path) -> windows::core::Result<Self> {
-        let name = crate::platform::windows::fileops::wide(path.as_os_str());
+        let name = crate::windows::fileops::wide(path.as_os_str());
         let mut raw = std::ptr::null_mut();
         // SAFETY: name is NUL-terminated; raw receives a list owned by the returned Pidl.
         unsafe { SHParseDisplayName(PCWSTR(name.as_ptr()), None, &raw mut raw, 0, None) }?;
@@ -105,7 +105,7 @@ impl Drop for Pidl {
 
 /// The site for opening `file` from a view sorted by `spec`: answers `SID_SFolderView` with a
 /// stand-in view of the file's folder. `None` when the file or its folder can't be parsed.
-pub(crate) fn site(file: &Path, spec: &SortSpec) -> Option<IServiceProvider> {
+pub fn site(file: &Path, spec: &SortSpec) -> Option<IServiceProvider> {
     let folder = Pidl::parse(file.parent()?).ok()?;
     let file = Pidl::parse(file).ok()?;
     let sort = sort_columns(spec);
@@ -135,7 +135,7 @@ pub(crate) fn site(file: &Path, spec: &SortSpec) -> Option<IServiceProvider> {
 /// file types: Photos, Media Player) read it for their neighboring files query (#200). Classic
 /// handlers get none: handed a folder view, Windows Photo Viewer stays on "Loading..." for good
 /// (#412). No handler, no site.
-pub(crate) fn handler_wants_site(progid: Option<&str>) -> bool {
+pub fn handler_wants_site(progid: Option<&str>) -> bool {
     progid
         .and_then(|p| p.get(..4))
         .is_some_and(|prefix| prefix.eq_ignore_ascii_case("AppX"))

@@ -37,8 +37,8 @@ use super::{
     Com, DROPEFFECT_COPY, DROPEFFECT_LINK, DROPEFFECT_MOVE, Global, OpenedClipboard,
     drop_effect_format, hdrop_bytes,
 };
-use crate::platform::error::PlatformError;
-use crate::platform::types::ClipboardFiles;
+use crate::error::PlatformError;
+use crate::types::ClipboardFiles;
 
 /// A format this module puts on the clipboard.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -475,9 +475,7 @@ fn set_on_owner(hwnd: HWND, paths: Vec<PathBuf>, cut: bool) -> Result<u32, Platf
     if paths.is_empty() {
         return Err(PlatformError::ClipboardEmpty);
     }
-    let eager = paths
-        .iter()
-        .any(|p| crate::platform::windows::is_network_path(p));
+    let eager = paths.iter().any(|p| crate::windows::is_network_path(p));
     let mut payload = Payload::new(paths, cut, eager, Box::new(ids_for_paths));
     // Made before the clipboard is opened, so a slow one doesn't hold it.
     let immediate = payload.immediate();
@@ -576,7 +574,7 @@ pub(super) fn set(files: &ClipboardFiles) -> Result<u32, PlatformError> {
 /// Runs `job` on the owner thread, which pumps messages for the life of the process, and waits
 /// for its answer, `wait` at most. `start`: start the thread if it isn't running yet (else this
 /// fails). Background thread.
-pub(super) fn on_owner<T: Send + 'static>(
+pub fn on_owner<T: Send + 'static>(
     start: bool,
     wait: Duration,
     job: impl FnOnce() -> T + Send + 'static,
@@ -740,8 +738,8 @@ mod tests {
     /// The real builder against the shell: a folder and one-level IDs, like a drag's.
     #[test]
     fn the_real_ids_hold_the_folder_and_each_item() {
-        let dir = crate::platform::windows::long_temp_dir()
-            .join(format!("arke-lazy-ids-{}", std::process::id()));
+        let dir =
+            crate::windows::long_temp_dir().join(format!("arke-lazy-ids-{}", std::process::id()));
         std::fs::create_dir_all(&dir).unwrap();
         let a = dir.join("a.txt");
         let b = dir.join("b 報告.txt");

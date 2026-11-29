@@ -156,3 +156,8 @@ features = ["Win32_System_Diagnostics_ToolHelp"]
 
 [lints]
 workspace = true
+
+# `#[implement]` (folder_com.rs, remote_clip.rs) expands to `::windows_core`, which cargo shear
+# can't see in the source.
+[package.metadata.cargo-shear]
+ignored = ["windows-core"]

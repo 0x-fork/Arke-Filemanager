@@ -6,7 +6,7 @@ use std::path::PathBuf;
 /// Reads the folders pinned to Quick Access (`System.Home.IsPinned`) from the Quick Access shell
 /// folder. `None` if it cannot be read; an item whose pin state is unknown is skipped. Needs a
 /// background thread.
-pub(crate) fn read_pins() -> Option<Vec<PathBuf>> {
+pub fn read_pins() -> Option<Vec<PathBuf>> {
     use windows::Win32::Foundation::PROPERTYKEY;
     use windows::Win32::System::Com::CoTaskMemFree;
     use windows::Win32::System::SystemServices::{SFGAO_FOLDER, SFGAO_STREAM};

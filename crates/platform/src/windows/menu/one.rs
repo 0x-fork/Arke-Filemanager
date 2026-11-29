@@ -44,10 +44,10 @@ use windows::Win32::UI::WindowsAndMessaging::{
 use windows::core::{HRESULT, Interface, Owned, PCWSTR, PSTR, PWSTR};
 
 use super::{Pidls, clean_label, fill_single, menu_directory, parse_pidls, read_label};
-use crate::platform::error::PlatformError;
-use crate::platform::menu_handler::{HandlerKind, MenuHandler};
-use crate::platform::types::{ShellMenu, ShellMenuEntry};
-use crate::platform::windows::fileops::wide;
+use crate::error::PlatformError;
+use crate::menu_handler::{HandlerKind, MenuHandler};
+use crate::types::{ShellMenu, ShellMenuEntry};
+use crate::windows::fileops::wide;
 use windows::Win32::Foundation::{E_FAIL, POINTL};
 use windows::Win32::Storage::FileSystem::{
     FILE_FLAGS_AND_ATTRIBUTES, GetDriveTypeW, GetLogicalDrives,
@@ -105,7 +105,7 @@ fn verb(
 ) -> (IContextMenu, Vec<ShellMenuEntry>) {
     let at = format!(r"{}\shell\{}", handler.key, handler.name);
     let read = |name: &str| {
-        crate::platform::windows::read_reg_string(HKEY_CLASSES_ROOT, &at, name)
+        crate::windows::read_reg_string(HKEY_CLASSES_ROOT, &at, name)
             .filter(|s| !s.trim().is_empty())
     };
     let label = verb_label(&at).unwrap_or_else(|| handler.name.clone());
@@ -153,7 +153,7 @@ fn verb(
 /// A registry verb's label (at registry path `at`): its `MUIVerb`, else the key's value.
 fn verb_label(at: &str) -> Option<String> {
     let read = |name: &str| {
-        crate::platform::windows::read_reg_string(HKEY_CLASSES_ROOT, at, name)
+        crate::windows::read_reg_string(HKEY_CLASSES_ROOT, at, name)
             .filter(|s| !s.trim().is_empty())
     };
     read("MUIVerb").or_else(|| read("")).map(|s| indirect(&s))
@@ -188,7 +188,7 @@ fn command(
         // Commands for a folder's empty space may look at the view (Windows Terminal does when
         // it gets no item), as from File Explorer's menu.
         if let (Some(site), Ok(with_site)) = (
-            crate::platform::windows::viewsite::background_site(target),
+            crate::windows::viewsite::background_site(target),
             command.cast::<IObjectWithSite>(),
         ) {
             // SAFETY: plain COM call on this STA thread.
@@ -314,7 +314,7 @@ fn sub_commands(
             rows.push(row);
         }
     }
-    crate::platform::types::tidy_separators(rows)
+    crate::types::tidy_separators(rows)
 }
 
 fn item(
@@ -406,7 +406,7 @@ fn icon_pixels_of(icon: HICON) -> Option<arke_core::thumbs::Thumbnail> {
     let color = unsafe { Owned::new(parts.hbmColor) };
     // SAFETY: as above.
     let mask = unsafe { Owned::new(parts.hbmMask) };
-    crate::platform::windows::icons::icon_pixels(*color, *mask)
+    crate::windows::icons::icon_pixels(*color, *mask)
 }
 
 /// `C:\app.exe,-101` → (`C:\app.exe`, -101); `"C:\a b.ico"` → (`C:\a b.ico`, 0).
@@ -711,7 +711,7 @@ unsafe fn display_name(
 /// turns that off).
 fn removable_drives() -> Vec<(String, PathBuf)> {
     let policy = |root| {
-        crate::platform::windows::read_reg_dword(
+        crate::windows::read_reg_dword(
             root,
             r"Software\Microsoft\Windows\CurrentVersion\Policies\Explorer",
             "NoDrivesInSendToMenu",
@@ -894,8 +894,8 @@ mod tests {
         reason = "a by-hand measurement prints what it found"
     )]
     fn this_machines_send_to_reads_quickly() {
-        let _com = crate::platform::windows::fileops::Com::init().unwrap();
-        let tmp_dir = crate::platform::windows::long_tempdir("arke-sendto-real-");
+        let _com = crate::windows::fileops::Com::init().unwrap();
+        let tmp_dir = crate::windows::long_tempdir("arke-sendto-real-");
         let file = tmp_dir.path().join("sendto.txt");
         std::fs::write(&file, "x").unwrap();
         let handler = MenuHandler::send_to();
@@ -975,9 +975,9 @@ mod tests {
 
     #[test]
     fn send_to_lists_its_folder_as_explorer_names_it() {
-        let tmp_dir = crate::platform::windows::long_tempdir("arke-sendto-");
+        let tmp_dir = crate::windows::long_tempdir("arke-sendto-");
         let dir = tmp_dir.path().to_path_buf();
-        let _com = crate::platform::windows::fileops::Com::init().unwrap();
+        let _com = crate::windows::fileops::Com::init().unwrap();
         let send_to = send_to_folder_with_shortcut(&dir);
         let names: Vec<String> = send_to_targets(&send_to)
             .into_iter()
@@ -991,9 +991,9 @@ mod tests {
     #[test]
     #[ignore = "starts cmd.exe through the shell; run by hand"]
     fn a_file_sent_to_a_shortcut_reaches_its_program() {
-        let tmp_dir = crate::platform::windows::long_tempdir("arke-sendto-run-");
+        let tmp_dir = crate::windows::long_tempdir("arke-sendto-run-");
         let dir = tmp_dir.path().to_path_buf();
-        let _com = crate::platform::windows::fileops::Com::init().unwrap();
+        let _com = crate::windows::fileops::Com::init().unwrap();
         let send_to = send_to_folder_with_shortcut(&dir);
         let file = dir.join("sent.txt");
         std::fs::write(&file, "x").unwrap();

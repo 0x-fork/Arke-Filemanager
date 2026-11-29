@@ -20,13 +20,13 @@
 
 use std::path::{Path, PathBuf};
 
-use crate::platform::menu_handler::file_ext;
-use crate::platform::menu_handler::{HandlerKind, MenuHandler};
+use crate::menu_handler::file_ext;
+use crate::menu_handler::{HandlerKind, MenuHandler};
 
 /// The item kind a menu is for, as packaged apps register commands for it
 /// (`desktop5:ItemType Type`): `Directory\Background`, `Drive`, `Directory`, or a file's
 /// extension (`.txt`, lowercased; `*` without one). The first item decides.
-pub(crate) fn item_kind(paths: &[PathBuf], background: bool) -> Option<String> {
+pub fn item_kind(paths: &[PathBuf], background: bool) -> Option<String> {
     let first = paths.first()?;
     Some(if background {
         r"Directory\Background".to_string()
@@ -104,7 +104,7 @@ fn is_clsid(s: &str) -> bool {
 
 /// The extensions that apply to `paths` (Arke's selection is in one folder; the first item
 /// decides, as in File Explorer), or to the folder's empty space. Reads the registry only.
-pub(crate) fn handlers(paths: &[PathBuf], background: bool) -> Vec<MenuHandler> {
+pub fn handlers(paths: &[PathBuf], background: bool) -> Vec<MenuHandler> {
     let Some(first) = paths.first() else {
         return Vec::new();
     };
@@ -271,10 +271,10 @@ mod reg {
     };
     use windows::core::PCWSTR;
 
-    use crate::platform::windows::fileops::wide;
+    use crate::windows::fileops::wide;
 
     pub(super) fn subkeys(key: &str) -> Vec<String> {
-        crate::platform::windows::reg_subkeys(HKEY_CLASSES_ROOT, key)
+        crate::windows::reg_subkeys(HKEY_CLASSES_ROOT, key)
     }
 
     pub(super) fn default_value(key: &str) -> Option<String> {
@@ -282,7 +282,7 @@ mod reg {
     }
 
     pub(super) fn value(key: &str, name: &str) -> Option<String> {
-        crate::platform::windows::read_reg_string(HKEY_CLASSES_ROOT, key, name)
+        crate::windows::read_reg_string(HKEY_CLASSES_ROOT, key, name)
     }
 
     /// Whether `key` has a value `name`, of any type (flags like `Extended` are often empty).
@@ -292,7 +292,7 @@ mod reg {
 
     /// The app the user chose for `ext` ("Open with" › "Always").
     pub(super) fn user_choice(ext: &str) -> Option<String> {
-        crate::platform::windows::read_reg_string(
+        crate::windows::read_reg_string(
             HKEY_CURRENT_USER,
             &format!(
                 r"Software\Microsoft\Windows\CurrentVersion\Explorer\FileExts\{ext}\UserChoice"
@@ -373,7 +373,7 @@ mod tests {
         let file = tmp_dir.path().join("menu-parts.txt");
         std::fs::write(&file, b"x").unwrap();
         let found = handlers(std::slice::from_ref(&file), false);
-        let star = crate::platform::windows::reg_subkeys(
+        let star = crate::windows::reg_subkeys(
             windows::Win32::System::Registry::HKEY_CLASSES_ROOT,
             r"*\shellex\ContextMenuHandlers",
         );
@@ -411,10 +411,10 @@ mod timing {
         // group per extension would expire all but the last.
         static GROUP: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(1_000);
         let started = Instant::now();
-        let whole = crate::platform::windows::menu::query(paths, background, false);
+        let whole = crate::windows::menu::query(paths, background, false);
         let whole_ms = started.elapsed().as_millis();
         if let Ok(menu) = &whole {
-            crate::platform::windows::menu::release(menu.session);
+            crate::windows::menu::release(menu.session);
         }
         let only = std::env::var("ARKE_TIMING_ONLY").ok();
         let found: Vec<MenuHandler> = handlers(paths, background)
@@ -434,9 +434,8 @@ mod timing {
                 let paths = paths.to_vec();
                 std::thread::spawn(move || {
                     let started = Instant::now();
-                    let menu = crate::platform::windows::menu::query_handler(
-                        &paths, background, false, &h, group,
-                    );
+                    let menu =
+                        crate::windows::menu::query_handler(&paths, background, false, &h, group);
                     let ms = started.elapsed().as_millis();
                     let items = menu.as_ref().map_or(0, |m| m.entries.len());
                     if let Ok(m) = &menu
@@ -448,7 +447,7 @@ mod timing {
                         );
                         // Submenus filled when opened, as if opened now (nothing is run).
                         for (label, index) in m.entries.iter().filter_map(|e| match e {
-                            crate::platform::types::ShellMenuEntry::Submenu {
+                            crate::types::ShellMenuEntry::Submenu {
                                 label,
                                 lazy: Some(index),
                                 ..
@@ -456,8 +455,7 @@ mod timing {
                             _ => None,
                         }) {
                             let opened = Instant::now();
-                            let filled =
-                                crate::platform::windows::menu::fill_submenu(m.session, index);
+                            let filled = crate::windows::menu::fill_submenu(m.session, index);
                             println!(
                                 "  {label} opened in {} ms: {:?}",
                                 opened.elapsed().as_millis(),
@@ -466,7 +464,7 @@ mod timing {
                         }
                     }
                     if let Ok(m) = &menu {
-                        crate::platform::windows::menu::release(m.session);
+                        crate::windows::menu::release(m.session);
                     }
                     (h, ms, items, menu.err().map(|e| e.to_string()))
                 })
@@ -485,10 +483,10 @@ mod timing {
         println!("  all at once: {} ms", all.elapsed().as_millis());
     }
 
-    fn label_tree(e: &crate::platform::types::ShellMenuEntry) -> String {
+    fn label_tree(e: &crate::types::ShellMenuEntry) -> String {
         match e {
-            crate::platform::types::ShellMenuEntry::Item { label, .. } => label.clone(),
-            crate::platform::types::ShellMenuEntry::Submenu {
+            crate::types::ShellMenuEntry::Item { label, .. } => label.clone(),
+            crate::types::ShellMenuEntry::Submenu {
                 label,
                 children,
                 lazy,
@@ -506,7 +504,7 @@ mod timing {
                     .collect::<Vec<_>>()
                     .join(", ")
             ),
-            crate::platform::types::ShellMenuEntry::Separator => "—".into(),
+            crate::types::ShellMenuEntry::Separator => "—".into(),
         }
     }
 
@@ -654,8 +652,8 @@ mod leftovers {
         std::fs::write(&file, b"x").unwrap();
         // Warm up once so one-time threads don't count.
         for (paths, background) in [(vec![file.clone()], false), (vec![dir.clone()], true)] {
-            if let Ok(m) = crate::platform::windows::menu::query(&paths, background, false) {
-                crate::platform::windows::menu::release(m.session);
+            if let Ok(m) = crate::windows::menu::query(&paths, background, false) {
+                crate::windows::menu::release(m.session);
             }
         }
         let mut seen = report("warm-up", &threads());
@@ -664,21 +662,21 @@ mod leftovers {
             ("background menu", vec![dir], true),
         ] {
             for _ in 0..ROUNDS {
-                if let Ok(m) = crate::platform::windows::menu::query(&paths, background, false) {
-                    crate::platform::windows::menu::release(m.session);
+                if let Ok(m) = crate::windows::menu::query(&paths, background, false) {
+                    crate::windows::menu::release(m.session);
                 }
             }
             seen = report(&format!("{label} x{ROUNDS}"), &seen);
             for handler in handlers(&paths, background) {
                 for round in 0..ROUNDS {
-                    if let Ok(m) = crate::platform::windows::menu::query_handler(
+                    if let Ok(m) = crate::windows::menu::query_handler(
                         &paths,
                         background,
                         false,
                         &handler,
                         10_000 + round as u64,
                     ) {
-                        crate::platform::windows::menu::release(m.session);
+                        crate::windows::menu::release(m.session);
                     }
                 }
                 seen = report(&format!("  {} alone x{ROUNDS}", handler.name), &seen);

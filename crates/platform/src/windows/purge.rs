@@ -26,9 +26,9 @@ use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use arke_core::fs::Fs as _;
 use arke_core::{EntryKind, RealFs};
 
-use crate::platform::types::{ItemFailure, OpOutcome, OpProgress};
+use crate::types::{ItemFailure, OpOutcome, OpProgress};
 
-use crate::platform::error::PlatformError;
+use crate::error::PlatformError;
 
 const FILE_ATTRIBUTE_READONLY: u32 = 0x1;
 const FILE_ATTRIBUTE_DIRECTORY: u32 = 0x10;
@@ -49,7 +49,7 @@ pub(crate) fn purge(paths: &[PathBuf], progress: &OpProgress) -> Result<OpOutcom
         .into_iter()
         .map(|(path, e)| ItemFailure::io(arke_core::path::unverbatim(&path), &e))
         .collect();
-    crate::platform::windows::fileops::explain(&mut failed);
+    crate::windows::fileops::explain(&mut failed);
     Err(PlatformError::Items { failed })
 }
 
@@ -125,7 +125,7 @@ pub(crate) fn purge_bin(
     }
     // Programs holding files are looked up once for the whole batch (capped), by real path.
     let (owners, mut failed): (Vec<usize>, Vec<ItemFailure>) = failed.into_iter().unzip();
-    crate::platform::windows::fileops::explain(&mut failed);
+    crate::windows::fileops::explain(&mut failed);
     for (failure, ix) in failed.iter_mut().zip(owners) {
         failure.path = shown_path(&failure.path, &items[ix]);
     }
@@ -505,7 +505,7 @@ mod tests {
 
     impl Sandbox {
         fn new(name: &str) -> Self {
-            let guard = crate::platform::windows::long_tempdir(&format!("arke-purge-{name}-"));
+            let guard = crate::windows::long_tempdir(&format!("arke-purge-{name}-"));
             Self(guard.path().to_path_buf(), guard)
         }
         fn file(&self, rel: &str, text: &str) -> PathBuf {
@@ -951,13 +951,10 @@ mod tests {
             );
             items.push(item);
         }
-        let before = crate::platform::windows::fileops::explain_calls();
+        let before = crate::windows::fileops::explain_calls();
         let result = purge_bin(&items, &OpProgress::default());
         drop(handles);
-        assert_eq!(
-            crate::platform::windows::fileops::explain_calls() - before,
-            1
-        );
+        assert_eq!(crate::windows::fileops::explain_calls() - before, 1);
         let Err(PlatformError::Items { failed }) = result else {
             panic!("{:?}", result.map_err(|e| e.to_string()));
         };

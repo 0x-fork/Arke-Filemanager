@@ -108,7 +108,7 @@ impl Drop for Session {
 
 /// Programs that have `path` (a file, or a folder and what is inside it) open. Empty when nothing
 /// is found or the lookup itself fails: the caller then says "open in another program".
-pub fn holders(path: &Path) -> Vec<Holder> {
+pub(crate) fn holders(path: &Path) -> Vec<Holder> {
     // Without rstrtmgr.dll (a stripped Windows) nothing can be named, and a delayed load of it
     // would end the process.
     if !crate::windows::dll::system_dll("rstrtmgr.dll") {
@@ -327,17 +327,13 @@ fn app_name(info: &RM_PROCESS_INFO) -> Option<String> {
 }
 
 /// Test helpers: another process holding a file, as an editor would.
-#[cfg(any(test, feature = "test-support"))]
-#[expect(
-    clippy::unwrap_used,
-    reason = "tests only: a helper that can't start stops the test"
-)]
-pub mod test_support {
+#[cfg(test)]
+pub(crate) mod test_support {
     use std::path::Path;
     use std::process::{Child, Command, Stdio};
 
     /// A child process, killed on drop (only ever the one this test started).
-    pub struct Helper(pub Child);
+    pub(crate) struct Helper(pub(crate) Child);
 
     impl Drop for Helper {
         fn drop(&mut self) {
@@ -350,7 +346,7 @@ pub mod test_support {
     /// until the file really is held: right after a file is written, real-time antivirus may
     /// have it open for a moment, and a failed open must not pass for a lock (PowerShell carries
     /// on after a failed call, so "ready" alone proved nothing).
-    pub fn lock_in_other_process(path: &Path) -> Helper {
+    pub(crate) fn lock_in_other_process(path: &Path) -> Helper {
         use std::io::Read;
         use std::os::windows::process::CommandExt;
         const CREATE_NO_WINDOW: u32 = 0x0800_0000;

@@ -66,7 +66,7 @@ use windows::Win32::UI::Shell::{
 };
 use windows::core::{AgileReference, BOOL, HRESULT, PCWSTR, PWSTR, Ref, implement, w};
 
-use super::{DROPEFFECT_COPY, DROPEFFECT_MOVE, DragOutcome, Global};
+use super::fileops::{DROPEFFECT_COPY, DROPEFFECT_MOVE, DragOutcome, Global};
 use crate::remote_shell::{Listing, RemoteItems, VirtualItem};
 use crate::shell::{DragImage, ShellError};
 
@@ -929,7 +929,7 @@ thread_local! {
 /// number. Nothing is listed or downloaded here. Background thread.
 pub(crate) fn set_clipboard(items: &Arc<RemoteItems>) -> Result<u32, ShellError> {
     let items = Arc::clone(items);
-    super::lazy_clipboard::on_owner(true, Duration::from_secs(30), move || place(items))?
+    super::fileops::lazy_clipboard::on_owner(true, Duration::from_secs(30), move || place(items))?
 }
 
 /// On the clipboard owner thread, which keeps pumping messages for the programs that read the
@@ -991,7 +991,7 @@ pub(crate) fn clipboard_is(seq: u32) -> bool {
 /// bytes can't be read without Arke, and Windows would try to copy every format out of the
 /// object as the owner goes. Waits a moment at most.
 pub(crate) fn clear_on_quit() {
-    let cleared = super::lazy_clipboard::on_owner(false, Duration::from_secs(2), || {
+    let cleared = super::fileops::lazy_clipboard::on_owner(false, Duration::from_secs(2), || {
         let Some(_data) = ON_CLIPBOARD.with(|d| d.borrow_mut().take()) else {
             return;
         };
@@ -1016,7 +1016,7 @@ pub(crate) fn clear_on_quit() {
 
 /// Drags remote items out to another program as virtual files, offering copy only. Their
 /// listing must be made already ([`RemoteItems::listing`] on a background thread). UI thread,
-/// like [`super::drag_out`].
+/// like `fileops::drag_out`.
 pub(crate) fn drag_out(
     items: &Arc<RemoteItems>,
     image: Option<&DragImage>,
@@ -1027,7 +1027,7 @@ pub(crate) fn drag_out(
     }
     let data = RemoteData::create(Arc::clone(items), DROPEFFECT_COPY, false)?;
     let _modal = gpui_windows::begin_modal_drag();
-    Ok(super::drag_object_out(
+    Ok(super::fileops::drag_object_out(
         &data,
         image,
         after_lost_press,
@@ -1296,7 +1296,7 @@ mod tests {
             items.listed().is_none(),
             "nothing listed until a program asks"
         );
-        super::super::set_clipboard_text("something else").unwrap();
+        crate::platform::windows::fileops::set_clipboard_text("something else").unwrap();
         assert!(!clipboard_is(seq));
     }
 }

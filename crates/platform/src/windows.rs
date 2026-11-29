@@ -2,27 +2,44 @@
 //! module wraps one part of the system (the Recycle Bin, the shell's menus, network shares...);
 //! the plain system queries are here.
 
+pub(crate) mod bin_evict;
+pub(crate) mod bin_usage;
 pub mod cloud;
 pub mod devnotify;
 pub mod dll;
+pub mod dragimage;
 pub mod e_hook;
 pub mod eject;
 pub mod elevation;
 pub mod external_pipe;
+pub mod fast_copy;
+pub(crate) mod fast_move;
+pub mod fast_recycle;
+pub mod fileops;
 pub mod folder_visit;
 pub mod http;
-pub mod inuse;
+pub mod icons;
+pub(crate) mod inuse;
+pub mod jumplist;
+pub mod menu;
+pub mod menu_parts;
 pub mod net;
 pub mod openinfolder;
 pub mod packaged;
 pub mod pdf;
+pub mod picker;
 pub mod power;
 pub mod process;
+pub mod purge;
+pub mod quick_access;
+pub mod recycle;
 pub mod redirection_guard;
 pub mod registry;
 pub mod takeover;
 pub mod text;
 pub mod tray;
+pub mod viewsite;
+pub mod virtual_drop;
 
 use std::os::windows::ffi::OsStrExt;
 use std::path::{Path, PathBuf};
@@ -482,7 +499,7 @@ fn display_locale_for(name: &str) -> Option<&'static str> {
 /// (`C:\Users\RUNNER~1\...`) while the shell hands back long paths, so tests that compare paths
 /// returned by the shell must start from this.
 #[cfg(any(test, feature = "test-support"))]
-pub fn long_temp_dir() -> PathBuf {
+pub(crate) fn long_temp_dir() -> PathBuf {
     use windows::Win32::Storage::FileSystem::GetLongPathNameW;
     let short = std::env::temp_dir();
     let wide = windows::core::HSTRING::from(short.as_os_str());

@@ -21,7 +21,7 @@ use arke_core::EntryKind;
 use arke_core::fs::{Fs, WatchEvent};
 use parking_lot::{Condvar, Mutex};
 
-use crate::platform::windows::fast_recycle::{HEAD_LEN, Head, VERSION, head};
+use crate::windows::fast_recycle::{HEAD_LEN, Head, VERSION, head};
 
 /// A scan that read at least this many records saves what it knows for the next start.
 const SAVE_AFTER_READS: usize = 64;
@@ -35,10 +35,11 @@ pub(crate) fn tracker() -> &'static Tracker {
 
 /// `%LOCALAPPDATA%\Arke\bin-usage`; nothing is kept from tests.
 fn cache_dir() -> Option<PathBuf> {
-    if cfg!(test) {
+    // The app's tests leave the real records alone too.
+    if cfg!(any(test, feature = "test-support")) {
         return None;
     }
-    crate::platform::paths::bin_usage_dir()
+    crate::paths::bin_usage_dir()
 }
 
 /// What tells a record apart from another one under the same name, from a listing alone.
@@ -239,8 +240,8 @@ impl Tracker {
             .spawn(move || {
                 // A bin of tens of thousands of items takes a while to sum: it mustn't compete with
                 // what the user is doing on the disk, as folder sizes don't.
-                #[cfg(not(test))]
-                crate::platform::windows::lower_io_priority();
+                #[cfg(not(any(test, feature = "test-support")))]
+                crate::windows::lower_io_priority();
                 run(&*fs, &worker, cache.as_deref());
             });
         if let Err(e) = spawned {
@@ -641,7 +642,7 @@ mod tests {
     /// A version `version` record of `size` bytes, as Windows names its pair: `$I` + `tag`.
     fn add_record(fs: &FakeFs, tag: &str, version: i64, size: u64) {
         let deleted = 0x01DA_0000_0000_0000 + i64::from(tag.as_bytes()[0]);
-        let mut bytes = crate::platform::windows::fast_recycle::encode(
+        let mut bytes = crate::windows::fast_recycle::encode(
             VERSION,
             size,
             deleted,

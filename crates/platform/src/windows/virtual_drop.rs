@@ -50,13 +50,13 @@ use windows::Win32::UI::Shell::{
 };
 use windows::core::{AgileReference, HRESULT, Interface as _, PCWSTR, w};
 
-use crate::platform::types::OpProgress;
+use crate::types::OpProgress;
 
-use crate::platform::error::PlatformError;
+use crate::error::PlatformError;
 
 /// The most read from a stream at a time (reads start smaller, see [`reader::ChunkSize`]), and
 /// the pieces contents in memory are written in.
-pub(crate) const CHUNK: usize = 1 << 20;
+pub const CHUNK: usize = 1 << 20;
 
 mod reader;
 
@@ -65,7 +65,7 @@ use reader::{Answer, Ask, Link, Opened};
 /// Whether the clipboard offers virtual files (a Remote Desktop copy, an Outlook attachment,
 /// a file inside a zip folder): described by a descriptor, with no `CF_HDROP` list on disk.
 /// Only checks the format, so it is cheap and never opens the clipboard.
-pub(crate) fn clipboard_has_virtual_files() -> bool {
+pub fn clipboard_has_virtual_files() -> bool {
     let available = |name: PCWSTR| {
         // SAFETY: only checks format availability; the clipboard isn't opened.
         unsafe { IsClipboardFormatAvailable(u32::from(registered(name))) }.is_ok()
@@ -77,7 +77,7 @@ pub(crate) fn clipboard_has_virtual_files() -> bool {
 /// like a drop, but from the clipboard's data object. Background thread with OLE
 /// ([`ComThread::ole`]), which must stay alive until the files are written: the data object may
 /// be a proxy to the program that copied them (Remote Desktop's clipboard).
-pub(crate) fn clipboard_virtual_files() -> Result<Option<VirtualDrop>, PlatformError> {
+pub fn clipboard_virtual_files() -> Result<Option<VirtualDrop>, PlatformError> {
     if !clipboard_has_virtual_files() {
         return Ok(None);
     }
@@ -126,7 +126,7 @@ enum Source {
 }
 
 /// A drop of virtual files, read from its data object.
-pub(crate) struct VirtualDrop {
+pub struct VirtualDrop {
     items: Vec<Item>,
     format: u16,
     source: Source,
@@ -134,17 +134,18 @@ pub(crate) struct VirtualDrop {
 
 /// What [`VirtualDrop::extract`] wrote.
 #[derive(Debug, Default)]
-pub(crate) struct Extraction {
+pub struct Extraction {
     /// The top-level items written, in the order the source listed them.
-    pub(crate) top: Vec<PathBuf>,
-    pub(crate) cancelled: bool,
+    pub top: Vec<PathBuf>,
+    /// Cancelled before every item was written.
+    pub cancelled: bool,
     /// The first item that couldn't be written, if any.
-    pub(crate) failed: Option<PlatformError>,
+    pub failed: Option<PlatformError>,
 }
 
 impl VirtualDrop {
     /// Reads the drop. Call on the thread that received it, while it is handled.
-    pub(crate) fn take(data: &IDataObject) -> Result<Self, PlatformError> {
+    pub fn take(data: &IDataObject) -> Result<Self, PlatformError> {
         let items = read_descriptor(data).ok_or_else(nothing_offered)?;
         if items.is_empty() {
             return Err(nothing_offered());
@@ -188,7 +189,7 @@ impl VirtualDrop {
     }
 
     /// The first top-level name and how many top-level items there are.
-    pub(crate) fn subject(&self) -> Option<(String, usize)> {
+    pub fn subject(&self) -> Option<(String, usize)> {
         let mut tops: Vec<&str> = Vec::new();
         for item in &self.items {
             if let Some(top) = item.parts.first()
@@ -201,15 +202,15 @@ impl VirtualDrop {
     }
 
     /// Whether the worker asks the source for the contents (it said the drop may finish later).
-    #[cfg(test)]
-    pub(crate) const fn reads_later(&self) -> bool {
+    #[cfg(any(test, feature = "test-support"))]
+    pub const fn reads_later(&self) -> bool {
         matches!(self.source, Source::Later { .. })
     }
 
     /// Writes the items into `stage`, an empty folder. Background thread, which must not have
     /// COM initialized as single-threaded ([`ComThread`] sets it up), unless it keeps the
     /// objects of a paste that lives there ([`ComThread::ole`]).
-    pub(crate) fn extract(self, stage: &Path, progress: &OpProgress) -> Extraction {
+    pub fn extract(self, stage: &Path, progress: &OpProgress) -> Extraction {
         let Self {
             items,
             format,
@@ -883,7 +884,7 @@ impl Drop for AsyncOperation {
 }
 
 /// COM for a worker thread, undone when dropped.
-pub(crate) struct ComThread {
+pub struct ComThread {
     initialized: bool,
     /// Set up with OLE (single-threaded), as the clipboard needs.
     ole: bool,
@@ -891,7 +892,7 @@ pub(crate) struct ComThread {
 
 impl ComThread {
     /// Multithreaded.
-    pub(crate) fn init() -> Self {
+    pub fn init() -> Self {
         // SAFETY: initializes COM on this thread; paired with CoUninitialize on drop.
         let initialized = unsafe { CoInitializeEx(None, COINIT_MULTITHREADED) }.is_ok();
         Self {
@@ -902,7 +903,7 @@ impl ComThread {
 
     /// With OLE, for reading the clipboard's data object. Single-threaded, so everything made
     /// from that object has to be used on this thread until this is dropped.
-    pub(crate) fn ole() -> Self {
+    pub fn ole() -> Self {
         // SAFETY: initializes OLE on this thread; paired with OleUninitialize on drop.
         let initialized = unsafe { OleInitialize(None) }.is_ok();
         Self {
@@ -926,5 +927,9 @@ impl Drop for ComThread {
     }
 }
 
-#[cfg(test)]
-pub(crate) mod tests;
+#[cfg(any(test, feature = "test-support"))]
+#[expect(
+    clippy::unwrap_used,
+    reason = "tests only: a fake source that can't be built stops the test"
+)]
+pub mod tests;

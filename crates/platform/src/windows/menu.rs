@@ -57,12 +57,12 @@ use windows::Win32::UI::WindowsAndMessaging::{
 };
 use windows::core::{Interface, Owned, PCSTR, PCWSTR, PSTR, PWSTR, w};
 
-use crate::platform::error::PlatformError;
-use crate::platform::menu_handler::{HandlerKind, MenuHandler};
-use crate::platform::types::Access;
-use crate::platform::types::WindowRef;
-use crate::platform::types::{ShellMenu, ShellMenuEntry, tidy_separators};
-use crate::platform::windows::fileops::wide;
+use crate::error::PlatformError;
+use crate::menu_handler::{HandlerKind, MenuHandler};
+use crate::types::Access;
+use crate::types::WindowRef;
+use crate::types::{ShellMenu, ShellMenuEntry, tidy_separators};
+use crate::windows::fileops::wide;
 
 /// Registry and packaged-app commands read on their own (#278).
 mod one;
@@ -301,7 +301,7 @@ static LATEST_GROUP: AtomicU64 = AtomicU64::new(0);
 /// Reads one extension's menu for `paths` on a thread of its own, so several load at once.
 /// `group` is Arke's menu asking; the parts of older menus are released. Blocks, so call from a
 /// background thread.
-pub(crate) fn query_handler(
+pub fn query_handler(
     paths: &[PathBuf],
     background: bool,
     extended: bool,
@@ -342,7 +342,7 @@ pub(crate) fn query_handler(
 
 /// Reads "Send to" once for `path`, so its label, targets and icons are known before the first
 /// menu asks (the first read in a process takes about 0.3 s, later ones a few ms).
-pub(crate) fn warm_send_to(path: &Path) {
+pub fn warm_send_to(path: &Path) {
     if let Ok(menu) = query_handler(
         &[path.to_path_buf()],
         false,
@@ -377,7 +377,7 @@ fn take_part(session: u64) -> Option<Part> {
 }
 
 /// Reads the context menu for `paths`. Blocks on the STA thread, so call from a background thread.
-pub(crate) fn query(
+pub fn query(
     paths: &[PathBuf],
     background: bool,
     extended: bool,
@@ -396,7 +396,7 @@ pub(crate) fn query(
 }
 
 /// Invokes a menu item. Commands may open windows or run long, so call from a background thread.
-pub(crate) fn invoke(
+pub fn invoke(
     session: u64,
     id: u32,
     client_point: (i32, i32),
@@ -423,7 +423,7 @@ pub(crate) fn invoke(
 /// Fills and reads submenu `index` of menu `session`, one that was empty when the menu was read
 /// (`ShellMenuEntry::Submenu::lazy`). Its items run like the rest of the menu's. Blocks on the
 /// thread holding the menu, so call from a background thread.
-pub(crate) fn fill_submenu(session: u64, index: u32) -> Result<Vec<ShellMenuEntry>, PlatformError> {
+pub fn fill_submenu(session: u64, index: u32) -> Result<Vec<ShellMenuEntry>, PlatformError> {
     let (done, result) = flume::bounded(1);
     let request = Request::FillSubmenu {
         session,
@@ -452,7 +452,7 @@ pub(crate) fn fill_submenu(session: u64, index: u32) -> Result<Vec<ShellMenuEntr
 }
 
 /// Releases a menu without waiting.
-pub(crate) fn release(session: u64) {
+pub fn release(session: u64) {
     if let Some(part) = take_part(session) {
         let _ = part.thread.send(Request::Release(session));
     } else if let Some(thread) = menu_thread() {
@@ -593,7 +593,7 @@ impl Drop for OleGuard {
 }
 
 /// Call before the process exits so clipboard data set by extensions survives it.
-pub(crate) fn flush_clipboard() {
+pub fn flush_clipboard() {
     if let Some(thread) = menu_thread() {
         let (done, wait) = flume::bounded(1);
         if thread.send(Request::FlushClipboard(done)).is_ok() {
@@ -977,7 +977,7 @@ fn build_handler(
 /// menu is for: Windows' Sharing fills "Give access to" from it and leaves it empty without one.
 /// Gives the menu a stand-in view of `folder` (`platform/windows/viewsite.rs`).
 fn set_background_site(menu: &IContextMenu, folder: &Path) {
-    let Some(site) = crate::platform::windows::viewsite::background_site(folder) else {
+    let Some(site) = crate::windows::viewsite::background_site(folder) else {
         return;
     };
     if let Ok(with_site) = menu.cast::<IObjectWithSite>() {
@@ -1288,7 +1288,7 @@ fn item_icon(bitmap: HBITMAP) -> Option<arke_core::thumbs::Thumbnail> {
     if (-1..=11).contains(&raw) {
         return None;
     }
-    crate::platform::windows::icons::bitmap_pixels(bitmap)
+    crate::windows::icons::bitmap_pixels(bitmap)
 }
 
 /// The label and its access key from Windows' menu text: `&Open` is "Open" with key O,
@@ -1363,11 +1363,12 @@ pub(crate) fn clean_label(raw: &str) -> String {
 
 /// Whether Windows is set to always underline access keys (Settings > Accessibility > Keyboard,
 /// `SPI_GETKEYBOARDCUES`). Reads one system parameter: asked once as a menu opens.
-pub(crate) fn keyboard_cues_always() -> bool {
+pub fn keyboard_cues_always() -> bool {
     use windows::Win32::UI::WindowsAndMessaging::{
         SPI_GETKEYBOARDCUES, SYSTEM_PARAMETERS_INFO_UPDATE_FLAGS, SystemParametersInfoW,
     };
-    if cfg!(test) {
+    // Tests (the app's too) draw menus the same on every machine.
+    if cfg!(any(test, feature = "test-support")) {
         return false;
     }
     let mut on = windows::core::BOOL::from(false);
@@ -1448,7 +1449,7 @@ mod tests {
         reason = "a by-hand measurement prints what it found"
     )]
     fn the_whole_menu_doesnt_wait_for_send_to() {
-        let tmp_dir = crate::platform::windows::long_tempdir("arke-whole-sendto-");
+        let tmp_dir = crate::windows::long_tempdir("arke-whole-sendto-");
         let file = tmp_dir.path().join("sendto.txt");
         std::fs::write(&file, "x").unwrap();
         let read = || {
@@ -1565,13 +1566,12 @@ mod tests {
         let tmp_dir = tempfile::tempdir().unwrap();
         let dir = tmp_dir.path().to_path_buf();
         // The submenu's name, from the Sharing extension's own menu for the folder.
-        let sharing =
-            crate::platform::windows::menu_parts::handlers(std::slice::from_ref(&dir), false)
-                .into_iter()
-                .find(|h| {
-                    h.clsid
-                        .eq_ignore_ascii_case("{f81e9010-6ea4-11ce-a7ff-00aa003ca9f6}")
-                });
+        let sharing = crate::windows::menu_parts::handlers(std::slice::from_ref(&dir), false)
+            .into_iter()
+            .find(|h| {
+                h.clsid
+                    .eq_ignore_ascii_case("{f81e9010-6ea4-11ce-a7ff-00aa003ca9f6}")
+            });
         let Some(sharing) = sharing else {
             println!("Sharing isn't registered here");
             return;
@@ -1609,7 +1609,7 @@ mod tests {
     #[test]
     #[ignore = "reads this machine's Windows menu; run by hand"]
     fn items_from_two_folders_get_one_menu() {
-        let tmp_dir = crate::platform::windows::long_tempdir("arke-two-folders-");
+        let tmp_dir = crate::windows::long_tempdir("arke-two-folders-");
         let base = tmp_dir.path().to_path_buf();
         let files: Vec<PathBuf> = ["a", "b"]
             .iter()

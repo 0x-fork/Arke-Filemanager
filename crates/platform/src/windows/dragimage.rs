@@ -3,7 +3,7 @@
 //! Uses the caller's thumbnail, else the system icon for the file type
 //! (`SHGFI_USEFILEATTRIBUTES` looks at the extension only, so no file is opened and no
 //! third-party icon handler loads). `.exe`/`.lnk`/`.ico` use their own icon, as in the
-//! list ([`crate::platform::windows::icons::file_icon`]). Multiple items get a count badge.
+//! list ([`crate::windows::icons::file_icon`]). Multiple items get a count badge.
 //!
 //! [`compose`] runs on a background thread; the UI thread only wraps the pixels in a
 //! bitmap for Windows ([`attach`]).
@@ -30,9 +30,9 @@ use windows::Win32::UI::Shell::{
 use windows::Win32::UI::WindowsAndMessaging::{GetIconInfo, ICONINFO};
 use windows::core::{Interface, Owned, PCWSTR, w};
 
-use crate::platform::types::DragImage;
-use crate::platform::windows::fileops::{Com, wide};
-use crate::platform::windows::icons::{file_icon, icon_pixels};
+use crate::types::DragImage;
+use crate::windows::fileops::{Com, wide};
+use crate::windows::icons::{file_icon, icon_pixels};
 
 /// Longest side of the image, about what Explorer uses.
 const SIDE: u32 = 96;
@@ -42,7 +42,7 @@ const BADGE_PAD: u32 = 7;
 const BADGE_OVERHANG: u32 = 6;
 
 /// Builds the drag image. Call from a background thread.
-pub(crate) fn compose(
+pub fn compose(
     base: Option<Thumbnail>,
     path: &Path,
     is_dir: bool,
@@ -181,7 +181,7 @@ fn type_icon(path: &Path, is_dir: bool) -> Option<Thumbnail> {
 /// `px` is the physical size it is drawn at: the system image list whose icons are that size is
 /// asked first (Windows' own 16/32/48 px frame, no resampling), then the next larger ones to shrink
 /// from; 0 takes the largest.
-pub(crate) fn registered_type_icon(ext: &str, px: u32) -> Option<Thumbnail> {
+pub fn registered_type_icon(ext: &str, px: u32) -> Option<Thumbnail> {
     let _com = Com::init().ok()?;
     let index = icon_index(std::ffi::OsStr::new(&format!("file.{ext}")), 0x80)?;
     // A type nothing registered: Windows' blank document.
@@ -201,7 +201,7 @@ pub(crate) fn registered_type_icon(ext: &str, px: u32) -> Option<Thumbnail> {
 /// Windows makes up "EXT File" in its own display language, which would replace Arke's translated
 /// one. Only the extension is looked at (a dummy name; no file is read), so network shares stay
 /// cheap. Background thread.
-pub(crate) fn registered_type_name(ext: &str) -> Option<String> {
+pub fn registered_type_name(ext: &str) -> Option<String> {
     type_name_if_registered(ext, extension_is_registered, shell_type_name)
 }
 
@@ -256,7 +256,7 @@ fn shell_type_name(ext: &str) -> Option<String> {
 /// The `DefaultIcon` registered for files of type `ext` (no dot): the default value of
 /// `HKCR\<ProgId>\DefaultIcon`, with the ProgId the user chose for the extension, else the one
 /// from `HKCR\.<ext>`. Read only. Background thread.
-pub(crate) fn registered_default_icon(ext: &str) -> Option<String> {
+pub fn registered_default_icon(ext: &str) -> Option<String> {
     let prog_id = registry::user_choice(ext)
         .or_else(|| registry::classes_default(&format!(".{ext}")))
         .filter(|id| !id.is_empty())?;
@@ -271,7 +271,7 @@ mod registry {
     };
     use windows::core::{Owned, PCWSTR};
 
-    use crate::platform::windows::fileops::wide;
+    use crate::windows::fileops::wide;
 
     /// Text of `value` (`None`: the default value) of `key` under `root`.
     fn string(root: HKEY, key: &str, value: Option<&str>) -> Option<String> {

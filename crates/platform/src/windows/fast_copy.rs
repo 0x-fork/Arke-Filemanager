@@ -74,12 +74,13 @@ use windows::Win32::Storage::FileSystem::{
 };
 use windows::core::{HSTRING, Owned};
 
-use crate::platform::types::{ItemFailure, OpProgress, Undo};
+use crate::types::{ItemFailure, OpProgress, Undo};
 
 /// The setting, mirrored for the file operation threads.
 static ENABLED: AtomicBool = AtomicBool::new(false);
 
-pub(crate) fn set_enabled(on: bool) {
+/// Follows the "fast copy" setting: whether copies and moves take Arke's own fast path.
+pub fn set_enabled(on: bool) {
     ENABLED.store(on, Ordering::Relaxed);
 }
 
@@ -209,7 +210,7 @@ fn copy_with(sources: &[PathBuf], dest: &Path, progress: &OpProgress, ssd_only: 
         failed.len(),
         out.rest.len()
     );
-    crate::platform::windows::fileops::explain(&mut failed);
+    crate::windows::fileops::explain(&mut failed);
     let made: Vec<&Item> = plan
         .items
         .iter()
@@ -406,8 +407,7 @@ pub(crate) fn local_letter(path: &Path) -> bool {
     let kind = unsafe { GetDriveTypeW(&root) };
     // A subst drive reports the type of the drive under it; its device is `\??\` plus its folder.
     matches!(kind, DRIVE_FIXED | DRIVE_REMOVABLE)
-        && !crate::platform::windows::dos_device(letter)
-            .is_some_and(|device| device.starts_with(r"\??\"))
+        && !crate::windows::dos_device(letter).is_some_and(|device| device.starts_with(r"\??\"))
 }
 
 /// Where the volume holding `path` is mounted, `X:\` or a folder, with a trailing backslash.
@@ -479,7 +479,7 @@ fn solid_state(volume: &str) -> bool {
 
 /// The local drive holding `path` is solid state (see [`solid_state`]); `false` for a network
 /// path or when that can't be read. Background thread.
-pub(crate) fn solid_state_at(path: &Path) -> bool {
+pub fn solid_state_at(path: &Path) -> bool {
     let Some(root) = volume_root(path) else {
         return false;
     };
@@ -1030,7 +1030,7 @@ impl State<'_> {
         let failure = ItemFailure::new(
             arke_core::path::unverbatim(path),
             arke_core::failure::from_hresult(error.code().0),
-            crate::platform::windows::fileops::message(error),
+            crate::windows::fileops::message(error),
         );
         self.failed.lock().push(failure);
     }
@@ -1172,7 +1172,7 @@ fn drive_type_of(letter: char) -> u32 {
 fn os_takes_compression() -> bool {
     static OK: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
     *OK.get_or_init(|| {
-        crate::platform::windows::windows_version()
+        crate::windows::windows_version()
             .is_some_and(|(major, _, build)| build_takes_compression(major, build))
     })
 }
@@ -1301,7 +1301,7 @@ fn stamp(path: &Path, written: u64) -> windows::core::Result<()> {
 fn notify(made: &[&Item], dest: &Path) {
     use windows::Win32::UI::Shell::{SHCNE_CREATE, SHCNE_MKDIR, SHCNE_UPDATEDIR};
     if made.len() > NOTIFY_EACH_MAX {
-        crate::platform::windows::fast_recycle::send(SHCNE_UPDATEDIR, dest);
+        crate::windows::fast_recycle::send(SHCNE_UPDATEDIR, dest);
         return;
     }
     for item in made {
@@ -1310,7 +1310,7 @@ fn notify(made: &[&Item], dest: &Path) {
         } else {
             SHCNE_CREATE
         };
-        crate::platform::windows::fast_recycle::send(event, &item.shown);
+        crate::windows::fast_recycle::send(event, &item.shown);
     }
 }
 
@@ -1321,7 +1321,7 @@ mod tests {
     use std::time::{Duration, SystemTime};
 
     use super::*;
-    use crate::platform::types::{FileOp, OpOutcome};
+    use crate::types::{FileOp, OpOutcome};
 
     /// A folder under %TEMP% named for this test and process, with `src` and `dst` in it; only it
     /// is ever touched.
@@ -1690,7 +1690,7 @@ mod tests {
         let engine_dest = sb.0.join("engine");
         fs::create_dir_all(&engine_dest).unwrap();
         let started = std::time::Instant::now();
-        let result = crate::platform::windows::fileops::perform(
+        let result = crate::windows::fileops::perform(
             &FileOp::Copy {
                 sources: vec![sb.src("bench")],
                 dest: engine_dest.clone(),

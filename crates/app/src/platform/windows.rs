@@ -1,25 +1,9 @@
 //! Windows implementation: known folders, drive letters, ShellExecuteExW, time formatting.
 
-pub(crate) mod bin_evict;
-pub(crate) mod bin_usage;
-pub(crate) mod dragimage;
-pub(crate) mod fast_copy;
-pub(crate) mod fast_move;
-pub(crate) mod fast_recycle;
-pub(crate) mod fileops;
 pub(crate) mod folder_com;
 pub(crate) mod folder_handler;
-pub(crate) mod icons;
-pub(crate) mod jumplist;
-pub(crate) mod menu;
-pub(crate) mod menu_parts;
-pub(crate) mod picker;
 pub(crate) mod pipe;
-pub(crate) mod purge;
-pub(crate) mod quick_access;
-pub(crate) mod recycle;
-pub(crate) mod viewsite;
-pub(crate) mod virtual_drop;
+mod remote_clip;
 
 use rust_i18n::t;
 use std::os::windows::ffi::OsStrExt;
@@ -58,11 +42,13 @@ pub(crate) use arke_platform::windows::{
     webdav_transport, windows_front_to_back, windows_version,
 };
 pub(crate) use arke_platform::windows::{
-    cloud, devnotify, e_hook, eject, elevation, external_pipe, folder_visit, http, inuse, net,
-    openinfolder, packaged, pdf, process, redirection_guard, registry, takeover, text, tray,
+    cloud, devnotify, dragimage, e_hook, eject, elevation, external_pipe, fast_copy, fast_recycle,
+    fileops, folder_visit, http, icons, jumplist, menu, menu_parts, net, openinfolder, packaged,
+    pdf, picker, process, quick_access, recycle, redirection_guard, registry, takeover, text, tray,
+    viewsite, virtual_drop,
 };
 #[cfg(test)]
-pub(crate) use arke_platform::windows::{long_temp_dir, long_tempdir, set_file_times};
+pub(crate) use arke_platform::windows::{long_tempdir, set_file_times};
 
 use crate::shell::WindowRef;
 use crate::shell::{
@@ -301,6 +287,8 @@ pub(crate) fn run_helper(args: &[String]) -> Option<std::process::ExitCode> {
 pub(crate) fn before_quit() {
     folder_visit::end_all();
     fileops::render_clipboard_on_quit();
+    // Remote items (virtual files) can't be read without Arke, so they are taken off instead.
+    remote_clip::clear_on_quit();
 }
 
 /// Re-reads the Windows settings the widgets follow: "Animation effects" and "Always show
@@ -867,11 +855,11 @@ impl Shell for WinShell {
         items: &Arc<crate::remote_shell::RemoteItems>,
     ) -> Result<u32, ShellError> {
         debug_assert!(!arke_core::fs::is_ui_thread());
-        fileops::set_clipboard_remote(items)
+        remote_clip::set_clipboard(items)
     }
 
     fn clipboard_is_remote(&self, seq: u32) -> bool {
-        fileops::clipboard_is_remote(seq)
+        remote_clip::clipboard_is(seq)
     }
 
     fn drag_out_remote(
@@ -880,7 +868,7 @@ impl Shell for WinShell {
         image: Option<&crate::shell::DragImage>,
         after_lost_press: bool,
     ) -> Result<crate::shell::DragOutEnd, ShellError> {
-        fileops::drag_out_remote(items, image, after_lost_press).map(|outcome| match outcome {
+        remote_clip::drag_out(items, image, after_lost_press).map(|outcome| match outcome {
             Some(fileops::DragOutcome::Returned) => crate::shell::DragOutEnd::Returned,
             _ => crate::shell::DragOutEnd::Finished,
         })

@@ -43,23 +43,19 @@ use windows::Win32::UI::WindowsAndMessaging::{
 };
 use windows::core::{HRESULT, PCWSTR, w};
 
-use crate::platform::error::PlatformError;
-use crate::platform::types::WindowRef;
-use crate::platform::types::{ClipboardFiles, FileOp, ItemFailure, OpOutcome, PutBack, Undo};
-use crate::platform::windows::{fast_copy, fast_move, fast_recycle, purge};
+use crate::error::PlatformError;
+use crate::types::WindowRef;
+use crate::types::{ClipboardFiles, FileOp, ItemFailure, OpOutcome, PutBack, Undo};
+use crate::windows::{fast_copy, fast_move, fast_recycle, purge};
 
-mod lazy_clipboard;
-mod remote_clip;
-
-pub(crate) use remote_clip::{
-    clipboard_is as clipboard_is_remote, drag_out as drag_out_remote,
-    set_clipboard as set_clipboard_remote,
-};
+pub mod lazy_clipboard;
 
 /// Cancel pressed in a copy engine dialog.
 const COPYENGINE_E_USER_CANCELLED: HRESULT = HRESULT(0x8027_0000_u32.cast_signed());
-const DROPEFFECT_COPY: u32 = 1;
-const DROPEFFECT_MOVE: u32 = 2;
+/// `DROPEFFECT_COPY`, as the drop effect format holds it.
+pub const DROPEFFECT_COPY: u32 = 1;
+/// `DROPEFFECT_MOVE`, as the drop effect format holds it.
+pub const DROPEFFECT_MOVE: u32 = 2;
 const DROPEFFECT_LINK: u32 = 4;
 
 pub(crate) fn wide(s: &std::ffi::OsStr) -> Vec<u16> {
@@ -77,14 +73,15 @@ pub(crate) fn message(err: &windows::core::Error) -> String {
 }
 
 /// COM (STA) on the current thread, uninitialized on drop.
-pub(crate) struct Com {
+pub struct Com {
     /// Whether this guard owns an initialization: false when the thread already had COM in
     /// another mode (`RPC_E_CHANGED_MODE`), which stays as it is.
     owned: bool,
 }
 
 impl Com {
-    pub(crate) fn init() -> Result<Self, PlatformError> {
+    /// Initializes COM as a single-threaded apartment on this thread, until the guard drops.
+    pub fn init() -> Result<Self, PlatformError> {
         // SAFETY: initializes an STA on the caller's thread; on success (including S_FALSE)
         // Drop pairs it with CoUninitialize.
         let hr = unsafe { CoInitializeEx(None, COINIT_APARTMENTTHREADED | COINIT_DISABLE_OLE1DDE) };
@@ -111,7 +108,7 @@ impl Drop for Com {
 /// use ([`Com::init`]), and waits for it. For work that needs an STA (the copy engine) called
 /// from a worker that is multithreaded for other reasons, which can't change its mode (#461).
 /// Fails only when the thread can't be started.
-pub(crate) fn run_on_sta<T: Send>(f: impl FnOnce() -> T + Send) -> std::io::Result<T> {
+pub fn run_on_sta<T: Send>(f: impl FnOnce() -> T + Send) -> std::io::Result<T> {
     std::thread::scope(|scope| {
         let handle = std::thread::Builder::new()
             .name("file op".into())
@@ -154,7 +151,7 @@ mod recorder {
     pub(super) struct Recorder {
         pub(super) done: std::cell::RefCell<Vec<Done>>,
         /// Set when Arke draws its own progress: progress goes here, cancel is read here.
-        pub(super) progress: Option<std::sync::Arc<crate::platform::types::OpProgress>>,
+        pub(super) progress: Option<std::sync::Arc<crate::types::OpProgress>>,
         /// Failed items (path when known, display name, reason), reported together when Windows
         /// shows no error UI.
         pub(super) failed: std::cell::RefCell<Vec<(Option<PathBuf>, String, HRESULT)>>,
@@ -554,7 +551,7 @@ pub(crate) fn explain(failed: &mut [ItemFailure]) {
         .filter(|f| matches!(f.reason, FailReason::InUse | FailReason::AccessDenied))
         .take(EXPLAIN_MAX)
     {
-        failure.holders = crate::platform::windows::inuse::holders(&failure.path);
+        failure.holders = crate::windows::inuse::holders(&failure.path);
         if !failure.holders.is_empty() {
             failure.reason = FailReason::InUse;
         }
@@ -592,7 +589,7 @@ fn undo_from(done: Vec<Done>) -> Option<Undo> {
 
 /// Runs a file operation. `silent` suppresses all dialogs, including the permanent
 /// delete confirmation; tests only.
-pub(crate) fn perform(
+pub fn perform(
     op: &FileOp,
     owner: Option<WindowRef>,
     silent: bool,
@@ -601,7 +598,7 @@ pub(crate) fn perform(
 }
 
 /// Runs a file operation and records how to undo it.
-pub(crate) fn perform_undoable(
+pub fn perform_undoable(
     op: &FileOp,
     owner: Option<WindowRef>,
     silent: bool,
@@ -617,10 +614,10 @@ thread_local! {
 
 /// Runs a file operation with progress reported to `progress` instead of Windows'
 /// progress window. Confirmations and conflicts still use Windows' dialogs.
-pub(crate) fn perform_tracked(
+pub fn perform_tracked(
     op: &FileOp,
     owner: Option<WindowRef>,
-    progress: &std::sync::Arc<crate::platform::types::OpProgress>,
+    progress: &std::sync::Arc<crate::types::OpProgress>,
 ) -> (Result<OpOutcome, PlatformError>, Option<Undo>) {
     // Permanent deletes are done by Arke (no Windows error UI, links removed without touching
     // their targets; see platform/windows/purge.rs). Nothing to undo.
@@ -764,7 +761,7 @@ fn copy_tracked(
     sources: &[PathBuf],
     dest: &Path,
     owner: Option<WindowRef>,
-    progress: &std::sync::Arc<crate::platform::types::OpProgress>,
+    progress: &std::sync::Arc<crate::types::OpProgress>,
 ) -> (Result<OpOutcome, PlatformError>, Option<Undo>) {
     use std::sync::atomic::Ordering;
     let fast = fast_copy::copy(sources, dest, progress);
@@ -844,7 +841,7 @@ fn perform_recorded(
     op: &FileOp,
     owner: Option<WindowRef>,
     silent: bool,
-    progress: Option<std::sync::Arc<crate::platform::types::OpProgress>>,
+    progress: Option<std::sync::Arc<crate::types::OpProgress>>,
 ) -> (Result<OpOutcome, PlatformError>, EngineUndo) {
     let recycled = match op {
         FileOp::Delete {
@@ -1046,7 +1043,7 @@ fn unqueued(path: &Path, error: &windows::core::Error) -> Option<ItemFailure> {
 }
 
 /// Undoes an operation: moves items back, or recycles newly created ones.
-pub(crate) fn undo(
+pub fn undo(
     undo: &Undo,
     owner: Option<WindowRef>,
     silent: bool,
@@ -1055,10 +1052,10 @@ pub(crate) fn undo(
 }
 
 /// Undo with progress shown in Arke instead of Windows' progress window.
-pub(crate) fn undo_tracked(
+pub fn undo_tracked(
     undo: &Undo,
     owner: Option<WindowRef>,
-    progress: &std::sync::Arc<crate::platform::types::OpProgress>,
+    progress: &std::sync::Arc<crate::types::OpProgress>,
 ) -> Result<OpOutcome, PlatformError> {
     let recorder: IFileOperationProgressSink = Recorder {
         done: std::cell::RefCell::new(Vec::new()),
@@ -1172,9 +1169,9 @@ pub(crate) fn in_recycle_bin(path: &Path) -> bool {
 /// failures reported while the rest continues (see [`purge::purge_bin`]). If any
 /// item is outside the Recycle Bin, the whole batch is rejected and nothing is deleted.
 /// Afterwards Explorer and the desktop's bin icon are told the bins changed.
-pub(crate) fn purge_recycled(
-    items: &[crate::platform::types::RecycledItem],
-    progress: &crate::platform::types::OpProgress,
+pub fn purge_recycled(
+    items: &[crate::types::RecycledItem],
+    progress: &crate::types::OpProgress,
 ) -> Result<OpOutcome, PlatformError> {
     if let Some(stray) = items
         .iter()
@@ -1429,10 +1426,10 @@ pub(crate) fn hdrop_bytes(paths: &[PathBuf]) -> Vec<u8> {
 /// GPUI told the modal drag loop runs (`gpui_windows::begin_modal_drag`).
 /// Runs Windows' modal drag loop until drop or cancel; the window keeps repainting.
 /// Returns what the target did, or `None` if nothing was dropped. `image` is the
-/// precomputed drag image. `after_lost_press`: see [`crate::shell::Shell::drag_out`].
-pub(crate) fn drag_out(
+/// precomputed drag image. `after_lost_press`: see the app's `Shell::drag_out`.
+pub fn drag_out(
     paths: &[PathBuf],
-    image: Option<&crate::platform::types::DragImage>,
+    image: Option<&crate::types::DragImage>,
     after_lost_press: bool,
 ) -> Result<Option<DragOutcome>, PlatformError> {
     use windows::Win32::System::Ole::{DROPEFFECT_COPY, DROPEFFECT_LINK, DROPEFFECT_MOVE};
@@ -1452,9 +1449,9 @@ pub(crate) fn drag_out(
 
 /// Runs Windows' drag loop for `data`, offering `effects` to the drop target (see
 /// [`drag_out`]). UI thread, with GPUI told the modal drag loop runs.
-fn drag_object_out(
+pub fn drag_object_out(
     data: &windows::Win32::System::Com::IDataObject,
-    image: Option<&crate::platform::types::DragImage>,
+    image: Option<&crate::types::DragImage>,
     after_lost_press: bool,
     effects: windows::Win32::System::Ole::DROPEFFECT,
 ) -> Result<Option<DragOutcome>, PlatformError> {
@@ -1462,7 +1459,7 @@ fn drag_object_out(
     use windows::Win32::UI::Shell::SHDoDragDrop;
 
     if let Some(image) = image {
-        crate::platform::windows::dragimage::attach(data, image);
+        crate::windows::dragimage::attach(data, image);
     }
     // Custom drop source: cancel when the cursor returns to the Arke window so Arke's
     // internal drag can take over.
@@ -1574,10 +1571,7 @@ fn drag_data_object(
         // SAFETY: an empty shell data object, no items, nothing loaded.
         unsafe { SHCreateDataObject::<_, IDataObject>(None, None, None::<&IDataObject>) }
     };
-    if paths
-        .iter()
-        .any(|p| crate::platform::windows::is_network_path(p))
-    {
+    if paths.iter().any(|p| crate::windows::is_network_path(p)) {
         return plain();
     }
     let parse = |path: &Path| {
@@ -1646,7 +1640,7 @@ fn common_parent(paths: &[PathBuf]) -> Option<&Path> {
 /// Whether the top-level window under the cursor is another one than `home`: another program's
 /// window on top of Arke (a launcher toolbar, an always-on-top window), or outside Arke
 /// altogether. Windows that ignore the mouse (the drag image) aren't counted.
-pub(crate) fn other_window_at_cursor(home: HWND) -> bool {
+pub fn other_window_at_cursor(home: HWND) -> bool {
     use windows::Win32::UI::WindowsAndMessaging::{
         GA_ROOT, GetAncestor, GetCursorPos, WindowFromPoint,
     };
@@ -1668,7 +1662,7 @@ pub(crate) fn other_window_at_cursor(home: HWND) -> bool {
 }
 
 /// The top-level window under the cursor and the cursor in its client area (physical pixels).
-pub(crate) fn window_at_cursor() -> Option<(isize, (i32, i32))> {
+pub fn window_at_cursor() -> Option<(isize, (i32, i32))> {
     use windows::Win32::Graphics::Gdi::ScreenToClient;
     use windows::Win32::UI::WindowsAndMessaging::{
         GA_ROOT, GetAncestor, GetCursorPos, WindowFromPoint,
@@ -1695,8 +1689,10 @@ pub(crate) fn window_at_cursor() -> Option<(isize, (i32, i32))> {
 
 /// What the drop target did with dragged-out files.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub(crate) enum DragOutcome {
+pub enum DragOutcome {
+    /// The target copied (or linked) them.
     Copied,
+    /// The target moved them.
     Moved,
     /// Dragged back onto the Arke window; the Windows drag was cancelled.
     Returned,
@@ -1744,7 +1740,7 @@ mod drag_source {
         home: HWND,
         pub(super) returned: Rc<Cell<bool>>,
         /// Handed over after another program took the mouse (Alt+Tab, #326): see
-        /// [`crate::shell::Shell::drag_out`].
+        /// the app's `Shell::drag_out`.
         after_lost_press: bool,
         /// Windows has reported the button down in this drag.
         seen_down: Cell<bool>,
@@ -1832,10 +1828,11 @@ mod drag_source {
 }
 
 /// Owned HGLOBAL. Call `release` once ownership passes to the system; otherwise freed on drop.
-struct Global(Option<HGLOBAL>);
+pub struct Global(Option<HGLOBAL>);
 
 impl Global {
-    fn new(bytes: &[u8]) -> Result<Self, PlatformError> {
+    /// Movable global memory holding a copy of `bytes`.
+    pub fn new(bytes: &[u8]) -> Result<Self, PlatformError> {
         // SAFETY: allocates movable global memory, owned by the guard below.
         let h = unsafe { GlobalAlloc(GMEM_MOVEABLE, bytes.len()) }?;
         // Freed on drop until released, also when it can't be locked below.
@@ -1853,11 +1850,13 @@ impl Global {
         Ok(global)
     }
 
-    fn handle(&self) -> Option<HANDLE> {
+    /// The memory, as clipboard and data object calls take it; `None` once released.
+    pub fn handle(&self) -> Option<HANDLE> {
         self.0.map(|h| HANDLE(h.0))
     }
 
-    const fn release(&mut self) {
+    /// The system owns the memory now: it isn't freed on drop.
+    pub const fn release(&mut self) {
         self.0 = None;
     }
 }
@@ -2055,7 +2054,9 @@ fn set_clipboard_shell(files: &ClipboardFiles) -> Result<(), PlatformError> {
     result
 }
 
-pub(crate) fn set_clipboard_files(files: &ClipboardFiles) -> Result<u32, PlatformError> {
+/// Puts `files` on the clipboard, cut or copied, the way File Explorer does; returns the
+/// clipboard's sequence number after it.
+pub fn set_clipboard_files(files: &ClipboardFiles) -> Result<u32, PlatformError> {
     // Paths and drop effect at once, shell IDs only when a program asks for them: nothing is
     // parsed here, so thousands of files cost no more than a few.
     match lazy_clipboard::set(files) {
@@ -2100,13 +2101,13 @@ pub(crate) fn set_clipboard_files(files: &ClipboardFiles) -> Result<u32, Platfor
 
 /// Before Arke exits: renders the clipboard formats no program has asked for yet, so the files
 /// stay pasteable in full after Arke is gone. Does nothing if Arke put no files on the clipboard.
-/// Remote items (virtual files) can't be read without Arke, so they are taken off instead.
-pub(crate) fn render_clipboard_on_quit() {
+/// (Remote items, virtual files that can't be read without Arke, are the app's to take off.)
+pub fn render_clipboard_on_quit() {
     lazy_clipboard::render_all_now();
-    remote_clip::clear_on_quit();
 }
 
-pub(crate) fn set_clipboard_text(text: &str) -> Result<(), PlatformError> {
+/// Puts `text` on the clipboard.
+pub fn set_clipboard_text(text: &str) -> Result<(), PlatformError> {
     let units: Vec<u16> = text.encode_utf16().chain(std::iter::once(0)).collect();
     let bytes: Vec<u8> = units.iter().flat_map(|u| u.to_le_bytes()).collect();
     let mut mem = Global::new(&bytes)?;
@@ -2120,7 +2121,8 @@ pub(crate) fn set_clipboard_text(text: &str) -> Result<(), PlatformError> {
     Ok(())
 }
 
-pub(crate) fn clipboard_files() -> Result<Option<(ClipboardFiles, u32)>, PlatformError> {
+/// The files on the clipboard, and its sequence number; `None` when it holds none.
+pub fn clipboard_files() -> Result<Option<(ClipboardFiles, u32)>, PlatformError> {
     // SAFETY: only queries the sequence number; the clipboard isn't opened.
     let seq = unsafe { GetClipboardSequenceNumber() };
     // SAFETY: only queries the format; the clipboard isn't opened.
@@ -2169,7 +2171,9 @@ unsafe fn global_u32(mem: HGLOBAL) -> Option<u32> {
     Some(value)
 }
 
-pub(crate) fn clear_clipboard_if(seq: u32) {
+/// Empties the clipboard if it still holds what it held at sequence number `seq` (cut files
+/// that were moved).
+pub fn clear_clipboard_if(seq: u32) {
     // SAFETY: only reads the sequence number. Clear only if unchanged, so content copied
     // later is kept.
     if unsafe { GetClipboardSequenceNumber() } != seq {
@@ -2184,15 +2188,17 @@ pub(crate) fn clear_clipboard_if(seq: u32) {
     }
 }
 
-pub(crate) fn clipboard_seq() -> u32 {
+/// The clipboard's sequence number, which changes whenever its content does.
+pub fn clipboard_seq() -> u32 {
     // SAFETY: only reads the sequence number; non-blocking.
     unsafe { GetClipboardSequenceNumber() }
 }
 
-pub(crate) fn clipboard_has_files() -> bool {
+/// Whether the clipboard offers files, on disk or virtual. Doesn't open it.
+pub fn clipboard_has_files() -> bool {
     // SAFETY: only checks format availability; non-blocking.
     unsafe { IsClipboardFormatAvailable(u32::from(CF_HDROP.0)) }.is_ok()
-        || crate::platform::windows::virtual_drop::clipboard_has_virtual_files()
+        || crate::windows::virtual_drop::clipboard_has_virtual_files()
 }
 
 #[cfg(test)]
@@ -2212,7 +2218,7 @@ mod tests {
 
     impl Sandbox {
         fn new(tag: &str) -> Self {
-            let guard = crate::platform::windows::long_tempdir(&format!("arke-fileop-test-{tag}-"));
+            let guard = crate::windows::long_tempdir(&format!("arke-fileop-test-{tag}-"));
             Self(guard.path().to_path_buf(), guard)
         }
 
@@ -2245,10 +2251,10 @@ mod tests {
             else {
                 return;
             };
-            let Ok(items) = crate::platform::windows::recycle::list() else {
+            let Ok(items) = crate::windows::recycle::list() else {
                 return;
             };
-            let mine: Vec<crate::platform::types::RecycledItem> = items
+            let mine: Vec<crate::types::RecycledItem> = items
                 .into_iter()
                 .filter(|item| {
                     item.from
@@ -2257,17 +2263,14 @@ mod tests {
                 })
                 .collect();
             if !mine.is_empty() {
-                let _ = purge_recycled(&mine, &crate::platform::types::OpProgress::default());
+                let _ = purge_recycled(&mine, &crate::types::OpProgress::default());
             }
         }
     }
 
     impl Drop for Sandbox {
         fn drop(&mut self) {
-            if self
-                .0
-                .starts_with(crate::platform::windows::long_temp_dir())
-            {
+            if self.0.starts_with(crate::windows::long_temp_dir()) {
                 self.purge_own_recycled();
                 // Verbatim: tests leave names and lengths only `\\?\` paths reach.
                 let _ = fs::remove_dir_all(arke_core::path::verbatim(&self.0));
@@ -2544,23 +2547,20 @@ mod tests {
     #[test]
     fn recycle_bin_lists_purges_and_restores_temp_files() {
         // Clear leftovers from earlier failed runs (only this test's temp folders).
-        let leftovers: Vec<crate::platform::types::RecycledItem> =
-            crate::platform::windows::recycle::list()
-                .unwrap()
-                .into_iter()
-                .filter(|item| {
-                    item.from
-                        .starts_with(crate::platform::windows::long_temp_dir())
-                        && item.from.components().any(|c| {
-                            c.as_os_str()
-                                .to_string_lossy()
-                                .starts_with("arke-fileop-test-bin-")
-                        })
-                })
-                .collect();
-        let purge = |items: &[crate::platform::types::RecycledItem]| {
-            purge_recycled(items, &crate::platform::types::OpProgress::default())
-                .map_err(|e| e.to_string())
+        let leftovers: Vec<crate::types::RecycledItem> = crate::windows::recycle::list()
+            .unwrap()
+            .into_iter()
+            .filter(|item| {
+                item.from.starts_with(crate::windows::long_temp_dir())
+                    && item.from.components().any(|c| {
+                        c.as_os_str()
+                            .to_string_lossy()
+                            .starts_with("arke-fileop-test-bin-")
+                    })
+            })
+            .collect();
+        let purge = |items: &[crate::types::RecycledItem]| {
+            purge_recycled(items, &crate::types::OpProgress::default()).map_err(|e| e.to_string())
         };
         assert_eq!(purge(&leftovers), Ok(OpOutcome::Done));
 
@@ -2577,8 +2577,8 @@ mod tests {
 
         // The temp path may use 8.3 short names; compare canonical folders.
         let from = fs::canonicalize(sb.0.join("gone")).unwrap();
-        let mine = || -> Vec<crate::platform::types::RecycledItem> {
-            let mut items: Vec<_> = crate::platform::windows::recycle::list()
+        let mine = || -> Vec<crate::types::RecycledItem> {
+            let mut items: Vec<_> = crate::windows::recycle::list()
                 .unwrap()
                 .into_iter()
                 .filter(|item| fs::canonicalize(&item.from).ok().as_ref() == Some(&from))
@@ -2606,7 +2606,7 @@ mod tests {
 
         // A place outside the bin rejects the whole batch.
         let bystander = sb.file(r"gone\bystander.txt", "stay");
-        let stray = crate::platform::types::RecycledItem {
+        let stray = crate::types::RecycledItem {
             now: bystander.to_str().unwrap().to_owned(),
             ..drop_item.clone()
         };
@@ -2615,7 +2615,7 @@ mod tests {
         assert_eq!(mine().len(), 3);
 
         // Purge one file and one folder, `$R` data and `$I` record; the other item stays.
-        let progress = crate::platform::types::OpProgress::default();
+        let progress = crate::types::OpProgress::default();
         assert_eq!(
             purge_recycled(&[drop_item.clone(), dir_item.clone()], &progress)
                 .map_err(|e| e.to_string()),
@@ -2660,7 +2660,7 @@ mod tests {
             paths: vec![gone.clone()],
             recycle: false,
         };
-        let progress = std::sync::Arc::new(crate::platform::types::OpProgress::default());
+        let progress = std::sync::Arc::new(crate::types::OpProgress::default());
         let (tx, rx) = std::sync::mpsc::channel();
         let seen = Arc::clone(&progress);
         std::thread::spawn(move || {
@@ -2677,12 +2677,12 @@ mod tests {
     /// Runs an operation the way the app does (Arke's progress, no Windows error UI), failing the
     /// test instead of hanging if Windows shows a dialog.
     fn tracked(op: FileOp) -> (Result<OpOutcome, PlatformError>, Option<Undo>) {
-        tracked_with(op, &Arc::new(crate::platform::types::OpProgress::default()))
+        tracked_with(op, &Arc::new(crate::types::OpProgress::default()))
     }
 
     fn tracked_with(
         op: FileOp,
-        progress: &Arc<crate::platform::types::OpProgress>,
+        progress: &Arc<crate::types::OpProgress>,
     ) -> (Result<OpOutcome, PlatformError>, Option<Undo>) {
         let progress = Arc::clone(progress);
         let (tx, rx) = std::sync::mpsc::channel();
@@ -2702,7 +2702,7 @@ mod tests {
         let a = sb.file(r"src\a.txt", "aaa");
         let b = sb.file(r"src\folder\b.txt", "bbb");
         fs::create_dir_all(sb.0.join("dst")).unwrap();
-        let progress = Arc::new(crate::platform::types::OpProgress::default());
+        let progress = Arc::new(crate::types::OpProgress::default());
         let (result, undo_step) = tracked_with(
             FileOp::Move {
                 sources: vec![a, b.parent().unwrap().to_path_buf()],
@@ -2770,8 +2770,8 @@ mod tests {
         sb.file(r"busy\c.txt", "c");
         let locked = sb.file(r"busy\deep\locked.txt", "l");
         let (free, busy) = (sb.0.join("free"), sb.0.join("busy"));
-        let holder = crate::platform::windows::inuse::test_support::lock_in_other_process(&locked);
-        let progress = Arc::new(crate::platform::types::OpProgress::default());
+        let holder = crate::windows::inuse::test_support::lock_in_other_process(&locked);
+        let progress = Arc::new(crate::types::OpProgress::default());
         let (result, undo) = tracked_with(
             FileOp::Delete {
                 paths: vec![free.clone(), busy.clone()],
@@ -2824,7 +2824,7 @@ mod tests {
     fn conflicting_items_count_only_once_settled() {
         use windows::Win32::Foundation::{ERROR_ACCESS_DENIED, S_OK};
         use windows::Win32::UI::Shell::{COPYENGINE_S_PENDING, COPYENGINE_S_USER_IGNORED};
-        let progress = Arc::new(crate::platform::types::OpProgress::default());
+        let progress = Arc::new(crate::types::OpProgress::default());
         let recorder = Recorder {
             done: std::cell::RefCell::new(Vec::new()),
             progress: Some(Arc::clone(&progress)),
@@ -2876,7 +2876,7 @@ mod tests {
         let dotted = sb.0.join(r"m\dotted.");
         fs::write(arke_core::path::verbatim(&dotted), "d").unwrap();
         let gone = sb.0.join(r"m\gone.txt");
-        let holder = crate::platform::windows::inuse::test_support::lock_in_other_process(&locked);
+        let holder = crate::windows::inuse::test_support::lock_in_other_process(&locked);
         let pid = holder.0.id();
 
         let (result, undo) = tracked(FileOp::Delete {
@@ -3069,7 +3069,7 @@ mod tests {
         let sb = Sandbox::new("bench");
 
         let dir = make(&sb, "engine");
-        let progress = std::sync::Arc::new(crate::platform::types::OpProgress::default());
+        let progress = std::sync::Arc::new(crate::types::OpProgress::default());
         let started = Instant::now();
         let (result, _) = perform_tracked(
             &FileOp::Delete {
@@ -3103,7 +3103,7 @@ mod tests {
 
         let dir = make(&sb, "purge");
         let started = Instant::now();
-        let result = purge::purge(&[dir], &crate::platform::types::OpProgress::default());
+        let result = purge::purge(&[dir], &crate::types::OpProgress::default());
         eprintln!(
             "permanent delete, win_purge: {:?} ({:?})",
             started.elapsed(),
@@ -3112,28 +3112,25 @@ mod tests {
 
         // Only what this benchmark recycled, now or in an earlier interrupted run: items whose
         // origin is one of its sandboxes.
-        let mine: Vec<crate::platform::types::RecycledItem> =
-            crate::platform::windows::recycle::list()
-                .unwrap()
-                .into_iter()
-                .filter(|item| {
-                    item.from
-                        .starts_with(crate::platform::windows::long_temp_dir())
-                        && item.from.components().any(|c| {
-                            c.as_os_str()
-                                .to_string_lossy()
-                                .starts_with("arke-fileop-test-bench-")
-                        })
-                })
-                .collect();
+        let mine: Vec<crate::types::RecycledItem> = crate::windows::recycle::list()
+            .unwrap()
+            .into_iter()
+            .filter(|item| {
+                item.from.starts_with(crate::windows::long_temp_dir())
+                    && item.from.components().any(|c| {
+                        c.as_os_str()
+                            .to_string_lossy()
+                            .starts_with("arke-fileop-test-bench-")
+                    })
+            })
+            .collect();
         eprintln!("purging {} recycled benchmark folders", mine.len());
         assert_eq!(
-            purge_recycled(&mine, &crate::platform::types::OpProgress::default())
-                .map_err(|e| e.to_string()),
+            purge_recycled(&mine, &crate::types::OpProgress::default()).map_err(|e| e.to_string()),
             Ok(OpOutcome::Done)
         );
         // Sandboxes of earlier interrupted runs.
-        for leftover in fs::read_dir(crate::platform::windows::long_temp_dir())
+        for leftover in fs::read_dir(crate::windows::long_temp_dir())
             .unwrap()
             .flatten()
         {
@@ -3157,7 +3154,7 @@ mod shell_clipboard_tests {
     /// Shell IDList Array, and the cut marker.
     #[test]
     fn shell_data_object_has_files_ids_and_the_cut_flag() {
-        let tmp_dir = crate::platform::windows::long_tempdir("arke-clip-");
+        let tmp_dir = crate::windows::long_tempdir("arke-clip-");
         let dir = tmp_dir.path().to_path_buf();
         let a = dir.join("a.txt");
         // Non-ASCII on purpose: paths must survive the data object intact.
@@ -3253,7 +3250,7 @@ mod drag_tests {
     #[test]
     #[ignore = "starts cmd.exe through the shell; run by hand"]
     fn files_dropped_on_a_shortcut_reach_its_program() {
-        let tmp_dir = crate::platform::windows::long_tempdir("arke-drop-");
+        let tmp_dir = crate::windows::long_tempdir("arke-drop-");
         let dir = tmp_dir.path().to_path_buf();
         let file = dir.join("dropped.txt");
         std::fs::write(&file, "x").unwrap();
@@ -3321,7 +3318,7 @@ mod drag_tests {
     /// could wait on the network) and keep the plain object.
     #[test]
     fn drags_of_local_files_carry_shell_ids() {
-        let tmp_dir = crate::platform::windows::long_tempdir("arke-drag-");
+        let tmp_dir = crate::windows::long_tempdir("arke-drag-");
         let dir = tmp_dir.path().to_path_buf();
         let a = dir.join("a.txt");
         let b = dir.join("b 報告.txt");
@@ -3461,7 +3458,7 @@ mod drag_tests {
     /// its length.
     #[test]
     fn drags_from_one_folder_match_explorers() {
-        let tmp_dir = crate::platform::windows::long_tempdir("arke-drag-ex-");
+        let tmp_dir = crate::windows::long_tempdir("arke-drag-ex-");
         let dir = tmp_dir.path().to_path_buf();
         let a = dir.join("a.txt");
         let b = dir.join("b 報告.txt");
@@ -3493,7 +3490,7 @@ mod drag_tests {
     /// Items from different folders (search results) still go in one object, all of them.
     #[test]
     fn drags_from_several_folders_carry_every_id() {
-        let tmp_dir = crate::platform::windows::long_tempdir("arke-drag-mix-");
+        let tmp_dir = crate::windows::long_tempdir("arke-drag-mix-");
         let dir = tmp_dir.path().to_path_buf();
         let sub = dir.join("sub");
         std::fs::create_dir_all(&sub).unwrap();
@@ -3559,7 +3556,7 @@ mod mta_worker_tests {
     /// moved file arrives.
     #[test]
     fn a_move_from_a_multithreaded_thread_runs_on_its_own_sta_thread() {
-        let tmp = crate::platform::windows::long_tempdir("arke-mta-");
+        let tmp = crate::windows::long_tempdir("arke-mta-");
         let from = tmp.path().join("from");
         let to = tmp.path().join("to");
         std::fs::create_dir_all(&from).unwrap();

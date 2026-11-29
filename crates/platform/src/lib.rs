@@ -19,7 +19,6 @@
         reason = "a failing test should stop right there"
     )
 )]
-
 pub mod error;
 pub mod http;
 pub mod menu_handler;

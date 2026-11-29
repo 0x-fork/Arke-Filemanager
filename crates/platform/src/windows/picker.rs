@@ -28,13 +28,13 @@ use windows::Win32::UI::Shell::{
 use windows::Win32::UI::WindowsAndMessaging::AllowSetForegroundWindow;
 use windows::core::PCWSTR;
 
-use crate::platform::error::PlatformError;
-use crate::platform::types::PickRequest;
-use crate::platform::types::WindowRef;
-use crate::platform::windows::fileops::{Com, wide};
+use crate::error::PlatformError;
+use crate::types::PickRequest;
+use crate::types::WindowRef;
+use crate::windows::fileops::{Com, wide};
 
 /// Starts arke.exe as a one-shot file dialog: no window of its own, no tray, no settings.
-pub(crate) const PICK_ARG: &str = "--pick-file";
+pub const PICK_ARG: &str = "--pick-file";
 const CREATE_NO_WINDOW: u32 = 0x0800_0000;
 
 #[derive(Debug, Serialize, Deserialize)]
@@ -53,7 +53,7 @@ struct Reply {
 // ───────────────────────── Child side ─────────────────────────
 
 /// Entry point of `arke.exe --pick-file`: one request in, one reply out.
-pub(crate) fn run() {
+pub fn run() {
     let mut line = String::new();
     let request = std::io::stdin()
         .read_line(&mut line)
@@ -142,7 +142,7 @@ fn show(pick: &PickRequest, owner: Option<WindowRef>) -> Result<Option<PathBuf>,
 
 /// Shows the dialog in a child process owned by `owner` and returns the chosen file, or `None`
 /// on cancel. Blocks until the dialog closes; background thread.
-pub(crate) fn pick(
+pub fn pick(
     pick: &PickRequest,
     owner: Option<WindowRef>,
 ) -> Result<Option<PathBuf>, PlatformError> {

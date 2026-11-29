@@ -129,25 +129,25 @@ unsafe fn removed_args(removed: &IObjectArray) -> HashSet<String> {
 }
 
 /// The words of the jump list, in the user's language, and how a new window is asked for.
-pub(crate) struct Labels<'a> {
+pub struct Labels<'a> {
     /// The pinned folders' category.
-    pub(crate) pinned: &'a str,
+    pub pinned: &'a str,
     /// The recent folders' category.
-    pub(crate) recent: &'a str,
+    pub recent: &'a str,
     /// The task that opens a new window.
-    pub(crate) new_window: &'a str,
+    pub new_window: &'a str,
     /// The arguments that task starts arke.exe with.
-    pub(crate) new_window_args: &'a str,
+    pub new_window_args: &'a str,
 }
 
 /// Replaces the jump list. Call from a background thread; initializes COM.
-pub(crate) fn update(
+pub fn update(
     pinned: &[PathBuf],
     recent: &[PathBuf],
     labels: &Labels<'_>,
-) -> Result<(), crate::platform::error::PlatformError> {
+) -> Result<(), crate::error::PlatformError> {
     let exe = std::env::current_exe()?;
-    let _com = crate::platform::windows::fileops::Com::init()?;
+    let _com = crate::windows::fileops::Com::init()?;
     let folder_icon = (r"%SystemRoot%\System32\imageres.dll", 3);
     // Every COM call below runs on this thread, where COM is initialized; all interfaces are
     // created and used here.
@@ -222,8 +222,8 @@ pub(crate) fn update(
 }
 
 /// Removes Arke's jump list (uninstall). Call from a background thread; initializes COM.
-pub(crate) fn clear() -> Result<(), crate::platform::error::PlatformError> {
-    let _com = crate::platform::windows::fileops::Com::init()?;
+pub fn clear() -> Result<(), crate::error::PlatformError> {
+    let _com = crate::windows::fileops::Com::init()?;
     // SAFETY: COM is initialized; the list is created and used on this thread.
     let list: ICustomDestinationList =
         unsafe { CoCreateInstance(&DestinationList, None, CLSCTX_INPROC_SERVER) }?;
@@ -248,7 +248,7 @@ mod tests {
 
     #[test]
     fn makes_a_titled_link() {
-        let _com = crate::platform::windows::fileops::Com::init().unwrap();
+        let _com = crate::windows::fileops::Com::init().unwrap();
         // SAFETY: COM is initialized above.
         let made = unsafe {
             link(

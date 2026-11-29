@@ -30,7 +30,7 @@ use std::sync::atomic::Ordering;
 use windows::Win32::Storage::FileSystem::{MOVE_FILE_FLAGS, MoveFileExW};
 use windows::core::HSTRING;
 
-use crate::platform::types::{OpProgress, PutBack};
+use crate::types::{OpProgress, PutBack};
 
 /// Most renames reported to Explorer one by one; past this the folders are reported once.
 const NOTIFY_EACH_MAX: usize = 64;
@@ -117,7 +117,7 @@ fn volume_key(root: &Path) -> String {
 
 /// `folder` with links resolved and its volume, when it is on a local drive letter.
 fn place(folder: &Path) -> Option<(PathBuf, String)> {
-    use crate::platform::windows::fast_copy::{local_letter, real_path, volume_root};
+    use crate::windows::fast_copy::{local_letter, real_path, volume_root};
     if !local_letter(folder) {
         return None;
     }
@@ -192,7 +192,7 @@ fn rename_one(
     parents: &mut HashMap<PathBuf, Option<(PathBuf, String)>>,
     names: &mut HashSet<String>,
 ) -> Option<Renamed> {
-    use crate::platform::windows::fast_copy::{absent, entry_of};
+    use crate::windows::fast_copy::{absent, entry_of};
     let name = source.file_name()?;
     let parent = source.parent()?;
     let name_unique = names.insert(name.to_string_lossy().to_lowercase());
