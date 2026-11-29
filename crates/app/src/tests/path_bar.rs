@@ -37,7 +37,7 @@ fn path_bar_suggests_folders(cx: &mut TestAppContext) {
     let (view, cx) = setup(cx, fs, Arc::default(), r"C:\p");
     wait_until(cx, &view, "load", loaded(r"C:\p"));
     cx.simulate_keystrokes("ctrl-l");
-    assert!(view.update(cx, |v, _| v.editing_path));
+    assert!(view.update(cx, |v, _| v.editing_path_for_test()));
     cx.simulate_input(r"C:\p\do");
     wait_until(cx, &view, "suggestions", |v| {
         v.suggestion_names() == ["Docs", "Downloads"]
@@ -46,7 +46,7 @@ fn path_bar_suggests_folders(cx: &mut TestAppContext) {
     assert_eq!(view.update(cx, |v, cx| v.path_text(cx)), r"C:\p\Docs\");
     cx.simulate_keystrokes("enter");
     wait_until(cx, &view, "go", loaded(r"C:\p\Docs"));
-    assert!(view.update(cx, |v, _| !v.editing_path));
+    assert!(view.update(cx, |v, _| !v.editing_path_for_test()));
 }
 
 /// Ctrl+Shift+C copies selected paths quoted, one per line, or the current folder if nothing is
@@ -131,7 +131,7 @@ fn copy_as_path_and_the_path_bar_menu(cx: &mut TestAppContext) {
     });
     open_menu(cx);
     run_command(&view, cx, MenuCommand::EditAddress);
-    assert!(view.update(cx, |v, _| v.editing_path));
+    assert!(view.update(cx, |v, _| v.editing_path_for_test()));
 }
 
 /// Commands like cmd, powershell or `code .` typed in the path bar run in the current folder (like
@@ -151,7 +151,7 @@ fn typing_a_command_in_the_path_bar_runs_it_here(cx: &mut TestAppContext) {
     cx.simulate_keystrokes("enter");
     wait_shell("run cmd", || !ran(&shell).is_empty());
     assert_eq!(ran(&shell), [("cmd".to_string(), PathBuf::from(r"C:\p"))]);
-    assert!(!view.update(cx, |v, _| v.editing_path));
+    assert!(!view.update(cx, |v, _| v.editing_path_for_test()));
 
     cx.dispatch_action(FocusPathBar);
     cx.simulate_input("code .");

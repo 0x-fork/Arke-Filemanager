@@ -792,12 +792,9 @@ pub(crate) struct Explorer {
     list_focus: FocusHandle,
     /// The path bar: its text box, folder menus and autocomplete (`path_bar.rs` keeps it).
     path_bar: path_bar::PathBar,
-    pub(crate) editing_path: bool,
     /// Marquee selection in progress.
     marquee: Option<marquee::Marquee>,
     list_bounds: marquee::ListBounds,
-    /// Width of the title bar slot the path bar fills.
-    path_slot: path_bar::SlotWidth,
     /// What the pane row measured of itself on the last frame (`view.rs` keeps it).
     row_slots: view::RowSlots,
     /// Where the pane row's folded Sort went (#474).
@@ -1073,8 +1070,8 @@ impl Explorer {
             cx.observe_global::<crate::op_center::OpCenter>(|_, cx| cx.notify()),
             cx.subscribe_in(&path_input, window, Self::on_path_event),
             cx.on_blur(&input_focus, window, |this, _window, cx| {
-                if this.editing_path {
-                    this.editing_path = false;
+                if this.path_bar.editing {
+                    this.path_bar.editing = false;
                     this.clear_suggestions();
                     cx.notify();
                 }
@@ -1132,10 +1129,8 @@ impl Explorer {
             scroll: UniformListScrollHandle::new(),
             list_focus,
             path_bar: path_bar::PathBar::new(path_input),
-            editing_path: false,
             marquee: None,
             list_bounds: marquee::ListBounds::default(),
-            path_slot: path_bar::SlotWidth::default(),
             row_slots: view::RowSlots::new(),
             row_fold: RowFold::default(),
             top_row: top_bar::TopRow::default(),
@@ -1442,7 +1437,7 @@ impl Explorer {
         self.retry_token += 1;
         if kind != NavKind::Refresh {
             // Navigated away via the sidebar or a path bar dropdown: drop the path input.
-            self.editing_path = false;
+            self.path_bar.editing = false;
             self.clear_suggestions();
             self.error = None;
             self.failed = None;
@@ -3782,7 +3777,7 @@ impl Explorer {
         let text = self
             .display_path()
             .map_or_default(|p| p.display().to_string());
-        self.editing_path = true;
+        self.path_bar.editing = true;
         self.path_bar.begin_edit(text, cx);
         let focus = self.path_bar.input.read(cx).focus_handle(cx);
         window.focus(&focus, cx);
@@ -3793,7 +3788,7 @@ impl Explorer {
     /// filter box focus back to the list, same as clicking the content. The filter text stays.
     /// The path bar or the search box, when the keyboard is in one of them.
     pub(crate) fn typing_in(&self, window: &Window, cx: &App) -> Option<TypingIn> {
-        if self.editing_path
+        if self.path_bar.editing
             && self
                 .path_bar
                 .input
@@ -3825,7 +3820,7 @@ impl Explorer {
     }
 
     pub(crate) fn cancel_path_edit(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        if self.editing_path {
+        if self.path_bar.editing {
             self.stop_edit_path(window, cx);
         }
         if self
@@ -3840,7 +3835,7 @@ impl Explorer {
     }
 
     fn stop_edit_path(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        self.editing_path = false;
+        self.path_bar.editing = false;
         self.clear_suggestions();
         window.focus(&self.list_focus, cx);
         cx.notify();

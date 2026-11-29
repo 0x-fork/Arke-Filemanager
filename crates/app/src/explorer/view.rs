@@ -674,7 +674,7 @@ impl Explorer {
             more: f32::from(theme::h_ctl_sm() + theme::s_4()),
             info,
         };
-        let path = self.path_slot.get();
+        let path = self.path_bar.slot.get();
         if path <= px(0.) {
             let needs = if self.pane.split { 600. } else { 720. };
             let room = if selecting && self.measured.paper_width < theme::scaled_px(needs) {
@@ -719,7 +719,7 @@ impl Explorer {
     pub(crate) fn row_debug_for_test(&self) -> String {
         format!(
             "path slot {:?}, info {:?}, tools {:?}; {:?}",
-            self.path_slot.get(),
+            self.path_bar.slot.get(),
             self.row_slots.info.get(),
             self.row_slots.tools.get(),
             self.row_fold,

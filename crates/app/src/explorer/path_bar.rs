@@ -124,10 +124,10 @@ impl PopupItem {
     }
 }
 
-/// The path bar's own state: the box a path is typed in, the folder menus of its › and "…"
-/// buttons, the autocomplete under the box and where the bar was last drawn. Only this module
-/// reads or changes it; the rest of the pane goes through the path bar's methods on
-/// [`Explorer`].
+/// The path bar's own state: the box a path is typed in and whether it is, the folder menus of
+/// its › and "…" buttons, the autocomplete under the box and where the bar was last drawn.
+/// Mostly this module reads or changes it; the rest of the pane goes through the path bar's
+/// methods on [`Explorer`], and the pane row measures the slot it fills.
 pub(super) struct PathBar {
     /// The box a path is typed in.
     pub(super) input: Entity<TextInput>,
@@ -141,6 +141,10 @@ pub(super) struct PathBar {
     suggest: Suggest,
     /// Where the bar was last laid out (menus align to it).
     bounds: PathBounds,
+    /// A path is being typed in the box (it shows instead of the breadcrumbs).
+    pub(super) editing: bool,
+    /// Width of the title bar slot the bar fills.
+    pub(super) slot: SlotWidth,
 }
 
 impl PathBar {
@@ -152,6 +156,8 @@ impl PathBar {
             popup_dismissed: None,
             suggest: Suggest::default(),
             bounds: PathBounds::default(),
+            editing: false,
+            slot: SlotWidth::default(),
         }
     }
 
@@ -311,6 +317,12 @@ fn matching<'a>(names: impl IntoIterator<Item = (&'a str, bool)>, prefix: &str) 
 }
 
 impl Explorer {
+    /// A path is being typed in the path bar.
+    #[cfg(test)]
+    pub(crate) const fn editing_path_for_test(&self) -> bool {
+        self.path_bar.editing
+    }
+
     // ───────────────────────── Folder menus (› and "…") ─────────────────────────
 
     /// List folders in `dir` in the background. Results go to `handle_path_folders`.
@@ -780,7 +792,7 @@ impl Explorer {
         let total = crumbs.len();
         // Too narrow even for "… › current folder" (a split pane in a small window): just the
         // current folder. Up still goes up.
-        let slot = self.path_slot.get();
+        let slot = self.path_bar.slot.get();
         if compact && total > 1 && slot > px(0.) && slot < theme::scaled_px(140.) {
             let hidden = crumbs[..total - 1].to_vec();
             let current = crumbs.into_iter().last();
@@ -826,7 +838,7 @@ impl Explorer {
         compact: bool,
         window: &Window,
     ) -> Option<std::ops::Range<usize>> {
-        let slot = self.path_slot.get();
+        let slot = self.path_bar.slot.get();
         if slot <= px(0.) {
             return None;
         }
@@ -852,7 +864,7 @@ impl Explorer {
         window: &Window,
         cx: &mut Context<Self>,
     ) -> AnyElement {
-        let slot = Rc::clone(&self.path_slot);
+        let slot = Rc::clone(&self.path_bar.slot);
         // The breadcrumbs collapse based on this width: when it changes, draw once more with the
         // new value (the slot's width doesn't depend on its content, so this settles at once).
         // On the next frame: a refresh while drawing is dropped, which left the row a resize
@@ -953,7 +965,7 @@ impl Explorer {
             .px(theme::s_4())
             .rounded(theme::r_8())
             .child(capture);
-        if self.editing_path {
+        if self.path_bar.editing {
             return bar
                 .key_context("PathBar")
                 .on_action(cx.listener(Self::path_up))
@@ -963,7 +975,7 @@ impl Explorer {
                 // don't take focus (header rows, the sidebar, the title row). Not while the input's
                 // own edit menu is open: that press is for the menu.
                 .on_mouse_down_out(cx.listener(|this, _: &MouseDownEvent, window, cx| {
-                    if this.editing_path && !this.path_bar.input.read(cx).menu_open() {
+                    if this.path_bar.editing && !this.path_bar.input.read(cx).menu_open() {
                         this.stop_edit_path(window, cx);
                     }
                 }))
@@ -1127,7 +1139,7 @@ impl Explorer {
             }
             return self.render_path_popup(window, cx);
         }
-        if self.editing_path && !self.path_bar.suggest.items.is_empty() {
+        if self.path_bar.editing && !self.path_bar.suggest.items.is_empty() {
             return Some(self.render_suggestions(cx));
         }
         None
