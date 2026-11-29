@@ -16,7 +16,7 @@ use windows::Win32::System::Threading::GetCurrentProcess;
 use windows::Win32::UI::WindowsAndMessaging::{
     AllowSetForegroundWindow, EnumWindows, GetWindowThreadProcessId, IsWindowVisible,
 };
-use windows::core::BOOL;
+use windows::core::{BOOL, Owned};
 
 /// No console window for a console process.
 const CREATE_NO_WINDOW: u32 = 0x0800_0000;
@@ -44,6 +44,8 @@ pub(crate) fn as_background_helper(command: &mut Command) -> &mut Command {
 
 /// Lets the process `pid` bring its windows to the front while Arke owns the foreground.
 pub(crate) fn allow_foreground(pid: u32) {
+    // Ignored: only a hint to Windows. When it is refused, the helper's window opens behind Arke's
+    // instead of in front, and there is nothing else to try.
     // SAFETY: plain Win32 call taking the process's PID.
     let _ = unsafe { AllowSetForegroundWindow(pid) };
 }
@@ -52,35 +54,41 @@ pub(crate) fn allow_foreground(pid: u32) {
 /// Windows needs the memory. False when that failed.
 pub(crate) fn trim_working_set() -> bool {
     // SAFETY: GetCurrentProcess returns a pseudo handle that needs no closing.
-    unsafe { K32EmptyWorkingSet(GetCurrentProcess()) }.as_bool()
+    let process = unsafe { GetCurrentProcess() };
+    // SAFETY: `process` is this process's pseudo handle, valid for the whole call.
+    unsafe { K32EmptyWorkingSet(process) }.as_bool()
 }
 
 /// Puts a hard limit of `cap` bytes on this process's working set; the limits it had before.
 pub(crate) fn cap_working_set(cap: usize) -> Option<(usize, usize)> {
     let (mut min, mut max, mut flags) = (0usize, 0usize, 0u32);
-    // SAFETY: GetCurrentProcess returns a pseudo handle that needs no closing; valid out pointers.
+    // SAFETY: GetCurrentProcess returns a pseudo handle that needs no closing.
+    let process = unsafe { GetCurrentProcess() };
+    // SAFETY: `process` is this process's pseudo handle; the out pointers are valid locals.
+    unsafe { GetProcessWorkingSetSizeEx(process, &raw mut min, &raw mut max, &raw mut flags) }
+        .ok()
+        .ok()?;
+    // SAFETY: `process` is this process's pseudo handle; no pointers.
     unsafe {
-        let process = GetCurrentProcess();
-        GetProcessWorkingSetSizeEx(process, &raw mut min, &raw mut max, &raw mut flags)
-            .ok()
-            .ok()?;
         SetProcessWorkingSetSizeEx(
             process,
             min.min(cap / 2),
             cap,
             QUOTA_LIMITS_HARDWS_MAX_ENABLE | QUOTA_LIMITS_HARDWS_MIN_DISABLE,
         )
-        .ok()?;
     }
+    .ok()?;
     Some((min, max))
 }
 
 /// Takes off the limit [`cap_working_set`] put on, back to the limits it gave (`min`, `max`).
 pub(crate) fn lift_working_set_cap(min: usize, max: usize) -> Result<(), impl std::fmt::Display> {
-    // SAFETY: GetCurrentProcess is a pseudo handle that needs no closing.
+    // SAFETY: GetCurrentProcess returns a pseudo handle that needs no closing.
+    let process = unsafe { GetCurrentProcess() };
+    // SAFETY: `process` is this process's pseudo handle; no pointers.
     unsafe {
         SetProcessWorkingSetSizeEx(
-            GetCurrentProcess(),
+            process,
             min,
             max,
             QUOTA_LIMITS_HARDWS_MAX_DISABLE | QUOTA_LIMITS_HARDWS_MIN_DISABLE,
@@ -103,10 +111,10 @@ pub(crate) fn has_visible_window() -> bool {
         BOOL(1)
     }
     let mut found = false;
+    // Ignored: EnumWindows reports an error when the callback stops it early, which is what it
+    // does on finding a window, so the error says nothing; `found` holds the answer.
     // SAFETY: the callback only uses the address of `found` while EnumWindows runs.
-    unsafe {
-        let _ = EnumWindows(Some(check), LPARAM((&raw mut found) as isize));
-    }
+    let _ = unsafe { EnumWindows(Some(check), LPARAM((&raw mut found) as isize)) };
     found
 }
 
@@ -131,17 +139,19 @@ pub(crate) fn set_background_priority(background: bool) {
             0
         },
     };
-    // SAFETY: GetCurrentProcess is a pseudo handle that needs no closing; the structure is the
-    // one its information class takes, passed with its size.
-    unsafe {
-        if let Err(err) = SetProcessInformation(
-            GetCurrentProcess(),
+    // SAFETY: GetCurrentProcess returns a pseudo handle that needs no closing.
+    let process = unsafe { GetCurrentProcess() };
+    // SAFETY: `process` is this process's pseudo handle; the structure is the one its information
+    // class takes, passed with its size.
+    if let Err(err) = unsafe {
+        SetProcessInformation(
+            process,
             ProcessPowerThrottling,
             (&raw const throttle).cast(),
             u32::try_from(size_of::<PROCESS_POWER_THROTTLING_STATE>()).unwrap_or(12),
-        ) {
-            log::debug!("could not set power throttling: {err}");
-        }
+        )
+    } {
+        log::debug!("could not set power throttling: {err}");
     }
 }
 
@@ -159,11 +169,13 @@ pub(crate) fn set_memory_priority_low(low: bool) {
             MEMORY_PRIORITY_NORMAL
         },
     };
-    // SAFETY: GetCurrentProcess is a pseudo handle that needs no closing; the structure is the
-    // one its information class takes, passed with its size.
+    // SAFETY: GetCurrentProcess returns a pseudo handle that needs no closing.
+    let process = unsafe { GetCurrentProcess() };
+    // SAFETY: `process` is this process's pseudo handle; the structure is the one its information
+    // class takes, passed with its size.
     if let Err(err) = unsafe {
         SetProcessInformation(
-            GetCurrentProcess(),
+            process,
             ProcessMemoryPriority,
             (&raw const memory).cast(),
             u32::try_from(size_of::<MEMORY_PRIORITY_INFORMATION>()).unwrap_or(4),
@@ -188,21 +200,28 @@ pub(crate) fn end_with_arke(child: &Child) {
         SetInformationJobObject,
     };
     let job = JOB.get_or_init(|| {
-        // SAFETY: plain Win32 calls; the job handle is deliberately kept open for the process's
-        // lifetime, and the limit struct is fully initialized.
+        // SAFETY: plain Win32 call; no pointers.
+        let job = unsafe { CreateJobObjectW(None, None) }.ok()?;
+        // SAFETY: the job was just created and only this closure holds it: closed when it cannot
+        // be set up, kept open below once it is.
+        let job = unsafe { Owned::new(job) };
+        let mut limits = JOBOBJECT_EXTENDED_LIMIT_INFORMATION::default();
+        limits.BasicLimitInformation.LimitFlags = JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE;
+        // SAFETY: `job` is open; the limit struct is fully initialized and passed with its size.
         unsafe {
-            let job = CreateJobObjectW(None, None).ok()?;
-            let mut limits = JOBOBJECT_EXTENDED_LIMIT_INFORMATION::default();
-            limits.BasicLimitInformation.LimitFlags = JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE;
             SetInformationJobObject(
-                job,
+                *job,
                 JobObjectExtendedLimitInformation,
                 (&raw const limits).cast(),
                 size_of::<JOBOBJECT_EXTENDED_LIMIT_INFORMATION>() as u32,
             )
-            .ok()?;
-            Some(job.0 as isize)
         }
+        .ok()?;
+        let raw = (*job).0 as isize;
+        // Deliberately kept open for the process's lifetime: closing Arke's last handle to the job
+        // is what ends the helpers.
+        std::mem::forget(job);
+        Some(raw)
     });
     if let Some(job) = *job {
         // SAFETY: both handles are valid: the job is kept open, the child is alive here.
@@ -237,21 +256,21 @@ pub(crate) fn in_helper_job(child: &Child) -> bool {
 /// Whether the process `pid` is still running (tests).
 #[cfg(test)]
 pub(crate) fn process_alive(pid: u32) -> bool {
-    use windows::Win32::Foundation::{CloseHandle, STILL_ACTIVE};
+    use windows::Win32::Foundation::STILL_ACTIVE;
     use windows::Win32::System::Threading::{
         GetExitCodeProcess, OpenProcess, PROCESS_QUERY_LIMITED_INFORMATION,
     };
-    // SAFETY: the handle is closed below; the exit code is a valid out pointer.
-    unsafe {
-        let Ok(process) = OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, false, pid) else {
-            return false;
-        };
-        let mut code = 0u32;
-        let alive =
-            GetExitCodeProcess(process, &raw mut code).is_ok() && code == STILL_ACTIVE.0 as u32;
-        let _ = CloseHandle(process);
-        alive
-    }
+    // SAFETY: plain Win32 call; no pointers.
+    let Ok(process) = (unsafe { OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, false, pid) })
+    else {
+        return false;
+    };
+    // SAFETY: OpenProcess returned a new handle that only this function holds.
+    let process = unsafe { Owned::new(process) };
+    let mut code = 0u32;
+    // SAFETY: `process` is open; the exit code is a valid out pointer.
+    let read = unsafe { GetExitCodeProcess(*process, &raw mut code) };
+    read.is_ok() && code == STILL_ACTIVE.0 as u32
 }
 
 /// What the crash filter of [`on_crash`] calls.
@@ -320,20 +339,18 @@ fn module_at(address: usize) -> String {
 
 /// Whether the process `pid` still runs.
 pub(crate) fn process_running(pid: u32) -> bool {
-    use windows::Win32::Foundation::{CloseHandle, WAIT_TIMEOUT};
+    use windows::Win32::Foundation::WAIT_TIMEOUT;
     use windows::Win32::System::Threading::{
         OpenProcess, PROCESS_SYNCHRONIZE, WaitForSingleObject,
     };
-    // SAFETY: only requests wait access; the handle is closed before returning. A zero timeout
-    // only polls.
-    unsafe {
-        let Ok(handle) = OpenProcess(PROCESS_SYNCHRONIZE, false, pid) else {
-            return false;
-        };
-        let running = WaitForSingleObject(handle, 0) == WAIT_TIMEOUT;
-        let _ = CloseHandle(handle);
-        running
-    }
+    // SAFETY: only requests wait access; no pointers.
+    let Ok(handle) = (unsafe { OpenProcess(PROCESS_SYNCHRONIZE, false, pid) }) else {
+        return false;
+    };
+    // SAFETY: OpenProcess returned a new handle that only this function holds.
+    let handle = unsafe { Owned::new(handle) };
+    // SAFETY: `handle` is open with wait access; a zero timeout only polls.
+    unsafe { WaitForSingleObject(*handle, 0) == WAIT_TIMEOUT }
 }
 
 /// This process's memory in bytes: its peak working set, working set, peak private bytes and
@@ -345,9 +362,11 @@ pub(crate) fn memory_use() -> Option<(u64, u64, u64, u64)> {
         cb,
         ..Default::default()
     };
-    // SAFETY: GetCurrentProcess returns a pseudo handle that needs no closing; counters is a
-    // PROCESS_MEMORY_COUNTERS of size `cb`, valid for the call.
-    unsafe { GetProcessMemoryInfo(GetCurrentProcess(), &raw mut counters, cb) }.ok()?;
+    // SAFETY: GetCurrentProcess returns a pseudo handle that needs no closing.
+    let process = unsafe { GetCurrentProcess() };
+    // SAFETY: `process` is this process's pseudo handle; counters is a PROCESS_MEMORY_COUNTERS of
+    // size `cb`, valid for the call.
+    unsafe { GetProcessMemoryInfo(process, &raw mut counters, cb) }.ok()?;
     Some((
         counters.PeakWorkingSetSize as u64,
         counters.WorkingSetSize as u64,
@@ -394,10 +413,14 @@ fn open_conout() {
     };
     // Kept open for the rest of the process as its stdout and stderr.
     let handle = HANDLE(file.into_raw_handle());
+    // Logged, not returned: without it the output just doesn't reach the terminal.
     // SAFETY: handle is an open console handle that is never closed.
-    unsafe {
-        let _ = SetStdHandle(STD_OUTPUT_HANDLE, handle);
-        let _ = SetStdHandle(STD_ERROR_HANDLE, handle);
+    if let Err(err) = unsafe { SetStdHandle(STD_OUTPUT_HANDLE, handle) } {
+        log::debug!("could not point stdout at the console: {err}");
+    }
+    // SAFETY: handle is an open console handle that is never closed.
+    if let Err(err) = unsafe { SetStdHandle(STD_ERROR_HANDLE, handle) } {
+        log::debug!("could not point stderr at the console: {err}");
     }
 }
 
@@ -408,12 +431,14 @@ pub(crate) fn wait_for_process(pid: u32, timeout: std::time::Duration) {
         OpenProcess, PROCESS_SYNCHRONIZE, WaitForSingleObject,
     };
     let ms = u32::try_from(timeout.as_millis()).unwrap_or(u32::MAX);
-    // SAFETY: only requests wait access; the handle is closed after use.
-    unsafe {
-        if let Ok(handle) = OpenProcess(PROCESS_SYNCHRONIZE, false, pid) {
-            let _ = WaitForSingleObject(handle, ms);
-            let _ = windows::Win32::Foundation::CloseHandle(handle);
-        }
+    // SAFETY: only requests wait access; no pointers.
+    if let Ok(handle) = unsafe { OpenProcess(PROCESS_SYNCHRONIZE, false, pid) } {
+        // SAFETY: OpenProcess returned a new handle that only this function holds.
+        let handle = unsafe { Owned::new(handle) };
+        // Ignored: the caller goes on the same way whether the process ended or the wait timed
+        // out.
+        // SAFETY: `handle` is open with wait access.
+        let _ = unsafe { WaitForSingleObject(*handle, ms) };
     }
 }
 
