@@ -273,8 +273,8 @@ impl Explorer {
         let Some(model) = self.model.as_ref() else {
             return;
         };
-        let path = model.path.clone();
-        if self.cloud.dir.as_deref() != Some(path.as_path()) {
+        // Compared in place: the usual frame (same folder, states read) copies no path.
+        if self.cloud.dir.as_deref() != Some(model.path.as_path()) {
             if self.cloud.visit_rule.folder_changed() {
                 // Dropping it ends the announcement of the folder left.
                 self.cloud.visit = None;
@@ -288,9 +288,9 @@ impl Explorer {
                 .cloud
                 .cache
                 .iter()
-                .find(|(d, _)| *d == path)
+                .find(|(d, _)| *d == model.path)
                 .map_or_default(|(_, s)| Arc::clone(s));
-            self.cloud.dir = Some(path.clone());
+            self.cloud.dir = Some(model.path.clone());
             self.cloud.version = None;
             self.cloud.inflight = false;
             self.cloud.last_scan = None;
@@ -303,7 +303,7 @@ impl Explorer {
         if !model.complete || self.cloud.inflight || self.cloud.version == Some(model.version) {
             return;
         }
-        if !self.media.update(cx, |m, _| m.media_allowed(&path)) {
+        if !self.media.update(cx, |m, _| m.media_allowed(&model.path)) {
             return;
         }
         if let Some(last) = self.cloud.last_scan
@@ -321,6 +321,7 @@ impl Explorer {
             }
             return;
         }
+        let path = model.path.clone();
         let version = model.version;
         let entries = Arc::clone(&model.entries);
         self.cloud.version = Some(version);

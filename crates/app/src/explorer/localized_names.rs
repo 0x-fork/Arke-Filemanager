@@ -27,10 +27,19 @@ impl Explorer {
         let Some(model) = self.model.as_ref().filter(|m| m.complete) else {
             return;
         };
-        let at = (model.path.clone(), model.generation);
-        if self.localized.at.as_ref() == Some(&at) {
+        // The usual frame: this listing's names are read already. Compared in place, so a frame
+        // copies no path.
+        if self
+            .localized
+            .at
+            .as_ref()
+            .is_some_and(|(path, generation)| {
+                *generation == model.generation && *path == model.path
+            })
+        {
             return;
         }
+        let at = (model.path.clone(), model.generation);
         let same_folder = self.localized.at.as_ref().is_some_and(|(p, _)| *p == at.0);
         if !same_folder {
             self.localized.names.clear();
