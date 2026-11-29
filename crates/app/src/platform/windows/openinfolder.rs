@@ -575,12 +575,41 @@ fn folder_locations(name: PCWSTR) -> windows::core::Result<Vec<Pidl>> {
 }
 
 /// One registration in the shell's window list: a hidden window and the object answering for it.
+/// Revokes what was registered and destroys the window on drop, also when `register` stops
+/// part way, so the shell's window list never points at a dead window. Dropped on the thread
+/// that created the window.
 struct Registration {
+    windows: IShellWindows,
     hwnd: HWND,
-    /// Kept alive until the registration is revoked.
-    _stand_in: IWebBrowserApp,
-    pending: i32,
-    cookie: i32,
+    /// Kept alive until the registration is revoked (dropped after `drop` has run).
+    stand_in: Option<IWebBrowserApp>,
+    pending: Option<i32>,
+    cookie: Option<i32>,
+}
+
+impl Drop for Registration {
+    fn drop(&mut self) {
+        // A registration left behind would point the shell's window list at a dead window, so a
+        // failure is logged; revoking a cookie twice is harmless.
+        if let Some(cookie) = self.cookie {
+            // SAFETY: valid interface; the cookie came from Register.
+            if let Err(err) = unsafe { self.windows.Revoke(cookie) } {
+                log::debug!("shell window: revoking the registration failed: {err}");
+            }
+        }
+        if let Some(pending) = self.pending
+            && self.cookie != Some(pending)
+        {
+            // SAFETY: valid interface; the cookie came from RegisterPending.
+            if let Err(err) = unsafe { self.windows.Revoke(pending) } {
+                log::debug!("shell window: revoking the pending registration failed: {err}");
+            }
+        }
+        // SAFETY: the window was created by register on this thread, which drops this.
+        if let Err(err) = unsafe { DestroyWindow(self.hwnd) } {
+            log::debug!("shell window: destroying the window failed: {err}");
+        }
+    }
 }
 
 /// Creates a hidden, cloaked window and registers a stand-in for `location` with it.
@@ -619,6 +648,14 @@ fn register(
             None,
         )
     }?;
+    // From here on every way out of this function, errors included, cleans up through it.
+    let mut registration = Registration {
+        windows: windows.clone(),
+        hwnd,
+        stand_in: None,
+        pending: None,
+        cookie: None,
+    };
     let cloak: i32 = 1;
     // SAFETY: cloaks our own window; the attribute value outlives the call.
     let cloaked = unsafe {
@@ -644,6 +681,7 @@ fn register(
     }
     .into();
     let dispatch: IDispatch = stand_in.cast()?;
+    registration.stand_in = Some(stand_in);
     // SAFETY: the list is valid for ILGetSize bytes; the variant owns a copy.
     let variant = unsafe {
         InitVariantFromBuffer(
@@ -658,16 +696,13 @@ fn register(
     let pending = unsafe {
         windows.RegisterPending(thread, &raw const variant, &raw const empty, SWC_BROWSER)
     }?;
+    registration.pending = Some(pending);
     // SAFETY: valid interface; the list keeps its own reference to the dispatch object.
     let cookie = unsafe { windows.Register(&dispatch, hwnd.0 as i32, SWC_BROWSER) }?;
+    registration.cookie = Some(cookie);
     // SAFETY: valid interface; the variant outlives the call.
     unsafe { windows.OnNavigate(cookie, &raw const variant) }?;
-    Ok(Registration {
-        hwnd,
-        _stand_in: stand_in,
-        pending,
-        cookie,
-    })
+    Ok(registration)
 }
 
 fn register_and_wait(folder: &std::path::Path) -> windows::core::Result<Vec<PathBuf>> {
@@ -736,24 +771,7 @@ fn register_and_wait(folder: &std::path::Path) -> windows::core::Result<Vec<Path
     let _ = unsafe { KillTimer(None, lifetime) };
     // SAFETY: a thread timer set above.
     let _ = unsafe { KillTimer(None, tick) };
-    for r in &registrations {
-        // A registration left behind would point the shell's window list at a dead window, so a
-        // failure is logged; revoking a cookie twice is harmless.
-        // SAFETY: valid interface; the cookie came from Register.
-        if let Err(err) = unsafe { windows.Revoke(r.cookie) } {
-            log::debug!("shell window: revoking the registration failed: {err}");
-        }
-        if r.pending != r.cookie {
-            // SAFETY: valid interface; the cookie came from RegisterPending.
-            if let Err(err) = unsafe { windows.Revoke(r.pending) } {
-                log::debug!("shell window: revoking the pending registration failed: {err}");
-            }
-        }
-        // SAFETY: the window was created on this thread by register.
-        if let Err(err) = unsafe { DestroyWindow(r.hwnd) } {
-            log::debug!("shell window: destroying the window failed: {err}");
-        }
-    }
+    // Revokes the registrations and destroys their windows.
     drop(registrations);
     let items = std::mem::take(&mut *shared.items.lock());
     log::info!(
