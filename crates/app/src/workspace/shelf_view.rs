@@ -101,9 +101,9 @@ impl Workspace {
 
     /// Shows or hides the items; opening rechecks which ones still exist.
     pub(super) fn toggle_shelf(&mut self, cx: &mut Context<Self>) {
-        self.shelf_open = !self.shelf_open;
+        self.sidebar_ui.shelf_open = !self.sidebar_ui.shelf_open;
         self.sidebar_ui.shelf_cue.fire();
-        if self.shelf_open {
+        if self.sidebar_ui.shelf_open {
             let fs = Arc::clone(&self.services.fs);
             ShelfStore::global(cx).update(cx, |s, cx| s.recheck(fs, cx));
         }
@@ -141,7 +141,7 @@ impl Workspace {
     pub(super) fn render_shelf(&self, cx: &mut Context<Self>) -> Vec<AnyElement> {
         let held = ShelfStore::global(cx).read(cx).shelf().clone();
         let present: Vec<PathBuf> = held.present();
-        let open = self.shelf_open;
+        let open = self.sidebar_ui.shelf_open;
         let menu = self.shelf_menu(cx);
         let source = self.active_view().downgrade();
         // Just clicked: the chevron turns and, opening, the items drop in, as in a section.

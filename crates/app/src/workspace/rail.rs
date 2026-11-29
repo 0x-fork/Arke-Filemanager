@@ -58,6 +58,8 @@ impl Peek {
 /// Sidebar state that isn't a setting.
 #[derive(Default)]
 pub(super) struct SidebarUi {
+    /// The shelf's items are shown in the sidebar.
+    pub(super) shelf_open: bool,
     /// Ctrl+B or the button just expanded the sidebar: it slides out from the column of icons
     /// (see `Workspace::render_full_sidebar`).
     pub(super) expand_cue: crate::motion::Cue,
@@ -650,7 +652,7 @@ impl Workspace {
             this.add_to_shelf_from_drop(items, cx);
         }))
         .on_click(cx.listener(|this, _: &ClickEvent, _, cx| {
-            if !this.shelf_open {
+            if !this.sidebar_ui.shelf_open {
                 this.toggle_shelf(cx);
             }
             this.peek.bump();

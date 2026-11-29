@@ -462,8 +462,6 @@ pub(crate) struct Workspace {
     /// Where dragged folders would be added to the sidebar, as of this frame (`pindrop.rs` keeps
     /// it).
     pin_target: pindrop::PinTarget,
-    /// The shelf's items are shown in the sidebar.
-    shelf_open: bool,
     /// The full sidebar open over the collapsed one (`rail.rs` keeps it).
     peek: rail::Peek,
     sidebar_ui: rail::SidebarUi,
@@ -735,7 +733,6 @@ impl Workspace {
             tab_drag: tabdrag::TabDrag::default(),
             tab_layout: Rc::default(),
             pin_target: pindrop::PinTarget::default(),
-            shelf_open: false,
             peek: rail::Peek::default(),
             sidebar_ui: rail::SidebarUi::default(),
             sidebar_focus: cx.focus_handle(),
