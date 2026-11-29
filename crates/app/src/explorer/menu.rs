@@ -3634,7 +3634,7 @@ impl Explorer {
                     self.resolve_cursor();
                     // Named in the render, where focus can be checked once it is listed (#409).
                     if !self.search_mode {
-                        self.rename_after_compress = Some(Arc::from(name.as_str()));
+                        self.awaited.rename_archive(Arc::from(name.as_str()));
                     }
                 }
             }

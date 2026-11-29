@@ -320,6 +320,45 @@ pub(crate) struct PendingCreate {
     row: Option<Arc<str>>,
 }
 
+/// What file operations wait to see in the listing: an item to rename once it shows up (a new
+/// folder or file, a finished archive), a "New folder…" on a folder item waiting for that
+/// folder's listing, and deleted items to be gone before the one at their place is selected.
+/// Only this module reads it; going to another folder forgets it all, and Compress names its
+/// archive.
+pub(super) struct Awaited {
+    /// After creating an item, start renaming it once it shows up in the list (`true`: whole name
+    /// selected, see [`NewItem::File`]).
+    rename_when_appears: Option<(Arc<str>, bool)>,
+    /// A finished compression's archive: renamed once it is listed, unless the user is typing
+    /// somewhere else by then (#409).
+    rename_after_compress: Option<Arc<str>>,
+    /// "New folder…" / "New file…" on a folder item, waiting for that folder's listing.
+    create: Option<PendingCreate>,
+    /// After delete, wait for the items to disappear, then select the item at the old position.
+    reselect: Option<(Vec<Arc<str>>, usize)>,
+}
+
+impl Awaited {
+    pub(super) const fn new() -> Self {
+        Self {
+            rename_when_appears: None,
+            rename_after_compress: None,
+            create: None,
+            reselect: None,
+        }
+    }
+
+    /// Forgets everything: the listing it waited for belongs to a folder no longer shown.
+    pub(super) fn forget(&mut self) {
+        *self = Self::new();
+    }
+
+    /// Renames the archive `name` once it is listed, unless the user is typing elsewhere by then.
+    pub(super) fn rename_archive(&mut self, name: Arc<str>) {
+        self.rename_after_compress = Some(name);
+    }
+}
+
 /// Short "done" notice with Undo for the one operation whose slip needs an immediate way back:
 /// deleting by mistake. Every other finished operation stays quiet and is listed in the
 /// operation center.
@@ -1116,7 +1155,7 @@ impl Explorer {
     /// Deleted items have left the list: select the item at the old position so Delete can be
     /// pressed again.
     pub(super) fn try_reselect_after_delete(&mut self) {
-        let Some((names, ix)) = &self.pending_reselect else {
+        let Some((names, ix)) = &self.awaited.reselect else {
             return;
         };
         let Some(view) = self.view() else { return };
@@ -1124,7 +1163,7 @@ impl Explorer {
             return; // watcher hasn't caught up yet
         }
         let ix = *ix;
-        self.pending_reselect = None;
+        self.awaited.reselect = None;
         if !view.is_empty() {
             let ix = ix.min(view.len() - 1);
             self.selection.select_only(&view, ix);
@@ -1539,7 +1578,7 @@ impl Explorer {
             && let Some(row) = row
             && self.tree_open_row(&row, cx)
         {
-            self.pending_create = Some(PendingCreate {
+            self.awaited.create = Some(PendingCreate {
                 kind,
                 dir: dir.to_path_buf(),
                 row: Some(row),
@@ -1555,7 +1594,7 @@ impl Explorer {
         } else {
             let dir = arke_core::remote::canonical(dir.to_path_buf());
             self.navigate(dir.clone(), arke_core::NavKind::New, cx);
-            self.pending_create = Some(PendingCreate {
+            self.awaited.create = Some(PendingCreate {
                 kind,
                 dir,
                 row: None,
@@ -1579,7 +1618,7 @@ impl Explorer {
             return;
         }
         let dir = self.display_path().map_or(dir, Path::to_path_buf);
-        self.pending_create = Some(PendingCreate {
+        self.awaited.create = Some(PendingCreate {
             kind,
             dir,
             row: None,
@@ -1590,7 +1629,7 @@ impl Explorer {
     /// Runs a [`PendingCreate`] once its folder is listed; drops it if the folder went away
     /// (collapsed, failed to open, navigated elsewhere).
     pub(super) fn poll_pending_create(&mut self, cx: &mut Context<Self>) {
-        let Some(pending) = self.pending_create.as_ref() else {
+        let Some(pending) = self.awaited.create.as_ref() else {
             return;
         };
         let ready = match &pending.row {
@@ -1604,9 +1643,9 @@ impl Explorer {
         };
         match ready {
             Some(false) => {}
-            None => self.pending_create = None,
+            None => self.awaited.create = None,
             Some(true) => {
-                if let Some(pending) = self.pending_create.take() {
+                if let Some(pending) = self.awaited.create.take() {
                     self.create_new(pending.kind, pending.row.as_ref(), cx);
                 }
             }
@@ -1698,14 +1737,14 @@ impl Explorer {
     /// needs a Window.
     pub(super) fn poll_pending_rename(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         self.poll_rename_after_compress(window, cx);
-        let Some((name, fresh)) = self.rename_when_appears.clone() else {
+        let Some((name, fresh)) = self.awaited.rename_when_appears.clone() else {
             return;
         };
         if self
             .view()
             .is_some_and(|v| v.iter().any(|e| e.name == name))
         {
-            self.rename_when_appears = None;
+            self.awaited.rename_when_appears = None;
             self.start_rename_as(name, fresh, window, cx);
         }
     }
@@ -1714,7 +1753,7 @@ impl Explorer {
     /// only while this list still has the keyboard and nothing else was selected meanwhile. Focus
     /// is never taken from a text field, another pane, the sidebar or the tab strip.
     fn poll_rename_after_compress(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        let Some(name) = self.rename_after_compress.clone() else {
+        let Some(name) = self.awaited.rename_after_compress.clone() else {
             return;
         };
         if !self
@@ -1723,7 +1762,7 @@ impl Explorer {
         {
             return;
         }
-        self.rename_after_compress = None;
+        self.awaited.rename_after_compress = None;
         if self.selection.len() == 1
             && self.selection.contains(&name)
             && self.list_focus.is_focused(window)
@@ -2034,11 +2073,11 @@ impl Explorer {
                     self.scroll_to_cursor = Some(ScrollStrategy::Nearest);
                 }
                 if let Some(rename) = follow.rename {
-                    self.rename_when_appears = Some(rename);
+                    self.awaited.rename_when_appears = Some(rename);
                 }
                 if let Some(deleted) = follow.deleted {
                     self.selection.clear();
-                    self.pending_reselect = Some(deleted);
+                    self.awaited.reselect = Some(deleted);
                     self.try_reselect_after_delete();
                 }
                 self.resolve_cursor();
