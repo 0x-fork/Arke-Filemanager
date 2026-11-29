@@ -254,3 +254,67 @@ pub(crate) fn process_alive(pid: u32) -> bool {
         alive
     }
 }
+
+/// What the crash filter of [`on_crash`] calls.
+static CRASH_HANDLER: OnceLock<fn(u32, usize, &str)> = OnceLock::new();
+
+/// Calls `handler` when a crash is about to end the process (a last-chance exception filter): with
+/// the exception code, its address and the path of the module it is in. Windows then goes on with
+/// error reporting and termination.
+pub(crate) fn on_crash(handler: fn(u32, usize, &str)) {
+    use windows::Win32::System::Diagnostics::Debug::{
+        EXCEPTION_POINTERS, SetUnhandledExceptionFilter,
+    };
+
+    unsafe extern "system" fn filter(info: *const EXCEPTION_POINTERS) -> i32 {
+        // SAFETY: the pointer from Windows is valid for the duration of the callback; read only.
+        let (code, address) = unsafe {
+            info.as_ref()
+                .and_then(|i| i.ExceptionRecord.as_ref())
+                .map_or((0u32, 0usize), |r| {
+                    (
+                        r.ExceptionCode.0.cast_unsigned(),
+                        r.ExceptionAddress as usize,
+                    )
+                })
+        };
+        let module = module_at(address);
+        if let Some(handler) = CRASH_HANDLER.get() {
+            handler(code, address, &module);
+        }
+        // EXCEPTION_CONTINUE_SEARCH: Windows proceeds with error reporting and termination.
+        0
+    }
+
+    let _ = CRASH_HANDLER.set(handler);
+    // SAFETY: registers a process-wide callback; the callback is a 'static fn.
+    unsafe {
+        SetUnhandledExceptionFilter(Some(filter));
+    }
+}
+
+/// Path of the module (DLL or exe) containing `address`.
+fn module_at(address: usize) -> String {
+    use windows::Win32::Foundation::HMODULE;
+    use windows::Win32::System::LibraryLoader::{
+        GET_MODULE_HANDLE_EX_FLAG_FROM_ADDRESS, GET_MODULE_HANDLE_EX_FLAG_UNCHANGED_REFCOUNT,
+        GetModuleFileNameW, GetModuleHandleExW,
+    };
+    let mut module = HMODULE::default();
+    // SAFETY: with FROM_ADDRESS the second argument is any address inside the module, not a
+    // string; `module` is the out parameter.
+    let found = unsafe {
+        GetModuleHandleExW(
+            GET_MODULE_HANDLE_EX_FLAG_FROM_ADDRESS | GET_MODULE_HANDLE_EX_FLAG_UNCHANGED_REFCOUNT,
+            windows::core::PCWSTR(address as *const u16),
+            &raw mut module,
+        )
+    };
+    if found.is_err() {
+        return "?".into();
+    }
+    let mut buf = [0u16; 520];
+    // SAFETY: `buf` is a correctly sized output buffer.
+    let len = unsafe { GetModuleFileNameW(Some(module), &mut buf) } as usize;
+    String::from_utf16_lossy(&buf[..len.min(buf.len())])
+}

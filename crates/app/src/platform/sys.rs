@@ -106,8 +106,8 @@ pub(crate) use super::windows::redirection_guard::{
 #[cfg(windows)]
 pub(crate) use super::windows::process::{
     allow_foreground, as_background_helper, cap_working_set, end_with_arke, has_visible_window,
-    lift_working_set_cap, set_background_priority, set_memory_priority_low, trim_working_set,
-    without_any_console, without_console,
+    lift_working_set_cap, on_crash, set_background_priority, set_memory_priority_low,
+    trim_working_set, without_any_console, without_console,
 };
 #[cfg(all(windows, test))]
 pub(crate) use super::windows::process::{in_helper_job, process_alive};
