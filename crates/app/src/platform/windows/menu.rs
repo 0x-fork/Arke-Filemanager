@@ -29,7 +29,7 @@ use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, OnceLock};
 use std::time::Duration;
 
-use windows::Win32::Foundation::{HANDLE, HWND, LPARAM, LRESULT, POINT, WPARAM};
+use windows::Win32::Foundation::{HANDLE, HWND, LPARAM, LRESULT, POINT, WAIT_FAILED, WPARAM};
 use windows::Win32::Graphics::Gdi::{ClientToScreen, HBITMAP};
 use windows::Win32::System::Com::{
     CLSCTX_INPROC_SERVER, CLSIDFromString, CoCreateInstance, IDataObject,
@@ -470,6 +470,8 @@ fn run(rx: &flume::Receiver<Request>, wake: &WakeEvent, part: bool) {
     };
     let wake = *wake.0;
     INBOX.with(|inbox| inbox.borrow_mut().rx = Some(rx.clone()));
+    // Whether a failed wait was logged already (once per thread is enough).
+    let mut wait_failed = false;
     loop {
         #[cfg(test)]
         WAKES.fetch_add(1, Ordering::Relaxed);
@@ -493,12 +495,25 @@ fn run(rx: &flume::Receiver<Request>, wake: &WakeEvent, part: bool) {
         }
         // Sleep until a request is sent or a message arrives (extensions may go on through
         // messages after a command), with no timeout. A request sent after the queue was found
-        // empty has already set the event, so the wait returns at once. Ignored: whatever ended
-        // the wait, the loop looks at the requests and the messages again.
+        // empty has already set the event, so the wait returns at once. Whatever ended the wait,
+        // the loop looks at the requests and the messages again.
         // SAFETY: `wake` is a valid event handle while this thread runs (it holds a share).
-        let _ = unsafe {
+        let waited = unsafe {
             MsgWaitForMultipleObjectsEx(Some(&[wake]), INFINITE, QS_ALLINPUT, MWMO_INPUTAVAILABLE)
         };
+        if waited == WAIT_FAILED {
+            // A wait that fails returns at once, so going straight back to it would spin. The
+            // thread looks every 30 ms instead, which keeps requests answered and messages
+            // pumped.
+            if !wait_failed {
+                wait_failed = true;
+                log::warn!(
+                    "menu thread: waiting failed, polling instead: {}",
+                    windows::core::Error::from_thread()
+                );
+            }
+            std::thread::sleep(Duration::from_millis(30));
+        }
     }
 }
 
