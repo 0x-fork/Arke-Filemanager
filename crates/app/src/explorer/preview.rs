@@ -2295,7 +2295,7 @@ impl Explorer {
                 this.pressed_preview(window, cx);
                 this.previewer.drag_start = Some((e.position.x, this.preview_w()));
                 // In the column view this edge is the current folder column's divider.
-                this.view_column_drag = (this.columns_active() && !in_gap).then(|| {
+                this.column_view.drag = (this.columns_active() && !in_gap).then(|| {
                     let current = crate::prefs::ViewColumn::Current;
                     (current, e.position.x, this.view_column_shown_width(current))
                 });
@@ -2315,7 +2315,7 @@ impl Explorer {
             }))
             .on_end(cx.listener(|this, _: &DragEnd, _, cx| {
                 if this.previewer.drag_start.take().is_some() {
-                    this.view_column_drag = None;
+                    this.column_view.drag = None;
                     this.save_view_column_widths(cx);
                     this.save_preview_width(cx);
                     cx.notify();
@@ -2335,7 +2335,7 @@ impl Explorer {
     /// The preview's edge moved during a drag, to `x`. The preview is anchored to the right edge:
     /// dragging left widens it by as much as the cursor moved since the press.
     fn drag_preview_edge(&mut self, x: Pixels, cx: &mut Context<Self>) {
-        if let Some((col, from, start)) = self.view_column_drag {
+        if let Some((col, from, start)) = self.column_view.drag {
             self.drag_view_column(col, start + x - from, cx);
             return;
         }
@@ -2444,7 +2444,7 @@ impl Explorer {
     /// preview's edge or its boundary) is being dragged.
     #[cfg(test)]
     pub(crate) fn divider_drag_for_test(&self) -> bool {
-        self.details.dragging() || self.view_column_drag.is_some() || self.previewer.dragging()
+        self.details.dragging() || self.column_view.drag.is_some() || self.previewer.dragging()
     }
 
     /// After dragging the boundary (or resetting it): save the share to settings (all windows).

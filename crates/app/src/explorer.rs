@@ -765,11 +765,8 @@ pub(crate) struct Explorer {
     pub(crate) show_checkboxes: bool,
     /// The Details view's divider drag and link targets (`details.rs` keeps them).
     details: details::DetailsView,
-    /// A column view column was dragged but its width is not saved yet (saved on release).
-    pub(crate) view_column_resized: Option<crate::prefs::ViewColumn>,
-    /// Pressed on a column view divider: which column, where (x), and the column's width then
-    /// (until released).
-    view_column_drag: Option<(crate::prefs::ViewColumn, Pixels, Pixels)>,
+    /// The column view's parent column and divider drag (`columns.rs` keeps them).
+    column_view: columns::ColumnView,
     /// Alt-drop with the menu still open: files to drop and destination.
     pub(crate) pending_drop: Option<(Vec<PathBuf>, PathBuf)>,
     /// Right button down on an item, not yet a drag (see `explorer/dnd.rs`).
@@ -992,8 +989,6 @@ pub(crate) struct Explorer {
     /// The preview pane's and Quick Look's reads, scrolling, zoom and dividers (`preview.rs` keeps
     /// them).
     pub(crate) previewer: preview::Previewer,
-    /// Left column of the column view (parent folder).
-    parent_column: Option<columns::ParentColumn>,
     /// Window size and scale factor at the last render (PDF pages render in device pixels).
     screen: (gpui::Size<Pixels>, f32),
     /// Cloud sync states of the current folder (`explorer/cloud.rs`).
@@ -1162,8 +1157,7 @@ impl Explorer {
             localized: localized_names::LocalizedNames::default(),
             show_checkboxes: settings.read(cx).settings.show_checkboxes,
             details: details::DetailsView::new(),
-            view_column_resized: None,
-            view_column_drag: None,
+            column_view: columns::ColumnView::new(),
             pending_drop: None,
             right_press: None,
             group_rows: settings.read(cx).settings.group_rows,
@@ -1279,7 +1273,6 @@ impl Explorer {
             folder_sizes: sizes::FolderSizes::default(),
             preview: None,
             previewer: preview::Previewer::new(),
-            parent_column: None,
             screen: (
                 gpui::size(
                     crate::theme::scaled_px(1280.),
@@ -3312,7 +3305,7 @@ impl Explorer {
         }
         if mode != ViewMode::Columns {
             // Stops the parent column's watch, also in a tab not drawn right now.
-            self.parent_column = None;
+            self.column_view.close_parent();
         }
         if let Some(ix) = self.cursor {
             self.scroll_to_index(ix, ScrollStrategy::Center);

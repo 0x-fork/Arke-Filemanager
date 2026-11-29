@@ -108,6 +108,35 @@ fn parent_level(here: &Path) -> Option<ParentLevel> {
     }
 }
 
+/// The column view's own state: the parent folder's column, and the column divider being
+/// dragged or not saved yet. Only this module reads or changes it, except that the preview's
+/// edge is the current column's divider in this view (`preview.rs` starts and ends that drag)
+/// and leaving the column view drops the parent's column.
+pub(super) struct ColumnView {
+    /// Left column (the parent folder).
+    parent: Option<ParentColumn>,
+    /// A column was dragged but its width is not saved yet (saved on release).
+    resized: Option<ViewColumn>,
+    /// Pressed on a divider: which column, where (x), and the column's width then (until
+    /// released).
+    pub(super) drag: Option<(ViewColumn, Pixels, Pixels)>,
+}
+
+impl ColumnView {
+    pub(super) const fn new() -> Self {
+        Self {
+            parent: None,
+            resized: None,
+            drag: None,
+        }
+    }
+
+    /// Drops the parent's column, and its watch with it.
+    pub(super) fn close_parent(&mut self) {
+        self.parent = None;
+    }
+}
+
 impl Explorer {
     pub(super) fn columns_active(&self) -> bool {
         self.view_mode == ViewMode::Columns && !self.search_mode
@@ -118,24 +147,26 @@ impl Explorer {
     pub(super) fn sync_parent_column(&mut self) {
         if self.view_mode != ViewMode::Columns {
             // Left the column view: the parent's watch goes with it.
-            self.parent_column = None;
+            self.column_view.parent = None;
             return;
         }
         if self.search_mode {
             return;
         }
         let Some(level) = self.current_path().and_then(parent_level) else {
-            self.parent_column = None;
+            self.column_view.parent = None;
             return;
         };
         if self
-            .parent_column
+            .column_view
+            .parent
             .as_ref()
             .is_some_and(|c| c.level == level)
         {
             // Couldn't be listed: try again once the user went to another folder.
             let moved = self
-                .parent_column
+                .column_view
+                .parent
                 .as_ref()
                 .and_then(|c| c.listing.as_ref())
                 .and_then(|l| l.failed.as_ref())
@@ -160,7 +191,7 @@ impl Explorer {
             }
         };
         // Replacing the column drops the previous parent's service, which stops its watch.
-        self.parent_column = Some(ParentColumn {
+        self.column_view.parent = Some(ParentColumn {
             level,
             listing,
             scroll,
@@ -194,7 +225,10 @@ impl Explorer {
 
     /// The parent folder's listing, when the column lists one.
     fn parent_listing_mut(&mut self) -> Option<&mut ParentListing> {
-        self.parent_column.as_mut().and_then(|c| c.listing.as_mut())
+        self.column_view
+            .parent
+            .as_mut()
+            .and_then(|c| c.listing.as_mut())
     }
 
     /// F5, hidden items toggled, or a failed listing retried: list the parent folder again (what
@@ -231,7 +265,7 @@ impl Explorer {
         let opts = self.tree_list_options();
         let here = self.current_path().map(Path::to_path_buf);
         let here_name = here.as_deref().and_then(arke_core::path::leaf_name);
-        let Some(column) = self.parent_column.as_mut() else {
+        let Some(column) = self.column_view.parent.as_mut() else {
             return;
         };
         let Some(listing) = column.listing.as_mut().filter(|l| l.id == id) else {
@@ -323,7 +357,7 @@ impl Explorer {
         window: &Window,
         cx: &mut Context<Self>,
     ) -> Vec<AnyElement> {
-        let Some(column) = &self.parent_column else {
+        let Some(column) = &self.column_view.parent else {
             return Vec::new();
         };
         let Some(listing) = &column.listing else {
@@ -501,7 +535,7 @@ impl Explorer {
             .pt(theme::s_4())
             .border_r_1()
             .border_color(theme::line());
-        let Some(parent) = &self.parent_column else {
+        let Some(parent) = &self.column_view.parent else {
             return column.into_any_element();
         };
         let (column, len) = match &parent.listing {
@@ -549,7 +583,7 @@ impl Explorer {
 
     /// The names the parent column shows, for fitting its width.
     fn parent_shown_names(&self) -> Vec<SharedString> {
-        let Some(column) = &self.parent_column else {
+        let Some(column) = &self.column_view.parent else {
             return Vec::new();
         };
         match &column.listing {
@@ -613,7 +647,7 @@ impl Explorer {
     ) {
         let width = width.clamp(layout::view_column_min(), self.view_column_room(col));
         crate::prefs::set_view_column_width(col, Some(width));
-        self.view_column_resized = Some(col);
+        self.column_view.resized = Some(col);
         cx.notify();
     }
 
@@ -655,13 +689,13 @@ impl Explorer {
             .min(self.view_column_room(col));
         log::info!("column view fit: {col:?} {width:?}");
         crate::prefs::set_view_column_width(col, Some(width));
-        self.view_column_resized = Some(col);
+        self.column_view.resized = Some(col);
         self.save_view_column_widths(cx);
     }
 
     /// After sizing a column view column: save the widths to settings (shared by all windows).
     pub(crate) fn save_view_column_widths(&mut self, cx: &mut Context<Self>) {
-        if self.view_column_resized.take().is_none() {
+        if self.column_view.resized.take().is_none() {
             return;
         }
         let widths = crate::prefs::stored_view_column_widths();
@@ -740,14 +774,14 @@ impl Explorer {
             .bottom_0()
             .left(theme::s_4() - px(1.))
             .w(px(2.));
-        let dragging = matches!(self.view_column_drag, Some((ViewColumn::Parent, ..)));
+        let dragging = matches!(self.column_view.drag, Some((ViewColumn::Parent, ..)));
         Splitter::new("parent-column-resize", gpui::CursorStyle::ResizeColumn)
             .dragging(dragging)
             // Like the preview's edge: the drag moves the divider by as much as the cursor moved
             // since the press, so it neither jumps nor lags.
             .on_start(cx.listener(|this, e: &MouseDownEvent, _, cx| {
                 this.activate_on_press(cx);
-                this.view_column_drag =
+                this.column_view.drag =
                     Some((ViewColumn::Parent, e.position.x, this.parent_column_drawn()));
             }))
             .on_double_click(cx.listener(|this, _: &MouseDownEvent, window, cx| {
@@ -755,13 +789,13 @@ impl Explorer {
                 this.fit_view_column(ViewColumn::Parent, window, cx);
             }))
             .on_drag(cx.listener(|this, e: &gpui::MouseMoveEvent, _, cx| {
-                if let Some((ViewColumn::Parent, from, start)) = this.view_column_drag {
+                if let Some((ViewColumn::Parent, from, start)) = this.column_view.drag {
                     this.drag_view_column(ViewColumn::Parent, start + e.position.x - from, cx);
                 }
             }))
             .on_end(cx.listener(|this, _: &DragEnd, _, cx| {
-                if matches!(this.view_column_drag, Some((ViewColumn::Parent, ..))) {
-                    this.view_column_drag = None;
+                if matches!(this.column_view.drag, Some((ViewColumn::Parent, ..))) {
+                    this.column_view.drag = None;
                     this.save_view_column_widths(cx);
                     cx.notify();
                 }
@@ -877,7 +911,8 @@ fn chevron() -> impl IntoElement {
 impl Explorer {
     pub(crate) fn parent_column_names(&self) -> Vec<String> {
         let Some(listing) = self
-            .parent_column
+            .column_view
+            .parent
             .as_ref()
             .and_then(|c| c.listing.as_ref())
             .filter(|l| l.failed.is_none())
@@ -895,7 +930,7 @@ impl Explorer {
     /// The drives the parent column lists at a drive root, and which of them is current; `None`
     /// when it lists a folder.
     pub(crate) fn parent_column_drives(&self) -> Option<(Vec<PathBuf>, Option<usize>)> {
-        let column = self.parent_column.as_ref()?;
+        let column = self.column_view.parent.as_ref()?;
         if column.listing.is_some() {
             return None;
         }
@@ -909,7 +944,8 @@ impl Explorer {
 
     /// Why the parent column's folder couldn't be listed.
     pub(crate) fn parent_column_error(&self) -> Option<String> {
-        self.parent_column
+        self.column_view
+            .parent
             .as_ref()
             .and_then(|c| c.listing.as_ref())
             .and_then(|l| l.failed.as_ref())
@@ -918,7 +954,8 @@ impl Explorer {
 
     /// The folder the parent column lists and watches (`None`: no service, so no watch).
     pub(crate) fn parent_column_lists(&self) -> Option<PathBuf> {
-        self.parent_column
+        self.column_view
+            .parent
             .as_ref()
             .and_then(|c| c.listing.as_ref())
             .map(|l| l.model.path.clone())
