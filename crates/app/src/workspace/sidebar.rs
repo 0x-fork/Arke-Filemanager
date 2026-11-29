@@ -950,7 +950,15 @@ pub(super) struct FavoriteRename {
 /// The favorites with their names and icons, in order: the sidebar's tiles and Home's cards
 /// (#173) show the same list.
 pub(super) fn favorite_tiles(places: &[Place], cx: &mut App) -> Vec<(PathBuf, String, Icon)> {
-    let settings = &SettingsStore::global(cx).read(cx).settings;
+    let store = SettingsStore::global(cx);
+    tiles_of(&store.read(cx).settings, places)
+}
+
+/// [`favorite_tiles`] from the settings, for a caller that holds the places borrowed.
+fn tiles_of(
+    settings: &crate::settings::Settings,
+    places: &[Place],
+) -> Vec<(PathBuf, String, Icon)> {
     settings
         .tiles(places)
         .into_iter()
@@ -1322,14 +1330,16 @@ fn loading_row(indent: Pixels) -> AnyElement {
 
 /// Lets sidebar items accept dropped files, from Arke or from Windows Explorer.
 trait FileDropTarget: Sized {
-    fn with_file_drop(self, dest: PathBuf, cx: &mut Context<Workspace>) -> Self;
+    fn with_file_drop(self, dest: Rc<Path>, cx: &mut Context<Workspace>) -> Self;
 }
 
 impl FileDropTarget for gpui::Stateful<gpui::Div> {
-    fn with_file_drop(self, dest: PathBuf, cx: &mut Context<Workspace>) -> Self {
-        let external = dest.clone();
-        let check = dest.clone();
-        let hovered = dest.clone();
+    fn with_file_drop(self, dest: Rc<Path>, cx: &mut Context<Workspace>) -> Self {
+        // Every tree row takes these on every frame: the handlers share one path and copy it
+        // only when a drag or drop gets to them.
+        let external = Rc::clone(&dest);
+        let check = Rc::clone(&dest);
+        let hovered = Rc::clone(&dest);
         // Hovering this folder during a drag opens it in the current tab after a countdown (see `spring.rs`).
         let spring_key = format!("side:{}", dest.display());
         let spring_bar = crate::spring::bar(&spring_key, cx);
@@ -1349,7 +1359,7 @@ impl FileDropTarget for gpui::Stateful<gpui::Div> {
                 }
                 crate::spring::hover_at(
                     spring_key.clone(),
-                    crate::spring::Action::Open(hovered.clone()),
+                    crate::spring::Action::Open(hovered.to_path_buf()),
                     crate::spring::Target::Workspace(workspace.clone()),
                     !inserting && e.bounds.contains(&e.event.position),
                     e.event.position,
@@ -1373,14 +1383,14 @@ impl FileDropTarget for gpui::Stateful<gpui::Div> {
             .on_drop(
                 cx.listener(move |this, dragged: &DraggedFiles, window, cx| {
                     if !this.drop_files_to_pin(dragged, window, cx) {
-                        drop_into(dragged, dest.clone(), window, cx);
+                        drop_into(dragged, dest.to_path_buf(), window, cx);
                     }
                 }),
             )
             .on_drop(cx.listener(move |this, paths: &ExternalPaths, window, cx| {
-                if !this.drop_external_to_pin(paths, Some(external.clone()), window, cx) {
+                if !this.drop_external_to_pin(paths, Some(external.to_path_buf()), window, cx) {
                     let target = this.active_view().clone();
-                    drop_external_into(paths, external.clone(), &target, window, cx);
+                    drop_external_into(paths, external.to_path_buf(), &target, window, cx);
                 }
             }))
     }
@@ -1570,8 +1580,12 @@ impl Workspace {
 
     /// Favorite tiles: the user's list, or six common folders by default.
     pub(super) fn favorites(&self, cx: &mut Context<Self>) -> Vec<(PathBuf, String, Icon)> {
-        let places = self.active_view().read(cx).places.clone();
-        favorite_tiles(&places, cx)
+        // The places borrowed, not copied: the sidebar asks for these on every frame.
+        let store = SettingsStore::global(cx);
+        tiles_of(
+            &store.read(cx).settings,
+            &self.active_view().read(cx).places,
+        )
     }
 
     /// Pins section: draggable tiles, the "Favorites" header, and the list below: favorites whose
@@ -1584,7 +1598,6 @@ impl Workspace {
         let settings = &SettingsStore::global(cx).read(cx).settings;
         let pinned = settings.pinned.clone();
         let recycle_pinned = settings.recycle_pinned;
-        let own_names = settings.favorite_names.clone();
         let collapsed = settings.is_collapsed(SidebarSection::Favorites);
         // Hidden (#323, #463): Favorites takes its tiles and its list (with the Recycle Bin) with
         // it; hiding Home only removes the Home row. The Shelf stays.
@@ -1614,23 +1627,29 @@ impl Workspace {
         let mut pinned_keys: Vec<PlaceRow> = Vec::new();
         let listed: &[PathBuf] = if list_hidden { &[] } else { &pinned };
         // Named and drawn as on a tile: a drive is "Local Disk (C:)" with its icon, not "C:\"
-        // with a folder's (#371).
-        let places = self.active_view().read(cx).places.clone();
-        let place_names = SettingsStore::global(cx)
-            .read(cx)
-            .settings
-            .place_names
-            .clone();
-        for (ix, path) in listed.iter().enumerate() {
-            let row_at = pinned_rows.len();
-            let label = own_names
-                .get(&crate::place_names::key(path))
-                .cloned()
-                .unwrap_or_else(|| favorite_default(&place_names, &places, path));
-            let icon = places
+        // with a folder's (#371). Named first, with the places and the names borrowed rather than
+        // copied on every frame: drawing the rows needs `cx` to itself.
+        let looks: Vec<(String, Option<Icon>)> = {
+            let settings = &SettingsStore::global(cx).read(cx).settings;
+            let places = &self.active_view().read(cx).places;
+            listed
                 .iter()
-                .find(|p| p.path == *path)
-                .map(|p| place_icon(p.kind));
+                .map(|path| {
+                    let label = settings
+                        .favorite_names
+                        .get(&crate::place_names::key(path))
+                        .cloned()
+                        .unwrap_or_else(|| favorite_default(&settings.place_names, places, path));
+                    let icon = places
+                        .iter()
+                        .find(|p| p.path == *path)
+                        .map(|p| place_icon(p.kind));
+                    (label, icon)
+                })
+                .collect()
+        };
+        for (ix, (path, (label, icon))) in listed.iter().zip(looks).enumerate() {
+            let row_at = pinned_rows.len();
             self.render_tree(
                 path,
                 label.clone(),
@@ -2827,23 +2846,39 @@ impl Workspace {
         {
             self.render_device(place, current, out, cx);
         }
-        // Stored newest first (for eviction) but listed by name, so rows don't jump around as
-        // shares are visited.
-        let mut shares = SettingsStore::global(cx)
-            .read(cx)
-            .settings
-            .net_places
-            .clone();
-        shares.sort_by_cached_key(|s| s.to_string_lossy().to_lowercase());
-        let names = SettingsStore::global(cx)
-            .read(cx)
-            .settings
-            .place_names
-            .clone();
-        for share in &shares {
+        // Named first, with the names borrowed rather than copied on every frame: drawing the rows
+        // needs `cx` to itself.
+        let (shares, remotes) = {
+            let settings = &SettingsStore::global(cx).read(cx).settings;
+            let names = &settings.place_names;
+            // Stored newest first (for eviction) but listed by name, so rows don't jump around as
+            // shares are visited.
+            let mut shares = settings.net_places.clone();
+            shares.sort_by_cached_key(|s| s.to_string_lossy().to_lowercase());
+            let shares: Vec<(PathBuf, String)> = shares
+                .into_iter()
+                .map(|share| {
+                    let label = crate::place_names::shown_name(names, &share)
+                        .unwrap_or_else(|| share_label(&share));
+                    (share, label)
+                })
+                .collect();
+            // Saved SFTP and WebDAV locations; not contacted until expanded or opened.
+            let remotes: Vec<(PathBuf, String)> = settings
+                .remote_places
+                .iter()
+                .map(|p| {
+                    let label = crate::place_names::shown_name(names, &p.url)
+                        .unwrap_or_else(|| remote_label(&p.url));
+                    (p.url.clone(), label)
+                })
+                .collect();
+            (shares, remotes)
+        };
+        for (share, label) in shares {
             self.render_tree(
-                share,
-                crate::place_names::shown_name(&names, share).unwrap_or_else(|| share_label(share)),
+                &share,
+                label,
                 None,
                 Some(Icon::NetDrive),
                 0,
@@ -2854,18 +2889,10 @@ impl Workspace {
                 cx,
             );
         }
-        // Saved SFTP and WebDAV locations; not contacted until expanded or opened.
-        let remotes: Vec<PathBuf> = SettingsStore::global(cx)
-            .read(cx)
-            .settings
-            .remote_places
-            .iter()
-            .map(|p| p.url.clone())
-            .collect();
-        for url in &remotes {
+        for (url, label) in remotes {
             self.render_tree(
-                url,
-                crate::place_names::shown_name(&names, url).unwrap_or_else(|| remote_label(url)),
+                &url,
+                label,
                 None,
                 Some(Icon::NetDrive),
                 0,
@@ -2999,7 +3026,7 @@ impl Workspace {
                 },
             ))
             .child(name)
-            .with_file_drop(path.to_path_buf(), cx)
+            .with_file_drop(Rc::from(path), cx)
             // Drag to reorder (live, see `tile_drag_shell`) or onto the list below.
             .on_drag(dragged, move |dragged, grab, _, cx| {
                 start_pin_drag(&workspace, dragged, grab, cx)
@@ -3142,9 +3169,12 @@ impl Workspace {
         // so users do not expand a folder only to find it empty.
         let leaf =
             matches!(children, Some(Some(list)) if list.is_empty()) || self.tree.is_leaf(path);
-        let open = path.to_path_buf();
-        let tab_path = path.to_path_buf();
-        let menu_path = path.to_path_buf();
+        // An expanded folder can draw hundreds of rows on every frame: the row's handlers share
+        // one copy of its path, and copy it again only when they fire.
+        let shared: Rc<Path> = Rc::from(path);
+        let open = Rc::clone(&shared);
+        let tab_path = Rc::clone(&shared);
+        let menu_path = Rc::clone(&shared);
         let renaming = if favorite && depth == 0 {
             self.favorite_rename_box(path)
         } else {
@@ -3165,15 +3195,9 @@ impl Workspace {
                 .note_ancestor(path.components().count(), &key);
         }
         let row = div()
-                .id(SharedString::from(format!(
-                    "{side}tree-{depth}-{}",
-                    path.display()
-                )))
+                .id(key.clone())
                 .a11y_lazy(gpui::Role::TreeItem, || label.clone())
-                .debug_selector({
-                    let label = label.clone();
-                    move || format!("sidebar {label}")
-                })
+                .debug_selector(|| format!("sidebar {label}"))
                 // Nesting level, from 0 as AccessKit counts it (UI Automation gets it plus one);
                 // "selected" only on the current row.
                 .aria_level(depth)
@@ -3195,7 +3219,13 @@ impl Workspace {
                 .when(here, |d| d.bg(theme::selection()))
                 .when(!here, |d| d.hover(|s| s.bg(theme::wash())))
                 .child(Self::tree_chevron(
-                    path, depth, favorite, expanded, leaf, cue, cx,
+                    Rc::clone(&shared),
+                    depth,
+                    favorite,
+                    expanded,
+                    leaf,
+                    cue,
+                    cx,
                 ))
                 .child(match icon {
                     Some(icon) => crate::assets::tinted(icon, theme::icon(), theme::text_muted()),
@@ -3205,15 +3235,15 @@ impl Workspace {
                     Some(input) => crate::place_names::rename_box(input),
                     None => tree_label(label, space).into_any_element(),
                 })
-                .with_file_drop(path.to_path_buf(), cx)
+                .with_file_drop(Rc::clone(&shared), cx)
                 .on_click(cx.listener(move |this, e: &ClickEvent, window, cx| {
                     // Like File Explorer's navigation pane: the first click opens the folder,
                     // a double-click also expands or collapses it (#242). The clicks after the
                     // first don't open it again (that would reload it).
                     match e.click_count() {
-                        0 | 1 => this.open_clicked(open.clone(), e.modifiers(), window, cx),
+                        0 | 1 => this.open_clicked(open.to_path_buf(), e.modifiers(), window, cx),
                         2 if !leaf && !e.modifiers().control => {
-                            this.toggle_expand(open.clone(), favorite, cx);
+                            this.toggle_expand(open.to_path_buf(), favorite, cx);
                         }
                         _ => {}
                     }
@@ -3221,7 +3251,7 @@ impl Workspace {
                 .on_mouse_down(
                     MouseButton::Middle,
                     cx.listener(move |this, _: &MouseDownEvent, window, cx| {
-                        this.open_in_background(tab_path.clone(), window, cx);
+                        this.open_in_background(tab_path.to_path_buf(), window, cx);
                     }),
                 )
                 .on_mouse_down(
@@ -3245,24 +3275,33 @@ impl Workspace {
                         cx.new(|_| Tooltip(text.into_owned().into())).into()
                     })
                 });
-        let (open, at) = (path.to_path_buf(), path.to_path_buf());
+        // Only made while the keyboard is in the sidebar or a screen reader is attached.
+        let at = shared;
         let row = self.nav_row(
             row,
             key.clone(),
             here,
-            move || NavRow {
-                depth: depth + 1,
-                expanded: (!leaf).then_some(expanded),
-                open: Rc::new(move |this, window, cx| {
-                    this.open_clicked(open.clone(), gpui::Modifiers::default(), window, cx);
-                }),
-                expand: (!leaf).then(|| -> Expand {
-                    Rc::new(move |this, want, cx| {
-                        if this.tree.is_open(&at, favorite) != want {
-                            this.toggle_expand(at.clone(), favorite, cx);
-                        }
-                    })
-                }),
+            move || {
+                let open = Rc::clone(&at);
+                NavRow {
+                    depth: depth + 1,
+                    expanded: (!leaf).then_some(expanded),
+                    open: Rc::new(move |this, window, cx| {
+                        this.open_clicked(
+                            open.to_path_buf(),
+                            gpui::Modifiers::default(),
+                            window,
+                            cx,
+                        );
+                    }),
+                    expand: (!leaf).then(|| -> Expand {
+                        Rc::new(move |this, want, cx| {
+                            if this.tree.is_open(&at, favorite) != want {
+                                this.toggle_expand(at.to_path_buf(), favorite, cx);
+                            }
+                        })
+                    }),
+                }
             },
             cx,
         );
@@ -3300,8 +3339,9 @@ impl Workspace {
     }
 
     /// Expand chevron: right when collapsed, down when expanded. `cue`: just toggled, so it turns.
+    /// `path` is the row's own copy, shared with its other handlers.
     fn tree_chevron(
-        path: &Path,
+        path: Rc<Path>,
         depth: usize,
         favorite: bool,
         expanded: bool,
@@ -3309,7 +3349,6 @@ impl Workspace {
         cue: Option<u64>,
         cx: &mut Context<Self>,
     ) -> impl IntoElement + use<> {
-        let toggle = path.to_path_buf();
         let turn = move |t: f32| {
             gpui::Transformation::rotate(gpui::percentage(if expanded {
                 0.25 * t
@@ -3348,7 +3387,7 @@ impl Workspace {
                     .child(glyph)
                     .on_click(cx.listener(move |this, _: &ClickEvent, _, cx| {
                         cx.stop_propagation();
-                        this.toggle_expand(toggle.clone(), favorite, cx);
+                        this.toggle_expand(path.to_path_buf(), favorite, cx);
                     }))
             })
     }
