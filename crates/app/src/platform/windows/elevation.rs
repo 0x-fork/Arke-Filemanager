@@ -13,11 +13,12 @@
 //! whole session is elevated: that is the normal environment there, and Arke starts as usual,
 //! resident included.
 
-use windows::Win32::Foundation::{CloseHandle, HANDLE};
+use windows::Win32::Foundation::HANDLE;
 use windows::Win32::Security::{GetTokenInformation, TOKEN_ELEVATION, TOKEN_QUERY, TokenElevation};
 use windows::Win32::System::Threading::{
     GetCurrentProcess, OpenProcess, OpenProcessToken, PROCESS_QUERY_LIMITED_INFORMATION,
 };
+use windows::core::Owned;
 
 /// The desktop shell, as an elevated Arke sees it.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -118,14 +119,15 @@ fn shell() -> Shell {
     if unsafe { GetWindowThreadProcessId(window, Some(&raw mut pid)) } == 0 || pid == 0 {
         return Shell::Standard;
     }
-    // SAFETY: plain call; the handle is closed below.
+    // SAFETY: plain call; no pointers.
     let Ok(process) = (unsafe { OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, false, pid) })
     else {
         return Shell::Standard;
     };
-    let elevated = process_elevated(process);
-    // SAFETY: closes the handle opened above.
-    let _ = unsafe { CloseHandle(process) };
+    // SAFETY: OpenProcess returned a new handle that only this function holds.
+    let process = unsafe { Owned::new(process) };
+    let elevated = process_elevated(*process);
+    drop(process);
     if elevated == Some(true) {
         Shell::Elevated
     } else {
@@ -136,7 +138,8 @@ fn shell() -> Shell {
 /// Whether this process runs as administrator (its token is elevated).
 pub(crate) fn is_elevated() -> bool {
     // SAFETY: GetCurrentProcess returns a pseudo handle that needs no closing.
-    process_elevated(unsafe { GetCurrentProcess() }).unwrap_or(false)
+    let process = unsafe { GetCurrentProcess() };
+    process_elevated(process).unwrap_or(false)
 }
 
 /// Whether `process`'s token is elevated; `None` when it can't be read.
@@ -144,20 +147,21 @@ fn process_elevated(process: HANDLE) -> Option<bool> {
     let mut token = HANDLE::default();
     // SAFETY: process is a valid handle; token is a valid out pointer.
     unsafe { OpenProcessToken(process, TOKEN_QUERY, &raw mut token) }.ok()?;
+    // SAFETY: OpenProcessToken returned a new handle that only this function holds.
+    let token = unsafe { Owned::new(token) };
     let mut elevation = TOKEN_ELEVATION::default();
     let mut len = 0u32;
     // SAFETY: the buffer is the TOKEN_ELEVATION above and the length passed is its size.
     let read = unsafe {
         GetTokenInformation(
-            token,
+            *token,
             TokenElevation,
             Some((&raw mut elevation).cast()),
             size_of::<TOKEN_ELEVATION>() as u32,
             &raw mut len,
         )
     };
-    // SAFETY: closes the token handle opened above.
-    let _ = unsafe { CloseHandle(token) };
+    drop(token);
     read.ok()?;
     Some(elevation.TokenIsElevated != 0)
 }
