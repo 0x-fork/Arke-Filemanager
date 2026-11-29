@@ -1,11 +1,15 @@
 //! The platform layer: what the rest of Arke asks of the operating system, under names that don't
 //! say which one.
 //!
-//! Two kinds of seams:
+//! Three kinds of seams:
 //! - [`crate::shell::Shell`], for everything tests replace with a fake (file operations, the shell
 //!   menu, places, icons...). [`SystemShell`] is the real one.
 //! - [`sys`], for system queries tests don't need to replace (the UI language, double-click time,
 //!   drive roots...): plain functions, built once per operating system with the same signatures.
+//! - Facades for the larger pieces shared code drives, with their neutral types and the
+//!   functions re-exported per operating system the same way: [`takeover`] ("Open folders in
+//!   Arke"), [`tray`] (the notification area icon), [`http`] (update checks and downloads) and
+//!   [`context_menu`] (the system's menu, read in the menu host process).
 //!
 //! Only Windows is implemented. Modules that exist only there (the uninstaller, the legacy tools)
 //! are declared on Windows alone and call `crate::platform::windows` directly.
