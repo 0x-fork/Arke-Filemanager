@@ -1,4 +1,4 @@
-//! GPUI tests: checks over the source: design tokens and UI text.
+//! GPUI tests: checks over the source: design tokens, UI text and which layer code is in.
 
 use super::*;
 
@@ -190,4 +190,110 @@ fn ui_text_comes_from_locales() {
         incomplete.is_empty(),
         "keys missing a language: {incomplete:?}"
     );
+}
+
+/// Layer checks over every crate's source (`crates/*/src`, `tools/*/src`):
+/// 1. The app reaches the operating system through `arke-platform` or its own `platform/` glue:
+///    elsewhere it names neither the `windows` crate nor `platform::windows`, so a port to another
+///    system has one place to look. Modules that only exist on Windows are listed as exceptions.
+/// 2. Modules are `foo.rs` beside `foo/`: no `#[path]` (`mod_module_files` rules out `mod.rs`).
+/// 3. NUL-terminated UTF-16 for the Windows API comes from `arke_core::wide`, not another copy.
+/// 4. Nothing starts PowerShell but "Open in Terminal": it is slow to start, and some antivirus
+///    blocks it, which failed tests that used it to hold a file open.
+#[test]
+fn code_stays_in_its_layer() {
+    // Declared under `#[cfg(windows)]` (or testing Windows behavior) and calling the Windows layer
+    // directly by nature: the uninstaller, the legacy tools, the conversion of the windows crate's
+    // error, and tests of the Windows code.
+    const WINDOWS_ONLY: &[&str] = &[
+        "app/legacy_tools.rs",
+        "app/uninstall.rs",
+        "app/shell.rs",
+        "app/tests/live_preview_save.rs",
+        "app/tests/live_recycle.rs",
+        "app/tests/virtual_drop.rs",
+    ];
+    // "Open in Terminal" starts the user's PowerShell; that is the feature, not a helper.
+    const STARTS_POWERSHELL: &str = "app/platform/windows.rs";
+    let workspace = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
+    let mut sources = Vec::new();
+    for group in ["crates", "tools"] {
+        for entry in std::fs::read_dir(workspace.join(group)).unwrap() {
+            let dir = entry.unwrap().path();
+            let src = dir.join("src");
+            if src.is_dir() {
+                let krate = dir.file_name().unwrap().to_string_lossy().into_owned();
+                sources.extend(
+                    rust_sources(&src)
+                        .into_iter()
+                        .map(|(name, path)| (format!("{krate}/{name}"), path)),
+                );
+            }
+        }
+    }
+    let mut problems = Vec::new();
+    for (name, path) in &sources {
+        // This file spells out the patterns it looks for.
+        if name == "app/tests/source_checks.rs" {
+            continue;
+        }
+        let source = std::fs::read_to_string(path).unwrap();
+        let shared_app = name.starts_with("app/")
+            && !name.starts_with("app/platform")
+            && !WINDOWS_ONLY.contains(&name.as_str());
+        let lines: Vec<&str> = source.lines().collect();
+        let mut utf16_before = false;
+        for (no, line) in lines.iter().enumerate() {
+            let code = line.split("//").next().unwrap_or(line);
+            let mut problem = |why: &str| {
+                problems.push(format!("{name}:{} {why}: {}", no + 1, line.trim()));
+            };
+            if shared_app && names_windows_crate(code) {
+                problem("the windows crate outside platform/: call arke-platform");
+            }
+            if shared_app && code.contains("platform::windows::") {
+                problem("platform::windows outside platform/: add a neutral facade");
+            }
+            if code.trim_start().starts_with("#[path") {
+                problem("#[path]: name the file after its module");
+            }
+            if (code.contains("Command::new(\"powershell") || code.contains("Command::new(\"pwsh"))
+                && name != STARTS_POWERSHELL
+            {
+                problem("PowerShell: use another process");
+            }
+            let utf16 = code.contains("encode_wide()") || code.contains("encode_utf16()");
+            let nul = ["once(0)", "chain([0])", "chain(Some(0))", "chain([0u16])"]
+                .iter()
+                .any(|n| code.contains(n));
+            let collected = code.contains(".collect")
+                || lines
+                    .get(no + 1)
+                    .is_some_and(|next| next.trim_start().starts_with(".collect"));
+            let copy = nul && collected && (utf16 || utf16_before);
+            if name != "core/wide.rs"
+                && (copy || (code.contains("fn wide(") && code.contains("Vec<u16>")))
+            {
+                problem("a copy of wide(): use arke_core::wide");
+            }
+            utf16_before = utf16;
+        }
+    }
+    assert!(problems.is_empty(), "\n{}", problems.join("\n"));
+}
+
+/// Whether `code` names the `windows` or `windows_core` crate (`windows::Win32::...`,
+/// `::windows::core::...`), not a module of that name (`platform::windows::...`) or another
+/// crate ending in it (`gpui_windows::...`).
+fn names_windows_crate(code: &str) -> bool {
+    let ident = |c: char| c.is_alphanumeric() || c == '_';
+    ["windows::", "windows_core::"].iter().any(|needle| {
+        code.match_indices(needle).any(|(at, _)| {
+            let before = &code[..at];
+            match before.strip_suffix("::") {
+                Some(path) => !path.ends_with(ident),
+                None => !before.ends_with(|c: char| ident(c) || c == ':'),
+            }
+        })
+    })
 }
