@@ -551,7 +551,6 @@ pub(crate) fn tidy_separators(entries: Vec<ShellMenuEntry>) -> Vec<ShellMenuEntr
 mod icon_wire {
     use arke_core::thumbs::Thumbnail;
     use serde::{Deserialize, Deserializer, Serialize, Serializer, de::Error};
-    use std::fmt::Write;
 
     #[expect(
         clippy::ref_option,
@@ -562,13 +561,7 @@ mod icon_wire {
         s: S,
     ) -> Result<S::Ok, S::Error> {
         icon.as_ref()
-            .map(|t| {
-                let mut hex = String::with_capacity(t.rgba.len() * 2);
-                for b in &t.rgba {
-                    let _ = write!(hex, "{b:02x}");
-                }
-                (t.width, t.height, hex)
-            })
+            .map(|t| (t.width, t.height, arke_core::format::hex(&t.rgba)))
             .serialize(s)
     }
 
@@ -578,15 +571,7 @@ mod icon_wire {
         let Some((width, height, hex)) = Option::<(u32, u32, String)>::deserialize(d)? else {
             return Ok(None);
         };
-        let rgba = hex
-            .as_bytes()
-            .chunks(2)
-            .map(|pair| {
-                std::str::from_utf8(pair)
-                    .ok()
-                    .and_then(|p| u8::from_str_radix(p, 16).ok())
-            })
-            .collect::<Option<Vec<u8>>>()
+        let rgba = arke_core::format::from_hex(&hex)
             .filter(|v| v.len() as u64 == u64::from(width) * u64::from(height) * 4)
             .ok_or_else(|| D::Error::custom("bad icon"))?;
         Ok(Some(Thumbnail {

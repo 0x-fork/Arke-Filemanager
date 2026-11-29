@@ -533,13 +533,7 @@ pub(crate) fn download_to(
             .next()
             .unwrap_or_default()
             .to_lowercase();
-        let actual = Sha256::digest(&bytes)
-            .iter()
-            .fold(String::new(), |mut s, b| {
-                use std::fmt::Write as _;
-                let _ = write!(s, "{b:02x}");
-                s
-            });
+        let actual = arke_core::format::hex(&Sha256::digest(&bytes));
         if actual != expected {
             let _ = std::fs::remove_file(&part);
             return Err(UpdateError::BadHash);
@@ -1451,13 +1445,7 @@ mod tests {
         .unwrap();
         let bytes = std::fs::read(&path).unwrap();
         crate::update_route::set("");
-        let actual = Sha256::digest(&bytes)
-            .iter()
-            .fold(String::new(), |mut s, b| {
-                use std::fmt::Write as _;
-                let _ = write!(s, "{b:02x}");
-                s
-            });
+        let actual = arke_core::format::hex(&Sha256::digest(&bytes));
         assert_eq!(
             sha.split_whitespace().next().map(str::to_ascii_lowercase),
             Some(actual),

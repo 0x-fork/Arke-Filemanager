@@ -101,7 +101,7 @@ pub(crate) fn run() {
     while let Ok(request) = rx.recv_timeout(IDLE) {
         let picture = make(request.kind, &request.path, request.max_side)
             .and_then(|t| arke_core::thumb_cache::encode(&t))
-            .map(|bytes| to_hex(&bytes));
+            .map(|bytes| arke_core::format::hex(&bytes));
         let reply = Reply {
             id: request.id,
             picture,
@@ -264,7 +264,7 @@ fn ask(
                 Ok(reply) if reply.id == id => {
                     return Ok(reply
                         .picture
-                        .and_then(|hex| from_hex(&hex))
+                        .and_then(|hex| arke_core::format::from_hex(&hex))
                         .and_then(|bytes| arke_core::thumb_cache::decode(&bytes)));
                 }
                 // A late answer to a request given up on before.
@@ -361,25 +361,6 @@ fn spawn() -> std::io::Result<Host> {
     })
 }
 
-fn to_hex(bytes: &[u8]) -> String {
-    use std::fmt::Write as _;
-    let mut out = String::with_capacity(bytes.len() * 2);
-    for b in bytes {
-        let _ = write!(out, "{b:02x}");
-    }
-    out
-}
-
-fn from_hex(text: &str) -> Option<Vec<u8>> {
-    if !text.len().is_multiple_of(2) {
-        return None;
-    }
-    (0..text.len())
-        .step_by(2)
-        .map(|i| u8::from_str_radix(text.get(i..i + 2)?, 16).ok())
-        .collect()
-}
-
 #[cfg(test)]
 pub(crate) mod tests {
     use super::*;
@@ -412,15 +393,6 @@ pub(crate) mod tests {
         STATE
             .get()
             .and_then(|s| s.lock().host.as_ref().map(|h| h.child.id()))
-    }
-
-    #[test]
-    fn hex_round_trips() {
-        let bytes = [0u8, 1, 15, 16, 127, 128, 254, 255];
-        assert_eq!(to_hex(&bytes), "00010f107f80feff");
-        assert_eq!(from_hex(&to_hex(&bytes)).as_deref(), Some(&bytes[..]));
-        assert_eq!(from_hex("abc"), None);
-        assert_eq!(from_hex("zz"), None);
     }
 
     /// A real host process answers; a file without a thumbnail is `Ok(None)`.

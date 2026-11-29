@@ -14,7 +14,6 @@
 //! user asks for.
 
 use std::cell::Cell;
-use std::fmt::Write as _;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -1528,13 +1527,7 @@ fn hash_reader<R: std::io::Read + Send>(
         if cancel.load(Ordering::Relaxed) {
             return Ok(None);
         }
-        Ok(Some(hasher.finalize().iter().fold(
-            String::new(),
-            |mut hex, byte| {
-                let _ = write!(hex, "{byte:02x}");
-                hex
-            },
-        )))
+        Ok(Some(arke_core::format::hex(&hasher.finalize())))
     })
 }
 
@@ -3633,12 +3626,7 @@ mod hash_tests {
     use std::io::{Cursor, Read};
 
     fn expected(data: &[u8]) -> String {
-        Sha256::digest(data)
-            .iter()
-            .fold(String::new(), |mut hex, byte| {
-                let _ = write!(hex, "{byte:02x}");
-                hex
-            })
+        arke_core::format::hex(&Sha256::digest(data))
     }
 
     fn hash(data: &[u8]) -> String {
