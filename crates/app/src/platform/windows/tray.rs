@@ -20,14 +20,13 @@ use windows::Win32::UI::Shell::{
     NIF_ICON, NIF_MESSAGE, NIF_TIP, NIM_ADD, NIM_DELETE, NOTIFYICONDATAW, Shell_NotifyIconW,
 };
 use windows::Win32::UI::WindowsAndMessaging::{
-    AppendMenuW, CreatePopupMenu, CreateWindowExW, DefWindowProcW, DestroyMenu, DestroyWindow,
-    GetCursorPos, GetSystemMetrics, HICON, HWND_MESSAGE, IMAGE_ICON, LR_DEFAULTCOLOR, LoadIconW,
-    LoadImageW, MF_CHECKED, MF_SEPARATOR, MF_STRING, MF_UNCHECKED, RegisterClassW,
-    RegisterWindowMessageW, SM_CXSMICON, SetForegroundWindow, TPM_NONOTIFY, TPM_RETURNCMD,
-    TPM_RIGHTBUTTON, TrackPopupMenu, WINDOW_EX_STYLE, WINDOW_STYLE, WM_APP, WM_LBUTTONUP,
-    WM_RBUTTONUP, WNDCLASSW,
+    AppendMenuW, CreatePopupMenu, CreateWindowExW, DefWindowProcW, DestroyWindow, GetCursorPos,
+    GetSystemMetrics, HICON, HWND_MESSAGE, IMAGE_ICON, LR_DEFAULTCOLOR, LoadIconW, LoadImageW,
+    MF_CHECKED, MF_SEPARATOR, MF_STRING, MF_UNCHECKED, RegisterClassW, RegisterWindowMessageW,
+    SM_CXSMICON, SetForegroundWindow, TPM_NONOTIFY, TPM_RETURNCMD, TPM_RIGHTBUTTON, TrackPopupMenu,
+    WINDOW_EX_STYLE, WINDOW_STYLE, WM_APP, WM_LBUTTONUP, WM_RBUTTONUP, WNDCLASSW,
 };
-use windows::core::{PCWSTR, w};
+use windows::core::{Owned, PCWSTR, w};
 
 use crate::platform::tray::TrayCommand;
 
@@ -67,24 +66,27 @@ pub(crate) fn set_visible(visible: bool) -> bool {
         remove();
         return true;
     }
-    // SAFETY: on the UI thread, register the window class (re-registration fails harmlessly) and
-    // create a message-only window; the window procedure is a 'static fn.
-    let hwnd = unsafe {
-        let Ok(module) = GetModuleHandleW(None) else {
-            return false;
-        };
-        let class = WNDCLASSW {
-            lpfnWndProc: Some(window_proc),
-            hInstance: module.into(),
-            lpszClassName: w!("ArkeTray"),
-            ..Default::default()
-        };
-        RegisterClassW(&raw const class);
-        TASKBAR_CREATED.store(
-            RegisterWindowMessageW(w!("TaskbarCreated")),
-            Ordering::Relaxed,
-        );
-        let created = CreateWindowExW(
+    // SAFETY: the module handle of this exe; nothing is passed.
+    let Ok(module) = (unsafe { GetModuleHandleW(None) }) else {
+        return false;
+    };
+    let class = WNDCLASSW {
+        lpfnWndProc: Some(window_proc),
+        hInstance: module.into(),
+        lpszClassName: w!("ArkeTray"),
+        ..Default::default()
+    };
+    // Its result is ignored: registering again (the icon shown a second time) fails harmlessly,
+    // and a class that really is missing makes CreateWindowExW fail below.
+    // SAFETY: on the UI thread; the class struct is fully initialized and the window procedure is
+    // a 'static fn.
+    unsafe { RegisterClassW(&raw const class) };
+    // SAFETY: the name is a NUL-terminated literal.
+    let taskbar_created = unsafe { RegisterWindowMessageW(w!("TaskbarCreated")) };
+    TASKBAR_CREATED.store(taskbar_created, Ordering::Relaxed);
+    // SAFETY: on the UI thread, a message-only window of the class registered above.
+    let created = unsafe {
+        CreateWindowExW(
             WINDOW_EX_STYLE(0),
             w!("ArkeTray"),
             w!("Arke"),
@@ -97,11 +99,10 @@ pub(crate) fn set_visible(visible: bool) -> bool {
             None,
             Some(module.into()),
             None,
-        );
-        let Ok(hwnd) = created else {
-            return false;
-        };
-        hwnd
+        )
+    };
+    let Ok(hwnd) = created else {
+        return false;
     };
     WINDOW.store(hwnd.0 as isize, Ordering::Relaxed);
     add_icon(hwnd)
@@ -125,11 +126,13 @@ pub(crate) fn remove() {
     }
     let hwnd = HWND(raw as *mut _);
     let data = icon_data(hwnd);
+    // Ignored: the icon is going away (setting turned off, or Arke quitting); if the shell still
+    // has it, it goes once the window does.
     // SAFETY: data describes the icon we added, on a window we created.
-    unsafe {
-        let _ = Shell_NotifyIconW(NIM_DELETE, &raw const data);
-        let _ = DestroyWindow(hwnd);
-    }
+    let _ = unsafe { Shell_NotifyIconW(NIM_DELETE, &raw const data) };
+    // Ignored: nothing to do if it fails; the window ends with the process.
+    // SAFETY: a window we created, on the thread that created it.
+    let _ = unsafe { DestroyWindow(hwnd) };
 }
 
 fn icon_data(hwnd: HWND) -> NOTIFYICONDATAW {
@@ -147,13 +150,16 @@ fn add_icon(hwnd: HWND) -> bool {
     data.uCallbackMessage = WM_TRAY;
     // Request the notification area size directly (16px at 100%); LoadIconW returns 32px and system
     // downscaling blurs it.
-    // SAFETY: resource id 1 is the icon arke.rc compiles into the exe; MAKEINTRESOURCE passes the
-    // id as a pointer.
-    data.hIcon = unsafe {
-        let size = GetSystemMetrics(SM_CXSMICON);
-        GetModuleHandleW(None)
-            .ok()
-            .and_then(|module| {
+    // SAFETY: no pointers; it only reads a system metric.
+    let size = unsafe { GetSystemMetrics(SM_CXSMICON) };
+    // SAFETY: the module handle of this exe; nothing is passed.
+    let module = unsafe { GetModuleHandleW(None) }.ok();
+    // Resource id 1 is the icon arke.rc compiles into the exe; MAKEINTRESOURCE passes the id as
+    // a pointer.
+    data.hIcon = module
+        .and_then(|module| {
+            // SAFETY: as above; module is this exe.
+            let image = unsafe {
                 LoadImageW(
                     Some(module.into()),
                     PCWSTR(std::ptr::without_provenance(1)),
@@ -162,14 +168,14 @@ fn add_icon(hwnd: HWND) -> bool {
                     size,
                     LR_DEFAULTCOLOR,
                 )
-                .ok()
-                .map(|h| HICON(h.0))
-                .or_else(|| {
-                    LoadIconW(Some(module.into()), PCWSTR(std::ptr::without_provenance(1))).ok()
-                })
+            };
+            image.ok().map(|h| HICON(h.0)).or_else(|| {
+                // SAFETY: as above; module is this exe.
+                unsafe { LoadIconW(Some(module.into()), PCWSTR(std::ptr::without_provenance(1))) }
+                    .ok()
             })
-            .unwrap_or_default()
-    };
+        })
+        .unwrap_or_default();
     for (slot, unit) in data.szTip.iter_mut().zip("Arke".encode_utf16()) {
         *slot = unit;
     }
@@ -194,45 +200,62 @@ fn show_menu(hwnd: HWND) {
             .chain([0])
             .collect()
     });
-    // SAFETY: the menu is created and destroyed here; strings are valid for the call.
-    // SetForegroundWindow makes the menu close on outside clicks.
-    let chosen = unsafe {
-        let Ok(menu) = CreatePopupMenu() else {
-            return;
-        };
-        if let Some(update) = &update {
-            let _ = AppendMenuW(menu, MF_STRING, MENU_UPDATE, PCWSTR(update.as_ptr()));
-            let _ = AppendMenuW(menu, MF_SEPARATOR, 0, PCWSTR::null());
-        }
-        let _ = AppendMenuW(menu, MF_STRING, MENU_OPEN, PCWSTR(open.as_ptr()));
-        let checked = if TAKEOVER.load(Ordering::Relaxed) {
-            MF_CHECKED
-        } else {
-            MF_UNCHECKED
-        };
-        let _ = AppendMenuW(
-            menu,
+    // SAFETY: a new popup menu; nothing is passed.
+    let Ok(menu) = (unsafe { CreatePopupMenu() }) else {
+        return;
+    };
+    // SAFETY: the menu was just created and only this function holds it; destroyed on drop.
+    let menu = unsafe { Owned::new(menu) };
+    // The AppendMenuW results below are ignored: an item that can't be added is missing from the
+    // menu, and the rest still works.
+    if let Some(update) = &update {
+        // SAFETY: the menu is ours; the string outlives the call.
+        let _ = unsafe { AppendMenuW(*menu, MF_STRING, MENU_UPDATE, PCWSTR(update.as_ptr())) };
+        // SAFETY: the menu is ours.
+        let _ = unsafe { AppendMenuW(*menu, MF_SEPARATOR, 0, PCWSTR::null()) };
+    }
+    // SAFETY: the menu is ours; the string outlives the call.
+    let _ = unsafe { AppendMenuW(*menu, MF_STRING, MENU_OPEN, PCWSTR(open.as_ptr())) };
+    let checked = if TAKEOVER.load(Ordering::Relaxed) {
+        MF_CHECKED
+    } else {
+        MF_UNCHECKED
+    };
+    // SAFETY: the menu is ours; the string outlives the call.
+    let _ = unsafe {
+        AppendMenuW(
+            *menu,
             MF_STRING | checked,
             MENU_TAKEOVER,
             PCWSTR(takeover.as_ptr()),
-        );
-        let _ = AppendMenuW(menu, MF_SEPARATOR, 0, PCWSTR::null());
-        let _ = AppendMenuW(menu, MF_STRING, MENU_QUIT, PCWSTR(quit.as_ptr()));
-        let mut at = POINT::default();
-        let _ = GetCursorPos(&raw mut at);
-        let _ = SetForegroundWindow(hwnd);
-        let chosen = TrackPopupMenu(
-            menu,
+        )
+    };
+    // SAFETY: the menu is ours.
+    let _ = unsafe { AppendMenuW(*menu, MF_SEPARATOR, 0, PCWSTR::null()) };
+    // SAFETY: the menu is ours; the string outlives the call.
+    let _ = unsafe { AppendMenuW(*menu, MF_STRING, MENU_QUIT, PCWSTR(quit.as_ptr())) };
+    let mut at = POINT::default();
+    // Ignored: without the cursor position the menu opens at the screen's corner.
+    // SAFETY: at is a valid out pointer.
+    let _ = unsafe { GetCursorPos(&raw mut at) };
+    // SetForegroundWindow makes the menu close on outside clicks. Ignored: when refused, the menu
+    // still works, it only stays open until Escape or a choice.
+    // SAFETY: a window we created.
+    let _ = unsafe { SetForegroundWindow(hwnd) };
+    // SAFETY: the menu is ours and the window is ours; the call returns once the menu closes.
+    let chosen = unsafe {
+        TrackPopupMenu(
+            *menu,
             TPM_RETURNCMD | TPM_NONOTIFY | TPM_RIGHTBUTTON,
             at.x,
             at.y,
             None,
             hwnd,
             None,
-        );
-        let _ = DestroyMenu(menu);
-        chosen.0 as usize
+        )
     };
+    drop(menu);
+    let chosen = chosen.0 as usize;
     match chosen {
         MENU_OPEN => send(TrayCommand::Open),
         MENU_TAKEOVER => send(TrayCommand::ToggleTakeover),
