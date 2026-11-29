@@ -395,10 +395,19 @@ enum Startup {
     AroundAsked,
 }
 
-#[expect(
-    clippy::struct_excessive_bools,
-    reason = "UI flags are independent (resizing, dragging, shelf open, ...) and don't fit a state machine"
-)]
+/// The window's dividers being dragged. Each drag starts on its divider's press and ends with
+/// the drag; the window shows the resize cursor meanwhile.
+#[derive(Default)]
+pub(crate) struct Dividers {
+    /// Dragging the sidebar edge: the live width is kept in the theme and saved on release.
+    pub(crate) sidebar: bool,
+    /// The line between the sidebar's places and its tabs is dragged: where the pointer took it
+    /// and how tall the places were then (pixels), and how tall they are now.
+    pub(super) places: Option<(gpui::Pixels, gpui::Pixels, gpui::Pixels)>,
+    /// Dragging the divider between the panes.
+    panes: bool,
+}
+
 pub(crate) struct Workspace {
     services: Services,
     tabs: Vec<Tab>,
@@ -412,13 +421,11 @@ pub(crate) struct Workspace {
     sidebar_menu: Option<sidebar::SidebarMenu>,
     /// The window a settings dropdown's list was drawn in last frame, drawn again after this one.
     dropdown_window: Option<gpui::AnyWindowHandle>,
+    /// The dividers being dragged: the sidebar's edge, the line above its tabs, the one between
+    /// the panes.
+    pub(crate) dividers: Dividers,
     /// A tab that flashes once (its id, and a serial so each flash animates anew): the folder a
     /// middle click asked for is already open there.
-    /// Dragging the sidebar edge: the live width is kept in the theme and saved on release.
-    pub(crate) sidebar_resizing: bool,
-    /// The line between the sidebar's places and its tabs is dragged: where the pointer took it
-    /// and how tall the places were then (pixels), and how tall they are now.
-    pub(super) split_drag: Option<(gpui::Pixels, gpui::Pixels, gpui::Pixels)>,
     tab_flash: Option<(u64, u32)>,
     pub(crate) palette: Option<(Entity<LocationPalette>, Subscription)>,
     /// The dismissed palette fading out (see `motion::Leaving`).
@@ -432,8 +439,6 @@ pub(crate) struct Workspace {
     pages: pages::Pages,
     /// What this window does once settings load.
     startup: Startup,
-    /// Dragging the divider between the panes.
-    resizing: bool,
     /// Where the title row above the panes was laid out (the active pane draws it).
     title_layout: crate::explorer::TitleLayout,
     /// Mouse buttons pressed in this window, to end presses whose release went elsewhere.
@@ -720,9 +725,7 @@ impl Workspace {
             } else {
                 Startup::Done
             },
-            sidebar_resizing: false,
-            split_drag: None,
-            resizing: false,
+            dividers: Dividers::default(),
             title_layout: crate::explorer::TitleLayout::default(),
             held_buttons: crate::press_guard::HeldButtons::default(),
             dragging_tab: None,
@@ -2466,7 +2469,7 @@ impl Workspace {
 
     /// Saves the sidebar width the drag ended on (if one was under way).
     pub(crate) fn finish_sidebar_drag(&mut self, cx: &mut Context<Self>) {
-        if !std::mem::take(&mut self.sidebar_resizing) {
+        if !std::mem::take(&mut self.dividers.sidebar) {
             log::debug!(target: "arke::splitter", "sidebar-edge: no drag under way");
             return;
         }
@@ -2480,7 +2483,7 @@ impl Workspace {
     /// tall as they were drawn: a drag past what the tabs leave stops where they stopped. A press
     /// that didn't move saves nothing.
     pub(crate) fn finish_split_drag(&mut self, cx: &mut Context<Self>) {
-        let Some((_, from, to)) = self.split_drag.take() else {
+        let Some((_, from, to)) = self.dividers.places.take() else {
             return;
         };
         if from == to {
@@ -2515,9 +2518,9 @@ impl Workspace {
         let line = div().h_full().w(px(2.)).mx_auto();
         Some(
             Splitter::new("sidebar-edge", gpui::CursorStyle::ResizeColumn)
-                .dragging(self.sidebar_resizing)
+                .dragging(self.dividers.sidebar)
                 .on_start(cx.listener(|this, _: &MouseDownEvent, _, cx| {
-                    this.sidebar_resizing = true;
+                    this.dividers.sidebar = true;
                     log::debug!(target: "arke::splitter", "sidebar-edge: dragging");
                     cx.notify();
                 }))
@@ -2799,9 +2802,9 @@ impl Workspace {
             .bg(theme::line_strong());
         let handle = Splitter::new("pane-gutter", gpui::CursorStyle::ResizeColumn)
             .round(true)
-            .dragging(self.resizing)
+            .dragging(self.dividers.panes)
             .on_start(cx.listener(|this, _: &MouseDownEvent, _, cx| {
-                this.resizing = true;
+                this.dividers.panes = true;
                 cx.notify();
             }))
             // Double click resets to 50/50.
@@ -2813,7 +2816,7 @@ impl Workspace {
                 this.drag_pane_gutter(e.position.x, window, cx);
             }))
             .on_end(cx.listener(|this, _: &DragEnd, _, cx| {
-                if std::mem::take(&mut this.resizing) {
+                if std::mem::take(&mut this.dividers.panes) {
                     cx.notify();
                 }
             }))
@@ -3177,10 +3180,10 @@ impl Render for Workspace {
             // First, so it hears every mouse event before the elements do.
             .child(self.held_buttons.watch())
             .when(
-                self.resizing || self.sidebar_resizing,
+                self.dividers.panes || self.dividers.sidebar,
                 gpui::Styled::cursor_col_resize,
             )
-            .when(self.split_drag.is_some(), gpui::Styled::cursor_row_resize)
+            .when(self.dividers.places.is_some(), gpui::Styled::cursor_row_resize)
             .on_action(cx.listener(Self::new_tab))
             .on_action(cx.listener(Self::new_window))
             .on_action(cx.listener(Self::toggle_sidebar))

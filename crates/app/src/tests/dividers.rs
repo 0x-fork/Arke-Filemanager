@@ -253,7 +253,7 @@ fn saved_sidebar_width(cx: &mut VisualTestContext) -> f32 {
 }
 
 fn sidebar_resizing(ws: &Entity<Workspace>, cx: &mut VisualTestContext) -> bool {
-    ws.update(cx, |ws, _| ws.sidebar_resizing)
+    ws.update(cx, |ws, _| ws.dividers.sidebar)
 }
 
 /// The sidebar's edge lights up anywhere in its 8 px, not only on the 2 px line drawn in it.

@@ -2710,7 +2710,7 @@ impl Workspace {
     /// The places' height set by dragging the line above the tabs: while dragged, else as saved.
     /// `None`: the room is shared by itself.
     fn places_split(&self, cx: &mut Context<Self>) -> Option<Pixels> {
-        if let Some((_, _, height)) = self.split_drag {
+        if let Some((_, _, height)) = self.dividers.places {
             return Some(height);
         }
         let saved = SettingsStore::global(cx).read(cx).settings.sidebar_split;
@@ -2731,22 +2731,22 @@ impl Workspace {
             .bg(theme::line());
         Splitter::new("sidebar-split", gpui::CursorStyle::ResizeRow)
             .round(true)
-            .dragging(self.split_drag.is_some())
+            .dragging(self.dividers.places.is_some())
             .on_start(cx.listener(|this, e: &MouseDownEvent, _, cx| {
                 let height = this.sidebar_ui.places_scroll.bounds().size.height;
-                this.split_drag = Some((e.position.y, height, height));
+                this.dividers.places = Some((e.position.y, height, height));
                 cx.notify();
             }))
             .on_double_click(cx.listener(|this, _: &MouseDownEvent, _, cx| {
-                this.split_drag = None;
+                this.dividers.places = None;
                 SettingsStore::global(cx)
                     .update(cx, |s, cx| s.update(|st| st.sidebar_split = 0., cx));
                 cx.notify();
             }))
             .on_drag(cx.listener(|this, e: &MouseMoveEvent, _, cx| {
-                if let Some((from_y, from_h, _)) = this.split_drag {
+                if let Some((from_y, from_h, _)) = this.dividers.places {
                     let height = (from_h + e.position.y - from_y).max(px(0.));
-                    this.split_drag = Some((from_y, from_h, height));
+                    this.dividers.places = Some((from_y, from_h, height));
                     cx.notify();
                 }
             }))
