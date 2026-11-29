@@ -63,7 +63,6 @@ mod crashlog;
 mod explorer;
 mod external;
 mod external_pipe;
-mod folder_handler;
 mod folder_views;
 mod frame_probe;
 mod global_search;
@@ -89,7 +88,7 @@ mod platform;
 #[cfg(windows)]
 use platform::windows::{
     dll as win_dll, e_hook as win_e_hook, fileops as win_fileops, folder_com as win_folder_com,
-    http as win_http, menu as win_menu, menu_parts as win_menu_parts,
+    folder_handler, http as win_http, menu as win_menu, menu_parts as win_menu_parts,
     openinfolder as win_openinfolder, picker as win_picker, registry as win_registry,
     takeover as win_takeover, virtual_drop as win_virtual_drop,
 };
@@ -224,8 +223,9 @@ fn parse_args_from(mut it: impl Iterator<Item = std::ffi::OsString>) -> Args {
             Some("--no-resident") => args.resident = false,
             Some("--quit") => args.quit = true,
             Some("--background") => args.background = true,
-            // Win+E's registration (folder_handler.rs). It used to open Home; now Win+E starts
-            // like Arke itself, last tabs included (#73). The name stays: it is in the registry.
+            // Win+E's registration (platform/windows/folder_handler.rs). It used to open Home; now
+            // Win+E starts like Arke itself, last tabs included (#73). The name stays: it is in the
+            // registry.
             Some("--home") => {}
             Some("--restore-explorer") => args.restore_explorer = true,
             Some(NEW_WINDOW_ARG) => args.new_window = true,

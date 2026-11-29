@@ -4,8 +4,8 @@
 //! Steps, each reported; a failed step doesn't stop the rest:
 //! 1. Quit the resident process (it holds the log and index files open).
 //! 2. Remove the search service, if installed (administrator approval, `--indexd uninstall`).
-//! 3. Hand folders back to File Explorer (`folder_handler.rs`); a kept settings file gets "Open
-//!    folders in Arke" turned off.
+//! 3. Hand folders back to File Explorer (`platform/windows/folder_handler.rs`); a kept settings
+//!    file gets "Open folders in Arke" turned off.
 //! 4. Delete the Start menu and "Start with Windows" shortcuts.
 //! 5. Delete saved SFTP/WebDAV passwords (Credential Manager, `Arke:<host>`).
 //! 6. Clear the taskbar jump list.

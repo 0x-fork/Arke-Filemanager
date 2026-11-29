@@ -14,6 +14,7 @@ pub(crate) mod fast_move;
 pub(crate) mod fast_recycle;
 pub(crate) mod fileops;
 pub(crate) mod folder_com;
+pub(crate) mod folder_handler;
 pub(crate) mod folder_visit;
 pub(crate) mod http;
 pub(crate) mod icons;
