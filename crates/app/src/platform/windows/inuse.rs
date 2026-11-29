@@ -15,12 +15,12 @@
 use std::os::windows::ffi::OsStrExt;
 use std::path::{Path, PathBuf};
 
-use windows::Win32::Foundation::{CloseHandle, ERROR_MORE_DATA, FILETIME, HANDLE, WIN32_ERROR};
+use windows::Win32::Foundation::{ERROR_MORE_DATA, FILETIME, HANDLE, WIN32_ERROR};
 use windows::Win32::System::RestartManager::{
     CCH_RM_SESSION_KEY, RM_PROCESS_INFO, RM_UNIQUE_PROCESS, RmEndSession, RmGetList,
     RmRegisterResources, RmStartSession,
 };
-use windows::core::{PCWSTR, PWSTR};
+use windows::core::{Owned, PCWSTR, PWSTR};
 
 use crate::shell::Holder;
 
@@ -29,7 +29,8 @@ const MAX_FILES: usize = 400;
 /// Folders inside a folder whose own handles are checked at most.
 const MAX_DIRS: usize = 100;
 
-/// Restart Manager session, ended on drop.
+/// Restart Manager session, ended on drop. A session handle is a plain number with no `Free`
+/// impl, so not an `Owned`.
 struct Session(u32);
 
 impl Session {
@@ -99,6 +100,7 @@ impl Session {
 
 impl Drop for Session {
     fn drop(&mut self) {
+        // Ignored: nothing to do if ending the session fails.
         // SAFETY: ends the session started in `start`.
         let _ = unsafe { RmEndSession(self.0) };
     }
@@ -212,7 +214,8 @@ fn pids_using(path: &Path) -> Vec<u32> {
     }) else {
         return Vec::new();
     };
-    let handle = OwnedHandle(handle);
+    // SAFETY: CreateFileW returned a new handle that only this function holds.
+    let handle = unsafe { Owned::new(handle) };
     // usize-aligned buffer: a count, then one pointer-sized id per process.
     let mut buf: Vec<usize> = vec![0; 64];
     let offset = std::mem::offset_of!(FILE_PROCESS_IDS_USING_FILE_INFORMATION, ProcessIdList)
@@ -223,7 +226,7 @@ fn pids_using(path: &Path) -> Vec<u32> {
         // SAFETY: buf is writable for `bytes` bytes and suitably aligned; the handle is open.
         let result = unsafe {
             NtQueryInformationFile(
-                handle.0,
+                *handle,
                 &raw mut status,
                 buf.as_mut_ptr().cast(),
                 bytes,
@@ -257,21 +260,12 @@ fn pids_using(path: &Path) -> Vec<u32> {
     Vec::new()
 }
 
-struct OwnedHandle(HANDLE);
-
-impl Drop for OwnedHandle {
-    fn drop(&mut self) {
-        // SAFETY: the handle was opened by this module and is closed once.
-        let _ = unsafe { CloseHandle(self.0) };
-    }
-}
-
-fn open_process(pid: u32) -> Option<OwnedHandle> {
+fn open_process(pid: u32) -> Option<Owned<HANDLE>> {
     use windows::Win32::System::Threading::{OpenProcess, PROCESS_QUERY_LIMITED_INFORMATION};
-    // SAFETY: query-only access; the handle is closed by OwnedHandle.
-    unsafe { OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, false, pid) }
-        .ok()
-        .map(OwnedHandle)
+    // SAFETY: query-only access; no pointers.
+    let process = unsafe { OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, false, pid) }.ok()?;
+    // SAFETY: OpenProcess returned a new handle that only the caller holds.
+    Some(unsafe { Owned::new(process) })
 }
 
 /// Process id plus start time, which the Restart Manager needs to tell reused ids apart.
@@ -287,7 +281,7 @@ fn unique(pid: u32) -> Option<RM_UNIQUE_PROCESS> {
     // SAFETY: the handle is open with query access; the out pointers are valid.
     unsafe {
         GetProcessTimes(
-            process.0,
+            *process,
             &raw mut created,
             &raw mut exited,
             &raw mut kernel,
@@ -310,7 +304,7 @@ fn exe_name(pid: u32) -> Option<String> {
     // SAFETY: buf is writable for `len` characters; the handle is open with query access.
     unsafe {
         QueryFullProcessImageNameW(
-            process.0,
+            *process,
             PROCESS_NAME_WIN32,
             PWSTR(buf.as_mut_ptr()),
             &raw mut len,
