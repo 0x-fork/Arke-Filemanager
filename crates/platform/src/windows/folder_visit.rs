@@ -112,9 +112,9 @@ use windows::Win32::UI::WindowsAndMessaging::{
 };
 use windows::core::{BSTR, GUID, HRESULT, IUnknown, Interface, PCWSTR, PWSTR, Ref, implement};
 
-use crate::platform::types::FolderVisit;
-use crate::platform::types::WindowRef;
-use crate::platform::windows::openinfolder::Pidl;
+use crate::types::FolderVisit;
+use crate::types::WindowRef;
+use crate::windows::openinfolder::Pidl;
 
 /// `SHDocVw`'s type library (`IWebBrowser2` and its events), for late-bound callers.
 const LIBID_SHDOCVW: GUID = GUID::from_u128(0xeab2_2ac0_30c1_11cf_a7eb_0000_c05b_ae0b);
@@ -575,8 +575,8 @@ impl Running {
 /// Running visits by pane (`slot`).
 static VISITS: LazyLock<Mutex<HashMap<u64, Arc<Running>>>> = LazyLock::new(Mutex::default);
 
-/// See [`crate::shell::Shell::folder_visit`]. Returns at once: the work runs on its own thread.
-pub(crate) fn visit(slot: u64, visit: Option<FolderVisit>) {
+/// See the app's `Shell::folder_visit`. Returns at once: the work runs on its own thread.
+pub fn visit(slot: u64, visit: Option<FolderVisit>) {
     end(slot);
     let Some(visit) = visit else {
         return;
@@ -617,7 +617,7 @@ fn quit(running: &Running) {
 
 /// Arke is quitting: revokes every registration, so the shell's window list doesn't keep windows
 /// that are gone. Waits for each visit to finish, except one stuck in a listener's call.
-pub(crate) fn end_all() {
+pub fn end_all() {
     let running: Vec<Arc<Running>> = VISITS.lock().drain().map(|(_, r)| r).collect();
     for r in &running {
         quit(r);
@@ -2066,8 +2066,7 @@ fn announce(hwnd: HWND, visit: FolderVisit, running: &Arc<Running>) -> windows::
         select,
         ..
     } = visit;
-    if let Some((provider, population)) = crate::platform::windows::cloud::sync_root_provider(&dir)
-    {
+    if let Some((provider, population)) = crate::windows::cloud::sync_root_provider(&dir) {
         log::info!(
             "folder visit for {} (sync provider {provider:?}, population policy {population})",
             dir.display()

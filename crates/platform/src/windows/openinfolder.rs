@@ -494,19 +494,19 @@ unsafe extern "system" fn window_proc(hwnd: HWND, msg: u32, w: WPARAM, l: LPARAM
 }
 
 /// Handle to the running stand-in window.
-pub(crate) struct Linger(JoinHandle<()>);
+pub struct Linger(JoinHandle<()>);
 
 impl Linger {
     /// Waits until the window's lifetime is over (a forwarding process must stay alive that long to
     /// pass on a late selection).
-    pub(crate) fn wait(self) {
+    pub fn wait(self) {
         let _ = self.0.join();
     }
 }
 
 /// Registers the stand-in window for `folder` and, once the caller selected items in it, calls
 /// `deliver(folder, items)` from the window's thread. `None` when no thread could be started.
-pub(crate) fn start(
+pub fn start(
     folder: PathBuf,
     deliver: impl FnOnce(PathBuf, Vec<PathBuf>) + Send + 'static,
 ) -> Option<Linger> {

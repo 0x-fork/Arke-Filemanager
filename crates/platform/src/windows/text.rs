@@ -7,7 +7,7 @@ use windows::Win32::Globalization::{
 use windows::core::PCSTR;
 
 /// `bytes` in code page `page`.
-pub(crate) fn decode(bytes: &[u8], page: u32) -> String {
+pub fn decode(bytes: &[u8], page: u32) -> String {
     if bytes.is_empty() {
         return String::new();
     }
@@ -25,7 +25,7 @@ pub(crate) fn decode(bytes: &[u8], page: u32) -> String {
 }
 
 /// `text` in code page `page`; `None` if a character has no place in it.
-pub(crate) fn encode(text: &str, page: u32) -> Option<Vec<u8>> {
+pub fn encode(text: &str, page: u32) -> Option<Vec<u8>> {
     let wide: Vec<u16> = text.encode_utf16().collect();
     if wide.is_empty() {
         return Some(Vec::new());
@@ -53,7 +53,7 @@ pub(crate) fn encode(text: &str, page: u32) -> Option<Vec<u8>> {
 
 /// `@file.dll,-123` read from the file's string table (environment variables expanded); any
 /// other value is the name itself.
-pub(crate) fn resolve_indirect(value: &str) -> String {
+pub fn resolve_indirect(value: &str) -> String {
     use windows::Win32::System::Environment::ExpandEnvironmentStringsW;
     use windows::Win32::UI::Shell::SHLoadIndirectString;
     use windows::core::{HSTRING, PCWSTR};

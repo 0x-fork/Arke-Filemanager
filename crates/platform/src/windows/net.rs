@@ -6,8 +6,8 @@
 //!   would persist the connection in the registry.
 //! - The network is touched only when a network folder is opened or sign-in is requested.
 
-use crate::platform::error::NetError;
-use crate::platform::types::WindowRef;
+use crate::error::NetError;
+use crate::types::WindowRef;
 use std::ffi::OsString;
 use std::os::windows::ffi::{OsStrExt, OsStringExt};
 use std::path::{Path, PathBuf};
@@ -49,7 +49,7 @@ const MOD_NOT_FOUND: u32 = 126;
 /// Whether `mpr.dll` (the `WNet*` functions) is there. A stripped Windows can lack it, and a
 /// delayed load that fails would end the process, so every `WNet*` caller asks first.
 fn mpr() -> bool {
-    crate::platform::windows::dll::system_dll("mpr.dll")
+    crate::windows::dll::system_dll("mpr.dll")
 }
 
 /// The error for a `WNet*` call without `mpr.dll`.
@@ -112,7 +112,9 @@ pub(crate) fn resolve_wide(host: &str) -> std::io::Result<Vec<std::net::IpAddr>>
     Ok(ips)
 }
 
-pub(crate) struct WinNetProbe;
+/// Windows' answers about network paths for arke-core's [`NetProbe`]: where a mapped drive
+/// points, and whether a server answers.
+pub struct WinNetProbe;
 
 impl NetProbe for WinNetProbe {
     fn unc(&self, path: &Path) -> Option<PathBuf> {
@@ -148,7 +150,7 @@ fn server_shares(server: &str) -> std::io::Result<Vec<Share>> {
     const ERROR_MORE_DATA: u32 = 234;
     debug_assert!(!arke_core::fs::is_ui_thread());
     // Both functions are in netapi32.dll, which a stripped Windows can lack.
-    if !crate::platform::windows::dll::system_dll("netapi32.dll") {
+    if !crate::windows::dll::system_dll("netapi32.dll") {
         return Err(std::io::Error::from_raw_os_error(
             MOD_NOT_FOUND.cast_signed(),
         ));
@@ -314,7 +316,7 @@ fn reconnect_drive(letter: char) -> std::io::Result<()> {
 /// Reads only Windows' stored mapping and the registry, never the network; a disconnected
 /// drive (`ERROR_CONNECTION_UNAVAIL`) still gets its name. Call from a background thread.
 /// `None` when unknown, so the caller falls back to the generic "Network Drive".
-pub(crate) fn mapped_drive_label(letter: char) -> Option<String> {
+pub fn mapped_drive_label(letter: char) -> Option<String> {
     let (target, _) = drive_target(letter)?;
     let unc = target.to_string_lossy().into_owned();
     let custom = explorer_custom_label(&unc);
@@ -372,7 +374,7 @@ fn format_mapped_label(unc: &str, custom: Option<&str>) -> Option<String> {
 /// Connects to a share, optionally mapped to a drive letter. Without credentials the current
 /// identity is used. No `CONNECT_UPDATE_PROFILE`, so the connection lasts only for this
 /// logon session. Call from a background thread.
-pub(crate) fn connect(request: &crate::platform::types::NetConnect) -> Result<(), NetError> {
+pub fn connect(request: &crate::types::NetConnect) -> Result<(), NetError> {
     use windows::Win32::NetworkManagement::WNet::{NET_CONNECT_FLAGS, WNetAddConnection2W};
     if !mpr() {
         return Err(no_mpr());
@@ -477,7 +479,7 @@ fn remember(share: &Path, user: &str, password: &str) {
 
 /// Disconnects a mapped drive (`Z:\`). Windows refuses while files are open; not forced.
 /// Call from a background thread.
-pub(crate) fn disconnect(drive: &Path) -> Result<(), NetError> {
+pub fn disconnect(drive: &Path) -> Result<(), NetError> {
     use windows::Win32::NetworkManagement::WNet::{NET_CONNECT_FLAGS, WNetCancelConnection2W};
     if !mpr() {
         return Err(no_mpr());
@@ -500,7 +502,7 @@ pub(crate) fn disconnect(drive: &Path) -> Result<(), NetError> {
 /// Shows Windows' "Map network drive" (`map`) or "Disconnect network drive" dialog; options
 /// like reconnect at logon are chosen there. Returns `true` if a drive was mapped or
 /// disconnected, `false` on cancel. Call from a background thread.
-pub(crate) fn drive_dialog(owner: Option<WindowRef>, map: bool) -> Result<bool, NetError> {
+pub fn drive_dialog(owner: Option<WindowRef>, map: bool) -> Result<bool, NetError> {
     debug_assert!(!arke_core::fs::is_ui_thread());
     if !mpr() {
         return Err(no_mpr());
@@ -583,11 +585,8 @@ mod tests {
     /// lookups find nothing, and no `WNet*` or `Net*` function is called.
     #[test]
     fn missing_network_dlls_are_errors_not_crashes() {
-        crate::platform::windows::dll::assert_not_loaded(
-            &["mpr.dll", "netapi32.dll"],
-            "before the test",
-        );
-        let _missing = crate::platform::windows::dll::pretend_missing(&["mpr.dll", "netapi32.dll"]);
+        crate::windows::dll::assert_not_loaded(&["mpr.dll", "netapi32.dll"], "before the test");
+        let _missing = crate::windows::dll::pretend_missing(&["mpr.dll", "netapi32.dll"]);
         assert!(matches!(
             disconnect(Path::new(r"Z:\")),
             Err(NetError::Os(_))
@@ -597,7 +596,7 @@ mod tests {
         assert!(mapped_drive_label('Z').is_none());
         assert!(reconnect_drive('Z').is_err());
         assert!(server_shares("arke-test-server").is_err());
-        crate::platform::windows::dll::assert_not_loaded(
+        crate::windows::dll::assert_not_loaded(
             &["mpr.dll", "netapi32.dll"],
             "after the gated calls",
         );

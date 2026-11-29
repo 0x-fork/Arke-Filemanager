@@ -48,9 +48,6 @@ thiserror.workspace = true
 arke-indexd.workspace = true
 gpui_windows.workspace = true
 windows-core.workspace = true
-# Packaged apps' manifests, for which items their context menu commands are for (#278)
-quick-xml.workspace = true
-zip.workspace = true
 
 [target.'cfg(windows)'.dependencies.windows]
 workspace = true
@@ -146,6 +143,7 @@ minisign.workspace = true
 zip.workspace = true
 gpui = { workspace = true, features = ["test-support"] }
 arke-core = { workspace = true, features = ["test-support"] }
+arke-platform = { workspace = true, features = ["test-support"] }
 arke-remote = { workspace = true, features = ["test-support"] }
 arke-ui = { workspace = true, features = ["test-support"] }
 # Property tests for layout decisions: fold rules checked over generated widths

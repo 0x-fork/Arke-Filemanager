@@ -101,8 +101,8 @@ use windows::Win32::UI::WindowsAndMessaging::{
 };
 use windows::core::{GUID, Interface, Owned, PCWSTR, PWSTR, implement};
 
-use crate::platform::error::PlatformError;
-use crate::platform::takeover::OpenRequest;
+use crate::error::PlatformError;
+use crate::takeover::OpenRequest;
 
 /// How long a new window may take to show its first folder before it is given up on.
 const VIEW_TIMEOUT: Duration = Duration::from_secs(3);
@@ -133,14 +133,14 @@ pub(crate) fn note_reveal(path: &Path, select: bool) {
 }
 
 /// The running watcher; dropping it (or [`Watcher::stop`]) ends the thread.
-pub(crate) struct Watcher {
+pub struct Watcher {
     thread_id: Arc<AtomicU32>,
     stopped: Arc<AtomicBool>,
 }
 
 impl Watcher {
     /// Starts watching on a new thread. Requests arrive on `tx`.
-    pub(crate) fn start(tx: flume::Sender<OpenRequest>) -> Option<Self> {
+    pub fn start(tx: flume::Sender<OpenRequest>) -> Option<Self> {
         let thread_id = Arc::new(AtomicU32::new(0));
         let stopped = Arc::new(AtomicBool::new(false));
         let (id, flag) = (Arc::clone(&thread_id), Arc::clone(&stopped));
@@ -1460,7 +1460,7 @@ fn reopen_in_explorer(target: &Target, select: &[String]) {
 
 /// Shows `path` in a File Explorer window (`select`: its folder, with it selected), which "Open
 /// folders in Arke" leaves alone. Background thread.
-pub(crate) fn reveal_in_explorer(path: &Path, select: bool) -> Result<(), PlatformError> {
+pub fn reveal_in_explorer(path: &Path, select: bool) -> Result<(), PlatformError> {
     use windows::Win32::UI::Shell::{SEE_MASK_NOASYNC, SHELLEXECUTEINFOW, ShellExecuteExW};
     use windows::Win32::UI::WindowsAndMessaging::SW_SHOWNORMAL;
     debug_assert!(!arke_core::fs::is_ui_thread());

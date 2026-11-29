@@ -11,9 +11,9 @@ use windows::Storage::Streams::{DataReader, InMemoryRandomAccessStream};
 use windows::Win32::System::Com::{COINIT_MULTITHREADED, CoInitializeEx, CoUninitialize};
 use windows::core::HSTRING;
 
-use crate::platform::types::PdfRender;
+use crate::types::PdfRender;
 
-use crate::platform::error::PlatformError;
+use crate::error::PlatformError;
 
 /// Largest side rendered, whatever the caller asks for (a 4K Quick Look at 200 % stays sane).
 const MAX_SIDE: u32 = 4096;
@@ -33,11 +33,7 @@ pub(crate) fn fit_page(page_w: f32, page_h: f32, max: (u32, u32)) -> (u32, u32) 
 
 /// Renders one page. Opens the file through the Storage API, so it must be local content (the
 /// caller skips cloud placeholders).
-pub(crate) fn render_page(
-    path: &Path,
-    page: u32,
-    max: (u32, u32),
-) -> Result<PdfRender, PlatformError> {
+pub fn render_page(path: &Path, page: u32, max: (u32, u32)) -> Result<PdfRender, PlatformError> {
     // SAFETY: this background thread's own COM init; CoUninitialize only on success.
     let com = unsafe { CoInitializeEx(None, COINIT_MULTITHREADED) };
     let result = render(path, page, max);

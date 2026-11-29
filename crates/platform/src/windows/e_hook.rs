@@ -48,7 +48,7 @@ const VK_MASK: u16 = 0xE8;
 
 /// Whether this PC sends Win+E through File Explorer's direct launch path (see the module docs).
 /// Read only; the value is rewritten by Windows each time Explorer starts.
-pub(crate) fn direct_launch_active() -> bool {
+pub fn direct_launch_active() -> bool {
     let mut session = 0u32;
     // SAFETY: no arguments; returns this process's ID.
     let pid = unsafe { GetCurrentProcessId() };
@@ -130,7 +130,7 @@ fn target() -> &'static Mutex<Option<flume::Sender<()>>> {
 }
 
 /// The running hook; dropping it removes the hook and ends its thread.
-pub(crate) struct Hook {
+pub struct Hook {
     stopped: Arc<AtomicBool>,
     /// Set on drop. The hook thread sleeps on it and on its message queue together, so stopping
     /// doesn't depend on a message posted to a queue that may be full. Shared with the thread,
@@ -148,7 +148,7 @@ unsafe impl Sync for StopEvent {}
 
 impl Hook {
     /// Installs the hook on a new thread; each Win+E arrives on `tx`.
-    pub(crate) fn start(tx: flume::Sender<()>) -> Option<Self> {
+    pub fn start(tx: flume::Sender<()>) -> Option<Self> {
         // SAFETY: an unnamed manual-reset event, not set.
         let event = unsafe { CreateEventW(None, true, false, PCWSTR::null()) }.ok()?;
         // SAFETY: CreateEventW returned a new handle that only this holds; closed when the

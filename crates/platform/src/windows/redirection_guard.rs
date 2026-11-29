@@ -18,11 +18,11 @@ use std::sync::atomic::{AtomicU8, Ordering};
 /// Marks the copy [`restart_unguarded`] starts, which only warns if it still has the mitigation.
 /// It goes first: an argument left open at the end of the command line (a drive root, `"C:\"`)
 /// would take in one added after it. `parse_args` drops it.
-pub(crate) const RELAUNCHED_ARG: &str = "--relaunched";
+pub const RELAUNCHED_ARG: &str = "--relaunched";
 
 /// What a starting Arke does about RedirectionGuard.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub(crate) enum Action {
+pub enum Action {
     /// Not on: start as usual.
     Start,
     /// On by a policy the settings remember: start as usual, without trying again.
@@ -35,7 +35,7 @@ pub(crate) enum Action {
 
 /// Why [`Action::Warn`].
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub(crate) enum Why {
+pub enum Why {
     /// This copy already is the one started through the desktop shell: the mitigation comes from
     /// a policy, which the settings then remember.
     StillOn,
@@ -50,12 +50,7 @@ pub(crate) enum Why {
     clippy::fn_params_excessive_bools,
     reason = "four yes/no facts; a struct of four bools trips the struct lint instead"
 )]
-pub(crate) const fn decide(
-    enforced: bool,
-    relaunched: bool,
-    by_policy: bool,
-    shell: bool,
-) -> Action {
+pub const fn decide(enforced: bool, relaunched: bool, by_policy: bool, shell: bool) -> Action {
     match (enforced, relaunched, by_policy, shell) {
         (false, ..) => Action::Start,
         (true, _, true, _) => Action::Known,
@@ -68,7 +63,7 @@ pub(crate) const fn decide(
 /// What a start found out, for the settings once they are read ([`remembered_policy`]).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 #[repr(u8)]
-pub(crate) enum Finding {
+pub enum Finding {
     /// Not checked (tests, and the commands that exit before the check).
     NotChecked = 0,
     /// Off: a policy the settings remember is gone.
@@ -97,7 +92,7 @@ fn found(finding: Finding) {
 }
 
 /// [`policy_setting`] for this start: the settings store applies it to the file it reads.
-pub(crate) fn remembered_policy(stored: bool) -> bool {
+pub fn remembered_policy(stored: bool) -> bool {
     let finding = match FOUND.load(Ordering::Relaxed) {
         1 => Finding::Off,
         2 => Finding::On,
@@ -153,7 +148,7 @@ pub(crate) fn relaunched() -> bool {
 /// `true`: the new copy is starting, this one exits now. Without the mitigation (almost always)
 /// this is a single system call; with it, `by_policy` reads the `redirection_guard_by_policy`
 /// setting from the settings file.
-pub(crate) fn restart_unguarded(by_policy: impl FnOnce() -> bool) -> bool {
+pub fn restart_unguarded(by_policy: impl FnOnce() -> bool) -> bool {
     if !enforced() {
         found(Finding::Off);
         return false;

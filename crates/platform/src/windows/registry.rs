@@ -14,7 +14,7 @@ use windows::Win32::System::Registry::{
 use windows::core::{Owned, PCWSTR};
 
 /// `HKEY_CURRENT_USER`, through the Win32 API.
-pub(crate) struct UserRegistry;
+pub struct UserRegistry;
 
 fn wide(text: &str) -> Vec<u16> {
     text.encode_utf16().chain(std::iter::once(0)).collect()

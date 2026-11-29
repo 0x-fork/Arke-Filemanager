@@ -25,15 +25,15 @@ use windows::Win32::Storage::FileSystem::{
 };
 use windows::core::{HSTRING, Owned, PCWSTR};
 
-use crate::platform::types::CloudScan;
-use crate::platform::windows::dll::system_dll;
+use crate::types::CloudScan;
+use crate::windows::dll::system_dll;
 
 /// The Cloud Files API. A Windows without it (a stripped install) has no cloud status: every
 /// function here answers as if nothing were in the cloud, before anything calls into the DLL.
 const CLDAPI: &str = "cldapi.dll";
 
 /// Whether the Cloud Files API is there to call.
-pub(crate) fn available() -> bool {
+pub fn available() -> bool {
     system_dll(CLDAPI)
 }
 
@@ -136,8 +136,8 @@ fn not_in_sync(path: &Path, buffer: &mut [u64]) -> Option<bool> {
     Some(info.InSyncState == CF_IN_SYNC_STATE_NOT_IN_SYNC)
 }
 
-/// See [`crate::shell::Shell::cloud_scan`].
-pub(crate) fn scan(dir: &Path, items: &[Arc<str>]) -> CloudScan {
+/// See the app's `Shell::cloud_scan`.
+pub fn scan(dir: &Path, items: &[Arc<str>]) -> CloudScan {
     if !available() || !in_sync_root(dir) {
         return CloudScan::default();
     }
@@ -157,10 +157,10 @@ pub(crate) fn scan(dir: &Path, items: &[Arc<str>]) -> CloudScan {
     }
 }
 
-/// See [`crate::shell::Shell::cloud_verify`]: asks each item itself whether it is a placeholder
+/// See the app's `Shell::cloud_verify`: asks each item itself whether it is a placeholder
 /// (`CfGetPlaceholderInfo` on a handle opened for attributes only, nothing is downloaded), since
 /// the attributes a listing gave can say it isn't when it is (#319).
-pub(crate) fn verify(dir: &Path, plain: Vec<Arc<str>>) -> (Vec<Arc<str>>, Vec<Arc<str>>) {
+pub fn verify(dir: &Path, plain: Vec<Arc<str>>) -> (Vec<Arc<str>>, Vec<Arc<str>>) {
     if !available() {
         return (plain, Vec::new());
     }
@@ -252,8 +252,8 @@ mod tests {
     /// scan is empty.
     #[test]
     fn a_missing_cloud_api_means_no_cloud_status() {
-        crate::platform::windows::dll::assert_not_loaded(&[CLDAPI], "before the test");
-        let _missing = crate::platform::windows::dll::pretend_missing(&[CLDAPI]);
+        crate::windows::dll::assert_not_loaded(&[CLDAPI], "before the test");
+        let _missing = crate::windows::dll::pretend_missing(&[CLDAPI]);
         let dir = std::env::temp_dir();
         assert!(!available());
         assert!(!in_sync_root(&dir));
@@ -261,6 +261,6 @@ mod tests {
         let mut buffer = vec![0_u64; 520];
         assert_eq!(not_in_sync(&dir.join("a.txt"), &mut buffer), None);
         assert_eq!(scan(&dir, &[Arc::from("a.txt")]), CloudScan::default());
-        crate::platform::windows::dll::assert_not_loaded(&[CLDAPI], "after the gated calls");
+        crate::windows::dll::assert_not_loaded(&[CLDAPI], "after the gated calls");
     }
 }

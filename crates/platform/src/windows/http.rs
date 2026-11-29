@@ -8,7 +8,7 @@ use std::io::Write;
 
 use arke_remote::http::{Session, Url, split_url};
 
-use crate::platform::http::HttpError;
+use crate::http::HttpError;
 
 /// `url` taken apart; only `https://` is accepted.
 fn https_url(url: &str) -> Result<Url<'_>, HttpError> {
@@ -84,7 +84,7 @@ fn get_via(
 /// file over when it sends everything (200). `progress(done, total)` counts the whole file and
 /// returns `false` to stop ([`HttpError::Stopped`]).
 /// Through the HTTP proxy `proxy` (`host:port`) when given; `agent` is the User-Agent.
-pub(crate) fn get_resumed_via(
+pub fn get_resumed_via(
     agent: &str,
     url: &str,
     file: &mut std::fs::File,
@@ -167,7 +167,7 @@ fn fetch(
 ) -> Result<(), HttpError> {
     let parts = https_url(url)?;
     // A stripped Windows can lack winhttp.dll; a delayed load of it would end the process.
-    if !crate::platform::windows::dll::system_dll("winhttp.dll") {
+    if !crate::windows::dll::system_dll("winhttp.dll") {
         return Err(windows::core::Error::from(
             windows::Win32::Foundation::ERROR_MOD_NOT_FOUND.to_hresult(),
         )
@@ -195,12 +195,12 @@ fn fetch(
 }
 
 /// GETs `url` and returns the body as text; `agent` is the User-Agent.
-pub(crate) fn get_text(agent: &str, url: &str, headers: &[&str]) -> Result<String, HttpError> {
+pub fn get_text(agent: &str, url: &str, headers: &[&str]) -> Result<String, HttpError> {
     get_text_via(agent, url, headers, None)
 }
 
 /// [`get_text`] through the HTTP proxy `proxy` (`host:port`) when given.
-pub(crate) fn get_text_via(
+pub fn get_text_via(
     agent: &str,
     url: &str,
     headers: &[&str],
@@ -233,12 +233,12 @@ mod tests {
     /// Without `winhttp.dll` a request fails with an error, before anything calls into the DLL.
     #[test]
     fn a_missing_winhttp_is_an_error() {
-        crate::platform::windows::dll::assert_not_loaded(&["winhttp.dll"], "before the test");
-        let _missing = crate::platform::windows::dll::pretend_missing(&["winhttp.dll"]);
+        crate::windows::dll::assert_not_loaded(&["winhttp.dll"], "before the test");
+        let _missing = crate::windows::dll::pretend_missing(&["winhttp.dll"]);
         let error = super::get_text("Arke/test", "https://example.invalid/", &[]).unwrap_err();
         assert!(matches!(error, super::HttpError::System(_)), "{error}");
         assert!(!error.to_string().is_empty());
-        crate::platform::windows::dll::assert_not_loaded(&["winhttp.dll"], "after the gated call");
+        crate::windows::dll::assert_not_loaded(&["winhttp.dll"], "after the gated call");
     }
 
     /// #343: a WinHTTP failure (here "name not resolved") says what went wrong instead of

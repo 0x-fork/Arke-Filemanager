@@ -9,6 +9,17 @@
 //! This crate never depends on the app (arke-app) or on GPUI: what it needs of them (settings,
 //! translated words, the version, GPUI's drag and drop hooks) is passed in.
 
+// Tests may unwrap and panic.
+#![cfg_attr(
+    test,
+    expect(
+        clippy::unwrap_used,
+        clippy::expect_used,
+        clippy::panic,
+        reason = "a failing test should stop right there"
+    )
+)]
+
 pub mod error;
 pub mod http;
 pub mod menu_handler;
@@ -16,6 +27,8 @@ pub mod paths;
 pub mod takeover;
 pub mod tray;
 pub mod types;
+#[cfg(windows)]
+pub mod windows;
 
 /// Starts a named thread for `f`; a thread that can't be started is logged, and `f` dropped.
 pub fn spawn_thread(name: &str, f: impl FnOnce() + Send + 'static) {

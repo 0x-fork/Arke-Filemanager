@@ -13,7 +13,7 @@
 //! The same window hears when a phone or other portable device is plugged in or pulled out
 //! (`GUID_DEVINTERFACE_WPD`), so This PC lists it (#292).
 
-use crate::platform::DriveEvent;
+use crate::DriveEvent;
 use std::cell::RefCell;
 use std::collections::HashMap;
 use std::path::PathBuf;
@@ -47,15 +47,23 @@ const WPD_INTERFACE: windows::core::GUID =
 /// A device message about one volume.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum DevEvent {
+    /// Asked whether it may be removed (`DBT_DEVICEQUERYREMOVE`).
     QueryRemove,
+    /// A removal asked for was refused.
     QueryRemoveFailed,
     /// Removal pending or complete: the device is gone.
     Removed,
+    /// Locked for exclusive use (`GUID_IO_VOLUME_LOCK`).
     Lock,
+    /// A lock asked for failed.
     LockFailed,
+    /// The lock was released.
     Unlock,
+    /// Being dismounted (`GUID_IO_VOLUME_DISMOUNT`).
     Dismount,
+    /// A dismount asked for failed.
     DismountFailed,
+    /// Mounted.
     Mount,
 }
 
@@ -108,7 +116,7 @@ pub(crate) const fn next(state: VolState, event: DevEvent) -> (VolState, &'stati
 }
 
 /// Drive letters in a `GetLogicalDrives` / `dbcv_unitmask` bit mask.
-pub(crate) fn letters(mask: u32) -> impl Iterator<Item = char> {
+pub fn letters(mask: u32) -> impl Iterator<Item = char> {
     (0u8..26)
         .filter(move |bit| mask & (1 << bit) != 0)
         .map(|bit| char::from(b'A' + bit))
@@ -357,9 +365,9 @@ extern "system" fn window_proc(hwnd: HWND, msg: u32, wparam: WPARAM, lparam: LPA
 }
 
 /// Starts the device notification thread. Drive events arrive on the returned channel.
-pub(crate) fn start() -> flume::Receiver<DriveEvent> {
+pub fn start() -> flume::Receiver<DriveEvent> {
     let (tx, rx) = flume::unbounded();
-    crate::platform::spawn_thread("device-notify", move || {
+    crate::spawn_thread("device-notify", move || {
         if let Err(err) = run(tx) {
             log::warn!("removal notices unavailable: {err}");
         }

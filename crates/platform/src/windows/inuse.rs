@@ -22,7 +22,7 @@ use windows::Win32::System::RestartManager::{
 };
 use windows::core::{Owned, PCWSTR, PWSTR};
 
-use crate::platform::types::Holder;
+use crate::types::Holder;
 
 /// Files inside a folder checked at most, so a huge tree doesn't stall the report.
 const MAX_FILES: usize = 400;
@@ -35,7 +35,7 @@ struct Session(u32);
 
 impl Session {
     fn start() -> Result<Self, windows::core::Error> {
-        if !crate::platform::windows::dll::system_dll("rstrtmgr.dll") {
+        if !crate::windows::dll::system_dll("rstrtmgr.dll") {
             return Err(windows::Win32::Foundation::ERROR_MOD_NOT_FOUND.into());
         }
         let mut handle = 0u32;
@@ -108,10 +108,10 @@ impl Drop for Session {
 
 /// Programs that have `path` (a file, or a folder and what is inside it) open. Empty when nothing
 /// is found or the lookup itself fails: the caller then says "open in another program".
-pub(crate) fn holders(path: &Path) -> Vec<Holder> {
+pub fn holders(path: &Path) -> Vec<Holder> {
     // Without rstrtmgr.dll (a stripped Windows) nothing can be named, and a delayed load of it
     // would end the process.
-    if !crate::platform::windows::dll::system_dll("rstrtmgr.dll") {
+    if !crate::windows::dll::system_dll("rstrtmgr.dll") {
         return Vec::new();
     }
     match lookup(path) {
@@ -327,13 +327,17 @@ fn app_name(info: &RM_PROCESS_INFO) -> Option<String> {
 }
 
 /// Test helpers: another process holding a file, as an editor would.
-#[cfg(test)]
-pub(crate) mod test_support {
+#[cfg(any(test, feature = "test-support"))]
+#[expect(
+    clippy::unwrap_used,
+    reason = "tests only: a helper that can't start stops the test"
+)]
+pub mod test_support {
     use std::path::Path;
     use std::process::{Child, Command, Stdio};
 
     /// A child process, killed on drop (only ever the one this test started).
-    pub(crate) struct Helper(pub(crate) Child);
+    pub struct Helper(pub Child);
 
     impl Drop for Helper {
         fn drop(&mut self) {
@@ -346,7 +350,7 @@ pub(crate) mod test_support {
     /// until the file really is held: right after a file is written, real-time antivirus may
     /// have it open for a moment, and a failed open must not pass for a lock (PowerShell carries
     /// on after a failed call, so "ready" alone proved nothing).
-    pub(crate) fn lock_in_other_process(path: &Path) -> Helper {
+    pub fn lock_in_other_process(path: &Path) -> Helper {
         use std::io::Read;
         use std::os::windows::process::CommandExt;
         const CREATE_NO_WINDOW: u32 = 0x0800_0000;
@@ -387,14 +391,11 @@ mod tests {
     /// Without `rstrtmgr.dll` nobody is named, whatever the path.
     #[test]
     fn a_missing_restart_manager_names_no_one() {
-        crate::platform::windows::dll::assert_not_loaded(&["rstrtmgr.dll"], "before the test");
-        let _missing = crate::platform::windows::dll::pretend_missing(&["rstrtmgr.dll"]);
-        assert!(holders(&crate::platform::windows::long_temp_dir()).is_empty());
+        crate::windows::dll::assert_not_loaded(&["rstrtmgr.dll"], "before the test");
+        let _missing = crate::windows::dll::pretend_missing(&["rstrtmgr.dll"]);
+        assert!(holders(&crate::windows::long_temp_dir()).is_empty());
         assert!(Session::start().is_err());
-        crate::platform::windows::dll::assert_not_loaded(
-            &["rstrtmgr.dll"],
-            "after the gated calls",
-        );
+        crate::windows::dll::assert_not_loaded(&["rstrtmgr.dll"], "after the gated calls");
     }
 
     struct Sandbox(
@@ -405,7 +406,7 @@ mod tests {
 
     impl Sandbox {
         fn new(tag: &str) -> Self {
-            let guard = crate::platform::windows::long_tempdir(&format!("arke-inuse-{tag}-"));
+            let guard = crate::windows::long_tempdir(&format!("arke-inuse-{tag}-"));
             Self(guard.path().to_path_buf(), guard)
         }
     }

@@ -5,7 +5,7 @@
 //! `CM_Request_Device_EjectW`. If a program still has files open, Windows vetoes and names
 //! it; Arke reports that and never forces the eject.
 
-use crate::platform::error::EjectError;
+use crate::error::EjectError;
 use std::path::Path;
 
 use windows::Win32::Devices::DeviceAndDriverInstallation::{
@@ -125,7 +125,7 @@ fn on_external_bus(handle: &Handle) -> bool {
 
 /// Whether the drive is a spinning disk (reading two places at once makes it seek back and forth).
 /// Unknown counts as not. Needs no admin rights; a query of a few microseconds.
-pub(crate) fn seeks(root: &Path) -> bool {
+pub fn seeks(root: &Path) -> bool {
     let Some(handle) = letter(root).and_then(|c| open(&format!(r"\\.\{c}:"))) else {
         return false;
     };
@@ -155,7 +155,7 @@ pub(crate) fn seeks(root: &Path) -> bool {
 
 /// Whether the drive can be ejected: removable, optical, or a disk on an external bus.
 /// Cheap enough to call while opening a menu.
-pub(crate) fn is_ejectable(root: &Path) -> bool {
+pub fn is_ejectable(root: &Path) -> bool {
     let Some(c) = letter(root) else {
         return false;
     };
@@ -171,7 +171,7 @@ pub(crate) fn is_ejectable(root: &Path) -> bool {
 /// Which physical device holds the drive letter (`disk2`, `cdrom0`), so jobs on two partitions of
 /// one disk count as the same drive. `None` when Windows doesn't say (spanned or virtual volumes).
 /// Query-only, no admin rights; background thread.
-pub(crate) fn physical_device(letter: char) -> Option<String> {
+pub fn physical_device(letter: char) -> Option<String> {
     let number =
         open(&format!(r"\\.\{}:", letter.to_ascii_uppercase())).and_then(|h| device_number(&h))?;
     let kind = if number.DeviceType == FILE_DEVICE_CD_ROM {
@@ -262,7 +262,7 @@ fn disk_devinst(number: &STORAGE_DEVICE_NUMBER) -> Option<u32> {
 /// Asks Windows to eject the device holding `root`. When vetoed, returns the program or
 /// device Windows names. Call from a background thread: Windows first asks every program
 /// that has it open.
-pub(crate) fn eject_drive(root: &Path) -> Result<(), EjectError> {
+pub fn eject_drive(root: &Path) -> Result<(), EjectError> {
     let c = letter(root).ok_or(EjectError::NotDrive)?;
     let number = open(&format!(r"\\.\{c}:"))
         .and_then(|h| device_number(&h))

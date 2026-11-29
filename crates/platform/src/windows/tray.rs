@@ -27,7 +27,7 @@ use windows::Win32::UI::WindowsAndMessaging::{
 };
 use windows::core::{Owned, PCWSTR, w};
 
-use crate::platform::tray::TrayCommand;
+use crate::tray::TrayCommand;
 
 /// Message the notification area uses to report mouse actions
 const WM_TRAY: u32 = WM_APP + 1;
@@ -38,15 +38,15 @@ const MENU_TAKEOVER: usize = 3;
 const MENU_UPDATE: usize = 4;
 
 /// The menu's words, in the user's language when the menu opens.
-pub(crate) struct Labels {
+pub struct Labels {
     /// Opens a new window.
-    pub(crate) open: String,
+    pub open: String,
     /// Switches "Open folders in Arke" on or off.
-    pub(crate) takeover: String,
+    pub takeover: String,
     /// Quits Arke.
-    pub(crate) quit: String,
+    pub quit: String,
     /// Shows the update that was found; `None` when there is none.
-    pub(crate) update: Option<String>,
+    pub update: Option<String>,
 }
 
 static COMMANDS: OnceLock<flume::Sender<TrayCommand>> = OnceLock::new();
@@ -62,7 +62,7 @@ static TASKBAR_CREATED: AtomicU32 = AtomicU32::new(0);
 
 /// Set up the command receiver (once); `labels` gives the menu's words each time it opens. Show
 /// the icon separately with [`set_visible`]. Call on the UI thread.
-pub(crate) fn install(labels: fn(Option<&str>) -> Labels) -> Option<flume::Receiver<TrayCommand>> {
+pub fn install(labels: fn(Option<&str>) -> Labels) -> Option<flume::Receiver<TrayCommand>> {
     let (tx, rx) = flume::unbounded();
     COMMANDS.set(tx).ok()?;
     // Ignored: only the first install gets here (COMMANDS is set once), and it sets this.
@@ -72,7 +72,7 @@ pub(crate) fn install(labels: fn(Option<&str>) -> Labels) -> Option<flume::Recei
 
 /// Show or hide the icon (the setting can turn it off). No-op if already in that state. Call on the
 /// UI thread.
-pub(crate) fn set_visible(visible: bool) -> bool {
+pub fn set_visible(visible: bool) -> bool {
     let shown = WINDOW.load(Ordering::Relaxed) != 0;
     if visible == shown {
         return true;
@@ -124,17 +124,17 @@ pub(crate) fn set_visible(visible: bool) -> bool {
 }
 
 /// Tells the menu whether "Open folders in Arke" is on (shown as a check mark).
-pub(crate) fn set_takeover(on: bool) {
+pub fn set_takeover(on: bool) {
     TAKEOVER.store(on, Ordering::Relaxed);
 }
 
 /// Tells the menu about an update that was found (`None` once there is none to offer).
-pub(crate) fn set_update(version: Option<String>) {
+pub fn set_update(version: Option<String>) {
     *UPDATE.lock() = version;
 }
 
 /// Remove the icon (before quitting or when the setting is turned off). No-op if never added.
-pub(crate) fn remove() {
+pub fn remove() {
     let raw = WINDOW.swap(0, Ordering::Relaxed);
     if raw == 0 {
         return;

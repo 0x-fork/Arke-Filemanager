@@ -18,11 +18,11 @@ use windows::core::PCWSTR;
 
 /// How long a hand-off waits while the pipe is busy with another message. A server takes one
 /// connection at a time and is listening again right after it has read its line.
-pub(crate) const BUSY_WAIT: Duration = Duration::from_millis(200);
+pub const BUSY_WAIT: Duration = Duration::from_millis(200);
 
 /// Writes `line` to the pipe at `pipe` (`\\.\pipe\...`) and closes it. `NotFound` when the pipe
 /// doesn't exist, `TimedOut` when it stayed busy for `busy_wait`. Background thread.
-pub(crate) fn send_line(pipe: &str, line: &str, busy_wait: Duration) -> io::Result<()> {
+pub fn send_line(pipe: &str, line: &str, busy_wait: Duration) -> io::Result<()> {
     let deadline = Instant::now() + busy_wait;
     let mut file = loop {
         let opened = std::fs::OpenOptions::new()

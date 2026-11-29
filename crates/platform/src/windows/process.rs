@@ -26,24 +26,24 @@ const DETACHED_PROCESS: u32 = 0x0000_0008;
 
 /// `command` starts its process without a console window (a debug build of Arke is a console
 /// program).
-pub(crate) fn without_console(command: &mut Command) -> &mut Command {
+pub fn without_console(command: &mut Command) -> &mut Command {
     command.creation_flags(CREATE_NO_WINDOW)
 }
 
 /// `command` starts its process with no console at all, not even this one's: a script reading this
 /// process's output isn't held open by it.
-pub(crate) fn without_any_console(command: &mut Command) -> &mut Command {
+pub fn without_any_console(command: &mut Command) -> &mut Command {
     command.creation_flags(DETACHED_PROCESS)
 }
 
 /// `command` starts a helper that works in the background (the thumbnail host): no console window,
 /// below normal priority.
-pub(crate) fn as_background_helper(command: &mut Command) -> &mut Command {
+pub fn as_background_helper(command: &mut Command) -> &mut Command {
     command.creation_flags(CREATE_NO_WINDOW | BELOW_NORMAL_PRIORITY_CLASS)
 }
 
 /// Lets the process `pid` bring its windows to the front while Arke owns the foreground.
-pub(crate) fn allow_foreground(pid: u32) {
+pub fn allow_foreground(pid: u32) {
     // Ignored: only a hint to Windows. When it is refused, the helper's window opens behind Arke's
     // instead of in front, and there is nothing else to try.
     // SAFETY: plain Win32 call taking the process's PID.
@@ -52,7 +52,7 @@ pub(crate) fn allow_foreground(pid: u32) {
 
 /// Moves this process's pages out of its working set; they stay in memory as standby pages until
 /// Windows needs the memory. False when that failed.
-pub(crate) fn trim_working_set() -> bool {
+pub fn trim_working_set() -> bool {
     // SAFETY: GetCurrentProcess returns a pseudo handle that needs no closing.
     let process = unsafe { GetCurrentProcess() };
     // SAFETY: `process` is this process's pseudo handle, valid for the whole call.
@@ -60,7 +60,7 @@ pub(crate) fn trim_working_set() -> bool {
 }
 
 /// Puts a hard limit of `cap` bytes on this process's working set; the limits it had before.
-pub(crate) fn cap_working_set(cap: usize) -> Option<(usize, usize)> {
+pub fn cap_working_set(cap: usize) -> Option<(usize, usize)> {
     let (mut min, mut max, mut flags) = (0usize, 0usize, 0u32);
     // SAFETY: GetCurrentProcess returns a pseudo handle that needs no closing.
     let process = unsafe { GetCurrentProcess() };
@@ -82,7 +82,7 @@ pub(crate) fn cap_working_set(cap: usize) -> Option<(usize, usize)> {
 }
 
 /// Takes off the limit [`cap_working_set`] put on, back to the limits it gave (`min`, `max`).
-pub(crate) fn lift_working_set_cap(min: usize, max: usize) -> Result<(), impl std::fmt::Display> {
+pub fn lift_working_set_cap(min: usize, max: usize) -> Result<(), impl std::fmt::Display> {
     // SAFETY: GetCurrentProcess returns a pseudo handle that needs no closing.
     let process = unsafe { GetCurrentProcess() };
     // SAFETY: `process` is this process's pseudo handle; no pointers.
@@ -97,7 +97,7 @@ pub(crate) fn lift_working_set_cap(min: usize, max: usize) -> Result<(), impl st
 }
 
 /// Whether this process still has a visible window (extension dialogs, progress windows).
-pub(crate) fn has_visible_window() -> bool {
+pub fn has_visible_window() -> bool {
     unsafe extern "system" fn check(hwnd: HWND, lparam: LPARAM) -> BOOL {
         let mut pid = 0u32;
         // SAFETY: hwnd comes from EnumWindows; pid is a valid out pointer.
@@ -119,7 +119,7 @@ pub(crate) fn has_visible_window() -> bool {
 }
 
 /// Memory priority low (or normal) and EcoQoS on (or left to Windows) for the whole process.
-pub(crate) fn set_background_priority(background: bool) {
+pub fn set_background_priority(background: bool) {
     use windows::Win32::System::Threading::{
         PROCESS_POWER_THROTTLING_CURRENT_VERSION, PROCESS_POWER_THROTTLING_EXECUTION_SPEED,
         PROCESS_POWER_THROTTLING_STATE, ProcessPowerThrottling, SetProcessInformation,
@@ -157,7 +157,7 @@ pub(crate) fn set_background_priority(background: bool) {
 
 /// Memory priority low (or normal) for the whole process: under memory pressure Windows takes
 /// low-priority pages first. Costs nothing while memory is plentiful.
-pub(crate) fn set_memory_priority_low(low: bool) {
+pub fn set_memory_priority_low(low: bool) {
     use windows::Win32::System::Threading::{
         MEMORY_PRIORITY_INFORMATION, MEMORY_PRIORITY_LOW, MEMORY_PRIORITY_NORMAL,
         ProcessMemoryPriority, SetProcessInformation,
@@ -192,7 +192,7 @@ static JOB: OnceLock<Option<isize>> = OnceLock::new();
 /// Puts a helper process (the thumbnail host) in a job object that ends its processes when Arke's
 /// last handle to it closes, which happens when Arke exits however it exits. Without it a
 /// thumbnail host stuck in a decoder would outlive Arke.
-pub(crate) fn end_with_arke(child: &Child) {
+pub fn end_with_arke(child: &Child) {
     use windows::Win32::Foundation::HANDLE;
     use windows::Win32::System::JobObjects::{
         AssignProcessToJobObject, CreateJobObjectW, JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE,
@@ -235,8 +235,12 @@ pub(crate) fn end_with_arke(child: &Child) {
 }
 
 /// Whether `child` is in the job [`end_with_arke`] puts helpers in (tests). `child` must still run.
-#[cfg(test)]
-pub(crate) fn in_helper_job(child: &Child) -> bool {
+#[cfg(any(test, feature = "test-support"))]
+#[expect(
+    clippy::expect_used,
+    reason = "tests only: a helper outside a job stops the test"
+)]
+pub fn in_helper_job(child: &Child) -> bool {
     use windows::Win32::Foundation::HANDLE;
     use windows::Win32::System::JobObjects::IsProcessInJob;
     let job = JOB.get().copied().flatten().expect("a job");
@@ -254,8 +258,8 @@ pub(crate) fn in_helper_job(child: &Child) -> bool {
 }
 
 /// Whether the process `pid` is still running (tests).
-#[cfg(test)]
-pub(crate) fn process_alive(pid: u32) -> bool {
+#[cfg(any(test, feature = "test-support"))]
+pub fn process_alive(pid: u32) -> bool {
     use windows::Win32::Foundation::STILL_ACTIVE;
     use windows::Win32::System::Threading::{
         GetExitCodeProcess, OpenProcess, PROCESS_QUERY_LIMITED_INFORMATION,
@@ -279,7 +283,7 @@ static CRASH_HANDLER: OnceLock<fn(u32, usize, &str)> = OnceLock::new();
 /// Calls `handler` when a crash is about to end the process (a last-chance exception filter): with
 /// the exception code, its address and the path of the module it is in. Windows then goes on with
 /// error reporting and termination.
-pub(crate) fn on_crash(handler: fn(u32, usize, &str)) {
+pub fn on_crash(handler: fn(u32, usize, &str)) {
     use windows::Win32::System::Diagnostics::Debug::{
         EXCEPTION_POINTERS, SetUnhandledExceptionFilter,
     };
@@ -338,7 +342,7 @@ fn module_at(address: usize) -> String {
 }
 
 /// Whether the process `pid` still runs.
-pub(crate) fn process_running(pid: u32) -> bool {
+pub fn process_running(pid: u32) -> bool {
     use windows::Win32::Foundation::WAIT_TIMEOUT;
     use windows::Win32::System::Threading::{
         OpenProcess, PROCESS_SYNCHRONIZE, WaitForSingleObject,
@@ -355,7 +359,7 @@ pub(crate) fn process_running(pid: u32) -> bool {
 
 /// This process's memory in bytes: its peak working set, working set, peak private bytes and
 /// private bytes (committed memory only it uses).
-pub(crate) fn memory_use() -> Option<(u64, u64, u64, u64)> {
+pub fn memory_use() -> Option<(u64, u64, u64, u64)> {
     use windows::Win32::System::ProcessStatus::{GetProcessMemoryInfo, PROCESS_MEMORY_COUNTERS};
     let cb = u32::try_from(size_of::<PROCESS_MEMORY_COUNTERS>()).ok()?;
     let mut counters = PROCESS_MEMORY_COUNTERS {
@@ -378,7 +382,7 @@ pub(crate) fn memory_use() -> Option<(u64, u64, u64, u64)> {
 /// Makes stdout/stderr reach the terminal that started this process (a GUI program has no console
 /// of its own). Returns whether it attached to the parent's console (false when the handles
 /// already work: debug build, redirected output).
-pub(crate) fn attach_parent_console() -> bool {
+pub fn attach_parent_console() -> bool {
     use windows::Win32::System::Console::{ATTACH_PARENT_PROCESS, AttachConsole};
     if has_stdout() {
         return false;
@@ -426,7 +430,7 @@ fn open_conout() {
 
 /// Waits up to `timeout` for the process `pid` to end; returns at once when there is no such
 /// process.
-pub(crate) fn wait_for_process(pid: u32, timeout: std::time::Duration) {
+pub fn wait_for_process(pid: u32, timeout: std::time::Duration) {
     use windows::Win32::System::Threading::{
         OpenProcess, PROCESS_SYNCHRONIZE, WaitForSingleObject,
     };
@@ -443,7 +447,7 @@ pub(crate) fn wait_for_process(pid: u32, timeout: std::time::Duration) {
 }
 
 /// This thread at background priority: CPU, disk and memory.
-pub(crate) fn set_thread_background_priority() -> Result<(), impl std::fmt::Display> {
+pub fn set_thread_background_priority() -> Result<(), impl std::fmt::Display> {
     use windows::Win32::System::Threading::{
         GetCurrentThread, SetThreadPriority, THREAD_MODE_BACKGROUND_BEGIN,
     };

@@ -315,7 +315,6 @@ dependencies = [
  "parking_lot",
  "percent-encoding",
  "proptest",
- "quick-xml 0.42.0",
  "raw-window-handle",
  "rust-i18n",
  "serde",
@@ -400,11 +399,17 @@ dependencies = [
  "arke-core",
  "arke-remote",
  "flume",
+ "image",
  "log",
+ "parking_lot",
+ "quick-xml 0.42.0",
  "serde",
  "serde_json",
+ "tempfile",
  "thiserror 2.0.21",
  "windows 0.62.2",
+ "windows-core 0.62.2",
+ "zip",
 ]
 
 [[package]]

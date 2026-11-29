@@ -22,7 +22,7 @@ use windows::core::Owned;
 
 /// The desktop shell, as an elevated Arke sees it.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub(crate) enum Shell {
+pub enum Shell {
     /// No desktop shell window (Explorer isn't running, or another shell replaces it).
     Missing,
     /// The shell runs as administrator too (UAC off, the built-in Administrator account): what it
@@ -34,7 +34,7 @@ pub(crate) enum Shell {
 
 /// What a starting Arke does about running as administrator.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub(crate) enum Plan {
+pub enum Plan {
     /// Not elevated, or the whole session is (the shell too): start as usual, resident included.
     Normal,
     /// Elevated alone: never become resident; with no resident Arke to hand over to, start again
@@ -47,15 +47,16 @@ pub(crate) enum Plan {
 
 /// Why [`Plan::Standalone`].
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub(crate) enum Why {
+pub enum Why {
     /// This is the copy the shell started, and it is elevated all the same.
     StillElevated,
+    /// No desktop shell runs to start the copy (a shell replacement, a service session).
     NoShell,
 }
 
 /// The plan, from whether this process is `elevated`, whether it is the copy a relaunch started
 /// (`relaunched`) and the shell. A relaunched copy never relaunches again, so nothing loops.
-pub(crate) const fn decide(elevated: bool, relaunched: bool, shell: Shell) -> Plan {
+pub const fn decide(elevated: bool, relaunched: bool, shell: Shell) -> Plan {
     match (elevated, relaunched, shell) {
         (false, ..) | (true, _, Shell::Elevated) => Plan::Normal,
         (true, true, _) => Plan::Standalone(Why::StillElevated),
@@ -65,7 +66,7 @@ pub(crate) const fn decide(elevated: bool, relaunched: bool, shell: Shell) -> Pl
 }
 
 /// [`decide`] for this process; the shell is only looked at when this process is elevated.
-pub(crate) fn plan() -> Plan {
+pub fn plan() -> Plan {
     if !is_elevated() {
         return Plan::Normal;
     }
@@ -79,7 +80,7 @@ pub(crate) fn plan() -> Plan {
 /// An elevated Arke ([`plan`] isn't [`Plan::Normal`]) that would become resident: starts again
 /// through the desktop shell when that gives a standard copy. `true`: the new copy is starting,
 /// this one exits now; `false`: it runs here, without residency (the log says why).
-pub(crate) fn start_unelevated(plan: Plan) -> bool {
+pub fn start_unelevated(plan: Plan) -> bool {
     match plan {
         Plan::Normal => false,
         Plan::Relaunch => match super::redirection_guard::relaunch() {
