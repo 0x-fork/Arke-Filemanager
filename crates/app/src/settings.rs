@@ -1979,6 +1979,22 @@ pub(crate) fn parse_export(bytes: &[u8]) -> Result<Settings, BackupError> {
 mod tests {
     use super::*;
 
+    /// 0.10's enum: three variants, same rename rule. It must read what this version saves.
+    #[derive(Deserialize)]
+    #[serde(rename_all = "snake_case")]
+    enum Material010 {
+        Mica,
+        MicaAlt,
+        Solid,
+    }
+
+    /// The part of 0.10's settings that a file it can't read would fail on. Like 0.10's, it
+    /// ignores keys it doesn't know, such as `version` and the keys kept unread.
+    #[derive(Deserialize)]
+    struct Look010 {
+        material: Material010,
+    }
+
     /// Global search network locations: user-added plus, when auto is on, network drives and recent shares,
     /// minus exclusions, without duplicates.
     #[test]
@@ -2514,18 +2530,6 @@ mod tests {
     /// backdrop goes in a field 0.10 ignores.
     #[test]
     fn acrylic_saves_so_0_10_can_read_the_file() {
-        // 0.10's enum: three variants, same rename rule. It must read what 0.11 saved.
-        #[derive(Deserialize)]
-        #[serde(rename_all = "snake_case")]
-        enum Material010 {
-            Mica,
-            MicaAlt,
-            Solid,
-        }
-        #[derive(Deserialize)]
-        struct Look010 {
-            material: Material010,
-        }
         let tmp_dir = tempfile::tempdir().unwrap();
         let path = tmp_dir.path().join("settings.json");
         let acrylic = Settings {
@@ -2807,5 +2811,363 @@ mod tests {
         let kept = load(&path).unwrap();
         assert!(!kept.open_folders_in_arke);
         assert!(kept.show_hidden, "other settings stay");
+    }
+
+    /// A file from a later version: unknown enum values (also nested, and a value of another
+    /// shape), unknown top-level keys (one holding nested objects), unknown keys inside known
+    /// structs (which load, but only top-level keys are kept) and a higher version.
+    const FUTURE: &str = r##"{
+        "version": 99,
+        "material": "glass",
+        "theme": "sepia",
+        "update_channel_choice": "beta",
+        "tint": {"gradient": ["#102030", "#405060"]},
+        "density": "compact",
+        "show_hidden": true,
+        "accent": "#0078d4",
+        "pinned": ["D:\\work"],
+        "hidden_sections": ["shelf", "someday"],
+        "column_widths": {"name": 300, "rating": 80},
+        "session_windows": [
+            {"tabs": [{"panes": ["C:\\a"], "page": "downloads", "color": "red"}], "active": 0, "place": null}
+        ],
+        "future_switch": true,
+        "future_look": {"glow": {"strength": 3, "colors": ["#fff", "#000"]}}
+    }"##;
+
+    /// The keys of [`FUTURE`] this version doesn't know, kept as they were.
+    fn future_keys() -> serde_json::Map<String, serde_json::Value> {
+        serde_json::from_value(serde_json::json!({
+            "future_switch": true,
+            "future_look": {"glow": {"strength": 3, "colors": ["#fff", "#000"]}}
+        }))
+        .unwrap()
+    }
+
+    /// A later version's file loads with every setting this version knows, falls back to the
+    /// default only for the values it doesn't know, and saves back with its unknown keys and its
+    /// version, in a file 0.10 still reads.
+    #[test]
+    fn a_later_versions_file_loads_and_keeps_what_this_version_does_not_know() {
+        let tmp_dir = tempfile::tempdir().unwrap();
+        let path = tmp_dir.path().join("settings.json");
+        std::fs::write(&path, FUTURE).unwrap();
+        let loaded = load(&path).expect("a later version's file loads");
+        let expected = Settings {
+            version: 99,
+            density: Density::Compact,
+            show_hidden: true,
+            accent: Accent::Color(0x0078d4),
+            pinned: vec![PathBuf::from(r"D:\work")],
+            hidden_sections: vec![SidebarSection::Shelf],
+            column_widths: ColumnWidths {
+                name: Some(300),
+                ..ColumnWidths::default()
+            },
+            session_windows: vec![SessionWindow {
+                session: Session {
+                    tabs: vec![SessionTab {
+                        panes: vec![PathBuf::from(r"C:\a")],
+                        active_pane: 0,
+                        ratio: 0.5,
+                        pinned: false,
+                        synced: false,
+                        home: false,
+                        page: None,
+                    }],
+                    active: 0,
+                    workspace: None,
+                },
+                place: None,
+            }],
+            // `material`, `theme`, `update_channel_choice` and `tint`: their defaults.
+            other: future_keys(),
+            ..Settings::default()
+        };
+        assert_eq!(loaded, expected);
+
+        save(&path, &loaded).unwrap();
+        let bytes = std::fs::read(&path).unwrap();
+        let saved: serde_json::Value = serde_json::from_slice(&bytes).unwrap();
+        assert_eq!(saved["version"], 99, "a later version's number is kept");
+        assert_eq!(saved["future_switch"], true);
+        assert_eq!(saved["future_look"], future_keys()["future_look"]);
+        assert_eq!(saved["show_hidden"], true);
+        assert_eq!(saved["density"], "compact");
+        assert_eq!(saved["material"], "mica");
+        assert!(saved.get("backdrop").is_none());
+        assert!(
+            serde_json::from_slice::<Look010>(&bytes).is_ok(),
+            "0.10 reads it"
+        );
+        assert_eq!(load(&path), Some(loaded), "and it reads back the same");
+    }
+
+    /// The keys read or written by code of their own are not kept unread: `backdrop` is written
+    /// once, for Acrylic only, and doesn't bring Acrylic back after it was turned off; the old
+    /// switches the migrations read and the export marker are dropped.
+    #[test]
+    fn handled_keys_are_not_kept_or_written_twice() {
+        let tmp_dir = tempfile::tempdir().unwrap();
+        let path = tmp_dir.path().join("settings.json");
+        std::fs::write(
+            &path,
+            br#"{
+                "material": "mica", "backdrop": "acrylic",
+                "open_external_in_tab": false, "this_pc_collapsed": true,
+                "use_teracopy": false, "space_quicklook": false,
+                "arke_settings_export": 1, "future_switch": true
+            }"#,
+        )
+        .unwrap();
+        let mut s = load(&path).unwrap();
+        assert_eq!(s.material, Material::Acrylic);
+        assert!(!s.single_window);
+        assert_eq!(s.collapsed_sections, vec![SidebarSection::ThisPc]);
+        assert_eq!(
+            s.other.keys().collect::<Vec<_>>(),
+            ["future_switch"],
+            "only the key nothing reads"
+        );
+
+        save(&path, &s).unwrap();
+        let text = std::fs::read_to_string(&path).unwrap();
+        assert_eq!(text.matches("\"backdrop\"").count(), 1, "{text}");
+        for old in HANDLED_KEYS.iter().filter(|k| **k != BACKDROP_KEY) {
+            assert!(!text.contains(old), "{old} in {text}");
+        }
+        assert_eq!(load(&path).unwrap().material, Material::Acrylic);
+
+        s.material = Material::Mica;
+        save(&path, &s).unwrap();
+        let text = std::fs::read_to_string(&path).unwrap();
+        assert!(!text.contains("backdrop"), "{text}");
+        assert_eq!(
+            load(&path).unwrap().material,
+            Material::Mica,
+            "not brought back"
+        );
+    }
+
+    /// A file that exists but doesn't parse, even leniently, is copied aside when it is read at
+    /// startup, before the defaults it gets can be saved over it; a missing or readable file is
+    /// not copied.
+    #[test]
+    fn an_unreadable_file_is_copied_aside_before_anything_is_written() {
+        let tmp_dir = tempfile::tempdir().unwrap();
+        let path = tmp_dir.path().join("settings.json");
+        let copies = || -> Vec<PathBuf> {
+            std::fs::read_dir(tmp_dir.path())
+                .unwrap()
+                .map(|entry| entry.unwrap().path())
+                .filter(|p| {
+                    p.file_name().is_some_and(|n| {
+                        n.to_string_lossy().starts_with("settings.json.unreadable-")
+                    })
+                })
+                .collect()
+        };
+        let broken: [&[u8]; 4] = [
+            b"{ broken",
+            b"[1, 2]",
+            b"null",
+            br#"{"show_hidden": "yes", "pinned": ["D:\\x"]}"#,
+        ];
+        for bytes in broken {
+            std::fs::write(&path, bytes).unwrap();
+            let (settings, first_run) = read_at_start(&path);
+            assert!(!first_run, "a broken file is not a first run");
+            assert_eq!(settings, Settings::default());
+            let copies = copies();
+            assert_eq!(copies.len(), 1, "one copy");
+            assert_eq!(std::fs::read(&copies[0]).unwrap(), bytes);
+            assert_eq!(
+                std::fs::read(&path).unwrap(),
+                bytes,
+                "the file is left as it was"
+            );
+            // The defaults saved over it later leave the copy alone.
+            save(&path, &settings).unwrap();
+            assert_eq!(std::fs::read(&copies[0]).unwrap(), bytes);
+            std::fs::remove_file(&copies[0]).unwrap();
+        }
+
+        std::fs::remove_file(&path).unwrap();
+        let (settings, first_run) = read_at_start(&path);
+        assert!(first_run, "no file: a first run");
+        assert_eq!(settings, Settings::default());
+        std::fs::write(&path, br#"{"show_hidden": true, "material": "glass"}"#).unwrap();
+        let (settings, first_run) = read_at_start(&path);
+        assert!(settings.show_hidden && !first_run);
+        assert!(
+            copies().is_empty(),
+            "nothing copied for a missing or readable file"
+        );
+    }
+
+    /// What 0.11.0 wrote for `settings`: this version's file without the `version` it added (and
+    /// no kept keys, which 0.11.0 didn't have).
+    fn as_0_11_0_wrote(settings: &Settings) -> serde_json::Value {
+        assert!(settings.other.is_empty());
+        let mut value = serde_json::to_value(settings).unwrap();
+        downgrade_material(&mut value);
+        value.as_object_mut().unwrap().remove("version");
+        // Through text, as a file is read.
+        serde_json::from_slice(&serde_json::to_vec_pretty(&value).unwrap()).unwrap()
+    }
+
+    /// Files of 0.10 and of 0.11 with Acrylic load as they did, through the migrations of a file
+    /// without a version, and save the same apart from the `version` now written, in a file 0.10
+    /// still reads.
+    #[test]
+    fn files_of_0_10_and_0_11_load_and_save_as_before() {
+        let p = PathBuf::from;
+        let place = WindowPlace {
+            x: 10.,
+            y: 20.,
+            width: 1200.,
+            height: 800.,
+            maximized: true,
+        };
+        let session = Session {
+            tabs: vec![SessionTab {
+                panes: vec![p(r"D:\projects"), p(r"D:\notes")],
+                active_pane: 1,
+                ratio: 0.5,
+                pinned: true,
+                synced: false,
+                home: false,
+                page: Some(SessionPage::Settings),
+            }],
+            active: 0,
+            workspace: None,
+        };
+        let v0_11 = Settings {
+            material: Material::Acrylic,
+            tint: Tint::Paper,
+            accent: Accent::Color(0x0078d4),
+            theme: ThemeMode::Dark,
+            dark_shade: DarkShade::Gray,
+            density: Density::Comfortable,
+            tab_layout: TabLayout::Horizontal,
+            new_tab: NewTabAction::Home,
+            last_tab: LastTabAction::Home,
+            hidden_sections: vec![SidebarSection::Shelf],
+            collapsed_sections: vec![SidebarSection::ThisPc],
+            search_default: crate::explorer::scope::Scope::Subfolders,
+            status_chip: false,
+            start_location: StartLocation::LastSession,
+            sort_by: SortBy::Modified,
+            folders: FolderOrder::AlwaysFirst,
+            default_view: ViewMode::Columns,
+            nav_scope: NavScope::WithinTab,
+            language: Language::Ja,
+            update_channel_choice: Some(crate::build_info::Channel::Rc),
+            pinned: vec![p(r"D:\projects")],
+            favorites: Some(vec![p(r"C:\Users\u\Desktop")]),
+            recent: vec![p(r"D:\projects"), p(r"C:\Users\u")],
+            net_places: vec![p(r"\\nas\docs")],
+            column_widths: ColumnWidths {
+                name: Some(320),
+                ..ColumnWidths::default()
+            },
+            menu_pin_owners: [("Edit".to_owned(), "verb:Edit".to_owned())].into(),
+            session: session.clone(),
+            session_windows: vec![SessionWindow {
+                session,
+                place: Some(place),
+            }],
+            window: Some(place),
+            ..Settings::default()
+        };
+        // 0.10: no Acrylic, no Shelf, and none of the fields 0.11 added.
+        let v0_10 = Settings {
+            material: Material::MicaAlt,
+            hidden_sections: vec![SidebarSection::Network],
+            search_default: crate::explorer::scope::Scope::default(),
+            status_chip: true,
+            taskbar_pins_id: None,
+            ..v0_11.clone()
+        };
+        let mut file_0_10 = as_0_11_0_wrote(&v0_10);
+        for added in ["search_default", "status_chip", "taskbar_pins_id"] {
+            file_0_10.as_object_mut().unwrap().remove(added);
+        }
+        let file_0_11 = as_0_11_0_wrote(&v0_11);
+        assert_eq!(file_0_11["material"], "mica");
+        assert_eq!(file_0_11["backdrop"], "acrylic");
+
+        let tmp_dir = tempfile::tempdir().unwrap();
+        let path = tmp_dir.path().join("settings.json");
+        for (file, expected) in [(file_0_10, v0_10), (file_0_11, v0_11)] {
+            std::fs::write(&path, serde_json::to_vec_pretty(&file).unwrap()).unwrap();
+            let loaded = load(&path).unwrap();
+            assert_eq!(loaded, expected);
+            assert_eq!(loaded.version, SETTINGS_VERSION);
+            save(&path, &loaded).unwrap();
+            let bytes = std::fs::read(&path).unwrap();
+            assert!(
+                serde_json::from_slice::<Look010>(&bytes).is_ok(),
+                "0.10 reads it"
+            );
+            let mut saved: serde_json::Value = serde_json::from_slice(&bytes).unwrap();
+            let version = saved.as_object_mut().unwrap().remove("version");
+            assert_eq!(version, Some(SETTINGS_VERSION.into()));
+            assert_eq!(saved, as_0_11_0_wrote(&expected));
+            assert_eq!(load(&path), Some(loaded));
+        }
+    }
+
+    /// The migrations run for a file below this version only; a file of this version or later
+    /// is read as it is, and a later number is kept.
+    #[test]
+    fn migrations_run_only_for_older_files() {
+        let read = |json: &[u8]| parse_settings(json, Path::new("settings.json")).unwrap();
+        let old = read(br#"{"open_external_in_tab": false, "menu_pin_owners": {"x": "-"}}"#);
+        assert!(!old.single_window);
+        assert_eq!(old.menu_pin_owners["x"], "");
+        assert_eq!(old.version, SETTINGS_VERSION, "migrated to this version");
+        let current = read(
+            br#"{"version": 1, "open_external_in_tab": false, "menu_pin_owners": {"x": "-"}}"#,
+        );
+        assert!(current.single_window);
+        assert_eq!(current.menu_pin_owners["x"], "-");
+        assert!(current.other.is_empty(), "the old key is still dropped");
+        assert_eq!(read(br#"{"version": 7}"#).version, 7);
+        assert_eq!(
+            Settings::default().version,
+            SETTINGS_VERSION,
+            "new settings"
+        );
+        assert_eq!(MIGRATIONS.len(), SETTINGS_VERSION as usize);
+    }
+
+    /// A backup exported from a later version's settings keeps its unknown keys and version
+    /// through export and import; Acrylic survives a backup too.
+    #[test]
+    fn a_backup_of_a_later_versions_settings_keeps_its_unknown_keys() {
+        let future = parse_settings(FUTURE.as_bytes(), Path::new("settings.json")).unwrap();
+        let bytes = export_json(&future).unwrap();
+        let value: serde_json::Value = serde_json::from_slice(&bytes).unwrap();
+        assert_eq!(value["future_switch"], true);
+        assert_eq!(value["future_look"], future_keys()["future_look"]);
+        assert_eq!(value["version"], 99);
+        assert!(value.get(EXPORT_MARK).is_some());
+
+        let back = parse_export(&bytes).unwrap();
+        assert_eq!(back.other, future_keys(), "without the export marker");
+        assert_eq!(back.version, 99);
+        assert!(back.show_hidden && back.density == Density::Compact);
+        let applied = Settings::default().imported(back);
+        assert_eq!(applied.other, future_keys());
+        assert_eq!(applied.version, 99);
+
+        let acrylic = Settings {
+            material: Material::Acrylic,
+            ..Settings::default()
+        };
+        let back = parse_export(&export_json(&acrylic).unwrap()).unwrap();
+        assert_eq!(back.material, Material::Acrylic);
+        assert!(back.other.is_empty());
     }
 }
