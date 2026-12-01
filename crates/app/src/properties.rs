@@ -2235,13 +2235,15 @@ fn check_box(state: Tri) -> gpui::Div {
             Tri::On => Some(
                 svg()
                     .path(Icon::Check.path())
-                    .size(px(12.))
+                    .size(theme::icon_sm())
                     .text_color(theme::on_signal())
                     .into_any_element(),
             ),
+            // The bar follows the box's size, as in `arke_ui::components::Checkbox`; its 2 px
+            // thickness is a hairline.
             Tri::Mixed => Some(
                 div()
-                    .w(px(8.))
+                    .w(theme::scaled_px(8.))
                     .h(px(2.))
                     .rounded(px(1.))
                     .bg(theme::on_signal())
@@ -2845,7 +2847,7 @@ impl Properties {
                     .text_size(theme::fs_12())
                     .child(
                         div()
-                            .size(px(8.))
+                            .size(theme::scaled_px(8.))
                             .flex_none()
                             .rounded(theme::R_FULL)
                             .bg(category_color(*category)),
@@ -2889,7 +2891,7 @@ impl Properties {
                             .child(
                                 svg()
                                     .path(Icon::Folder.path())
-                                    .size(px(14.))
+                                    .size(theme::icon())
                                     .flex_none()
                                     .text_color(theme::text_muted()),
                             )
