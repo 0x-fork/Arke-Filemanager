@@ -1427,7 +1427,7 @@ impl FileDropTarget for gpui::Stateful<gpui::Div> {
                 }),
             )
             .on_drop(cx.listener(move |this, paths: &ExternalPaths, window, cx| {
-                if !this.drop_external_to_pin(paths, Some(external.to_path_buf()), window, cx) {
+                if !this.drop_external_to_pin(paths, true, window, cx) {
                     let target = this.active_view().clone();
                     drop_external_into(paths, external.to_path_buf(), &target, window, cx);
                 }
