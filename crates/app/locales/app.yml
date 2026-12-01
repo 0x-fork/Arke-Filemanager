@@ -8553,6 +8553,14 @@ workspaces.delete:
   es: Eliminar
   pt-BR: Excluir
   ja: 削除
+workspaces.deleted:
+  en: Deleted workspace “%{name}”
+  zh-TW: 已刪除工作區「%{name}」
+  zh-CN: 已删除工作区“%{name}”
+  de: Arbeitsbereich „%{name}“ gelöscht
+  es: Espacio de trabajo “%{name}” eliminado
+  pt-BR: Espaço de trabalho “%{name}” excluído
+  ja: "ワークスペース「%{name}」を削除しました"
 workspaces.name_empty:
   en: Type a name
   zh-TW: 請輸入名稱
