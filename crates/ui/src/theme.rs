@@ -824,18 +824,26 @@ pub fn acrylic() -> bool {
 }
 
 /// How much of what Mica's layers leave showing Acrylic's layers cover too. Acrylic is lighter
-/// and busier than Mica (other windows' text and edges show through, blurred), so the frame and
-/// the paper need more of their own color for text to stay legible over it.
-const ACRYLIC_COVER: f32 = 0.5;
+/// and busier than Mica (other windows' text and edges show through, blurred), so the layers need
+/// more of their own color for text to stay legible over it. The frame (sidebar and top bar) shows
+/// more of what is behind; the paper under the list keeps more of its color, since most of the
+/// text is there. Each is the lowest that keeps muted text at 4.5:1 over a mid-gray backdrop.
+const ACRYLIC_FRAME_COVER: f32 = 0.2;
+const ACRYLIC_PAPER_COVER: f32 = 0.42;
 
-/// The opacity of a layer over Acrylic, for one whose opacity over Mica is `mica`.
-const fn acrylic_alpha(mica: f32) -> f32 {
-    mica + (1. - mica) * ACRYLIC_COVER
+/// The opacity of a layer over Acrylic, for one whose opacity over Mica is `mica`, covering
+/// `cover` of what Mica's layer leaves showing.
+const fn acrylic_alpha(mica: f32, cover: f32) -> f32 {
+    mica + (1. - mica) * cover
 }
 
 /// The opacity of a translucent layer over the current material, given its opacity over Mica.
-fn over_material(mica: f32) -> f32 {
-    if acrylic() { acrylic_alpha(mica) } else { mica }
+fn over_material(mica: f32, cover: f32) -> f32 {
+    if acrylic() {
+        acrylic_alpha(mica, cover)
+    } else {
+        mica
+    }
 }
 
 // --- Background tint ---
@@ -1089,13 +1097,16 @@ pub fn frame() -> Rgba {
     // Use a heavier layer when tinted, otherwise the material washes out the color.
     alpha(
         base,
-        over_material(if tinted() {
-            TINTED_FRAME_OVER_MICA
-        } else if is_dark() {
-            dark_shade().frame_over_mica
-        } else {
-            FRAME_OVER_MICA_LIGHT
-        }),
+        over_material(
+            if tinted() {
+                TINTED_FRAME_OVER_MICA
+            } else if is_dark() {
+                dark_shade().frame_over_mica
+            } else {
+                FRAME_OVER_MICA_LIGHT
+            },
+            ACRYLIC_FRAME_COVER,
+        ),
     )
 }
 
@@ -1131,7 +1142,10 @@ pub fn paper() -> Rgba {
             MICA_PAPER_LIGHT
         })
     });
-    alpha(base, over_material(PAPER_OVER_MICA[usize::from(is_dark())]))
+    alpha(
+        base,
+        over_material(PAPER_OVER_MICA[usize::from(is_dark())], ACRYLIC_PAPER_COVER),
+    )
 }
 
 /// Selected items in navigation-style lists (sidebar, recycle bin rows, settings pages): a
@@ -1959,12 +1973,17 @@ mod tests {
         ];
         for (palette, frame_over, paper, paper_over) in themes {
             let layers = [
-                ("frame", palette.ground, frame_over),
-                ("tinted frame", palette.ground, TINTED_FRAME_OVER_MICA),
-                ("paper", paper, paper_over),
+                ("frame", palette.ground, frame_over, ACRYLIC_FRAME_COVER),
+                (
+                    "tinted frame",
+                    palette.ground,
+                    TINTED_FRAME_OVER_MICA,
+                    ACRYLIC_FRAME_COVER,
+                ),
+                ("paper", paper, paper_over, ACRYLIC_PAPER_COVER),
             ];
-            for (name, base, over) in layers {
-                let heavier = acrylic_alpha(over);
+            for (name, base, over, cover) in layers {
+                let heavier = acrylic_alpha(over, cover);
                 assert!(heavier > over && heavier < 1., "{name}: {heavier}");
                 let under = mix(backdrop, base, heavier);
                 let muted = contrast(alpha(palette.ink, palette.a_muted), under);

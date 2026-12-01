@@ -1072,16 +1072,24 @@ fn scrolling_over(
     scroll: &ScrollHandle,
     frame: Div,
 ) -> Div {
-    // Row positions are laid out unscrolled (from the last frame); the bottom edge in those terms
-    // follows the current scroll.
+    // Row positions are laid out unscrolled (from the last frame); the edges in those terms follow
+    // the current scroll. A row cut off at either edge fades by how much of it is hidden, so the
+    // top reads like the bottom instead of a hard cut.
+    let top = scroll.bounds().top() - scroll.offset().y;
     let edge = scroll.bounds().bottom() - scroll.offset().y;
     let items = items.into_iter().enumerate().map(|(ix, item)| {
-        match scroll
-            .bounds_for_item(ix)
-            .filter(|b| b.top() < edge && b.bottom() > edge + px(0.5))
-        {
-            Some(row) => {
-                let hidden = ((row.bottom() - edge) / row.size.height).clamp(0., 1.);
+        let cut = scroll.bounds_for_item(ix).and_then(|b| {
+            if b.top() < edge && b.bottom() > edge + px(0.5) {
+                Some((b.bottom() - edge) / b.size.height)
+            } else if b.bottom() > top && b.top() < top - px(0.5) {
+                Some((top - b.top()) / b.size.height)
+            } else {
+                None
+            }
+        });
+        match cut {
+            Some(hidden) => {
+                let hidden = hidden.clamp(0., 1.);
                 div()
                     .flex()
                     .flex_col()
