@@ -3885,12 +3885,14 @@ impl Render for Explorer {
                                                 && self.search.results.is_none()),
                                         |d| d.child(self.render_header(cx)),
                                     )
-                                    .child(self.render_list_appearing(window, cx)),
+                                    .child(self.render_list_appearing(window, cx))
+                                    // The status row under the list (`status_chip.rs`, #528):
+                                    // the preview pane beside it runs to the paper's bottom,
+                                    // its divider and details with it.
+                                    .children(self.render_status_row(cx)),
                             )
                             .children(self.render_preview_appearing(window, cx)),
                     )
-                    // The status row along the paper's bottom (`status_chip.rs`, #528).
-                    .children(self.render_status_row(cx))
                     .children((self.pane.split && self.pane.active).then(active_outline))
                     .children(searching.then(search_outline))
                     .children(self.render_toast_stack(cx)),
