@@ -28,7 +28,7 @@
 //! - Alt, or a drag with the right button, asks with Arke's own menu ([`Op::Ask`]). Its first
 //!   item (its `default`) is what the same drop would do with no key held. This holds for
 //!   every drag that ends in a folder: Arke's own, files from another program, virtual files and
-//!   shell drops alike.
+//!   shell drops alike, and for the Recycle Bin (see there).
 //!   Reason for not following File Explorer (where Alt makes shortcuts): dragging with the right
 //!   button is hard on a touchpad, and Alt is the way to the menu that works everywhere. Ctrl+Shift
 //!   still makes shortcuts, as in File Explorer.
@@ -68,12 +68,16 @@
 //!
 //! # The Recycle Bin
 //!
-//! Files let go on the Recycle Bin (its sidebar row, its rail icon) are recycled; with Shift held
-//! they are deleted permanently, after the usual confirm. As in File Explorer. Alt and the right
-//! button ask nothing here: the menu offers moves, copies and shortcuts, none of which applies, and
-//! a recycle can be undone. Virtual files, shell drops and files held in the temp folder aren't
-//! anywhere to recycle from, and a program that doesn't let its files be moved doesn't let them be
-//! recycled.
+//! - Files let go on the Recycle Bin (its sidebar row, its rail icon) are recycled; with Shift
+//!   held they are deleted permanently, after the usual confirm. As in File Explorer.
+//! - Alt and the right button ask, as on every other place; File Explorer too shows a menu on a
+//!   right-drag onto the bin. The menu offers to recycle or to delete permanently
+//!   ([`Offers::Deletes`]); its first item is what the drop would do without Alt and the right
+//!   button: the permanent delete while Shift is held, else the recycle.
+//! - So the keys matter here (Shift, Alt), and the keys hint is the bin's own
+//!   ([`DropDecision::keys_hint`]).
+//! - Virtual files, shell drops and files held in the temp folder aren't anywhere to recycle from,
+//!   and a program that doesn't let its files be moved doesn't let them be recycled.
 //!
 //! # Favorites
 //!
@@ -123,7 +127,8 @@
 //!   from. The list's background isn't highlighted: a wash over the whole list says nothing; the
 //!   card names its folder.
 //! - The card's line ([`Label`]) is a locale key; Move and Copy name the folder. The keys hint
-//!   shows only where the keys change the drop ([`DropDecision::keys_matter`]).
+//!   shows only where the keys change the drop ([`DropDecision::keys_matter`]), and names the keys
+//!   that do ([`DropDecision::keys_hint`]).
 //! - The cursor for a drag from another program shows [`DropDecision::ole_effect`]. A shell drop
 //!   shows what its keys ask for; the shell says what it does only once dropped.
 //!
@@ -185,8 +190,8 @@ pub(crate) struct Payload<'a> {
 }
 
 /// What another program lets be done with the files it drags (`DROPEFFECT` of its `DoDragDrop`).
-/// Arke's own drags allow everything. Also what a drop menu offers ([`Op::Ask`]) and what is
-/// offered to another program ([`Op::HandOut`]).
+/// Arke's own drags allow everything. Also what a drop menu on a folder offers
+/// ([`Offers::Transfers`]) and what is offered to another program ([`Op::HandOut`]).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) struct Allowed {
     pub(crate) copy: bool,
@@ -407,6 +412,35 @@ impl Transfer {
     }
 }
 
+/// One item of a drop menu.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum Choice {
+    Transfer(Transfer),
+    Recycle,
+    DeletePermanently,
+}
+
+/// What a drop menu offers (it adds Cancel itself).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum Offers {
+    /// On a folder: these of move, copy and shortcuts.
+    Transfers(Allowed),
+    /// On the Recycle Bin: recycle and delete permanently.
+    Deletes,
+}
+
+impl Offers {
+    /// Whether the menu has `choice`.
+    pub(crate) const fn has(self, choice: Choice) -> bool {
+        match (self, choice) {
+            (Self::Transfers(allowed), Choice::Transfer(transfer)) => allowed.has(transfer),
+            (Self::Deletes, Choice::Recycle | Choice::DeletePermanently) => true,
+            (Self::Transfers(_), Choice::Recycle | Choice::DeletePermanently)
+            | (Self::Deletes, Choice::Transfer(_)) => false,
+        }
+    }
+}
+
 /// What letting go does.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum Op {
@@ -416,8 +450,8 @@ pub(crate) enum Op {
     Transfer(Transfer),
     /// A menu asks, offering `offers`, with `default` first.
     Ask {
-        default: Transfer,
-        offers: Allowed,
+        default: Choice,
+        offers: Offers,
     },
     /// Handed to the folder's drop target in the shell, with the keys asking for this.
     Shell(Transfer),
@@ -531,9 +565,40 @@ pub(crate) struct DropDecision {
     pub(crate) highlight: Highlight,
     /// The drag card's line; `None` where the drag has no card or Windows draws it.
     pub(crate) label: Option<Label>,
-    /// The keys change the drop here: the card shows the keys hint.
+    /// The keys change the drop here: the card shows the keys hint ([`Self::keys_hint`]).
     pub(crate) keys_matter: bool,
     pub(crate) spring: Option<Spring>,
+}
+
+impl DropDecision {
+    /// The keys hint's locale key, where the keys matter: the Recycle Bin's keys (Shift deletes
+    /// permanently, Alt chooses) or a folder's (Ctrl, Shift, Alt).
+    pub(crate) const fn keys_hint(&self) -> Option<&'static str> {
+        if !self.keys_matter {
+            return None;
+        }
+        Some(match self.op {
+            Op::Recycle
+            | Op::DeletePermanently
+            | Op::Ask {
+                offers: Offers::Deletes,
+                ..
+            } => "dnd.keys_delete",
+            Op::Nothing
+            | Op::Transfer(_)
+            | Op::Ask {
+                offers: Offers::Transfers(_),
+                ..
+            }
+            | Op::Shell(_)
+            | Op::AddToShelf
+            | Op::AddFavorite
+            | Op::MoveFavorite
+            | Op::KeepFavorite
+            | Op::RemoveFavorite
+            | Op::HandOut { .. } => "dnd.keys",
+        })
+    }
 }
 
 /// What letting go of the drag described by `input` would do, and how to show it.
@@ -615,8 +680,8 @@ fn into_folder(input: &DropInput<'_>, role: Role) -> DropDecision {
         // The cursor shows what the menu offers first.
         return DropDecision {
             op: Op::Ask {
-                default: plain,
-                offers,
+                default: Choice::Transfer(plain),
+                offers: Offers::Transfers(offers),
             },
             accepts: true,
             ole_effect: Some(plain.effect()),
@@ -718,7 +783,20 @@ fn recycle(input: &DropInput<'_>) -> DropDecision {
     if !on_disk || !input.allowed.moves {
         return refused(Some(Label::NoTarget), None);
     }
-    let (op, label) = if input.keys.shift {
+    let plain = if input.keys.shift {
+        Choice::DeletePermanently
+    } else {
+        Choice::Recycle
+    };
+    let (op, label) = if input.keys.alt || input.button == Button::Right {
+        (
+            Op::Ask {
+                default: plain,
+                offers: Offers::Deletes,
+            },
+            Label::Choose,
+        )
+    } else if input.keys.shift {
         (Op::DeletePermanently, Label::DeletePermanently)
     } else {
         (Op::Recycle, Label::Recycle)
@@ -729,7 +807,8 @@ fn recycle(input: &DropInput<'_>) -> DropDecision {
         ole_effect: Some(DropEffect::Move),
         highlight: Highlight::Into,
         label: Some(label),
-        keys_matter: false,
+        // Shift deletes permanently, Alt asks.
+        keys_matter: true,
         spring: None,
     }
 }
@@ -1034,7 +1113,17 @@ mod tests {
     }
 
     const fn ask(default: Transfer, offers: Allowed) -> Op {
-        Op::Ask { default, offers }
+        Op::Ask {
+            default: Choice::Transfer(default),
+            offers: Offers::Transfers(offers),
+        }
+    }
+
+    const fn ask_bin(default: Choice) -> Op {
+        Op::Ask {
+            default,
+            offers: Offers::Deletes,
+        }
     }
 
     const fn insert(at: Insert) -> Expect {
@@ -1382,13 +1471,28 @@ mod tests {
                 takes(Op::DeletePermanently, INTO, DELETE),
             ),
             (
-                "the Recycle Bin doesn't ask with Alt",
+                "the Recycle Bin asks with Alt, the recycle first",
                 drag(Files, Target::RecycleBin).alt(),
-                takes(Op::Recycle, INTO, RECYCLE),
+                takes(ask_bin(Choice::Recycle), INTO, CHOOSE),
             ),
             (
-                "the Recycle Bin doesn't ask with the right button",
+                "the Recycle Bin asks with the right button",
                 drag(Files, Target::RecycleBin).button(Button::Right),
+                takes(ask_bin(Choice::Recycle), INTO, CHOOSE),
+            ),
+            (
+                "the Recycle Bin asks with Alt and Shift, the permanent delete first",
+                drag(Files, Target::RecycleBin).alt().shift(),
+                takes(ask_bin(Choice::DeletePermanently), INTO, CHOOSE),
+            ),
+            (
+                "the Recycle Bin asks another program's right-drag too",
+                drag(External, Target::RecycleBin).button(Button::Right),
+                takes(ask_bin(Choice::Recycle), INTO, CHOOSE),
+            ),
+            (
+                "a touch drag on the Recycle Bin recycles",
+                drag(Files, Target::RecycleBin).button(Button::Touch),
                 takes(Op::Recycle, INTO, RECYCLE),
             ),
             (
@@ -1743,7 +1847,8 @@ mod tests {
         }
     }
 
-    /// The menu's first item is what the same drop does with no key held.
+    /// The menu's first item is what the same drop does with no key held; on the Recycle Bin,
+    /// with Shift still held (without Alt and the right button).
     #[test]
     fn the_menu_offers_the_plain_drop_first() {
         for (name, input, _) in table() {
@@ -1751,17 +1856,38 @@ mod tests {
                 continue;
             };
             assert!(offers.has(default), "{name}");
+            let keys = match offers {
+                Offers::Transfers(_) => Keys::default(),
+                Offers::Deletes => Keys {
+                    alt: false,
+                    ..input.keys
+                },
+            };
             let plain = DropInput {
-                keys: Keys::default(),
+                keys,
                 button: Button::Left,
                 ..input
             };
             let op = decide(&plain).op;
-            assert!(
-                op == Op::Transfer(default) || op == Op::Shell(default),
-                "{name}: {op:?}"
-            );
+            let same = match default {
+                Choice::Transfer(t) => op == Op::Transfer(t) || op == Op::Shell(t),
+                Choice::Recycle => op == Op::Recycle,
+                Choice::DeletePermanently => op == Op::DeletePermanently,
+            };
+            assert!(same, "{name}: {op:?}");
         }
+    }
+
+    #[test]
+    fn a_menu_offers_only_what_its_place_does() {
+        let deletes = [Choice::Recycle, Choice::DeletePermanently];
+        for choice in deletes {
+            assert!(Offers::Deletes.has(choice));
+            assert!(!Offers::Transfers(Allowed::ALL).has(choice));
+        }
+        assert!(!Offers::Deletes.has(Choice::Transfer(Transfer::Move)));
+        assert!(Offers::Transfers(Allowed::COPY).has(Choice::Transfer(Transfer::Copy)));
+        assert!(!Offers::Transfers(Allowed::COPY).has(Choice::Transfer(Transfer::Link)));
     }
 
     /// Every place that shows a folder takes every drag of files the same way, highlighted the
@@ -1853,12 +1979,35 @@ mod tests {
         assert!(!matter(drag(Source::External, ROW).allowing(Allowed::COPY)));
         assert!(!matter(drag(Source::External, ROW).in_temp()));
         assert!(!matter(drag(Source::Files, Target::Shelf)));
-        assert!(!matter(drag(Source::Files, Target::RecycleBin)));
+        assert!(matter(drag(Source::Files, Target::RecycleBin)));
+        assert!(matter(drag(Source::Files, Target::RecycleBin).alt()));
         assert!(!matter(
             drag(Source::Files, FAV)
                 .folders(Folders::All)
                 .zone(Zone::EdgeAfter)
         ));
+    }
+
+    #[test]
+    fn the_keys_hint_names_the_keys_of_the_place() {
+        let hint = |input: DropInput<'static>| decide(&input).keys_hint();
+        assert_eq!(hint(drag(Source::Files, ROW)), Some("dnd.keys"));
+        assert_eq!(hint(drag(Source::Files, ROW).alt()), Some("dnd.keys"));
+        assert_eq!(
+            hint(drag(Source::Files, Target::RecycleBin)),
+            Some("dnd.keys_delete")
+        );
+        assert_eq!(
+            hint(drag(Source::Files, Target::RecycleBin).shift()),
+            Some("dnd.keys_delete")
+        );
+        assert_eq!(
+            hint(drag(Source::Files, Target::RecycleBin).alt()),
+            Some("dnd.keys_delete")
+        );
+        assert_eq!(hint(drag(Source::Virtual, ROW)), None);
+        assert_eq!(hint(drag(Source::Files, Target::Shelf)), None);
+        assert_eq!(hint(drag(Source::Files, Target::Nothing)), None);
     }
 
     #[test]
@@ -1897,6 +2046,10 @@ mod tests {
                 let text = rust_i18n::t!(key, locale = locale, dest = "@@").into_owned();
                 assert!(!text.is_empty() && !text.contains(key), "{locale}: {key}");
                 assert_eq!(text.contains("@@"), label.takes_dest(), "{locale}: {key}");
+            }
+            for key in ["dnd.keys", "dnd.keys_delete"] {
+                let text = rust_i18n::t!(key, locale = locale).into_owned();
+                assert!(!text.is_empty() && !text.contains(key), "{locale}: {key}");
             }
         }
     }
