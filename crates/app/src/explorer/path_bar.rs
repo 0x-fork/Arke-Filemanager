@@ -1668,6 +1668,14 @@ fn crumb_piece(
                 }
             }
         })
+        // A favorite dragged out of the sidebar and let go on a folder stays a favorite (#16):
+        // the folder reports itself so the sidebar can tell.
+        .on_drag_move({
+            let dest = target.clone();
+            move |e: &gpui::DragMoveEvent<crate::workspace::DraggedPin>, _, cx| {
+                super::report_drop_target(&dest, e, cx);
+            }
+        })
         .on_drop({
             let dest = target.clone();
             move |dragged: &super::DraggedFiles, window, cx| {

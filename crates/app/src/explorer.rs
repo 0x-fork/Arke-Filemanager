@@ -77,7 +77,7 @@ mod viewopts;
 
 pub(crate) use dnd::{
     DragPreview, DraggedFiles, DraggingOutside, PendingDragOut, RightDrag, ShelfDrag, accepts_drop,
-    clear_drop_hover, drop_external_into, drop_into, end_list_drag, hold_temp_drop,
+    clear_drop_hover, drop_external_into, drop_into, drop_target_at, end_list_drag, hold_temp_drop,
     list_drag_ended, new_drop_folder, report_drop_target, report_external_target, stop_drag,
 };
 #[cfg(test)]

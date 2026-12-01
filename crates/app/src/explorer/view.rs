@@ -1003,9 +1003,10 @@ impl Explorer {
                 }
             }))
             // Drop: folders, and files inside an expanded folder (into that folder).
-            .when_some(drop_dir, move |d, (dir, _)| {
+            .when_some(drop_dir, move |d, (dir, own)| {
                 let external = dir.clone();
                 let check = dir.clone();
+                let pin_over = dir.clone();
                 d.can_drop(move |value, _, cx| {
                     let ok = super::accepts_drop(value, &check, cx);
                     if let Some(drop_ok) = &drop_ok {
@@ -1024,6 +1025,15 @@ impl Explorer {
                     move |e: &gpui::DragMoveEvent<ExternalPaths>, window, cx| {
                         super::report_external_target(&dir, e, window, cx);
                     }
+                })
+                // A favorite dragged out of the sidebar and let go on a folder stays a favorite
+                // (#16): the folder reports itself so the sidebar can tell.
+                .when(own, move |d| {
+                    d.on_drag_move(
+                        move |e: &gpui::DragMoveEvent<crate::workspace::DraggedPin>, _, cx| {
+                            super::report_drop_target(&pin_over, e, cx);
+                        },
+                    )
                 })
                 .on_drop(move |dragged: &DraggedFiles, window, cx| {
                     drop_into(dragged, dir.clone(), window, cx);
