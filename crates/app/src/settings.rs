@@ -657,6 +657,10 @@ impl TableTime {
     reason = "one bool per on/off setting in settings.json"
 )]
 pub(crate) struct Settings {
+    /// Schema version of the file (see [`SETTINGS_VERSION`]); 0 when the file has none, while
+    /// new settings are of this version.
+    #[serde(default)]
+    pub(crate) version: u32,
     /// Pinned folders that do not fit on the tiles: the list under the tiles, in user order.
     pub(crate) pinned: Vec<PathBuf>,
     /// Pinned folders on the tiles (at most [`FAVORITES_MAX`]). `None` means the defaults
@@ -967,6 +971,7 @@ impl Default for Settings {
     #[expect(clippy::too_many_lines, reason = "one line per setting")]
     fn default() -> Self {
         Self {
+            version: SETTINGS_VERSION,
             pinned: Vec::new(),
             favorites: None,
             quick_access_seen: None,
@@ -1636,22 +1641,8 @@ fn keep_unreadable(path: &Path) -> Option<PathBuf> {
 /// serde_json rejects it, which would fall back to defaults and overwrite the user's settings on next save.
 fn parse_settings(bytes: &[u8], path: &Path) -> Option<Settings> {
     let bytes = bytes.strip_prefix(&[0xEF, 0xBB, 0xBF]).unwrap_or(bytes);
-    match serde_json::from_slice::<Settings>(bytes) {
-        Ok(mut settings) => {
-            // Older versions also remembered WSL paths as network shares.
-            settings
-                .net_places
-                .retain(|p| arke_core::net::server_of(p).is_some());
-            settings.migrate_session();
-            settings.migrate_single_window(bytes);
-            settings.migrate_this_pc_collapsed(bytes);
-            settings.migrate_pin_owners(bytes);
-            settings.migrate_backdrop(bytes);
-            // The TeraCopy and QuickLook switches of 0.9, which ran only on Windows.
-            #[cfg(windows)]
-            crate::legacy_tools::migrate(&mut settings, bytes);
-            Some(settings)
-        }
+    match decode(bytes) {
+        Ok(settings) => Some(settings),
         Err(err) => {
             // A broken file must not stop startup: keep it for the user and use defaults.
             log::warn!(
@@ -1661,6 +1652,34 @@ fn parse_settings(bytes: &[u8], path: &Path) -> Option<Settings> {
             None
         }
     }
+}
+
+/// Schema version of the settings file, written in it as `version`. A file without one is version
+/// 0: written by 0.11.0 or earlier, or by any version that doesn't know the key and so drops it.
+/// Raising it means adding the step to [`MIGRATIONS`].
+const SETTINGS_VERSION: u32 = 1;
+
+/// The migrations, in order: `MIGRATIONS[n]` brings a version-n file to version n + 1. Each gets
+/// the file's bytes (without a BOM) for keys that are no longer fields.
+const MIGRATIONS: [fn(&mut Settings, &[u8]); SETTINGS_VERSION as usize] = [Settings::migrate_to_1];
+
+/// Reads a settings file's contents (without a BOM): the fields, leniently, then the migrations
+/// from the file's version up to this one. Shared by the settings file and imported backups.
+fn decode(bytes: &[u8]) -> serde_json::Result<Settings> {
+    let mut settings: Settings = serde_json::from_slice(bytes)?;
+    // Not a migration: every version writes Acrylic this way, for 0.10's sake.
+    settings.read_backdrop(bytes);
+    let from = usize::try_from(settings.version).unwrap_or(usize::MAX);
+    for migrate in MIGRATIONS.iter().skip(from) {
+        migrate(&mut settings, bytes);
+    }
+    // A file from a later version (a higher number) loads as this version understands it and
+    // keeps its number when saved here, so that version doesn't run its migrations again on
+    // settings it already migrated (its own are kept in `other`). The fields this version knows
+    // are written as it understands them: a later version's migration must not change what an
+    // existing key means, only move it to a new key.
+    settings.version = settings.version.max(SETTINGS_VERSION);
+    Ok(settings)
 }
 
 fn save(path: &Path, settings: &Settings) -> std::io::Result<()> {
@@ -1680,6 +1699,21 @@ const OLD_TAB_SWITCH: &str = "open_external_in_tab";
 const OLD_THIS_PC_COLLAPSED: &str = "this_pc_collapsed";
 
 impl Settings {
+    /// Version 0 to 1: the conversions every file got when files had no version (0.11.0 and
+    /// earlier), unchanged, so such a file loads as before.
+    fn migrate_to_1(&mut self, bytes: &[u8]) {
+        // Older versions also remembered WSL paths as network shares.
+        self.net_places
+            .retain(|p| arke_core::net::server_of(p).is_some());
+        self.migrate_session();
+        self.migrate_single_window(bytes);
+        self.migrate_this_pc_collapsed(bytes);
+        self.migrate_pin_owners(bytes);
+        // The TeraCopy and QuickLook switches of 0.9, which ran only on Windows.
+        #[cfg(windows)]
+        crate::legacy_tools::migrate(self, bytes);
+    }
+
     /// Settings from before 0.7 kept one window's tabs (`session`) and the last placement: they
     /// become the one window of the last session.
     fn migrate_session(&mut self) {
@@ -1710,11 +1744,9 @@ impl Settings {
         }
     }
 
-    /// Before 0.8 only This PC could collapse (`this_pc_collapsed`): a file that has only the old
-    /// switch keeps This PC collapsed. Read here like [`Self::migrate_single_window`]; the key is
-    /// dropped on the next save.
-    /// `backdrop: "acrylic"` wins over `material` (written as `mica` for 0.10's sake).
-    fn migrate_backdrop(&mut self, bytes: &[u8]) {
+    /// `backdrop: "acrylic"` wins over `material` (written as `mica` for 0.10's sake). Read for
+    /// every version's file, not as a migration: it is how Acrylic is stored.
+    fn read_backdrop(&mut self, bytes: &[u8]) {
         let Ok(serde_json::Value::Object(map)) = serde_json::from_slice::<serde_json::Value>(bytes)
         else {
             return;
@@ -1724,6 +1756,9 @@ impl Settings {
         }
     }
 
+    /// Before 0.8 only This PC could collapse (`this_pc_collapsed`): a file that has only the old
+    /// switch keeps This PC collapsed. Read here like [`Self::migrate_single_window`]; the key is
+    /// dropped on the next save.
     fn migrate_this_pc_collapsed(&mut self, bytes: &[u8]) {
         const OLD: &str = OLD_THIS_PC_COLLAPSED;
         if !bytes.windows(OLD.len()).any(|w| w == OLD.as_bytes()) {
@@ -1937,7 +1972,7 @@ pub(crate) fn parse_export(bytes: &[u8]) -> Result<Settings, BackupError> {
     if !value.is_object() || !arke {
         return Err(BackupError::NotArke);
     }
-    serde_json::from_value(value).map_err(BackupError::Broken)
+    decode(bytes).map_err(BackupError::Broken)
 }
 
 #[cfg(test)]
