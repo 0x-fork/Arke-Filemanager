@@ -206,40 +206,27 @@ impl Button {
         } else {
             el.a11y_button(label.clone()).a11y_disabled(disabled)
         };
-        let Look {
-            height,
-            pad,
-            text_size,
-            radius,
-            gap,
-            icon_size,
-            text,
-            hover_text,
-            icon_color,
-            hover,
-            pressed,
-        } = look;
         // A little less room before an icon, so the icon and the text look centered; a subtle
         // button's padding is small already.
         let pad = if icon.is_some() && style != ButtonVariant::Subtle {
-            pad - theme::s_4()
+            look.pad - theme::s_4()
         } else {
-            pad
+            look.pad
         };
         let mut el = el
             .when(key_stop && enabled, KeyStop::key_stop)
             .when_some(group.clone(), InteractiveElement::group)
-            .h(height)
+            .h(look.height)
             .px(pad)
             .flex()
             .flex_none()
             .items_center()
             .justify_center()
-            .gap(gap)
-            .rounded(radius)
+            .gap(look.gap)
+            .rounded(look.radius)
             .whitespace_nowrap()
-            .text_size(text_size)
-            .text_color(text)
+            .text_size(look.text_size)
+            .text_color(look.text)
             .focus_visible(|s| s.shadow(theme::focus_ring()))
             .map(|d| match (style, enabled) {
                 // A filled button that can't be used turns gray rather than fading: a faded
@@ -259,8 +246,8 @@ impl Button {
             })
             .when(enabled, |d| {
                 d.cursor_pointer()
-                    .hover(move |s| s.bg(hover).text_color(hover_text))
-                    .active(move |s| s.bg(pressed))
+                    .hover(move |s| s.bg(look.hover).text_color(look.hover_text))
+                    .active(move |s| s.bg(look.pressed))
                     .when_some(on_click, |d, handler| {
                         d.on_click(move |event, window, cx| handler(event, window, cx))
                     })
@@ -269,10 +256,10 @@ impl Button {
                 svg()
                     .path(icon.path())
                     .flex_none()
-                    .size(icon_size)
-                    .text_color(icon_color)
+                    .size(look.icon_size)
+                    .text_color(look.icon_color)
                     .when_some(group.filter(|_| enabled && !style.filled()), |s, group| {
-                        s.group_hover(group, move |s| s.text_color(hover_text))
+                        s.group_hover(group, move |s| s.text_color(look.hover_text))
                     })
             }))
             .child(div().min_w_0().truncate().child(label))
@@ -285,6 +272,7 @@ impl Button {
 }
 
 /// What a [`Button`] looks like, from its variant, size and state.
+#[derive(Clone, Copy)]
 struct Look {
     height: Pixels,
     /// Padding at each end.
