@@ -2168,10 +2168,8 @@ fn button(
     label: impl std::fmt::Display,
     on_click: impl Fn(&ClickEvent, &mut Window, &mut App) + 'static,
 ) -> AnyElement {
-    let label = SharedString::from(label.to_string());
-    crate::controls::text_button(id, label.clone(), crate::controls::Button::standard())
-        .debug_selector(move || id.to_owned())
-        .a11y_row_button(label)
+    crate::components::Button::new(id, label.to_string())
+        .in_row()
         .on_click(on_click)
         .into_any_element()
 }
@@ -2183,17 +2181,11 @@ fn action(
     label: impl std::fmt::Display,
     on_click: impl Fn(&ClickEvent, &mut Window, &mut App) + 'static,
 ) -> AnyElement {
-    let label = SharedString::from(label.to_string());
-    crate::controls::button(
-        id,
-        Some(icon),
-        Some(label.clone()),
-        crate::controls::Button::standard(),
-    )
-    .debug_selector(move || id.to_owned())
-    .a11y_row_button(label)
-    .on_click(on_click)
-    .into_any_element()
+    crate::components::Button::new(id, label.to_string())
+        .icon(icon)
+        .in_row()
+        .on_click(on_click)
+        .into_any_element()
 }
 
 /// A link-like click target (accent text).

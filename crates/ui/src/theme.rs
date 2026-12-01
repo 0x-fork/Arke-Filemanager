@@ -135,7 +135,7 @@ macro_rules! scaled {
 }
 
 // Tiny marks beside other text only (a menu button's access key, counts and sort numbers);
-// everything else reads at 12 px or more, key labels too (`controls::keycap`).
+// everything else reads at 12 px or more, key labels too (`components::Keycap`).
 scaled!(fs_11, 11.);
 // Secondary text: dates, types, sizes, captions, hints.
 scaled!(fs_12, 12.);

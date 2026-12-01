@@ -2271,7 +2271,7 @@ fn preview_card(s: &crate::settings::Settings, input: (&Entity<TextInput>, bool)
 /// A text box for an external program's command line (`external.rs`), as wide as the update
 /// route's.
 fn command_field((input, focused): (&Entity<TextInput>, bool)) -> AnyElement {
-    crate::controls::field_frame(focused)
+    crate::components::field_frame(focused)
         .w(theme::scaled_px(240.))
         .child(input.clone())
         .into_any_element()
@@ -3606,7 +3606,7 @@ fn accent_body(
         tiles,
     );
     // A short code beside the swatches: a field at a small button's height and text size.
-    let code = crate::controls::field(input, window, cx)
+    let code = crate::components::field(input, window, cx)
         .debug_selector(|| "accent-code".to_owned())
         .w(crate::theme::scaled_px(96.))
         .h(theme::h_ctl_sm())
@@ -3804,7 +3804,7 @@ fn background_body(
 ) -> AnyElement {
     let (thumb_w, thumb_h) = BACKDROP_THUMB;
     let input = &page.image_input;
-    let field = crate::controls::field(input, window, cx).w_full();
+    let field = crate::components::field(input, window, cx).w_full();
     let thumb = page.backdrop.as_ref();
     let image = thumb.and_then(|t| t.image.clone());
     // Thumbnail, or what stands in for it: nothing chosen, still decoding, or unreadable.
@@ -4356,10 +4356,8 @@ pub(super) fn text_button(
     label: impl std::fmt::Display,
     on_click: impl Fn(&ClickEvent, &mut Window, &mut App) + 'static,
 ) -> AnyElement {
-    let label = SharedString::from(label.to_string());
-    crate::controls::text_button(id, label.clone(), crate::controls::Button::standard())
-        .debug_selector(move || id.to_owned())
-        .a11y_row_button(label)
+    crate::components::Button::new(id, label.to_string())
+        .in_row()
         .key_stop()
         .on_click(on_click)
         .into_any_element()
@@ -4731,7 +4729,11 @@ fn network_row(
     apply: impl Fn(&mut Settings) + 'static,
 ) -> AnyElement {
     let apply = std::rc::Rc::new(apply);
-    let button = crate::controls::text_button(id, action, crate::controls::Button::standard())
+    // Like every settings button: a Tab stop, named with its row for a screen reader.
+    let button = crate::components::Button::new(id, action)
+        .in_row()
+        .key_stop()
+        .into_div()
         .on_click(move |_: &ClickEvent, _, cx: &mut App| {
             let apply = Rc::clone(&apply);
             set(cx, move |st| apply(st));

@@ -779,7 +779,9 @@ impl WorkspacesPanel {
 
 /// A text field in the panel, growing with its row.
 fn field(input: &Entity<TextInput>, window: &Window, cx: &App) -> impl IntoElement {
-    crate::controls::field(input, window, cx).flex_1().min_w_0()
+    crate::components::field(input, window, cx)
+        .flex_1()
+        .min_w_0()
 }
 
 fn error_text(error: SharedString) -> impl IntoElement {
@@ -868,20 +870,17 @@ impl Render for WorkspacesPanel {
                     .child(field(&self.name, window, cx))
                     .child(
                         // Beside the name box, at its height.
-                        crate::controls::text_button(
+                        crate::components::Button::new(
                             "workspaces-save",
                             if replaces {
                                 t!("workspaces.replace").into_owned()
                             } else {
                                 t!("workspaces.save").into_owned()
                             },
-                            crate::controls::Button::primary().regular(),
                         )
-                        .a11y_button(if replaces {
-                            t!("workspaces.replace")
-                        } else {
-                            t!("workspaces.save")
-                        })
+                        .variant(crate::components::ButtonVariant::Primary)
+                        .size(crate::components::ButtonSize::Regular)
+                        .into_div()
                         .on_click(cx.listener(|this, _: &ClickEvent, _, cx| this.save(cx))),
                     ),
             )

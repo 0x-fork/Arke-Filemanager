@@ -164,7 +164,7 @@ impl Explorer {
             .when(in_switcher, |d| {
                 d.w(theme::s_20())
                     .h(segment_h())
-                    .rounded(crate::controls::segment_radius())
+                    .rounded(crate::components::segment_radius())
             })
             .when(!in_switcher, |d| {
                 d.h(theme::h_ctl_sm())
@@ -267,7 +267,8 @@ impl Explorer {
         let choices = self.view_choices();
         let mark =
             |choice: Choice| self.flyout_mark(choices.iter().position(|c| *c == choice), window);
-        let layouts = crate::controls::segmented_track()
+        let layouts = crate::components::Segmented::new()
+            .into_div()
             .child(layout_tile(
                 "vo-details",
                 (ViewMode::Details, mode),
@@ -441,7 +442,7 @@ fn layout_tile(
         .gap(theme::s_4())
         .cursor_pointer()
         .text_size(theme::fs_12())
-        .map(|d| crate::controls::segment(d, active, theme::text_muted()))
+        .map(|d| crate::components::segment(d, active, theme::text_muted()))
         .when(ring, |d| d.shadow(crate::theme::focus_ring()))
         .on_click(on_click)
         .child(
@@ -483,7 +484,7 @@ fn density_block(density: Density, marks: [Mark; 3]) -> AnyElement {
             .justify_center()
             .cursor_pointer()
             .text_size(theme::fs_12())
-            .map(|d| crate::controls::segment(d, active, theme::text_muted()))
+            .map(|d| crate::components::segment(d, active, theme::text_muted()))
             .when(ring, |d| d.shadow(crate::theme::focus_ring()))
             .child(div().truncate().child(label))
             .on_click(move |_, _, cx| set(cx, |st| st.density = value))
@@ -499,7 +500,8 @@ fn density_block(density: Density, marks: [Mark; 3]) -> AnyElement {
                 .child(t!("view.density").into_owned()),
         )
         .child(
-            crate::controls::segmented_track()
+            crate::components::Segmented::new()
+                .into_div()
                 .mx(theme::s_8())
                 .child(option(Density::Compact, t!("density.compact")))
                 .child(option(Density::Standard, t!("density.standard")))
@@ -567,7 +569,7 @@ fn toggle_row(switch: ViewSwitch, settings: &Settings, (claim, ring): Mark) -> A
                         .child(desc.into_owned())
                 })),
         )
-        .children(shortcut.map(crate::controls::keycap))
+        .children(shortcut.map(crate::components::Keycap::new))
         .child(div().flex_none().child(crate::workspace::flyout_switch(
             id,
             on,
