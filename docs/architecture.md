@@ -7,7 +7,7 @@ it that way. [CONTRIBUTING.md](../CONTRIBUTING.md) has the ground rules for the 
 
 | Crate | What it holds | Depends on |
 | --- | --- | --- |
-| `arke-formats` | File formats Arke reads: Office Open XML, Markdown, EXIF, text encodings, highlighting | nothing of Arke |
+| `arke-formats` | File formats Arke reads: Office Open XML, Markdown, EXIF, text encodings, highlighting, design files' thumbnails | nothing of Arke |
 | `arke-notes` | The changeset format and the changelogs (app and xtask) | nothing of Arke |
 | `arke-core` | The directory model, sorting, filtering, the index, archives, `wide()` | formats |
 | `arke-remote` | SFTP, WebDAV and phones behind the `Fs` trait | core |
@@ -87,6 +87,6 @@ keys).
 - **Source checks** (`crates/app/src/tests/source_checks.rs`): shared app code names neither the
   `windows` crate nor `platform::windows`; no `#[path]`; no other copy of `wide()`; nothing starts
   PowerShell but "Open in Terminal"; UI text comes from the locales; colors and sizes come from
-  the theme.
+  the theme; no source names one particular third-party program.
 - **CI:** the portable crates (`arke-core`, `arke-formats`, `arke-notes`, `arke-remote`,
   `arke-platform`) are also checked on Linux, so Windows-only code can't slip into them unnoticed.
