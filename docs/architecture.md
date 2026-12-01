@@ -54,6 +54,18 @@ Use these instead of writing another copy:
 - `arke_platform::spawn_thread(name, f)`: a named background thread whose spawn failure is logged.
 - `arke_platform::paths`: Arke's folders under `%APPDATA%` and `%LOCALAPPDATA%`.
 
+## Components
+
+`arke_ui::components` holds the controls every page draws the same way: `Button` (outlined,
+accent, subtle, danger; row and dialog sizes), `IconButton`, `Toggle` (a toolbar button that stays
+pressed), `Switch`, `Checkbox`, `Card` (a settings or Properties card), `MenuRow` and
+`DialogButtons`. Each is a GPUI `RenderOnce` built from explicit inputs (its text, icon, state and
+handlers): it reads no app state or settings, takes its sizes and colors from the theme, and
+reports its role, name and state to screen readers. New UI uses them instead of writing a local
+copy; when a control needs a look none of them has, add it as a variant there. `into_div()` hands
+back the drawn `div` for what only the app adds (a tooltip below a toolbar button, the toolbar's
+keys).
+
 ## Rendering
 
 - `render` draws. It doesn't talk to the system, write files, or build a copy of the state only
