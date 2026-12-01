@@ -149,6 +149,10 @@ impl Button {
 
     /// The button as the `div` it draws, for what the app adds itself (a tooltip below it, a
     /// toolbar's key handling). A click handler added to it runs even while disabled.
+    #[expect(
+        clippy::too_many_lines,
+        reason = "one look per variant and state, read in place"
+    )]
     pub fn into_div(self) -> Stateful<Div> {
         let Self {
             id,
@@ -196,33 +200,51 @@ impl Button {
                 ButtonSize::Regular => d.h(theme::h_ctl()).px(theme::s_16()),
             })
             .when(icon.is_some(), |d| d.gap(theme::s_6()))
-            .map(|d| match style {
-                ButtonVariant::Primary => d.bg(theme::signal()).text_color(theme::on_signal()),
-                ButtonVariant::Danger => d.bg(theme::danger()).text_color(theme::on_signal()),
-                ButtonVariant::Standard => d.border_1().border_color(theme::line_strong()),
-                ButtonVariant::Subtle => d.text_color(theme::text_muted()),
-                ButtonVariant::DangerOutline => d
+            .map(|d| match (style, enabled) {
+                // A filled button that can't be used turns gray rather than fading: a faded
+                // accent lets Mica show through and still reads as the one to press.
+                (ButtonVariant::Primary | ButtonVariant::Danger, false) => d
+                    .bg(theme::fill_disabled())
+                    .text_color(theme::text_on_disabled()),
+                (ButtonVariant::Primary, true) => {
+                    d.bg(theme::signal()).text_color(theme::on_signal())
+                }
+                (ButtonVariant::Danger, true) => {
+                    d.bg(theme::danger()).text_color(theme::on_signal())
+                }
+                (ButtonVariant::Standard, true) => d.border_1().border_color(theme::line_strong()),
+                (ButtonVariant::Subtle, true) => d.text_color(theme::text_muted()),
+                (ButtonVariant::DangerOutline, true) => d
                     .border_1()
                     .border_color(theme::danger())
                     .text_color(theme::danger()),
+                // The others keep their shape, a fainter outline, and grey their text.
+                (ButtonVariant::Standard | ButtonVariant::DangerOutline, false) => d
+                    .border_1()
+                    .border_color(theme::line())
+                    .text_color(theme::text_disabled()),
+                (ButtonVariant::Subtle, false) => d.text_color(theme::text_disabled()),
             })
             .when(enabled, |d| {
                 d.cursor_pointer()
                     .hover(move |s| match style {
-                        ButtonVariant::Primary | ButtonVariant::Danger => s.opacity(0.9),
+                        ButtonVariant::Primary => s.bg(theme::accent_hover()),
+                        ButtonVariant::Danger => s.bg(theme::danger_hover()),
                         ButtonVariant::Standard => s.bg(theme::wash()),
                         ButtonVariant::Subtle => s.bg(theme::wash()).text_color(theme::text()),
+                        ButtonVariant::DangerOutline => s.bg(theme::danger_surface()),
+                    })
+                    .active(move |s| match style {
+                        ButtonVariant::Primary => s.bg(theme::accent_pressed()),
+                        ButtonVariant::Danger => s.bg(theme::danger_pressed()),
+                        ButtonVariant::Standard | ButtonVariant::Subtle => {
+                            s.bg(theme::wash_strong())
+                        }
                         ButtonVariant::DangerOutline => s.bg(theme::danger_surface()),
                     })
                     .when_some(on_click, |d, handler| {
                         d.on_click(move |event, window, cx| handler(event, window, cx))
                     })
-            })
-            // Filled buttons fade, as the network dialog's OK while it connects; the others grey
-            // their text, as the operations list's buttons.
-            .when(disabled && style.filled(), |d| d.opacity(0.6))
-            .when(disabled && !style.filled(), |d| {
-                d.text_color(theme::text_disabled())
             })
             .children(icon.map(|icon| {
                 svg()
@@ -241,7 +263,9 @@ impl Button {
                     })
             }))
             .child(label)
-            .when_some(tooltip, |d, build| d.tooltip(move |window, cx| build(window, cx)));
+            .when_some(tooltip, |d, build| {
+                d.tooltip(move |window, cx| build(window, cx))
+            });
         el.style().refine(&refine);
         el
     }
@@ -250,7 +274,8 @@ impl Button {
 /// The icon's color at rest: the text's on a fill, muted beside outlined or plain text.
 fn icon_color(style: ButtonVariant, disabled: bool) -> gpui::Rgba {
     match style {
-        _ if disabled && !style.filled() => theme::text_disabled(),
+        _ if disabled && style.filled() => theme::text_on_disabled(),
+        _ if disabled => theme::text_disabled(),
         ButtonVariant::Primary | ButtonVariant::Danger => theme::on_signal(),
         ButtonVariant::DangerOutline => theme::danger(),
         ButtonVariant::Standard | ButtonVariant::Subtle => theme::text_muted(),

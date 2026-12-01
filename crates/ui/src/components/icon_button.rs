@@ -39,7 +39,8 @@ impl IconButtonSize {
 /// usually what its tooltip says).
 ///
 /// By default it has no background until the pointer is on it (a strong wash, as the top bar's
-/// buttons); [`Self::quiet`] is the lighter look of buttons beside content.
+/// buttons); [`Self::quiet`] is the lighter look of buttons beside content. Pressed, either keeps
+/// the strong wash and lights its icon up to the text color.
 #[derive(IntoElement)]
 #[must_use]
 #[expect(
@@ -181,7 +182,9 @@ impl IconButton {
         let enabled = !disabled;
         let (side, radius, icon_size) = size.metrics();
         let selector = selector.unwrap_or_else(|| id.to_string());
-        let group = quiet.then(|| SharedString::from(format!("icon-button-{selector}")));
+        // The icon follows the button's pointer state: it lights up while the button is pressed,
+        // and a quiet one's under the pointer too.
+        let group = enabled.then(|| SharedString::from(format!("icon-button-{selector}")));
         let color = if disabled {
             theme::text_disabled()
         } else if selected {
@@ -213,6 +216,7 @@ impl IconButton {
                             theme::wash_strong()
                         })
                     })
+                    .active(|s| s.bg(theme::wash_strong()))
                     .when_some(on_click, |d, handler| {
                         d.on_click(move |event, window, cx| handler(event, window, cx))
                     })
@@ -226,8 +230,13 @@ impl IconButton {
                     .when_some(turn, |s, turn| {
                         s.with_transformation(Transformation::rotate(radians(turn)))
                     })
-                    .when_some(group.filter(|_| enabled), |s, group| {
+                    // An id, so the icon can tell its button is pressed (`group_active`).
+                    .id("icon")
+                    .when_some(group.clone().filter(|_| quiet), |s, group| {
                         s.group_hover(group, |s| s.text_color(theme::text()))
+                    })
+                    .when_some(group, |s, group| {
+                        s.group_active(group, |s| s.text_color(theme::text()))
                     }),
             )
             .when_some(tooltip, |d, build| {
