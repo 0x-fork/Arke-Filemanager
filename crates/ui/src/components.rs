@@ -13,15 +13,24 @@
 //! handling).
 
 pub mod button;
+pub mod checkbox;
 pub mod icon_button;
+pub mod switch;
+pub mod toggle;
 
 pub use button::{Button, ButtonSize, ButtonVariant};
+pub use checkbox::{CheckState, Checkbox};
 pub use icon_button::{IconButton, IconButtonSize};
+pub use switch::Switch;
+pub use toggle::Toggle;
 
 use gpui::{AnyView, App, ClickEvent, Window};
 
 /// What a control runs when it is clicked or pressed from the keyboard.
 pub(crate) type ClickHandler = Box<dyn Fn(&ClickEvent, &mut Window, &mut App) + 'static>;
+
+/// What a control runs when it is turned on or off: the state asked for.
+pub(crate) type ToggleHandler = Box<dyn Fn(bool, &mut Window, &mut App) + 'static>;
 
 /// Builds a control's tooltip (the app's tooltip view: arke-ui has none of its own).
 pub(crate) type TooltipBuilder = Box<dyn Fn(&mut Window, &mut App) -> AnyView + 'static>;

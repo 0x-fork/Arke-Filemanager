@@ -107,7 +107,7 @@ pub(crate) fn scope_label() -> Option<SharedString> {
 }
 
 /// Names `node` after the current scope, with its description when it has one.
-fn name_from_scope(node: &mut Node) {
+pub(crate) fn name_from_scope(node: &mut Node) {
     if let Some(label) = scope_label() {
         node.set_label(label.to_string());
     }
