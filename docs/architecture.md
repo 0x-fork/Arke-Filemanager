@@ -22,6 +22,10 @@ tests and benchmarks use the same code.
 Dependencies only point down the table. Nothing depends on `arke-app`, and only `arke-app` and
 `arke-ui` depend on GPUI. Cargo enforces both: a crate can't name what it doesn't depend on.
 
+GPUI and its Windows platform are patched copies of the crates.io packages in `third_party/`;
+the changes are kept as patch files there, and `cargo xtask gpui-patches check` compares the
+copies with them ([third_party/README.md](../third_party/README.md)).
+
 ## The platform layer
 
 Everything that calls the operating system lives in `arke-platform`, one module per system

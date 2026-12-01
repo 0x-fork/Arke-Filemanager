@@ -73,6 +73,9 @@ Ground rules for the code:
   compare it with the last frame's (compare a revision or the fields in place).
 - How the crates depend on each other, the shared helpers to use instead of a new copy, and what
   the source checks enforce: [docs/architecture.md](docs/architecture.md).
+- GPUI's code in `third_party/` changes only with a patch in `third_party/patches/`
+  (`cargo xtask gpui-patches export`, then `check`; see
+  [third_party/README.md](third_party/README.md)).
 - Code, comments, log messages and tests are in English.
 
 ## Releases
