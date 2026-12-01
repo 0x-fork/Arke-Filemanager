@@ -80,11 +80,60 @@ fn known_sections<'de, D: serde::Deserializer<'de>>(
     Ok(out)
 }
 
-/// Reads the material, falling back to the default for a name this version doesn't know: one
-/// unknown value must not fail the whole file, which would fall back to every default.
-fn known_material<'de, D: serde::Deserializer<'de>>(deserializer: D) -> Result<Material, D::Error> {
+/// Reads a setting a later version may add values to (an enum): a value this version doesn't
+/// know falls back to the type's default, which is the field's default in [`Settings::default`],
+/// with a warning naming `field`. Without this one such value failed the whole file, the defaults
+/// were used, and the next change saved them over the user's settings (a later version's file
+/// after going back through the update channel, or its backup imported).
+fn lenient_field<'de, D, T>(deserializer: D, field: &str) -> Result<T, D::Error>
+where
+    D: serde::Deserializer<'de>,
+    T: serde::de::DeserializeOwned + Default,
+{
     let raw = serde_json::Value::deserialize(deserializer)?;
-    Ok(serde_json::from_value(raw).unwrap_or_default())
+    Ok(T::deserialize(&raw).unwrap_or_else(|err| {
+        log::warn!(
+            "settings: {field} is {raw}, which this version doesn't know; using the default ({err})"
+        );
+        T::default()
+    }))
+}
+
+/// [`lenient_field`] for each enum-typed field (`deserialize_with = "lenient::<field>"`), so its
+/// warning names the field: serde doesn't tell a `deserialize_with` function which field it reads.
+mod lenient {
+    macro_rules! fields {
+        ($($field:ident),* $(,)?) => {$(
+            pub(super) fn $field<'de, D, T>(deserializer: D) -> Result<T, D::Error>
+            where
+                D: serde::Deserializer<'de>,
+                T: serde::de::DeserializeOwned + Default,
+            {
+                super::lenient_field(deserializer, stringify!($field))
+            }
+        )*};
+    }
+
+    fields!(
+        tab_layout,
+        new_tab,
+        last_tab,
+        density,
+        search_default,
+        theme,
+        dark_shade,
+        accent,
+        tint,
+        material,
+        start_location,
+        sort_by,
+        folders,
+        default_view,
+        nav_scope,
+        language,
+        update_channel_choice,
+        page,
+    );
 }
 
 /// 0.10 fails to parse a settings file whose `material` it doesn't know and then uses every
@@ -294,7 +343,11 @@ pub(crate) struct SessionTab {
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub(crate) home: bool,
     /// Settings or the Recycle Bin was this tab's page, so the tab comes back as that page (#598).
-    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[serde(
+        default,
+        skip_serializing_if = "Option::is_none",
+        deserialize_with = "lenient::page"
+    )]
     pub(crate) page: Option<SessionPage>,
 }
 
@@ -590,13 +643,17 @@ pub(crate) struct Settings {
     pub(crate) recycle_pinned: bool,
     /// Recent folders, newest first (for Ctrl+T).
     pub(crate) recent: Vec<PathBuf>,
+    #[serde(deserialize_with = "lenient::tab_layout")]
     pub(crate) tab_layout: TabLayout,
     /// Opening a folder in a new tab switches to a tab already showing it instead.
     pub(crate) one_tab_per_folder: bool,
     /// What Ctrl+T does (#90).
+    #[serde(deserialize_with = "lenient::new_tab")]
     pub(crate) new_tab: NewTabAction,
     /// What closing the last tab does (#253, #255).
+    #[serde(deserialize_with = "lenient::last_tab")]
     pub(crate) last_tab: LastTabAction,
+    #[serde(deserialize_with = "lenient::density")]
     pub(crate) density: Density,
     /// Preview pane on the right.
     pub(crate) preview_pane: bool,
@@ -605,6 +662,7 @@ pub(crate) struct Settings {
     /// `legacy_tools::migrate`).
     pub(crate) external_preview: String,
     /// Where the search box searches when Ctrl+F opens it (#513).
+    #[serde(deserialize_with = "lenient::search_default")]
     pub(crate) search_default: crate::explorer::scope::Scope,
     /// Ctrl+T searches the whole PC. Needs an index, off by default.
     pub(crate) global_search: bool,
@@ -636,8 +694,10 @@ pub(crate) struct Settings {
     pub(crate) place_names: crate::place_names::Names,
     /// Names the user gave favorites (#259), shown on their tile or row in the sidebar only.
     pub(crate) favorite_names: crate::place_names::Names,
+    #[serde(deserialize_with = "lenient::theme")]
     pub(crate) theme: ThemeMode,
     /// Background of the dark theme.
+    #[serde(deserialize_with = "lenient::dark_shade")]
     pub(crate) dark_shade: DarkShade,
     /// The sidebar is collapsed to a column of icons (Ctrl+B).
     pub(crate) sidebar_collapsed: bool,
@@ -655,10 +715,12 @@ pub(crate) struct Settings {
     /// sidebar's empty space (#323).
     #[serde(deserialize_with = "known_sections")]
     pub(crate) hidden_sections: Vec<SidebarSection>,
+    #[serde(deserialize_with = "lenient::accent")]
     pub(crate) accent: Accent,
+    #[serde(deserialize_with = "lenient::tint")]
     pub(crate) tint: Tint,
     /// Stored as `mica` plus `backdrop: "acrylic"` for Acrylic, see [`downgrade_material`].
-    #[serde(deserialize_with = "known_material")]
+    #[serde(deserialize_with = "lenient::material")]
     pub(crate) material: Material,
     /// UI font name; empty means default.
     pub(crate) font: String,
@@ -675,6 +737,7 @@ pub(crate) struct Settings {
     pub(crate) sidebar_split: f32,
     /// Show hidden items (Ctrl+H, applies to all tabs).
     pub(crate) show_hidden: bool,
+    #[serde(deserialize_with = "lenient::start_location")]
     pub(crate) start_location: StartLocation,
     /// Show file extensions. When off the list shows only the stem; rename still edits the full name.
     pub(crate) show_extensions: bool,
@@ -683,10 +746,13 @@ pub(crate) struct Settings {
     /// Thumbnails on network locations too. Reads images from the server, off by default.
     pub(crate) network_thumbnails: bool,
     /// Default sort for new tabs; changes also apply to tabs that have not picked their own sort.
+    #[serde(deserialize_with = "lenient::sort_by")]
     pub(crate) sort_by: SortBy,
     pub(crate) sort_descending: bool,
+    #[serde(deserialize_with = "lenient::folders")]
     pub(crate) folders: FolderOrder,
     /// View mode for new tabs.
+    #[serde(deserialize_with = "lenient::default_view")]
     pub(crate) default_view: ViewMode,
     /// Remember the view and sort for each folder (`folder_views.rs`), like Windows File Explorer.
     /// Off: every tab keeps its own view and sort, following the defaults until changed.
@@ -704,6 +770,7 @@ pub(crate) struct Settings {
     /// one. Before 0.7 `open_external_in_tab` (see [`Settings::migrate_single_window`]).
     pub(crate) single_window: bool,
     /// What back and forward move through.
+    #[serde(deserialize_with = "lenient::nav_scope")]
     pub(crate) nav_scope: NavScope,
     /// A two-finger swipe left or right on a precision touchpad goes back or forward (#70).
     pub(crate) swipe_nav: bool,
@@ -713,6 +780,7 @@ pub(crate) struct Settings {
     /// Copies of new items on local SSDs done by Arke, several files at once, instead of the
     /// Windows engine (`platform/src/windows/fast_copy.rs`).
     pub(crate) fast_copy: bool,
+    #[serde(deserialize_with = "lenient::language")]
     pub(crate) language: Language,
     /// Ask before moving to the Recycle Bin. Permanent deletes are always confirmed by Windows.
     pub(crate) confirm_recycle: bool,
@@ -814,6 +882,7 @@ pub(crate) struct Settings {
     pub(crate) recent_commands: Vec<String>,
     /// Auto update: channel (`None` follows this build's channel), whether to check automatically,
     /// and the last check time (Unix seconds).
+    #[serde(deserialize_with = "lenient::update_channel_choice")]
     pub(crate) update_channel_choice: Option<crate::build_info::Channel>,
     pub(crate) update_auto: bool,
     pub(crate) update_checked: Option<u64>,
