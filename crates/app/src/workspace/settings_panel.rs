@@ -1171,7 +1171,7 @@ impl Workspace {
                             // Read as focused while the categories have the focus, not while a
                             // control on the page under them does.
                             .when(on && nav_held, gpui::StatefulInteractiveElement::aria_active_descendant)
-                            .when(on && nav_ring, |d| d.shadow(crate::keynav::ring()))
+                            .when(on && nav_ring, |d| d.shadow(crate::theme::focus_ring()))
                             .relative()
                             .h(theme::h_row() + theme::s_4())
                             .px(theme::s_12())

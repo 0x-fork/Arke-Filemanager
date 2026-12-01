@@ -109,7 +109,7 @@ const BUTTON_GROUP: &str = "arke-button";
 /// A button with an optional leading `icon` and an optional `label`, in one of the [`Button`]
 /// looks. They all share one radius ([`theme::r_8`]), one height and padding per size, and the
 /// same states: a wash (or, filled, a lighter fill) under the pointer, a stronger one while
-/// pressed, and the keyboard ring ([`crate::keynav::ring`]) while it has the focus from the
+/// pressed, and the keyboard ring ([`crate::theme::focus_ring`]) while it has the focus from the
 /// keyboard. An icon alone sits in a square.
 pub fn button(
     id: impl Into<ElementId>,
@@ -164,7 +164,7 @@ pub fn button(
         .whitespace_nowrap()
         .text_size(text_size)
         .text_color(text)
-        .focus_visible(|s| s.shadow(crate::keynav::ring()));
+        .focus_visible(|s| s.shadow(crate::theme::focus_ring()));
     let el = match emphasis {
         Emphasis::Primary if enabled => el.bg(if danger {
             theme::danger()

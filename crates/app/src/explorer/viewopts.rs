@@ -372,7 +372,7 @@ impl Explorer {
                         gpui::StatefulInteractiveElement::aria_active_descendant,
                     )
                     .when(ring, |d| {
-                        d.rounded(theme::r_4()).shadow(crate::keynav::ring())
+                        d.rounded(theme::r_4()).shadow(crate::theme::focus_ring())
                     })
                     .flex()
                     .items_center()
@@ -442,7 +442,7 @@ fn layout_tile(
         .cursor_pointer()
         .text_size(theme::fs_12())
         .map(|d| crate::controls::segment(d, active, theme::text_muted()))
-        .when(ring, |d| d.shadow(crate::keynav::ring()))
+        .when(ring, |d| d.shadow(crate::theme::focus_ring()))
         .on_click(on_click)
         .child(
             svg()
@@ -484,7 +484,7 @@ fn density_block(density: Density, marks: [Mark; 3]) -> AnyElement {
             .cursor_pointer()
             .text_size(theme::fs_12())
             .map(|d| crate::controls::segment(d, active, theme::text_muted()))
-            .when(ring, |d| d.shadow(crate::keynav::ring()))
+            .when(ring, |d| d.shadow(crate::theme::focus_ring()))
             .child(div().truncate().child(label))
             .on_click(move |_, _, cx| set(cx, |st| st.density = value))
     };
@@ -546,7 +546,7 @@ fn toggle_row(switch: ViewSwitch, settings: &Settings, (claim, ring): Mark) -> A
         .px(theme::s_8())
         .py(theme::s_4())
         .rounded(theme::r_4())
-        .when(ring, |d| d.shadow(crate::keynav::ring()))
+        .when(ring, |d| d.shadow(crate::theme::focus_ring()))
         .when(a11y, |d| {
             d.child(crate::a11y::described_scope(
                 gpui::SharedString::from(label.to_string()),
