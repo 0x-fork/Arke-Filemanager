@@ -15,6 +15,7 @@
 pub mod button;
 pub mod card;
 pub mod checkbox;
+pub mod dialog_buttons;
 pub mod icon_button;
 pub mod menu_row;
 pub mod switch;
@@ -23,6 +24,7 @@ pub mod toggle;
 pub use button::{Button, ButtonSize, ButtonVariant};
 pub use card::Card;
 pub use checkbox::{CheckState, Checkbox};
+pub use dialog_buttons::DialogButtons;
 pub use icon_button::{IconButton, IconButtonSize};
 pub use menu_row::MenuRow;
 pub use switch::Switch;
