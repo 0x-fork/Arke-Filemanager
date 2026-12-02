@@ -1006,13 +1006,15 @@ impl Workspace {
                 let front = others.remove(0);
                 self.restore_session_before(&front.session, window, cx);
                 if let Some(place) = front.place {
-                    crate::move_to_place(window, place, cx);
+                    crate::window_place::move_to_place(window, place, cx);
                 }
             }
             if !others.is_empty() {
                 let services = self.services.clone();
                 let handle = window.window_handle();
-                cx.defer(move |cx| crate::open_session_windows(cx, &services, others, handle));
+                cx.defer(move |cx| {
+                    crate::app_windows::open_session_windows(cx, &services, others, handle);
+                });
             }
             return;
         }
@@ -1052,12 +1054,14 @@ impl Workspace {
                 self.restore_session(&front.session, window, cx);
                 // Opened at the default place, before the settings said where it was.
                 if let Some(place) = front.place {
-                    crate::move_to_place(window, place, cx);
+                    crate::window_place::move_to_place(window, place, cx);
                 }
                 if !others.is_empty() {
                     let services = self.services.clone();
                     let handle = window.window_handle();
-                    cx.defer(move |cx| crate::open_session_windows(cx, &services, others, handle));
+                    cx.defer(move |cx| {
+                        crate::app_windows::open_session_windows(cx, &services, others, handle);
+                    });
                 }
             }
         }
@@ -1617,7 +1621,8 @@ impl Workspace {
     }
 
     /// The newest mark here ([`Self::mark_early`]) a File Explorer window on `target` would use,
-    /// to compare windows: the newest of all of them wins (`lib.rs` `merge_into_early_tab`).
+    /// to compare windows: the newest of all of them wins (`merge_into_early_tab` in
+    /// `open_request.rs`).
     pub(crate) fn early_mark(&self, target: &arke_core::takeover::Target, cx: &App) -> Option<u64> {
         use arke_core::takeover::Target;
         match target {
