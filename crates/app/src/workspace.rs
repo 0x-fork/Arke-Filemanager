@@ -678,6 +678,8 @@ impl Workspace {
             // Esc during a drag cancels it; spring-opened folders go back to where they were.
             // Taken here, before the list's or a menu's own Esc binding can take the key.
             if event.keystroke.key == "escape" && cx.has_active_drag() {
+                // Live reorders go back to how they were when the drag started.
+                let _ = weak.update(cx, Self::cancel_reorders);
                 crate::explorer::stop_drag(window, cx);
                 window.refresh();
                 cx.stop_propagation();
@@ -1725,6 +1727,23 @@ impl Workspace {
         }
         cx.notify();
         at
+    }
+
+    /// A drag rested on the tab `id` (`spring.rs`), or ended without a drop after one did: it
+    /// comes to the front. Returns the tab that was in front, if it changed.
+    pub(crate) fn spring_activate(
+        &mut self,
+        id: u64,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> Option<u64> {
+        let ix = self.tabs.iter().position(|t| t.id == id)?;
+        if ix == self.active {
+            return None;
+        }
+        let was = self.tabs.get(self.active).map(|t| t.id);
+        self.activate(ix, window, cx);
+        was
     }
 
     pub(crate) fn activate(&mut self, ix: usize, window: &mut Window, cx: &mut Context<Self>) {
@@ -3051,6 +3070,17 @@ fn hand_drag_to_windows(
         return;
     }
     let pending = cx.remove_global::<PendingDragOut>();
+    // What the program it ends in may do with the files: the drop policy's answer for a drag
+    // leaving the window, with the keys held as it leaves.
+    let offers = pending
+        .offers(window.modifiers())
+        .map_or(crate::shell::DragOffers::ALL, |a| {
+            crate::shell::DragOffers {
+                copy: a.copy,
+                moves: a.moves,
+                links: a.links,
+            }
+        });
     // Keep Arke's drag alive (just hidden) so it can resume if the cursor comes back.
     cx.set_global(crate::explorer::DraggingOutside);
     window.refresh();
@@ -3061,7 +3091,12 @@ fn hand_drag_to_windows(
     cx.spawn(async move |cx| {
         let end = match &pending.remote {
             Some(items) => shell.drag_out_remote(items, pending.image.as_ref(), after_lost_press),
-            None => shell.drag_out(&pending.paths, pending.image.as_ref(), after_lost_press),
+            None => shell.drag_out(
+                &pending.paths,
+                offers,
+                pending.image.as_ref(),
+                after_lost_press,
+            ),
         };
         if let Err(err) = &end {
             log::warn!("drag out to another program failed: {err}");
@@ -3088,10 +3123,11 @@ fn home() -> PathBuf {
 }
 
 impl Workspace {
-    /// Cleanup after a drag: clears drag state and returns spring-opened folders if nothing was dropped.
-    fn after_drag(&mut self, cx: &mut Context<Self>) {
+    /// Cleanup after a drag: clears drag state and undoes what spring-loaded places did if nothing
+    /// was dropped.
+    fn after_drag(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         if crate::spring::needs_settle(cx) {
-            cx.defer(crate::spring::settle);
+            window.defer(cx, crate::spring::settle);
         }
         if crate::explorer::list_drag_ended(cx) {
             cx.defer(crate::explorer::end_list_drag);
@@ -3104,11 +3140,23 @@ impl Workspace {
             }
             self.tab_drag.pin_dragging = false;
             self.tab_drag.tab = None;
+            self.tab_drag.tabs_origin = None;
+            menuprefs::forget_reorder();
             self.close_tab_ghost(cx);
             self.tab_drag.end_tile();
-            self.tab_drag.end_spring();
             pindrop::clear(cx);
         }
+    }
+}
+
+impl Workspace {
+    /// Esc during a drag: every live reorder goes back to how it was when the drag started (the
+    /// tabs, Home's favorite cards, the menu's rows; the favorites go back as the drag ends
+    /// without a drop).
+    fn cancel_reorders(&mut self, cx: &mut Context<Self>) {
+        self.restore_tabs_origin(cx);
+        self.cancel_home_card_drags(cx);
+        menuprefs::cancel_reorder(cx);
     }
 }
 
@@ -3134,7 +3182,7 @@ impl Render for Workspace {
         let sidebar_menu = self.render_sidebar_menu(window, cx);
         // Opened and redrawn after this frame, with the list the settings page draws in it.
         self.sync_dropdown_popup(window, cx);
-        self.after_drag(cx);
+        self.after_drag(window, cx);
         self.tab_drag.frame();
         self.tab_layout.borrow_mut().clear();
         self.pin_target.update(window, cx);
@@ -3199,9 +3247,10 @@ impl Render for Workspace {
         if self.sidebar_ui.frame_wanted.take() {
             window.request_animation_frame();
         }
-        div()
-            .id("workspace")
-            .key_context("Workspace")
+        let root = div().id("workspace").key_context("Workspace");
+        // Where no place under the pointer takes a drop, the drag card and the cursor of a drag
+        // from another program say so.
+        crate::explorer::report_nothing(root, crate::explorer::drop_policy::Target::Nothing)
             .relative()
             .size_full()
             .flex()
@@ -3550,6 +3599,10 @@ impl Workspace {
         Self::horizontal_tabs(cx).then(|| self.render_tab_strip(window, cx).into_any_element())
     }
 
+    #[expect(
+        clippy::too_many_lines,
+        reason = "the strip's layout, read top to bottom"
+    )]
     fn render_tab_strip(&self, _window: &Window, cx: &mut Context<Self>) -> impl IntoElement {
         // The active tab's highlight travels to the new one when it changes (#605).
         let active = self.tabs.get(self.active).map(|t| t.id);
@@ -3607,6 +3660,12 @@ impl Workspace {
             })
             // Under the tabs: where the active tab's highlight travels.
             .child(self.sidebar_ui.tabs_glide.layer(scroll.clone()))
+            // A drag resting at either end scrolls the tabs that way.
+            .children(crate::explorer::edge_scroller(
+                scroll.clone(),
+                crate::explorer::ScrollAxis::Horizontal,
+                cx,
+            ))
             // Too many tabs to fit: they scroll sideways (the wheel scrolls them too) instead of
             // the last ones being cut off.
             .child(

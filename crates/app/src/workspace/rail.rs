@@ -11,8 +11,8 @@ use std::path::{Path, PathBuf};
 use std::time::Duration;
 
 use gpui::{
-    AnyElement, App, ClickEvent, Context, ElementId, ExternalPaths, MouseButton, MouseDownEvent,
-    MouseMoveEvent, Window, deferred, div, prelude::*, px, svg,
+    AnyElement, App, ClickEvent, Context, ElementId, MouseButton, MouseDownEvent, MouseMoveEvent,
+    Window, deferred, div, prelude::*, px, svg,
 };
 use rust_i18n::t;
 
@@ -134,7 +134,8 @@ pub(super) struct SidebarUi {
 }
 use crate::a11y::A11yExt as _;
 use crate::assets::Icon;
-use crate::explorer::{DraggedFiles, kind_icon};
+use crate::explorer::drop_policy::{Role, Target as DropTarget};
+use crate::explorer::{DropPlace, TakesDrops as _, kind_icon};
 use crate::settings::{SettingsStore, SidebarSection};
 use crate::shell::PlaceKind;
 use crate::theme;
@@ -528,7 +529,8 @@ impl Workspace {
             .map(Path::to_path_buf)
     }
 
-    /// A button that opens a folder here (middle click: in a new tab).
+    /// A button that opens a folder here (middle click: in a new tab). Files dropped on it go
+    /// into the folder, and a drag resting on it opens it, as the drop policy says.
     fn rail_folder(
         id: impl Into<ElementId>,
         icon_el: AnyElement,
@@ -537,8 +539,12 @@ impl Workspace {
         here: bool,
         cx: &mut Context<Self>,
     ) -> AnyElement {
+        let place = DropPlace::folder(path.as_path(), Role::Rail, Self::current_tab_target(cx))
+            .key(format!("rail:{}", path.display()));
         let (open, background) = (path.clone(), path);
         rail_button(id, icon_el, label, here)
+            .children(place.spring_bar(cx))
+            .drop_target(place)
             .on_click(cx.listener(move |this, e: &ClickEvent, window, cx| {
                 this.open_clicked(open.clone(), e.modifiers(), window, cx);
             }))
@@ -604,6 +610,11 @@ impl Workspace {
                     &t!("recycle.title"),
                     open,
                 )
+                // Files dropped on it are recycled (Shift: deleted permanently).
+                .drop_target(DropPlace::new(
+                    DropTarget::RecycleBin,
+                    Self::current_tab_target(cx),
+                ))
                 .on_click(cx.listener(|this, e: &ClickEvent, window, cx| {
                     this.open_recycle(e.modifiers().control, window, cx);
                 }))
@@ -651,28 +662,8 @@ impl Workspace {
                     .child(arke_core::format::format_count(held)),
             )
         })
-        .can_drop(|value, _, _| {
-            value
-                .downcast_ref::<DraggedFiles>()
-                .is_none_or(|d| d.shelf.is_none())
-        })
-        .drag_over::<DraggedFiles>(|s, _, _, _| s.bg(theme::signal_wash()))
-        .drag_over::<ExternalPaths>(|s, _, _, _| s.bg(theme::signal_wash()))
-        .on_drop(cx.listener(|this, dragged: &DraggedFiles, _, cx| {
-            let items = dragged.items(cx);
-            this.add_to_shelf_from_drop(items, cx);
-        }))
-        .on_drop(cx.listener(|this, paths: &ExternalPaths, _, cx| {
-            // Virtual files, and a source naming none, aren't anywhere the shelf could point to.
-            if crate::platform::sys::is_virtual_drop(paths.paths())
-                || crate::platform::sys::is_shell_drop(paths.paths())
-            {
-                return;
-            }
-            let (paths, _) = crate::explorer::hold_temp_drop(paths.paths().to_vec());
-            let items = paths.into_iter().map(|p| (p, false)).collect();
-            this.add_to_shelf_from_drop(items, cx);
-        }))
+        // Files dropped on it join the shelf.
+        .drop_target(Self::shelf_drop_place("rail-shelf", cx))
         .on_click(cx.listener(|this, _: &ClickEvent, _, cx| {
             if !this.sidebar_ui.shelf_open {
                 this.toggle_shelf(cx);

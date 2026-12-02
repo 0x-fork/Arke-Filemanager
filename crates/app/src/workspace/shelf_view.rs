@@ -11,8 +11,8 @@ use std::sync::Arc;
 
 use arke_core::filetype::{FileKind, kind_for_extension};
 use gpui::{
-    AnimationExt, AnyElement, ClickEvent, Context, ExternalPaths, MouseButton, MouseDownEvent,
-    SharedString, Window, div, prelude::*, svg,
+    AnimationExt, AnyElement, ClickEvent, Context, MouseButton, MouseDownEvent, SharedString,
+    Window, div, prelude::*, svg,
 };
 use rust_i18n::t;
 
@@ -20,7 +20,7 @@ use super::Workspace;
 use super::sidebar::{SidebarAction, section_menu};
 use crate::a11y::A11yExt as _;
 use crate::assets::Icon;
-use crate::explorer::{DragPreview, DraggedFiles, ShelfDrag, kind_icon};
+use crate::explorer::{DragPreview, DraggedFiles, ShelfDrag, TakesDrops as _, kind_icon};
 use crate::settings::SidebarSection;
 use crate::shelf::{ShelfItem, ShelfStore};
 use crate::theme;
@@ -235,34 +235,7 @@ impl Workspace {
                 }),
             )
             // Files dropped here join the shelf; nothing is copied or moved.
-            .can_drop(|value, _, _| {
-                value
-                    .downcast_ref::<DraggedFiles>()
-                    .is_none_or(|d| d.shelf.is_none())
-            })
-            .drag_over::<DraggedFiles>(|s, _, _, _| {
-                s.bg(theme::signal_wash())
-                    .border_color(theme::signal_line())
-            })
-            .drag_over::<ExternalPaths>(|s, _, _, _| s.bg(theme::signal_wash()))
-            .on_drop(cx.listener(|this, dragged: &DraggedFiles, _, cx| {
-                let items = dragged.items(cx);
-                this.add_to_shelf_from_drop(items, cx);
-            }))
-            .on_drop(cx.listener(|this, paths: &ExternalPaths, _, cx| {
-                // Virtual files, and a source naming none, aren't anywhere the shelf could point
-                // to.
-                if crate::platform::sys::is_virtual_drop(paths.paths())
-                    || crate::platform::sys::is_shell_drop(paths.paths())
-                {
-                    return;
-                }
-                // Windows doesn't say which are folders; the recheck finds out. Files a source
-                // extracted to the temp folder for this drop are gone once it returns.
-                let (paths, _) = crate::explorer::hold_temp_drop(paths.paths().to_vec());
-                let items = paths.into_iter().map(|p| (p, false)).collect();
-                this.add_to_shelf_from_drop(items, cx);
-            }));
+            .drop_target(Self::shelf_drop_place("shelf-row", cx));
         // The whole shelf drags out from its row.
         if !present.is_empty() {
             let dragged = DraggedFiles {
