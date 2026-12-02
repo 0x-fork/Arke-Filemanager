@@ -3306,7 +3306,7 @@ impl Workspace {
             .on_start(cx.listener(|this, e: &MouseDownEvent, _, cx| {
                 let height = this.sidebar.read(cx).places_scroll.bounds().size.height;
                 this.sidebar.update(cx, |s, _| {
-                    s.places_divider = Some((e.position.y, height, height))
+                    s.places_divider = Some((e.position.y, height, height));
                 });
                 cx.notify();
             }))
