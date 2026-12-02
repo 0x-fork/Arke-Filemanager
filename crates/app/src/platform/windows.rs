@@ -46,8 +46,9 @@ pub(crate) use arke_platform::windows::{
 pub(crate) use arke_platform::windows::{
     app_id, cloud, devnotify, dragimage, e_hook, eject, elevation, external_pipe, fast_copy,
     fast_recycle, fileops, folder_visit, hotkey, http, icons, jumplist, long_path, menu,
-    menu_parts, net, openinfolder, optical, packaged, pdf, picker, process, quick_access, recycle,
-    redirection_guard, registry, shell_drop, takeover, text, tray, viewsite, virtual_drop,
+    menu_parts, net, openinfolder, optical, packaged, pdf, picker, process, program_drop,
+    quick_access, recycle, redirection_guard, registry, shell_drop, takeover, text, tray, viewsite,
+    virtual_drop,
 };
 #[cfg(test)]
 pub(crate) use arke_platform::windows::{long_tempdir, set_file_times};
@@ -1511,6 +1512,14 @@ impl Shell for WinShell {
         // such as `*"list"` exactly as written, which normal argument quoting would rewrite.
         std::process::Command::new(program).raw_arg(args).spawn()?;
         Ok(())
+    }
+
+    fn run_with_files(&self, program: &Path, files: &[PathBuf]) -> Result<(), ShellError> {
+        debug_assert!(
+            !arke_core::fs::is_ui_thread(),
+            "run_with_files must not run on the UI thread"
+        );
+        program_drop::run_with_files(program, files).map_err(ShellError::from)
     }
 
     fn write_pipe(&self, pipe: &str, line: &str) -> Result<(), ShellError> {

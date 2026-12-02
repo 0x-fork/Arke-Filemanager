@@ -343,6 +343,8 @@ struct FakeShell {
     purge_gate: Mutex<Option<flume::Receiver<()>>>,
     /// Files handed to Windows drag and drop (dragged into other apps).
     dragged_out: Mutex<Vec<Vec<PathBuf>>>,
+    /// Programs started with files dropped on them (program, files).
+    programs_run: Mutex<Vec<(PathBuf, Vec<PathBuf>)>>,
     /// What each of those drags offered the program it ended in.
     dragged_out_offers: Mutex<Vec<crate::shell::DragOffers>>,
     /// Network connect requests sent by Arke's dialog.
@@ -1253,6 +1255,17 @@ impl Shell for FakeShell {
             .iter()
             .find(|(link, _, _)| link == path)
             .map(|(_, target, dir)| (target.clone(), *dir))
+    }
+
+    fn run_with_files(&self, program: &Path, files: &[PathBuf]) -> Result<(), ShellError> {
+        assert!(
+            !arke_core::fs::is_ui_thread(),
+            "a program started on the UI thread"
+        );
+        self.programs_run
+            .lock()
+            .push((program.to_path_buf(), files.to_vec()));
+        Ok(())
     }
 
     fn create_shortcuts(

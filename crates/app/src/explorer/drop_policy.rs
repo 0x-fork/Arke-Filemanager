@@ -109,6 +109,22 @@
 //!   there, one could only be taken off by dragging it out of the window. Over a folder in the
 //!   list it stays. Where it would leave, the drag card shows so, and Undo brings it back.
 //!
+//! # Programs
+//!
+//! - Files let go on a program, a batch script (`.exe`, `.bat`, `.cmd`) or a shortcut
+//!   ([`Target::Program`], its list row or tile) are opened with it, as File Explorer does
+//!   ([`Op::OpenWith`]): it starts with the files as its arguments, in its own folder. A shortcut
+//!   starts what it points to; Arke doesn't read where that is first.
+//! - Nothing is moved or copied, so the keys and the button don't matter: Alt and a right drag
+//!   open them too. The card says "Open with" and the program's name ([`Label::OpenWith`]); the
+//!   cursor shows a copy, as File Explorer's does.
+//! - Only files on disk can be handed to a program: not virtual files or a shell drop, which
+//!   aren't anywhere yet, and not files on a server or a phone. A program on a server or a phone
+//!   isn't run, and a program dragged onto itself does nothing ([`Dest::useful`]).
+//! - A PowerShell script isn't one: File Explorer doesn't run one on a drop (it registers no drop
+//!   handler), and Arke starts PowerShell only for "Open in Terminal".
+//! - Programs don't spring: there is nothing to open on the way.
+//!
 //! # Spring-loading
 //!
 //! Holding a drag over some places acts after [`SPRING_DELAY`], the same for every place and for
@@ -259,6 +275,9 @@ impl Allowed {
 pub(crate) enum Target {
     /// A place that shows a folder; [`DropInput::dest`] says which.
     Folder(Role),
+    /// A program, a batch script or a shortcut in the list (a row or a tile), which opens files
+    /// dropped on it; [`DropInput::dest`] is it.
+    Program,
     /// The Recycle Bin: its sidebar row or rail icon.
     RecycleBin,
     /// The shelf: its sidebar row or the rail's Shelf button.
@@ -397,7 +416,7 @@ pub(crate) struct DropInput<'a> {
     pub(crate) allowed: Allowed,
     pub(crate) target: Target,
     pub(crate) zone: Zone,
-    /// The folder of a [`Target::Folder`].
+    /// The folder of a [`Target::Folder`], the program of a [`Target::Program`].
     pub(crate) dest: Option<Dest<'a>>,
     pub(crate) keys: Keys,
     pub(crate) button: Button,
@@ -478,6 +497,8 @@ pub(crate) enum Op {
     /// After a confirm.
     DeletePermanently,
     AddToShelf,
+    /// The program dropped on starts with the files.
+    OpenWith,
     /// The dragged folders join the favorites where the [`Highlight::Insert`] mark is.
     AddFavorite,
     /// The dragged favorite moves within the favorites.
@@ -526,6 +547,8 @@ pub(crate) enum Label {
     AddFavorite,
     Recycle,
     DeletePermanently,
+    /// "Open with" the program.
+    OpenWith,
     NoTarget,
 }
 
@@ -541,13 +564,14 @@ impl Label {
             Self::AddFavorite => "sidebar.add_favorite",
             Self::Recycle => "op.recycle",
             Self::DeletePermanently => "recycle.purge",
+            Self::OpenWith => "dnd.open_with",
             Self::NoTarget => "dnd.no_target",
         }
     }
 
-    /// Whether the text names the folder (`%{dest}`).
+    /// Whether the text names the folder or the program (`%{dest}`).
     pub(crate) const fn takes_dest(self) -> bool {
-        matches!(self, Self::Move | Self::Copy)
+        matches!(self, Self::Move | Self::Copy | Self::OpenWith)
     }
 }
 
@@ -611,6 +635,7 @@ impl DropDecision {
             }
             | Op::Shell(_)
             | Op::AddToShelf
+            | Op::OpenWith
             | Op::AddFavorite
             | Op::MoveFavorite
             | Op::KeepFavorite
@@ -641,6 +666,7 @@ fn files(input: &DropInput<'_>) -> DropDecision {
         }
         Target::FavoritesGap if can_pin(input) => add_favorite(Insert::Here, input.allowed),
         Target::Folder(role) => into_folder(input, role),
+        Target::Program => open_with(input),
         Target::RecycleBin => recycle(input),
         Target::Shelf => shelf(input),
         Target::Back => refused(Some(Label::NoTarget), Some(spring(SpringAction::Back))),
@@ -793,6 +819,34 @@ const fn spring(action: SpringAction) -> Spring {
     }
 }
 
+/// Files let go on a program: it opens them, whatever the keys.
+fn open_with(input: &DropInput<'_>) -> DropDecision {
+    let on_disk = match input.source {
+        Source::Files | Source::Shelf | Source::External => true,
+        Source::Virtual | Source::Shell | Source::Favorite | Source::Tab { .. } => false,
+    };
+    let runs = input
+        .dest
+        .is_some_and(|program| program.useful && program.kind.in_shell());
+    // Windows hears a copy; one the program doesn't allow shows as what it does allow.
+    let Some(shown) = input
+        .allowed
+        .pick(Transfer::Copy)
+        .filter(|_| on_disk && runs)
+    else {
+        return refused(Some(Label::NoTarget), None);
+    };
+    DropDecision {
+        op: Op::OpenWith,
+        accepts: true,
+        ole_effect: Some(shown.effect()),
+        highlight: Highlight::Into,
+        label: Some(Label::OpenWith),
+        keys_matter: false,
+        spring: None,
+    }
+}
+
 fn recycle(input: &DropInput<'_>) -> DropDecision {
     let on_disk = match input.source {
         Source::Files | Source::Shelf => true,
@@ -907,6 +961,7 @@ fn favorite(target: Target) -> DropDecision {
             Op::RemoveFavorite
         }
         Target::Folder(_)
+        | Target::Program
         | Target::Shelf
         | Target::Back
         | Target::MoreLevels
@@ -956,6 +1011,7 @@ mod tests {
     const ROW: Target = Target::Folder(Role::ListRow);
     const FAV: Target = Target::Folder(Role::Favorite);
     const TREE: Target = Target::Folder(Role::Tree { children: true });
+    const PROGRAM: Target = Target::Program;
 
     const MOVE: Op = Op::Transfer(Transfer::Move);
     const COPY: Op = Op::Transfer(Transfer::Copy);
@@ -973,6 +1029,7 @@ mod tests {
     const ADD_TO_SHELF: &str = "menu.add_to_shelf";
     const RECYCLE: &str = "op.recycle";
     const DELETE: &str = "recycle.purge";
+    const OPEN_WITH: &str = "dnd.open_with";
 
     /// What a server or a phone offers: no shortcuts.
     const NO_LINKS: Allowed = Allowed {
@@ -994,7 +1051,7 @@ mod tests {
             allowed: Allowed::ALL,
             target,
             zone: Zone::Middle,
-            dest: matches!(target, Target::Folder(_)).then_some(Dest {
+            dest: matches!(target, Target::Folder(_) | Target::Program).then_some(Dest {
                 kind: DestKind::Local,
                 volume: Some("c:"),
                 useful: true,
@@ -1681,6 +1738,92 @@ mod tests {
                 drag(Virtual, Target::FavoritesGap),
                 refuses(Some(NO_TARGET)),
             ),
+            // Programs.
+            (
+                "files dropped on a program open with it",
+                drag(Files, PROGRAM),
+                takes(Op::OpenWith, INTO, OPEN_WITH),
+            ),
+            (
+                "a program ignores Ctrl+Shift",
+                drag(Files, PROGRAM).ctrl().shift(),
+                takes(Op::OpenWith, INTO, OPEN_WITH),
+            ),
+            (
+                "a program ignores Alt",
+                drag(Files, PROGRAM).alt(),
+                takes(Op::OpenWith, INTO, OPEN_WITH),
+            ),
+            (
+                "a program ignores the right button",
+                drag(External, PROGRAM).button(Button::Right),
+                takes(Op::OpenWith, INTO, OPEN_WITH),
+            ),
+            (
+                "a program on another drive opens them too",
+                drag(Files, PROGRAM).to(DestKind::Local, "d:"),
+                takes(Op::OpenWith, INTO, OPEN_WITH),
+            ),
+            (
+                "a program on a share opens them",
+                drag(Files, PROGRAM).to(DestKind::Unc, r"\\nas\share"),
+                takes(Op::OpenWith, INTO, OPEN_WITH),
+            ),
+            (
+                "shelf items open with a program",
+                drag(Shelf, PROGRAM),
+                takes(Op::OpenWith, INTO, OPEN_WITH),
+            ),
+            (
+                "another program's files open with a program",
+                drag(External, PROGRAM),
+                takes(Op::OpenWith, INTO, OPEN_WITH),
+            ),
+            (
+                "files held in the temp folder open with a program",
+                drag(External, PROGRAM).in_temp(),
+                takes(Op::OpenWith, INTO, OPEN_WITH),
+            ),
+            (
+                "a copy-only program's files open with a program",
+                drag(External, PROGRAM).allowing(Allowed::COPY),
+                takes(Op::OpenWith, INTO, OPEN_WITH),
+            ),
+            (
+                "virtual files can't be handed to a program",
+                drag(Virtual, PROGRAM),
+                refuses(Some(NO_TARGET)),
+            ),
+            (
+                "a shell drop can't be handed to a program",
+                drag(Shell, PROGRAM),
+                refuses(Some(NO_TARGET)),
+            ),
+            (
+                "a program dragged onto itself: nothing",
+                drag(Files, PROGRAM).useless(),
+                refuses(Some(NO_TARGET)),
+            ),
+            (
+                "a program on a server isn't run",
+                drag(Files, PROGRAM).to(DestKind::Remote, "sftp://u@h"),
+                refuses(Some(NO_TARGET)),
+            ),
+            (
+                "a program on a phone isn't run",
+                drag(Files, PROGRAM).to(DestKind::Phone, "mtp://phone"),
+                refuses(Some(NO_TARGET)),
+            ),
+            (
+                "a favorite over a program goes back",
+                drag(Favorite, PROGRAM),
+                quiet(Op::KeepFavorite),
+            ),
+            (
+                "a tab over a program drops nothing",
+                drag(Tab { folder: true }, PROGRAM),
+                quiet(Op::Nothing),
+            ),
             // A dragged favorite.
             (
                 "a favorite over a folder goes back",
@@ -2064,6 +2207,7 @@ mod tests {
             Label::AddFavorite,
             Label::Recycle,
             Label::DeletePermanently,
+            Label::OpenWith,
             Label::NoTarget,
         ];
         for locale in ["en", "zh-TW", "zh-CN", "de", "es", "pt-BR", "ja"] {

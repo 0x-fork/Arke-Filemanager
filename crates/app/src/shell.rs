@@ -1194,6 +1194,13 @@ pub(crate) trait Shell: Send + Sync + 'static {
         let _ = (program, args);
         Err(ShellError::Unsupported)
     }
+    /// Starts `program` (a program, a batch script or a shortcut to one) with `files` as its
+    /// arguments, as File Explorer does for files dropped on it (#458). Returns once it has
+    /// started. Background thread.
+    fn run_with_files(&self, program: &Path, files: &[PathBuf]) -> Result<(), ShellError> {
+        let _ = (program, files);
+        Err(ShellError::Unsupported)
+    }
     /// Writes one line to the named pipe `pipe` (`\\.\pipe\...`) and closes it, for the external
     /// preview program (`external.rs`). A pipe that doesn't exist is `Io` with `NotFound`, at
     /// once; a busy one is waited for a short while. Background thread.

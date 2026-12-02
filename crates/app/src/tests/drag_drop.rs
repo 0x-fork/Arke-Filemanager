@@ -1134,3 +1134,45 @@ fn the_copy_drag_default_copies_on_the_same_drive(cx: &mut TestAppContext) {
         }
     );
 }
+
+/// Files dropped on a program in the list open with it, as in File Explorer (#458): the card says
+/// "Open with", and nothing is moved or copied.
+#[gpui::test]
+fn files_dropped_on_a_program_open_with_it(cx: &mut TestAppContext) {
+    use crate::explorer::drop_policy::Label;
+    use gpui::{Modifiers, MouseButton, point, px};
+    let fs = FakeFs::new();
+    fs.insert_dir(r"C:\d", vec![file("tool.exe", 1), file("x.txt", 1)]);
+    let shell = Arc::new(FakeShell::default());
+    let (view, cx) = setup(cx, fs, Arc::clone(&shell), r"C:\d");
+    wait_until(cx, &view, "load", loaded(r"C:\d"));
+    cx.run_until_parked();
+    let program = cx.debug_bounds("row-0").expect("tool.exe's row").center();
+    let x = cx.debug_bounds("row-1").expect("x.txt's row").center();
+    cx.simulate_mouse_down(x, MouseButton::Left, Modifiers::none());
+    cx.simulate_mouse_move(
+        x + point(px(30.), px(4.)),
+        MouseButton::Left,
+        Modifiers::none(),
+    );
+    cx.simulate_mouse_move(program, MouseButton::Left, Modifiers::none());
+    let over = program + point(px(1.), px(0.));
+    cx.simulate_mouse_move(over, MouseButton::Left, Modifiers::none());
+    cx.run_until_parked();
+    assert!(cx.update(|_, cx| cx.has_active_drag()), "the drag started");
+    let line = cx.update(|window, cx| {
+        crate::explorer::hovered_at(window.mouse_position(), cx).and_then(|p| p.decision.label)
+    });
+    assert_eq!(line, Some(Label::OpenWith));
+    cx.simulate_mouse_up(over, MouseButton::Left, Modifiers::none());
+    cx.run_until_parked();
+    wait_shell_in(cx, "the program", || !shell.programs_run.lock().is_empty());
+    assert_eq!(
+        *shell.programs_run.lock(),
+        [(
+            PathBuf::from(r"C:\d\tool.exe"),
+            vec![PathBuf::from(r"C:\d\x.txt")]
+        )]
+    );
+    assert!(shell.ops().is_empty(), "nothing moved or copied");
+}

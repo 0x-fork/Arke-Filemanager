@@ -7626,6 +7626,14 @@ dnd.no_target:
   es: Arrastre sobre una carpeta
   pt-BR: Arraste para uma pasta
   ja: フォルダーの上にドラッグしてください
+dnd.open_with:
+  en: Open with %{dest}
+  zh-TW: 以「%{dest}」開啟
+  zh-CN: 用“%{dest}”打开
+  de: Mit %{dest} öffnen
+  es: Abrir con %{dest}
+  pt-BR: Abrir com %{dest}
+  ja: "%{dest} で開く"
 
 # ─── Preview
 ctx.preview:

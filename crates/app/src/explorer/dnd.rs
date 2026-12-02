@@ -466,6 +466,9 @@ impl DragPreview {
         let key = label.key();
         let text = if label.takes_dest() {
             let name = dest.map_or_default(|dest| {
+                if label == Label::OpenWith {
+                    return program_name(dest);
+                }
                 dest.file_name().map_or_else(
                     || dest.display().to_string(),
                     |n| n.to_string_lossy().into_owned(),
@@ -514,6 +517,7 @@ const fn op_icon(op: Op) -> Icon {
         Op::Ask { .. } => Icon::Menu,
         Op::Recycle | Op::DeletePermanently => Icon::Trash,
         Op::AddToShelf => Icon::Shelf,
+        Op::OpenWith => Icon::OpenWith,
         Op::AddFavorite | Op::MoveFavorite => Icon::Pin,
         Op::Nothing | Op::KeepFavorite | Op::RemoveFavorite | Op::HandOut { .. } => Icon::Folder,
     }
@@ -709,6 +713,37 @@ pub(crate) fn useful_drop(sources: &[PathBuf], dest: &Path) -> bool {
         && !sources.iter().any(|p| dest.starts_with(p))
 }
 
+/// Whether an item named `name` (not a folder) opens files dropped on it, as File Explorer has
+/// a program, a batch script or a shortcut do (#458): the drop policy's [`Target::Program`]. Not
+/// a PowerShell script, which File Explorer doesn't run on a drop either.
+pub(crate) fn runs_dropped_files(name: &str) -> bool {
+    Path::new(name)
+        .extension()
+        .and_then(|e| e.to_str())
+        .is_some_and(|e| {
+            ["exe", "bat", "cmd", "lnk"]
+                .iter()
+                .any(|p| e.eq_ignore_ascii_case(p))
+        })
+}
+
+/// The name the drag card gives the program at `path`: a shortcut's without `.lnk`, as File
+/// Explorer shows it.
+fn program_name(path: &Path) -> String {
+    let shortcut = path
+        .extension()
+        .is_some_and(|e| e.eq_ignore_ascii_case("lnk"));
+    let name = if shortcut {
+        path.file_stem()
+    } else {
+        path.file_name()
+    };
+    name.map_or_else(
+        || path.display().to_string(),
+        |n| n.to_string_lossy().into_owned(),
+    )
+}
+
 /// What drags `source`: the right button for a right drag ([`RightDrag`], or one another program
 /// reports, #667), a finger for a touch drag.
 fn drag_button(source: Source, cx: &App) -> Button {
@@ -831,7 +866,7 @@ impl FileDrag {
         let dest = dest.map(|path| Dest {
             kind: dest_kind(path),
             volume: dest_volume.as_deref(),
-            useful: self.useful(path),
+            useful: self.useful(target, path),
         });
         policy::decide(&DropInput {
             source: self.source,
@@ -871,7 +906,14 @@ impl FileDrag {
         decision.op == Op::AddFavorite
     }
 
-    fn useful(&self, dest: &Path) -> bool {
+    /// Whether a drop on `target`, showing `dest`, would do anything ([`Dest::useful`]).
+    fn useful(&self, target: Target, dest: &Path) -> bool {
+        if target == Target::Program {
+            // A program opens files on disk, and not itself.
+            return !self.paths.is_empty()
+                && !self.paths.iter().any(|p| arke_core::remote::is_remote(p))
+                && !self.paths.iter().any(|p| dest.starts_with(p));
+        }
         // Virtual files and a drop for the shell aren't anywhere yet: any folder takes them.
         matches!(self.source, Source::Virtual | Source::Shell) || useful_drop(&self.paths, dest)
     }
@@ -934,7 +976,7 @@ type AddFn = Rc<dyn Fn(Added, &mut Window, &mut App)>;
 #[derive(Clone)]
 pub(crate) struct DropPlace {
     target: Target,
-    /// The folder it shows.
+    /// The folder it shows, or the program it is.
     dest: Option<Rc<Path>>,
     /// The tab that runs drops from other programs, and the one its countdown acts on. `None`
     /// for an area that only says nothing takes the drop there.
@@ -971,6 +1013,18 @@ impl DropPlace {
             dest: Some(dest),
             key,
             ..Self::new(Target::Folder(role), tab)
+        }
+    }
+
+    /// A program, batch script or shortcut at `program` in a list, which opens files dropped on
+    /// it ([`Target::Program`], #458); the drops run in `tab`.
+    pub(crate) fn program(program: impl Into<Rc<Path>>, tab: crate::spring::Target) -> Self {
+        let program: Rc<Path> = program.into();
+        let key = format!("Program:{}", program.display()).into();
+        Self {
+            dest: Some(program),
+            key,
+            ..Self::new(Target::Program, tab)
         }
     }
 
@@ -1779,6 +1833,18 @@ pub(crate) fn apply(
             let recycle = decision.op == Op::Recycle;
             runner.update(cx, |e, cx| e.delete_dropped(paths, recycle, window, cx));
         }
+        Op::OpenWith => {
+            if let Some(program) = dest {
+                // Files a program extracted to the temp folder for this drop are gone once it
+                // returns: Arke holds them for the program it starts.
+                let paths = if source == Source::External {
+                    hold_temp_drop(paths).0
+                } else {
+                    paths
+                };
+                runner.update(cx, |e, cx| e.run_with_dropped(program, paths, cx));
+            }
+        }
         Op::Nothing
         | Op::AddToShelf
         | Op::AddFavorite
@@ -2020,6 +2086,32 @@ impl Explorer {
             .unwrap_or(FileKind::Other)
     }
 
+    /// Starts `program` with the `files` dropped on it, in the background (#458); a failure is
+    /// told.
+    pub(crate) fn run_with_dropped(
+        &self,
+        program: PathBuf,
+        files: Vec<PathBuf>,
+        cx: &mut Context<Self>,
+    ) {
+        log::info!("{} files dropped on {}", files.len(), program.display());
+        let shell = Arc::clone(&self.services.shell);
+        let tx = self.events_tx.clone();
+        spawn_thread("drop-on-program", move || {
+            if let Err(error) = shell.run_with_files(&program, &files) {
+                log::warn!("starting {} with dropped files: {error}", program.display());
+                let name = program_name(&program);
+                let _ = tx.send(super::AppEvent::Notice(Err(t!(
+                    "error.open_failed",
+                    name = name,
+                    error = error
+                )
+                .into_owned())));
+            }
+        });
+        cx.notify();
+    }
+
     /// Copies or moves to `dest`, skipping drops into the source folder or into the dragged folder
     /// itself.
     pub(crate) fn transfer_paths(
@@ -2125,6 +2217,24 @@ mod tests {
             dest_kind(Path::new("mtp://phone/Internal")),
             DestKind::Phone
         );
+    }
+
+    #[test]
+    fn programs_scripts_and_shortcuts_open_dropped_files() {
+        for name in [
+            "app.exe",
+            "Build.BAT",
+            "run.cmd",
+            "Editor.lnk",
+            r"sub\tool.EXE",
+        ] {
+            assert!(runs_dropped_files(name), "{name}");
+        }
+        for name in ["notes.txt", "script.ps1", "exe", "archive.zip"] {
+            assert!(!runs_dropped_files(name), "{name}");
+        }
+        assert_eq!(program_name(Path::new(r"C:\a\Editor.lnk")), "Editor");
+        assert_eq!(program_name(Path::new(r"C:\a\app.exe")), "app.exe");
     }
 
     #[test]

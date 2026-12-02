@@ -1499,6 +1499,12 @@ impl Shell for RemoteShell {
     fn run_program(&self, program: &Path, args: &std::ffi::OsStr) -> Result<(), ShellError> {
         self.inner.run_program(program, args)
     }
+    fn run_with_files(&self, program: &Path, files: &[PathBuf]) -> Result<(), ShellError> {
+        if remote(program).is_some() || files.iter().any(|f| remote(f).is_some()) {
+            return Err(ShellError::NotOnRemote);
+        }
+        self.inner.run_with_files(program, files)
+    }
     fn write_pipe(&self, pipe: &str, line: &str) -> Result<(), ShellError> {
         self.inner.write_pipe(pipe, line)
     }
