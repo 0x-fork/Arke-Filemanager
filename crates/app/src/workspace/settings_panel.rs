@@ -142,6 +142,10 @@ pub(super) struct SettingsPage {
     /// "Remove Arke from this PC" confirmation, when open.
     #[cfg(windows)]
     pub(super) uninstall: Option<super::uninstall_page::UninstallAsk>,
+    /// The confirmation, cancelled and fading out.
+    #[cfg(windows)]
+    pub(super) uninstall_closing:
+        Option<crate::motion::Leaving<super::uninstall_page::UninstallAsk>>,
     /// The search box in the title bar and what it found (#400).
     search: search::Search,
 }
@@ -474,6 +478,8 @@ impl Workspace {
             slider_drag: std::rc::Rc::default(),
             #[cfg(windows)]
             uninstall: None,
+            #[cfg(windows)]
+            uninstall_closing: None,
             search,
         });
         self.sync_backdrop_thumb(cx);
