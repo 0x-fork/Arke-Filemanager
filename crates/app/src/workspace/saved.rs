@@ -523,27 +523,18 @@ impl Workspace {
 
     /// Tabs header and tab strip button that opens the Workspaces panel.
     pub(super) fn workspaces_button(cx: &mut Context<Self>) -> impl IntoElement + use<> {
-        div()
-            .id("open-workspaces")
-            .a11y_button(t!("workspaces.title"))
-            .size(theme::s_24())
-            .flex()
-            .flex_none()
-            .items_center()
-            .justify_center()
-            .rounded(theme::r_4())
-            .cursor_pointer()
-            .hover(|s| s.bg(theme::wash_strong()))
-            .child(
-                svg()
-                    .path(Icon::Workspaces.path())
-                    .size(theme::icon())
-                    .text_color(theme::text_subtle()),
-            )
-            .on_click(cx.listener(|this, _: &ClickEvent, window, cx| {
-                this.open_workspaces(window, cx);
-            }))
-            .tooltip_below(t!("workspaces.title").into_owned())
+        crate::components::IconButton::new(
+            "open-workspaces",
+            Icon::Workspaces,
+            t!("workspaces.title").into_owned(),
+        )
+        .size(crate::components::IconButtonSize::Compact)
+        .icon_color(theme::text_subtle())
+        .into_div()
+        .on_click(cx.listener(|this, _: &ClickEvent, window, cx| {
+            this.open_workspaces(window, cx);
+        }))
+        .tooltip_below(t!("workspaces.title").into_owned())
     }
 
     #[cfg(test)]
