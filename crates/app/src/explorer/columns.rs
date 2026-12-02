@@ -813,15 +813,18 @@ pub(super) fn accept_drops<E: InteractiveElement>(
     highlight: bool,
     target: &Entity<Explorer>,
 ) -> E {
-    let look = if highlight { Look::Itself } else { Look::Not };
-    d.drop_target(
-        DropPlace::folder(
-            dest,
-            role,
-            crate::spring::Target::Explorer(target.downgrade()),
-        )
-        .look(look),
-    )
+    let place = DropPlace::folder(
+        dest,
+        role,
+        crate::spring::Target::Explorer(target.downgrade()),
+    );
+    // The column's blank space is a list's, as the list's own (`DropPlace::not_for_favorites`).
+    let place = if highlight {
+        place
+    } else {
+        place.look(Look::Not).not_for_favorites()
+    };
+    d.drop_target(place)
 }
 
 /// The parent column when its folder couldn't be listed: why, like the list's own error page.

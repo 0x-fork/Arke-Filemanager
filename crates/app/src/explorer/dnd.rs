@@ -941,6 +941,9 @@ pub(crate) struct DropPlace {
     tab_id: Option<u64>,
     /// A tree row under a favorite (not under This PC): the tree [`SpringAction::Expand`] opens.
     favorites_tree: bool,
+    /// A favorite dragged out of the sidebar over it is over a place that takes drops (and
+    /// stays a favorite). Not over a list's blank space: see [`Self::not_for_favorites`].
+    for_favorites: bool,
     on_add: Option<AddFn>,
 }
 
@@ -974,6 +977,7 @@ impl DropPlace {
             levels: None,
             tab_id: None,
             favorites_tree: false,
+            for_favorites: true,
             on_add: None,
         }
     }
@@ -991,6 +995,7 @@ impl DropPlace {
             levels: None,
             tab_id: None,
             favorites_tree: false,
+            for_favorites: false,
             on_add: None,
         }
     }
@@ -1026,6 +1031,14 @@ impl DropPlace {
 
     pub(crate) fn tab_id(mut self, id: u64) -> Self {
         self.tab_id = Some(id);
+        self
+    }
+
+    /// A list's blank space (the file list's, the column view's): a favorite let go there leaves
+    /// the favorites. The list fills the window, so counting it as a place that takes the
+    /// favorite would leave nowhere to drag one off but out of the window.
+    pub(crate) fn not_for_favorites(mut self) -> Self {
+        self.for_favorites = false;
         self
     }
 
@@ -1204,6 +1217,9 @@ pub(crate) trait TakesDrops: InteractiveElement + Sized {
         })
         .on_drag_move(
             move |e: &DragMoveEvent<crate::workspace::DraggedPin>, _, cx| {
+                if !pin.for_favorites {
+                    return;
+                }
                 let zone = pin.zone_at(e.bounds, e.event.position);
                 let decision = decide_other(Source::Favorite, pin.target, zone);
                 report(&pin, Some((zone, decision)), e, cx);

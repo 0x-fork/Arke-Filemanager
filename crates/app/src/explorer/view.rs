@@ -3018,11 +3018,9 @@ fn accept_drops_into(
     here: PathBuf,
     cx: &mut Context<Explorer>,
 ) -> gpui::Stateful<gpui::Div> {
-    d.drop_target(DropPlace::folder(
-        here,
-        Role::ListBackground,
-        Explorer::drop_tab(cx),
-    ))
+    d.drop_target(
+        DropPlace::folder(here, Role::ListBackground, Explorer::drop_tab(cx)).not_for_favorites(),
+    )
 }
 
 /// Toggle the side preview pane (setting shared by all tabs).
