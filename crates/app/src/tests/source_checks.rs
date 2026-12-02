@@ -286,8 +286,8 @@ const STAYS_LOCAL: &[&str] = &[
     "explorer/view/buttons.rs ghost_button_signal",
     // The context menu's rows carry access-key underlines, a pin that shows on hover, and
     // submenus that open after a pause; MenuRow is the same look without them.
-    "explorer/menu.rs pin_button",
-    "explorer/menu.rs render_menu_row",
+    "explorer/menu/render.rs pin_button",
+    "explorer/menu/render.rs render_menu_row",
     // The top bar's operations button: a progress ring while something runs, a check when
     // it is done, a dot when something finished out of sight.
     "explorer/op_view.rs button",
@@ -685,7 +685,7 @@ const SHARED_STATE: &[(&str, &str)] = &[
     ),
     ("explorer/dnd.rs DRAG_ID", "id counter; never drawn"),
     ("explorer/dnd/hold.rs NEXT", "id counter; never drawn"),
-    ("explorer/menu.rs NEXT", "id counter; never drawn"),
+    ("explorer/menu/archive.rs NEXT", "id counter; never drawn"),
     ("explorer/menu.rs NEXT_MENU", "id counter; never drawn"),
     ("explorer/menu.rs NEXT_REQUEST", "id counter; never drawn"),
     ("explorer/path_bar.rs NEXT", "id counter; never drawn"),
