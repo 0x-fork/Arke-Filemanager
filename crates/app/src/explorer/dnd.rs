@@ -18,7 +18,8 @@
 //! far enough the press is replayed to GPUI as a left press and move (see
 //! [`Explorer::right_press_moved`]); from there it is the same drag, with the same targets, card and
 //! spring-loaded folders. The real right-button release drops it (GPUI's drop handlers don't look at
-//! which button was released), and [`RightDrag`] tells the drop to ask.
+//! which button was released), and [`RightDrag`] tells the drop to ask. A right drag from another
+//! program asks the same way: Windows reports its button with the drag (#667).
 //!
 //! The image shown when dragging into other apps is built in the background as soon as the drag
 //! starts. If it isn't ready when the cursor leaves the window, the drag proceeds without it.
@@ -708,9 +709,13 @@ pub(crate) fn useful_drop(sources: &[PathBuf], dest: &Path) -> bool {
         && !sources.iter().any(|p| dest.starts_with(p))
 }
 
-/// What drags: the right button for a right drag ([`RightDrag`]), a finger for a touch drag.
-fn drag_button(cx: &App) -> Button {
-    if cx.has_global::<RightDrag>() {
+/// What drags `source`: the right button for a right drag ([`RightDrag`], or one another program
+/// reports, #667), a finger for a touch drag.
+fn drag_button(source: Source, cx: &App) -> Button {
+    let from_another_program = matches!(source, Source::External | Source::Virtual | Source::Shell);
+    if cx.has_global::<RightDrag>()
+        || (from_another_program && crate::platform::sys::dropped_with_right_button())
+    {
         Button::Right
     } else if cx.has_global::<crate::touch_hold::TouchPress>() {
         Button::Touch
@@ -832,7 +837,7 @@ impl FileDrag {
             zone,
             dest,
             keys: Keys::from(window.modifiers()),
-            button: drag_button(cx),
+            button: drag_button(self.source, cx),
             drag_default: DragDefault::Explorer,
         })
     }
@@ -1739,7 +1744,7 @@ pub(crate) fn apply(
         drag.source,
         dest.as_deref()
             .map_or_else(|| "the Recycle Bin".to_owned(), |d| d.display().to_string()),
-        cx.has_global::<RightDrag>(),
+        drag_button(drag.source, cx) == Button::Right,
         modifiers.alt,
         modifiers.control,
         modifiers.shift,

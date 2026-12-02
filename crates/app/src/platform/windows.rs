@@ -417,6 +417,29 @@ pub(crate) fn drop_allows(effect: crate::platform::DropEffect) -> bool {
     gpui_windows::drop_allows(gpui_drop_effect(effect))
 }
 
+#[cfg(test)]
+thread_local! {
+    /// Tests: the drag from another program is made with the right button.
+    static RIGHT_BUTTON_DROP: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
+}
+
+/// Tests: the drags from other programs on this thread are made with the right button (`true`)
+/// or the left, until told otherwise.
+#[cfg(test)]
+pub(crate) fn set_right_button_drop(right: bool) {
+    RIGHT_BUTTON_DROP.with(|r| r.set(right));
+}
+
+/// Whether the drag from another program under way is made with the right button (#667): its
+/// drop asks what to do. False when no such drag is under way.
+pub(crate) fn dropped_with_right_button() -> bool {
+    #[cfg(test)]
+    if RIGHT_BUTTON_DROP.with(std::cell::Cell::get) {
+        return true;
+    }
+    gpui_windows::dragged_with_right_button()
+}
+
 /// Sets this thread up to read another program's dropped data and write out its files
 /// (multithreaded COM), until the guard drops.
 pub(crate) fn drop_thread() -> virtual_drop::ComThread {

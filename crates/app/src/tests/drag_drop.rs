@@ -1057,3 +1057,33 @@ fn a_stale_alt_does_not_open_the_menu_for_a_drop_from_another_program(cx: &mut T
     assert_eq!(menu_labels(&view, cx).map(|l| l.len()), Some(5));
     assert_eq!(shell.ops().len(), 2, "nothing was done yet");
 }
+
+/// A right-button drag from File Explorer or another program asks on the drop what to do, as an
+/// internal right drag does and as File Explorer does (#667); Windows reports the button with the
+/// drag. Without the right button the same drop moves at once.
+#[gpui::test]
+fn a_right_button_drag_from_another_program_asks_what_to_do(cx: &mut TestAppContext) {
+    use crate::platform::DropEffect;
+    use gpui::Modifiers;
+    let fs = FakeFs::new();
+    fs.insert_dir(r"C:\a", vec![]);
+    fs.insert_dir(r"C:\src", vec![file("near.txt", 1)]);
+    let shell = Arc::new(FakeShell::default());
+    let (view, cx) = setup(cx, fs, Arc::clone(&shell), r"C:\a");
+    wait_until(cx, &view, "load", loaded(r"C:\a"));
+    cx.run_until_parked();
+
+    crate::platform::sys::set_right_button_drop(true);
+    let shown = drop_from_another_program(cx, &view, &[r"C:\src\near.txt"], Modifiers::default());
+    crate::platform::sys::set_right_button_drop(false);
+    assert_eq!(
+        shown,
+        Some(Some(DropEffect::Move)),
+        "the cursor shows the menu's first item"
+    );
+    assert!(
+        menu_labels(&view, cx).is_some_and(|labels| labels.len() >= 5),
+        "the copy/move menu"
+    );
+    assert!(shell.ops().is_empty(), "nothing was done yet");
+}
