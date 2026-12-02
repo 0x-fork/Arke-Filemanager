@@ -405,7 +405,7 @@ impl Explorer {
                     .id(("parent-col", ix))
                     .debug_selector(move || format!("parent-row-{ix}"))
                     .when(cut, |d| {
-                        d.tooltip(super::view::tooltip(SharedString::from(&*entry.name)))
+                        d.tooltip(crate::workspace::tooltip(SharedString::from(&*entry.name)))
                     })
                     .relative()
                     .h(parent_row_h)
@@ -499,7 +499,7 @@ impl Explorer {
                 let row = div()
                     .id(("parent-drive", ix))
                     .debug_selector(move || format!("parent-drive-{ix}"))
-                    .when(cut, |d| d.tooltip(super::view::tooltip(tip)))
+                    .when(cut, |d| d.tooltip(crate::workspace::tooltip(tip)))
                     .relative()
                     .h(row_h)
                     .px(theme::s_8())

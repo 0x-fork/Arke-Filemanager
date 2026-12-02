@@ -1179,7 +1179,7 @@ impl Explorer {
                     .then(|| self.item_checkbox(ix, is_selected, cx));
                 self.row_shell(ix, is_selected, is_cursor, focused, cx)
                     .when(tips.get(k).copied().unwrap_or(false), |d| {
-                        d.tooltip(tooltip(SharedString::from(&*entry.name)))
+                        d.tooltip(crate::workspace::tooltip(SharedString::from(&*entry.name)))
                     })
                     .a11y_item(ix, is_selected, cursor == Some(ix), || {
                         self.item_a11y_label(entry)
@@ -2697,13 +2697,6 @@ fn toast_button(
         .hover(|s| s.bg(theme::wash_strong()).text_color(theme::text()))
         .child(label)
         .on_click(on_click)
-}
-
-pub(crate) fn tooltip(
-    text: impl Into<SharedString>,
-) -> impl Fn(&mut Window, &mut App) -> gpui::AnyView + 'static {
-    let text: SharedString = text.into();
-    move |_, cx| cx.new(|_| crate::workspace::Tooltip(text.clone())).into()
 }
 
 /// Outlines the pane the search box is searching, while it's typed in. Drawn over the paper; it
@@ -4245,7 +4238,7 @@ fn cloud_badge(
         div()
             .id(("cloud-badge", ix))
             .flex_none()
-            .tooltip(tooltip(tip.into_owned()))
+            .tooltip(crate::workspace::tooltip(tip.into_owned()))
             .child(
                 svg()
                     .path(icon.path())

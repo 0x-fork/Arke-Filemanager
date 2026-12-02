@@ -512,6 +512,7 @@ impl Explorer {
 
     /// A Type / Size / Date dropdown: "Type ⌄" when off; when set, a token "Type: Images ×".
     fn filter_button(&self, facet: Facet, at: bool, cx: &mut Context<Self>) -> AnyElement {
+        use crate::workspace::TooltipBelowExt as _;
         let value = self.facet_value(facet);
         let set = value.is_some();
         let open = self.panel.menu == Some(facet);
@@ -532,7 +533,8 @@ impl Explorer {
             )
             .size(crate::components::IconButtonSize::Small)
             .into_div()
-            .tooltip(crate::workspace::tooltip(t!("filter.remove")))
+            // A button in the panel's row of filters: its tooltip below it.
+            .tooltip_below(t!("filter.remove").into_owned())
             .on_click(cx.listener(move |this, _: &ClickEvent, window, cx| {
                 cx.stop_propagation();
                 this.set_facet(facet, None, window, cx);

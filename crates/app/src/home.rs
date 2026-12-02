@@ -887,7 +887,7 @@ impl HomePage {
                                 .size(theme::icon_sm())
                                 .text_color(theme::text_muted()),
                         )
-                        .tooltip(crate::explorer::tooltip(t!("home.reveal").into_owned()))
+                        .tooltip(crate::workspace::tooltip(t!("home.reveal").into_owned()))
                         .on_click(cx.listener(move |_, _: &ClickEvent, _, cx| {
                             cx.stop_propagation();
                             cx.emit(HomeEvent::Reveal(reveal.clone()));
@@ -1083,7 +1083,7 @@ impl HomePage {
                     })
                     .child(label.to_owned()),
             )
-            .tooltip(crate::explorer::tooltip(label.to_owned()));
+            .tooltip(crate::workspace::tooltip(label.to_owned()));
         let menu_path = path.to_path_buf();
         let card = Self::card_actions(
             card,

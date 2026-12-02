@@ -1435,12 +1435,6 @@ impl FileDropTarget for gpui::Stateful<gpui::Div> {
     }
 }
 
-pub(super) fn tooltip_text(
-    text: String,
-) -> impl Fn(&mut Window, &mut App) -> gpui::AnyView + 'static {
-    move |_, cx| cx.new(|_| Tooltip(text.clone().into())).into()
-}
-
 impl Workspace {
     /// Drops a dragged pin: reorders or moves it between tiles and list depending on the slot.
     fn place_pin(&mut self, path: &Path, slot: crate::settings::PinSlot, cx: &mut Context<Self>) {
@@ -3212,7 +3206,7 @@ impl Workspace {
             )
             // Not over its own rename box.
             .when(!renamed, |d| {
-                d.tooltip(tooltip_text(
+                d.tooltip(crate::workspace::tooltip(
                     t!("sidebar.tile_tooltip", path = path.display()).to_string(),
                 ))
             });
@@ -5042,7 +5036,7 @@ impl Workspace {
             // A tab's title is only the folder's name (cut off in a narrow tab): the full path is
             // on hover, in the sidebar and on the strip alike.
             .when_some(Self::tip_of(tab, &pages, cx), |d, tip| {
-                d.aria_description(tip.clone()).tooltip(tooltip_text(tip))
+                d.aria_description(tip.clone()).tooltip(crate::workspace::tooltip(tip))
             });
         let row = row.on_drag(
             DraggedTab {
