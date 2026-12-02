@@ -58,7 +58,7 @@ fn usage_bar_h() -> gpui::Pixels {
 }
 
 /// Free space shown on a drive row: the text on the right and the used share for the bar.
-struct DriveSpace {
+pub(super) struct DriveSpace {
     free: String,
     used: f32,
     /// Free and total bytes, for the row's tooltip.
@@ -2567,7 +2567,7 @@ impl Workspace {
                     true,
                     &mut pinned_rows,
                     cx,
-                )
+                );
             });
             // The list row itself (not its expanded children) is draggable: reorder or drop onto tiles.
             let row = pinned_rows.remove(row_at);
@@ -3768,7 +3768,7 @@ impl Workspace {
                     false,
                     out,
                     cx,
-                )
+                );
             });
         }
         for (url, label) in remotes {
@@ -3784,7 +3784,7 @@ impl Workspace {
                     false,
                     out,
                     cx,
-                )
+                );
             });
         }
         self.sidebar
@@ -4015,7 +4015,7 @@ impl Workspace {
                 false,
                 out,
                 cx,
-            )
+            );
         });
     }
 
