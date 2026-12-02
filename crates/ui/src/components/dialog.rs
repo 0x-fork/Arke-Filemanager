@@ -24,11 +24,18 @@ actions!(
 /// The veil's key context: Tab and Shift+Tab stay in the dialog under it.
 const CONTEXT: &str = "ArkeDialog";
 
+/// The key context of a dialog's button bar ([`super::DialogButtons`]); a row of other buttons in
+/// a dialog wears it too, so Enter presses the one with the keyboard there.
+pub const BUTTONS_CONTEXT: &str = "ArkeDialogButtons";
+
 /// Tab and Shift+Tab inside a dialog: from control to control, round inside the dialog (#322).
+/// Enter on one of its buttons presses that button: the dialog's own Enter (its default button)
+/// and anything bound to Enter behind it are left out there.
 pub fn bind_keys(cx: &mut App) {
     cx.bind_keys([
         KeyBinding::new("tab", DialogNext, Some(CONTEXT)),
         KeyBinding::new("shift-tab", DialogPrev, Some(CONTEXT)),
+        KeyBinding::new("enter", gpui::NoAction {}, Some(BUTTONS_CONTEXT)),
     ]);
 }
 
@@ -380,5 +387,57 @@ mod tests {
         redraw(cx);
         press(cx);
         assert_eq!((cancels.get(), oks.get()), (2, 1), "and round to Cancel");
+    }
+
+    actions!(dialog_test, [Confirm]);
+
+    /// Enter on a focused Cancel cancels: the dialog's own Enter, its default button, is left
+    /// out while one of its buttons has the keyboard.
+    #[gpui::test]
+    fn enter_presses_the_focused_button(cx: &mut TestAppContext) {
+        let (cancels, oks) = (Count::default(), Count::default());
+        cx.update(|cx| {
+            bind_keys(cx);
+            cx.bind_keys([KeyBinding::new("enter", Confirm, Some("Asking"))]);
+        });
+        let focus = cx.update(|cx| cx.focus_handle());
+        let cx: &mut VisualTestContext = open(cx, {
+            let (cancels, oks, focus) = (cancels.clone(), oks.clone(), focus.clone());
+            move || {
+                let (cancel, ok, enter) = (cancels.clone(), oks.clone(), oks.clone());
+                Dialog::new("ask", "Delete permanently?")
+                    .key_context("Asking")
+                    .on_action(move |_: &Confirm, _, _| enter.hit())
+                    .focus_scope(&focus)
+                    .buttons(DialogButtons::new(
+                        Button::new("ask-cancel", "Cancel").on_click(move |_, _, _| cancel.hit()),
+                        Button::new("ask-ok", "Delete").on_click(move |_, _, _| ok.hit()),
+                    ))
+                    .into_any_element()
+            }
+        });
+        cx.update(|window, cx| window.focus(&focus, cx));
+        redraw(cx);
+        cx.simulate_keystrokes("enter");
+        redraw(cx);
+        assert_eq!(
+            (cancels.get(), oks.get()),
+            (0, 1),
+            "Enter on the dialog confirms"
+        );
+        cx.simulate_keystrokes("tab enter");
+        let keystroke = gpui::Keystroke::parse("enter").unwrap();
+        cx.update(|window, cx| {
+            window.dispatch_event(
+                gpui::PlatformInput::KeyUp(gpui::KeyUpEvent { keystroke }),
+                cx,
+            );
+        });
+        redraw(cx);
+        assert_eq!(
+            (cancels.get(), oks.get()),
+            (1, 1),
+            "Enter on Cancel cancels"
+        );
     }
 }

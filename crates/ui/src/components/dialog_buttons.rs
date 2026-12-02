@@ -70,6 +70,8 @@ impl RenderOnce for DialogButtons {
         // What leads stays on the left; the buttons go to the right either way.
         let spacer = (!leading.is_empty()).then(|| div().flex_1());
         let mut el = div()
+            // Enter on a focused button presses that button, not the dialog's default one.
+            .key_context(super::dialog::BUTTONS_CONTEXT)
             .pt(theme::s_8())
             .flex()
             .items_center()
