@@ -26,7 +26,7 @@ use arke_core::index_query::{
 use arke_core::{Entry, Gen, SortSpec};
 use gpui::{
     AnimationExt as _, AnyElement, Bounds, ClickEvent, Context, Focusable as _, MouseButton,
-    MouseDownEvent, Pixels, Task, Window, canvas, div, prelude::*, px, svg,
+    MouseDownEvent, Pixels, Task, Window, canvas, div, prelude::*, svg,
 };
 use rust_i18n::t;
 
@@ -770,7 +770,8 @@ impl Explorer {
                             .child(detail),
                     ),
             )
-            .child(switch_look(on, usable))
+            // The row takes the click and tells screen readers about the switch.
+            .child(crate::components::Switch::look(on, usable))
             .on_click(cx.listener(move |this, _: &ClickEvent, window, cx| {
                 if this.contents_usable() {
                     this.panel.cursor = PanelItem::Contents;
@@ -982,41 +983,6 @@ fn chevron() -> impl IntoElement {
         .with_transformation(gpui::Transformation::rotate(gpui::radians(
             std::f32::consts::FRAC_PI_2,
         )))
-}
-
-/// A switch drawn like the settings switches; the row around it takes the click.
-fn switch_look(on: bool, usable: bool) -> impl IntoElement {
-    div()
-        .flex_none()
-        .w(crate::theme::scaled_px(40.))
-        .h(crate::theme::scaled_px(20.))
-        .flex()
-        .items_center()
-        .px(crate::theme::scaled_px(3.))
-        .rounded(theme::R_FULL)
-        .border_1()
-        .border_color(if on {
-            theme::clear()
-        } else {
-            theme::line_strong()
-        })
-        .bg(if on {
-            theme::signal()
-        } else {
-            theme::wash_strong()
-        })
-        .when(!usable, |d| d.opacity(0.4))
-        .child(
-            div()
-                .size(crate::theme::scaled_px(14.))
-                .rounded(theme::R_FULL)
-                .ml(px(if on { 18. } else { 0. }))
-                .bg(if on {
-                    theme::on_signal()
-                } else {
-                    theme::text_muted()
-                }),
-        )
 }
 
 #[cfg(test)]

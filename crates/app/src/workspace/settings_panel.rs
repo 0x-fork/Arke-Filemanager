@@ -240,12 +240,6 @@ fn anim() -> Animation {
     crate::motion::enter()
 }
 
-thread_local! {
-    /// The switch that was just clicked (and its serial). Only it animates; the rest draw in place.
-    static LAST_TOGGLE: std::cell::Cell<Option<(&'static str, usize)>> =
-        const { std::cell::Cell::new(None) };
-}
-
 /// Below this window width the category list shows icons only.
 fn nav_compact_below() -> gpui::Pixels {
     crate::theme::scaled_px(1040.)
@@ -351,7 +345,7 @@ impl Workspace {
         reason = "the page's whole state is made here, field by field"
     )]
     pub(super) fn show_settings(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        LAST_TOGGLE.set(None);
+        crate::components::Switch::settle();
         let focus = cx.focus_handle();
         window.focus(&focus, cx);
         let owner = self.owner_here(true, cx);
@@ -1011,7 +1005,7 @@ impl Workspace {
         if to != page.category {
             page.category = to;
             page.dropdown = None;
-            LAST_TOGGLE.set(None);
+            crate::components::Switch::settle();
             page.scroll.set_offset(point(px(0.), px(0.)));
             cx.notify();
         }
@@ -1220,7 +1214,7 @@ impl Workspace {
                                     if page.category != ix {
                                         page.category = ix;
                                         page.dropdown = None;
-                                        LAST_TOGGLE.set(None);
+                                        crate::components::Switch::settle();
                                         // Start at the top when switching category.
                                         page.scroll.set_offset(point(px(0.), px(0.)));
                                     }
@@ -4103,7 +4097,7 @@ fn hue_strip() -> impl IntoElement {
         }))
 }
 
-/// Switch: accent track with the thumb on the right when on. The one just clicked animates its thumb and color.
+/// A settings row's switch (the Switch component), a Tab stop, setting `toggle` when flipped.
 pub(crate) fn switch(
     id: &'static str,
     on: bool,
@@ -4131,95 +4125,11 @@ fn switch_with(
     toggle: impl Fn(&mut Settings) + 'static,
     (stop, claim): (bool, bool),
 ) -> AnyElement {
-    // Track inner width is 32 (40 minus border and padding) and the thumb is 14, so it travels 18.
-    const TRAVEL: f32 = 18.;
-    let track_color = |on: bool| {
-        if on {
-            theme::signal()
-        } else {
-            theme::wash_strong()
-        }
-    };
-    let thumb_color = |on: bool| {
-        if on {
-            theme::on_signal()
-        } else {
-            theme::text_muted()
-        }
-    };
-    let playing = LAST_TOGGLE
-        .get()
-        .filter(|(last, _)| *last == id && crate::motion::enabled())
-        .map(|(_, serial)| serial);
-    // Animation progress 0 to 1; on moves right (0 to 1), off moves left (1 to 0).
-    let place = move |t: f32| if on { t } else { 1. - t };
-    let thumb = div()
-        .size(crate::theme::scaled_px(14.))
-        .rounded(theme::R_FULL);
-    let thumb = match playing {
-        Some(serial) => thumb
-            .with_animation(
-                ("switch-thumb", serial),
-                crate::motion::fast(),
-                move |el, t| {
-                    let at = place(t);
-                    el.ml(px(TRAVEL * at)).bg(theme::blend(
-                        thumb_color(false),
-                        thumb_color(true),
-                        at,
-                    ))
-                },
-            )
-            .into_any_element(),
-        None => thumb
-            .ml(px(if on { TRAVEL } else { 0. }))
-            .bg(thumb_color(on))
-            .into_any_element(),
-    };
-    let track = div()
-        .id(id)
-        .a11y_switch(on)
-        .when(stop, KeyStop::key_stop)
-        .when(
-            claim,
-            gpui::StatefulInteractiveElement::aria_active_descendant,
-        )
-        .debug_selector(|| id.to_owned())
-        .w(crate::theme::scaled_px(40.))
-        .h(crate::theme::scaled_px(20.))
-        .flex()
-        .items_center()
-        .px(crate::theme::scaled_px(3.))
-        .rounded(theme::R_FULL)
-        .cursor_pointer()
-        .border_1()
-        .border_color(if on {
-            theme::clear()
-        } else {
-            theme::line_strong()
-        })
-        .child(thumb)
-        .on_click(move |_, _, cx| {
-            let serial = LAST_TOGGLE.get().map_or(0, |(_, serial)| serial + 1);
-            LAST_TOGGLE.set(Some((id, serial)));
-            set(cx, &toggle);
-        });
-    match playing {
-        Some(serial) => track
-            .with_animation(
-                ("switch-track", serial),
-                crate::motion::fast(),
-                move |el, t| {
-                    el.bg(theme::blend(
-                        track_color(false),
-                        track_color(true),
-                        place(t),
-                    ))
-                },
-            )
-            .into_any_element(),
-        None => track.bg(track_color(on)).into_any_element(),
-    }
+    crate::components::Switch::new(id, on)
+        .when(stop, crate::components::Switch::key_stop)
+        .claim(claim)
+        .on_toggle(move |_, _, cx| set(cx, &toggle))
+        .into_any_element()
 }
 
 /// "Remember view for each folder": the switch, and next to it a way to forget every folder.
