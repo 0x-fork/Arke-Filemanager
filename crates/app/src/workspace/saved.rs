@@ -843,27 +843,16 @@ fn field(input: &Entity<TextInput>, window: &Window, cx: &App) -> impl IntoEleme
         .min_w_0()
 }
 
+/// A saved workspace's rename and delete buttons: 24 px icon buttons with their tooltip.
 fn row_button(
     id: impl Into<gpui::ElementId>,
     icon: Icon,
     tip: impl std::fmt::Display,
-) -> gpui::Stateful<gpui::Div> {
+) -> crate::components::IconButton {
     let tip = tip.to_string();
-    div()
-        .id(id)
-        .a11y_button(tip.clone())
-        .size(theme::s_24())
-        .flex()
-        .items_center()
-        .justify_center()
-        .rounded(theme::r_4())
-        .hover(|s| s.bg(theme::wash_strong()))
-        .child(
-            svg()
-                .path(icon.path())
-                .size(theme::icon())
-                .text_color(theme::text_subtle()),
-        )
+    crate::components::IconButton::new(id, icon, tip.clone())
+        .size(crate::components::IconButtonSize::Compact)
+        .icon_color(theme::text_subtle())
         .tooltip(crate::workspace::tooltip(tip))
 }
 
