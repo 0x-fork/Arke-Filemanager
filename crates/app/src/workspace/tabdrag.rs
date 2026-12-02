@@ -470,11 +470,13 @@ impl Workspace {
         e: &DragMoveEvent<DraggedPin>,
         cx: &mut Context<Self>,
     ) {
-        self.sidebar.favorite_drag.tile_cells.insert(cell, e.bounds);
-        self.sidebar.favorite_drag.tile_size = Some(e.bounds.size);
+        self.sidebar
+            .update(cx, |s, _| s.favorite_drag.tile_cells.insert(cell, e.bounds));
+        self.sidebar
+            .update(cx, |s, _| s.favorite_drag.tile_size = Some(e.bounds.size));
         let dragged = e.drag(cx).path.clone();
         if dragged == path
-            || self.sidebar.favorite_drag.moved
+            || self.sidebar.read(cx).favorite_drag.moved
             || !e.bounds.contains(&e.event.position)
         {
             return;
@@ -486,12 +488,13 @@ impl Workspace {
         };
         // The tiles that move slide over from where they are drawn, across rows too; a list
         // entry leaving the list closes its gap there.
-        self.sidebar.favorite_drag.tiles.moving();
-        self.sidebar.favorite_drag.rows.moving();
+        self.sidebar.read(cx).favorite_drag.tiles.moving();
+        self.sidebar.read(cx).favorite_drag.rows.moving();
         self.move_pin(&dragged, crate::settings::PinSlot::Tile(to), cx);
-        self.sidebar.favorite_drag.moved = true;
+        self.sidebar.update(cx, |s, _| s.favorite_drag.moved = true);
         // From the list: it is a tile now, drawn as the gap where it would land.
-        self.sidebar.favorite_drag.set_tile(Some(dragged));
+        self.sidebar
+            .update(cx, |s, _| s.favorite_drag.set_tile(Some(dragged)));
     }
 
     /// A favorite from the list over the tiles' empty space, past the last tile (where one that
@@ -500,9 +503,9 @@ impl Workspace {
     pub(super) fn pin_over_tiles(&mut self, e: &DragMoveEvent<DraggedPin>, cx: &mut Context<Self>) {
         let at = e.event.position;
         if !e.bounds.contains(&at)
-            || self.sidebar.favorite_drag.moved
-            || self.sidebar.favorite_drag.tile.is_some()
-            || self.sidebar.favorite_drag.pin.is_none()
+            || self.sidebar.read(cx).favorite_drag.moved
+            || self.sidebar.read(cx).favorite_drag.tile.is_some()
+            || self.sidebar.read(cx).favorite_drag.pin.is_none()
         {
             return;
         }
@@ -510,7 +513,7 @@ impl Workspace {
         // Over a tile, that tile takes it (`on_tile_drag_move`). Only the cells drawn now count
         // (the one a tile left for the list keeps its last bounds), and only once all of them
         // have said where they are: before, any of them may be under the pointer.
-        let Some(cells) = self.tile_slots(old_tiles.len()) else {
+        let Some(cells) = self.sidebar.read(cx).tile_slots(old_tiles.len()) else {
             return;
         };
         if cells.iter().any(|cell| cell.contains(&at)) {
@@ -528,32 +531,27 @@ impl Workspace {
         }
         let dragged = e.drag(cx).path.clone();
         let end = self.favorites(cx).len();
-        self.sidebar.favorite_drag.tiles.moving();
-        self.sidebar.favorite_drag.rows.moving();
+        self.sidebar.read(cx).favorite_drag.tiles.moving();
+        self.sidebar.read(cx).favorite_drag.rows.moving();
         self.move_pin(&dragged, crate::settings::PinSlot::Tile(end), cx);
-        self.sidebar.favorite_drag.moved = true;
-        self.sidebar.favorite_drag.set_tile(Some(dragged));
-    }
-
-    /// Where the first `count` cells of the tile grid are, in grid order. `None` until every one
-    /// has reported.
-    fn tile_slots(&self, count: usize) -> Option<Vec<Bounds<Pixels>>> {
-        (0..count)
-            .map(|cell| self.sidebar.favorite_drag.tile_cells.get(&cell).copied())
-            .collect()
+        self.sidebar.update(cx, |s, _| s.favorite_drag.moved = true);
+        self.sidebar
+            .update(cx, |s, _| s.favorite_drag.set_tile(Some(dragged)));
     }
 
     /// A dragged tile let go over the tiles: the tiles already reordered while it moved, so it
     /// only glides from under the pointer, where its lifted copy was, into its slot.
     pub(super) fn drop_tile(&mut self, path: &Path, window: &Window, cx: &mut Context<Self>) {
-        self.sidebar.favorite_drag.tiles.settle(
+        self.sidebar.read(cx).favorite_drag.tiles.settle(
             path.to_path_buf(),
             window.mouse_position(),
             super::sidebar::TILE_LIFT,
         );
-        self.sidebar.favorite_drag.pin_dragging = false;
-        self.sidebar.favorite_drag.origin = None;
-        self.sidebar.favorite_drag.end_tile();
+        self.sidebar
+            .update(cx, |s, _| s.favorite_drag.pin_dragging = false);
+        self.sidebar
+            .update(cx, |s, _| s.favorite_drag.origin = None);
+        self.sidebar.update(cx, |s, _| s.favorite_drag.end_tile());
         pindrop::clear(cx);
         cx.notify();
     }
@@ -572,12 +570,12 @@ impl Workspace {
         tile: impl IntoElement + Styled + 'static,
         cx: &mut Context<Self>,
     ) -> AnyElement {
-        let dragged =
-            self.sidebar.favorite_drag.tile.as_deref() == Some(path) && cx.has_active_drag();
+        let dragged = self.sidebar.read(cx).favorite_drag.tile.as_deref() == Some(path)
+            && cx.has_active_drag();
         let key = path.to_path_buf();
         // Sliding from its old slot: only the drawing moves, like a tab's slide; the cell holds
         // still and reports where it is laid out.
-        let inner = self.sidebar.favorite_drag.tiles.item(
+        let inner = self.sidebar.read(cx).favorite_drag.tiles.item(
             key.clone(),
             crate::reorder::draggable(tile, dragged).into_any_element(),
         );
@@ -585,10 +583,13 @@ impl Workspace {
         // (`workspace/pindrop.rs`).
         let mark = self
             .sidebar
+            .read(cx)
             .pin_target
             .mark()
             .filter(|m| {
-                self.sidebar.pin_target.slot().is_some() && m.area == PinArea::Tiles && m.ix == ix
+                self.sidebar.read(cx).pin_target.slot().is_some()
+                    && m.area == PinArea::Tiles
+                    && m.ix == ix
             })
             .map(|m| pindrop::insertion_mark(true, m.before));
         div()
@@ -646,32 +647,6 @@ impl Workspace {
             window,
             cx,
         );
-    }
-
-    /// Where the tile at `path` slides in from (its offset from its slot), while it slides.
-    pub(crate) fn tile_slide_from_for_test(&self, path: &Path) -> Option<(f32, f32)> {
-        self.sidebar
-            .favorite_drag
-            .tiles
-            .sliding_from(&path.to_path_buf())
-    }
-
-    /// Where the pinned folder `path`'s row slides in from (its offset from where it is laid
-    /// out, down), while it slides; `None` for the Recycle Bin's row.
-    pub(crate) fn list_row_slide_from_for_test(&self, path: Option<&Path>) -> Option<f32> {
-        let key = path.map_or(PlaceRow::Recycle, |p| PlaceRow::Pinned(p.to_path_buf(), 0));
-        self.sidebar
-            .favorite_drag
-            .rows
-            .sliding_from(&key)
-            .map(|(_, dy)| dy)
-    }
-
-    /// The favorite tiles sliding from their old slots after a reorder, sorted.
-    pub(crate) fn tiles_sliding_for_test(&self) -> Vec<PathBuf> {
-        let mut sliding = self.sidebar.favorite_drag.tiles.sliding();
-        sliding.sort();
-        sliding
     }
 
     /// Where tab `ix` slides in from (its offset from its place), while it slides.

@@ -202,7 +202,7 @@ impl Workspace {
         row: impl FnOnce() -> NavRow,
         cx: &mut Context<Self>,
     ) -> Stateful<Div> {
-        let keys = &self.sidebar.keys;
+        let keys = &self.sidebar.read(cx).keys;
         if here {
             *keys.here.borrow_mut() = Some(key.clone());
         }
@@ -247,24 +247,6 @@ impl Workspace {
         })
     }
 
-    /// Scrolls the places so the cursor's row (drawn at `row` last frame) is in view.
-    pub(super) fn reveal_sidebar_row(&self, row: Bounds<Pixels>) {
-        let scroll = &self.sidebar.places_scroll;
-        let view = scroll.bounds();
-        let offset = scroll.offset();
-        let shift = if row.top() < view.top() {
-            view.top() - row.top()
-        } else if row.bottom() > view.bottom() {
-            view.bottom() - row.bottom()
-        } else {
-            return;
-        };
-        let y = (offset.y + shift)
-            .min(Pixels::ZERO)
-            .max(-scroll.max_offset().y);
-        scroll.set_offset(gpui::point(offset.x, y));
-    }
-
     /// Whether the sidebar can take the keyboard (shown, not collapsed to its icons).
     fn sidebar_takes_keys(cx: &mut gpui::App) -> bool {
         !crate::settings::SettingsStore::global(cx)
@@ -275,7 +257,7 @@ impl Workspace {
 
     /// The part of the window the keyboard is in.
     fn region(&self, window: &Window, cx: &gpui::App) -> Region {
-        if self.sidebar.focus.is_focused(window) {
+        if self.sidebar.read(cx).focus.is_focused(window) {
             return Region::Sidebar;
         }
         if self.page_search_focused(window, cx) {
@@ -335,7 +317,7 @@ impl Workspace {
     /// The stop the keyboard is on, or `None` when it is somewhere that keeps Tab: a menu, a
     /// dialog, a rename box, a page, Quick Look.
     fn stop(&self, window: &Window, cx: &gpui::App) -> Option<Stop> {
-        if self.sidebar.focus.is_focused(window) {
+        if self.sidebar.read(cx).focus.is_focused(window) {
             return Some(Stop::Sidebar);
         }
         if self.page_search_focused(window, cx) {
@@ -499,7 +481,7 @@ impl Workspace {
         let view = self.active_view().clone();
         match region {
             Region::Sidebar => {
-                let keys = &self.sidebar.keys;
+                let keys = &self.sidebar.read(cx).keys;
                 let known = keys
                     .cursor
                     .borrow()
@@ -510,7 +492,8 @@ impl Workspace {
                     *keys.cursor.borrow_mut() = start;
                 }
                 keys.reveal.set(true);
-                window.focus(&self.sidebar.focus, cx);
+                let focus = self.sidebar.read(cx).focus.clone();
+                window.focus(&focus, cx);
                 cx.notify();
             }
             Region::PathBar => match self.home_focus(cx) {
@@ -538,7 +521,7 @@ impl Workspace {
         pick: impl FnOnce(&[(SharedString, NavRow)], Option<usize>) -> Option<usize>,
         cx: &mut Context<Self>,
     ) {
-        let keys = &self.sidebar.keys;
+        let keys = &self.sidebar.read(cx).keys;
         let rows = keys.ordered();
         let at = keys
             .cursor
@@ -576,15 +559,8 @@ impl Workspace {
         self.move_sidebar_cursor(|rows, _| rows.len().checked_sub(1), cx);
     }
 
-    /// The row under the cursor, if it is still drawn.
-    fn sidebar_cursor_row(&self) -> Option<NavRow> {
-        let keys = &self.sidebar.keys;
-        let cursor = keys.cursor.borrow().clone()?;
-        keys.row(&cursor)
-    }
-
     pub(super) fn sidebar_in(&mut self, _: &SidebarIn, _: &mut Window, cx: &mut Context<Self>) {
-        let Some(row) = self.sidebar_cursor_row() else {
+        let Some(row) = self.sidebar.read(cx).cursor_row() else {
             return;
         };
         match (row.expanded, row.expand) {
@@ -607,7 +583,7 @@ impl Workspace {
     }
 
     pub(super) fn sidebar_out(&mut self, _: &SidebarOut, _: &mut Window, cx: &mut Context<Self>) {
-        let Some(row) = self.sidebar_cursor_row() else {
+        let Some(row) = self.sidebar.read(cx).cursor_row() else {
             return;
         };
         if let (Some(true), Some(expand)) = (row.expanded, row.expand) {
@@ -628,7 +604,7 @@ impl Workspace {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        if let Some(row) = self.sidebar_cursor_row() {
+        if let Some(row) = self.sidebar.read(cx).cursor_row() {
             (row.open)(self, window, cx);
         }
     }
@@ -696,16 +672,6 @@ impl Region {
 
 #[cfg(test)]
 impl Workspace {
-    /// Key of the row under the sidebar's cursor.
-    pub(crate) fn sidebar_cursor_for_test(&self) -> Option<String> {
-        self.sidebar
-            .keys
-            .cursor
-            .borrow()
-            .as_ref()
-            .map(ToString::to_string)
-    }
-
     /// Where the keyboard is, as Tab sees it ("none": on no stop, where Tab isn't ours), with the
     /// pane row's button.
     pub(crate) fn stop_for_test(&self, window: &Window, cx: &gpui::App) -> String {

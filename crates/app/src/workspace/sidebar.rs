@@ -68,7 +68,7 @@ struct DriveSpace {
 const TREE_MAX_CHILDREN: usize = 500;
 
 /// Subfolders of a tree node; `None` while listing.
-type TreeChildren = Option<Vec<PathBuf>>;
+type TreeChildren = Option<Rc<[PathBuf]>>;
 
 /// The sidebar's folder trees: which folders are open under the favorites list and under This
 /// PC and Network, the subfolders listed so far, and the node just toggled. Only this module
@@ -166,7 +166,7 @@ impl Tree {
             self.leaf.remove(child);
         }
         self.leaf.extend(leaves);
-        self.children.insert(dir, Some(dirs));
+        self.children.insert(dir, Some(dirs.into()));
     }
 }
 
@@ -526,7 +526,7 @@ impl Render for PinPreview {
             self.workspace
                 .upgrade()
                 .map_or((false, self.pin.from_tile, 0, None), |ws| {
-                    let drag = &ws.read(cx).sidebar.favorite_drag;
+                    let drag = &ws.read(cx).sidebar.read(cx).favorite_drag;
                     (
                         drag.pin_out(),
                         drag.is_tile_now(),
@@ -737,18 +737,18 @@ fn start_pin_drag(
     cx: &mut App,
 ) -> Entity<PinPreview> {
     let _ = workspace.update(cx, |ws, cx| {
-        ws.sidebar.favorite_drag.pin_dragging = true;
-        ws.sidebar
-            .favorite_drag
-            .start_tile(dragged.path.clone(), dragged.from_tile, grab);
-        ws.sidebar.favorite_drag.grid_hold = dragged
-            .from_tile
-            .then(|| ws.sidebar.grid_height.get())
-            .flatten();
         let settings = &SettingsStore::global(cx).read(cx).settings;
-        ws.sidebar.favorite_drag.origin = Some(super::tabdrag::PinSnapshot {
+        let origin = super::tabdrag::PinSnapshot {
             favorites: settings.favorites.clone(),
             pinned: settings.pinned.clone(),
+        };
+        ws.sidebar.update(cx, |s, cx| {
+            let drag = &mut s.favorite_drag;
+            drag.pin_dragging = true;
+            drag.start_tile(dragged.path.clone(), dragged.from_tile, grab);
+            drag.grid_hold = dragged.from_tile.then(|| s.grid_height.get()).flatten();
+            drag.origin = Some(origin);
+            cx.notify();
         });
         cx.notify();
     });
@@ -787,14 +787,13 @@ pub(super) struct RemovedFavorite {
     name: Option<String>,
 }
 
-/// The sidebar's own state: its folder trees, menu, scroll positions, keyboard, renames,
-/// highlights and the collapsed sidebar's peek, apart from the window's tabs and panes. The
-/// workspace holds it and draws it from it.
+/// The sidebar's own state: its folder trees, scroll positions, keyboard, renames, highlights,
+/// the favorites' drag and the collapsed sidebar's peek, apart from the window's tabs and panes.
+/// An entity of its own, which the workspace holds and, for now, still draws; what the sidebar
+/// asks of the window comes as [`SidebarEvent`]s.
 pub(crate) struct Sidebar {
     /// The folder trees: open folders and listed children.
     pub(super) tree: Tree,
-    /// The sidebar's small menu (a place's, a tab's, a heading's), while open.
-    pub(super) menu: Option<SidebarMenu>,
     /// The full sidebar open over the collapsed one (`rail.rs` keeps it).
     pub(super) peek: super::rail::Peek,
     /// The sidebar has the keyboard (F6, `sidebar_keys`).
@@ -880,7 +879,6 @@ impl Sidebar {
     pub(super) fn new(focus: gpui::FocusHandle) -> Self {
         Self {
             tree: Tree::default(),
-            menu: None,
             peek: super::rail::Peek::default(),
             focus,
             pin_target: pindrop::PinTarget::default(),
@@ -1039,24 +1037,22 @@ impl Sidebar {
     }
 
     /// Opens the tree under This PC down to `here` and closes what an earlier folder opened that
-    /// this one doesn't need. Returns the folders on the way still to be listed, in order, or
-    /// `None` when nothing changed: following is off, This PC is collapsed or hidden, `here` was
-    /// followed already with as many places, or it is a favorite shown as it is (#424).
+    /// this one doesn't need. `mapped` says mapped drives are listed under This PC (Network is
+    /// hidden); `off` that following is off, or This PC is collapsed or hidden. Returns the
+    /// folders on the way still to be listed, in order, or `None` when nothing changed: following
+    /// is off, `here` was followed already with as many places, or it is a favorite shown as it
+    /// is (#424).
     pub(super) fn follow(
         &mut self,
         here: PathBuf,
         places: &[Place],
-        settings: &crate::settings::Settings,
+        mapped: bool,
+        off: bool,
     ) -> Option<Vec<PathBuf>> {
         // Followed again when This PC's places change too: they load after the first frame.
-        let mapped = settings.is_hidden(SidebarSection::Network);
         let key = (here.clone(), this_pc_count(places, mapped));
         // Turned off (#299), the tree is the user's alone.
-        if settings.is_collapsed(SidebarSection::ThisPc)
-            || settings.is_hidden(SidebarSection::ThisPc)
-            || !settings.sidebar_follow
-            || self.followed.as_ref() == Some(&key)
-        {
+        if off || self.followed.as_ref() == Some(&key) {
             return None;
         }
         // A favorite that is the current folder is selected as it is: nothing opens for it
@@ -1095,39 +1091,74 @@ impl Sidebar {
         Some(to_list)
     }
 
-    /// Opens the sidebar's small menu at `position`, with the tabs open now (`tabs`, by id): its
-    /// rows name tabs by index.
-    pub(super) fn open_menu(
-        &mut self,
-        position: Point<Pixels>,
-        items: Vec<(SharedString, SidebarAction)>,
-        tabs: Vec<u64>,
-    ) {
-        self.menu = Some(SidebarMenu {
-            position,
-            items,
-            tabs,
-            popup: crate::popup::Single::new(),
-        });
-    }
-
-    /// Closes the open menu if the tabs (`tabs`, by id) changed since it opened: its rows would
-    /// act on the wrong ones.
-    pub(super) fn drop_stale_menu(&mut self, tabs: &[u64]) {
-        if self.menu.as_ref().is_some_and(|m| m.tabs != tabs) {
-            self.menu = None;
-        }
-    }
-
-    /// Row `ix` of the open menu, if the tabs (`tabs`, by id) are still the ones it opened with.
-    #[cfg(test)]
-    pub(super) fn menu_action(&self, ix: usize, tabs: &[u64]) -> Option<SidebarAction> {
-        self.menu
+    /// The input of the rename in progress, if it is for `path`.
+    pub(crate) fn place_rename_input(&self, path: &Path) -> Option<Entity<TextInput>> {
+        self.place_rename
             .as_ref()
-            .filter(|m| m.tabs == tabs)?
-            .items
-            .get(ix)
-            .map(|(_, a)| a.clone())
+            .filter(|r| crate::place_names::key(&r.path) == crate::place_names::key(path))
+            .map(|r| r.input.clone())
+    }
+
+    /// Scrolls the places so the cursor's row (drawn at `row` last frame) is in view.
+    pub(super) fn reveal_row(&self, row: Bounds<Pixels>) {
+        let scroll = &self.places_scroll;
+        let view = scroll.bounds();
+        let offset = scroll.offset();
+        let shift = if row.top() < view.top() {
+            view.top() - row.top()
+        } else if row.bottom() > view.bottom() {
+            view.bottom() - row.bottom()
+        } else {
+            return;
+        };
+        let y = (offset.y + shift)
+            .min(Pixels::ZERO)
+            .max(-scroll.max_offset().y);
+        scroll.set_offset(gpui::point(offset.x, y));
+    }
+
+    /// The row under the cursor, if it is still drawn.
+    pub(super) fn cursor_row(&self) -> Option<NavRow> {
+        let keys = &self.keys;
+        let cursor = keys.cursor.borrow().clone()?;
+        keys.row(&cursor)
+    }
+
+    /// Where the first `count` cells of the tile grid are, in grid order. `None` until every one
+    /// has reported.
+    pub(super) fn tile_slots(&self, count: usize) -> Option<Vec<Bounds<Pixels>>> {
+        (0..count)
+            .map(|cell| self.favorite_drag.tile_cells.get(&cell).copied())
+            .collect()
+    }
+
+    /// Linear progress of `cue` for the sidebar's drawing code, which has no `Window`: while it
+    /// plays, the frame being drawn asks for the next one (see `Workspace::render`).
+    pub(super) fn cue_progress(&self, cue: &crate::motion::Cue) -> Option<f32> {
+        let t = cue.progress();
+        if t.is_some() {
+            self.frame_wanted.set(true);
+        }
+        t
+    }
+
+    /// The rows of `section` from `start` on: just expanded by its heading, they drop in under it
+    /// like a folder's in the tree.
+    pub(super) fn drop_in(
+        &self,
+        section: SidebarSection,
+        items: &mut Vec<AnyElement>,
+        start: usize,
+    ) {
+        let (cued, cue) = &self.section_cue;
+        if *cued != Some(section) {
+            return;
+        }
+        let Some(t) = self.cue_progress(cue) else {
+            return;
+        };
+        let rows: Vec<AnyElement> = items.drain(start..).collect();
+        items.extend(crate::motion::drop_in(rows, t));
     }
 
     /// The box to draw for `path` while it is the favorite being renamed.
@@ -1136,15 +1167,6 @@ impl Sidebar {
             .as_ref()
             .filter(|r| r.path == path)
             .map(|r| r.input.clone())
-    }
-
-    /// The open menu is a back or forward menu with `pane`'s folders.
-    pub(super) fn menu_lists_history_of(&self, pane: gpui::EntityId) -> bool {
-        self.menu.as_ref().is_some_and(|m| {
-            m.items
-                .iter()
-                .any(|(_, a)| matches!(a, SidebarAction::HistoryJump { pane: p, .. } if *p == pane))
-        })
     }
 }
 
@@ -1182,49 +1204,71 @@ impl Sidebar {
         (self.tabs_scroll.max_offset().y, self.tabs_scroll.offset().y)
     }
 
+    /// Key of the row under the sidebar's cursor.
+    pub(crate) fn cursor(&self) -> Option<String> {
+        self.keys.cursor.borrow().as_ref().map(ToString::to_string)
+    }
+
+    /// Where the tile at `path` slides in from (its offset from its slot), while it slides.
+    pub(crate) fn tile_slide_from(&self, path: &Path) -> Option<(f32, f32)> {
+        self.favorite_drag.tiles.sliding_from(&path.to_path_buf())
+    }
+
+    /// Where the pinned folder `path`'s row slides in from (its offset from where it is laid
+    /// out, down), while it slides; `None` for the Recycle Bin's row.
+    pub(crate) fn list_row_slide_from(&self, path: Option<&Path>) -> Option<f32> {
+        let key = path.map_or(PlaceRow::Recycle, |p| PlaceRow::Pinned(p.to_path_buf(), 0));
+        self.favorite_drag.rows.sliding_from(&key).map(|(_, dy)| dy)
+    }
+
+    /// The favorite tiles sliding from their old slots after a reorder, sorted.
+    pub(crate) fn tiles_sliding(&self) -> Vec<PathBuf> {
+        let mut sliding = self.favorite_drag.tiles.sliding();
+        sliding.sort();
+        sliding
+    }
+
+    /// Whether the full sidebar is open over the collapsed one.
+    pub(crate) const fn peek_open(&self) -> bool {
+        self.peek.is_open()
+    }
+
+    /// Sets the cue of the section heading last clicked playing or not.
+    pub(crate) fn set_section_cue_playing(&mut self, playing: bool) {
+        self.section_cue.1.set_playing_for_test(playing);
+    }
+
+    /// Changes each time expanding the sidebar plays its slide.
+    pub(crate) const fn expand_serial(&self) -> u64 {
+        self.expand_cue.serial()
+    }
+
     /// Where the active tab's highlight is travelling from, while it travels (#605).
     pub(crate) fn tab_glide(&self) -> Option<Bounds<Pixels>> {
         self.tabs_glide.moving_from()
     }
-
-    /// The labels of the open menu (a tab's, a place's, the back or forward history).
-    pub(crate) fn menu_labels(&self) -> Option<Vec<String>> {
-        let menu = self.menu.as_ref()?;
-        Some(menu.items.iter().map(|(l, _)| l.to_string()).collect())
-    }
-
-    /// The second line of each row of the open menu ("" for none).
-    pub(crate) fn menu_details(&self) -> Option<Vec<String>> {
-        let menu = self.menu.as_ref()?;
-        Some(
-            menu.items
-                .iter()
-                .map(|(_, a)| menu_detail(a).map_or_default(|d| d.to_string()))
-                .collect(),
-        )
-    }
-
-    /// Which rows of the open menu have a check.
-    pub(crate) fn menu_checks(&self) -> Option<Vec<bool>> {
-        let menu = self.menu.as_ref()?;
-        Some(
-            menu.items
-                .iter()
-                .map(|(_, a)| {
-                    matches!(
-                        a,
-                        SidebarAction::ShowSection(_, true) | SidebarAction::ToggleFollow(true)
-                    )
-                })
-                .collect(),
-        )
-    }
-
-    /// The window the open menu is drawn in.
-    pub(crate) fn menu_window(&self) -> Option<gpui::AnyWindowHandle> {
-        self.menu.as_ref()?.popup.window()
-    }
 }
+
+/// What the sidebar asks of the window it is in: it can't open tabs, navigate or show Settings
+/// itself. The workspace subscribes to these.
+#[expect(
+    dead_code,
+    reason = "the sidebar is still drawn by the workspace, whose listeners act directly; its own drawing emits these"
+)]
+pub(super) enum SidebarEvent {
+    /// One of the sidebar's actions: a menu row, or a click that does what a menu row does.
+    Action(SidebarAction),
+    /// Show `path` in the active tab.
+    Navigate(PathBuf),
+    /// Open `path` in a new tab.
+    OpenInNewTab(PathBuf),
+    /// Open Settings (or switch to its tab).
+    OpenSettings,
+    /// A favorite's drag ended without a drop that took it: the favorites go back as they were.
+    FavoriteDragEnded,
+}
+
+impl gpui::EventEmitter<SidebarEvent> for Sidebar {}
 
 pub(super) struct SidebarMenu {
     position: Point<Pixels>,
@@ -1881,9 +1925,11 @@ impl Workspace {
 impl Workspace {
     /// Drops a dragged pin: reorders or moves it between tiles and list depending on the slot.
     fn place_pin(&mut self, path: &Path, slot: crate::settings::PinSlot, cx: &mut Context<Self>) {
-        self.sidebar.favorite_drag.pin_dragging = false;
-        self.sidebar.favorite_drag.origin = None;
-        self.sidebar.favorite_drag.end_tile();
+        self.sidebar
+            .update(cx, |s, _| s.favorite_drag.pin_dragging = false);
+        self.sidebar
+            .update(cx, |s, _| s.favorite_drag.origin = None);
+        self.sidebar.update(cx, |s, _| s.favorite_drag.end_tile());
         pindrop::clear(cx);
         self.move_pin(path, slot, cx);
     }
@@ -1918,9 +1964,11 @@ impl Workspace {
             Some(PinSlot::List(at)) => at,
             _ => ix,
         };
-        self.sidebar.favorite_drag.pin_dragging = false;
-        self.sidebar.favorite_drag.origin = None;
-        self.sidebar.favorite_drag.end_tile();
+        self.sidebar
+            .update(cx, |s, _| s.favorite_drag.pin_dragging = false);
+        self.sidebar
+            .update(cx, |s, _| s.favorite_drag.origin = None);
+        self.sidebar.update(cx, |s, _| s.favorite_drag.end_tile());
         pindrop::clear(cx);
         // Moved into the list on the way (`pin_over_list`): it is where it was let go.
         if SettingsStore::global(cx)
@@ -1978,8 +2026,8 @@ impl Workspace {
         };
         // Over this row, or over the "Pinned" heading (first in the list).
         let mark = match (
-            self.sidebar.pin_target.slot(),
-            self.sidebar.pin_target.mark(),
+            self.sidebar.read(cx).pin_target.slot(),
+            self.sidebar.read(cx).pin_target.mark(),
         ) {
             (Some(_), Some(m)) if m.area == PinArea::List && m.ix == ix => {
                 Some(pindrop::insertion_mark(false, m.before))
@@ -1988,10 +2036,10 @@ impl Workspace {
             _ => None,
         };
         // The favorite being dragged, a list entry now: its row is the gap where it would land.
-        let gap = self.sidebar.favorite_drag.pin_dragging
+        let gap = self.sidebar.read(cx).favorite_drag.pin_dragging
             && cx.has_active_drag()
-            && !self.sidebar.favorite_drag.is_tile_now()
-            && self.sidebar.favorite_drag.dragged_pin() == Some(path);
+            && !self.sidebar.read(cx).favorite_drag.is_tile_now()
+            && self.sidebar.read(cx).favorite_drag.dragged_pin() == Some(path);
         let row = div()
             .id(SharedString::from(format!("pin-row-{}", path.display())))
             .debug_selector(move || format!("pin-row-{ix}"))
@@ -2117,10 +2165,10 @@ impl Workspace {
         // gap drawn like the block. A list entry dragged up onto the tiles shows nothing here:
         // the list only closes its gap.
         let tile_dragged = !list_hidden
-            && self.sidebar.favorite_drag.pin_dragging
+            && self.sidebar.read(cx).favorite_drag.pin_dragging
             && cx.has_active_drag()
-            && self.sidebar.favorite_drag.is_tile_now()
-            && self.sidebar.favorite_drag.started_on_tile();
+            && self.sidebar.read(cx).favorite_drag.is_tile_now()
+            && self.sidebar.read(cx).favorite_drag.started_on_tile();
         // Nothing to head (no tile, no row, nothing dragged to the list): no heading, and no
         // placeholder text. "Add to favorites" makes it appear.
         let heading = !list_hidden
@@ -2134,10 +2182,10 @@ impl Workspace {
                 favorites.iter().any(|(p, ..)| p.as_path() == here)
                     || pinned.iter().any(|p| p.as_path() == here)
             });
-        self.sidebar.fav_here.set(at_favorite);
+        self.sidebar.read(cx).fav_here.set(at_favorite);
         // Slots count every favorite, tiles or rows: drops and the saved order use them.
         let tile_count = favorites.len();
-        let layout = self.sidebar.tile_layout(tile_count);
+        let layout = self.sidebar.read(cx).tile_layout(tile_count);
         let mut tiles: Vec<AnyElement> = Vec::new();
         // Folded away, the tiles aren't drawn, nor their custom icons asked for.
         if !folded {
@@ -2201,9 +2249,10 @@ impl Workspace {
         if recycle_pinned && !list_hidden && !folded {
             let end = pinned.len();
             // Its own mark, or none: a pinned row's bottom edge marks that row instead.
-            let marked = self.sidebar.pin_target.slot() == Some(PinSlot::List(end))
+            let marked = self.sidebar.read(cx).pin_target.slot() == Some(PinSlot::List(end))
                 && self
                     .sidebar
+                    .read(cx)
                     .pin_target
                     .mark()
                     .is_none_or(|m| m.area == PinArea::List && m.ix == end);
@@ -2248,7 +2297,7 @@ impl Workspace {
                     // itself shows it (one mark, where it lands).
                     .when(
                         (collapsed || (pinned.is_empty() && !recycle_pinned))
-                            && self.sidebar.pin_target.slot() == Some(PinSlot::List(0)),
+                            && self.sidebar.read(cx).pin_target.slot() == Some(PinSlot::List(0)),
                         |d| d.child(pindrop::insertion_mark(false, false)),
                     )
                     .on_drag_move(cx.listener(|this, e: &DragMoveEvent<DraggedTab>, _, cx| {
@@ -2274,8 +2323,8 @@ impl Workspace {
         // stays, under the heading, for a tile taken before it folded.
         if folded {
             // No grid to keep still or snap to; drawn again, it starts afresh.
-            self.sidebar.tile_rows.set(0);
-            self.sidebar.grid_height.set(None);
+            self.sidebar.read(cx).tile_rows.set(0);
+            self.sidebar.read(cx).grid_height.set(None);
             if tile_dragged {
                 out.push(Self::list_drop_block(cx));
             }
@@ -2285,14 +2334,13 @@ impl Workspace {
         let start = out.len();
         if list_hidden {
             // No grid to keep still or snap to; drawn again, it starts afresh.
-            self.sidebar.tile_rows.set(0);
-            self.sidebar.grid_height.set(None);
+            self.sidebar.read(cx).tile_rows.set(0);
+            self.sidebar.read(cx).grid_height.set(None);
         } else {
             // Set before drawing the grid, which keeps the rows under it still by its index.
-            self.sidebar.tiles_item.set(start);
+            self.sidebar.read(cx).tiles_item.set(start);
             out.push(self.render_tile_grid(tiles, tile_count, layout, cx));
         }
-        let rows = &self.sidebar.favorite_drag.rows;
         // Where a tile dropped into the list lands (first of the pinned folders), so the block
         // turns into its gap in place when it gets there.
         if tile_dragged {
@@ -2307,7 +2355,7 @@ impl Workspace {
                 .zip(pinned_keys)
                 .enumerate()
                 .map(|(ix, (row, key))| {
-                    rows.item(
+                    self.sidebar.read(cx).favorite_drag.rows.item(
                         key,
                         div()
                             .id(("pinned", ix))
@@ -2324,10 +2372,18 @@ impl Workspace {
                 self.render_shelf(cx)
                     .into_iter()
                     .enumerate()
-                    .map(|(ix, row)| rows.item(PlaceRow::Shelf(ix), row)),
+                    .map(|(ix, row)| {
+                        self.sidebar
+                            .read(cx)
+                            .favorite_drag
+                            .rows
+                            .item(PlaceRow::Shelf(ix), row)
+                    }),
             );
         }
-        self.drop_in(SidebarSection::Favorites, &mut out, start);
+        self.sidebar
+            .read(cx)
+            .drop_in(SidebarSection::Favorites, &mut out, start);
         out
     }
 
@@ -2342,18 +2398,19 @@ impl Workspace {
     ) -> AnyElement {
         let add_slot = self.render_add_favorite_slot(tile_count, tiles.len(), layout, cx);
         let tile_rows = tiles.len().div_ceil(layout.per_row());
-        self.sidebar.tile_rows.set(tile_rows);
+        self.sidebar.read(cx).tile_rows.set(tile_rows);
         let slot_row = add_slot.as_ref().is_some_and(|(_, own_row)| *own_row);
         self.sidebar
+            .read(cx)
             .keep_rows_under_tiles_still(tile_rows + usize::from(slot_row), layout.large());
         let add_slot = add_slot.map(|(slot, _)| slot);
         div()
             .id("pin-tiles")
             .debug_selector(|| "pin-tiles".to_owned())
             .when_some(
-                self.sidebar.favorite_drag
+                self.sidebar.read(cx).favorite_drag
                     .grid_hold
-                    .filter(|_| self.sidebar.favorite_drag.pin_dragging && cx.has_active_drag()),
+                    .filter(|_| self.sidebar.read(cx).favorite_drag.pin_dragging && cx.has_active_drag()),
                 |d, height| d.min_h(px(height)),
             )
             .grid()
@@ -2583,7 +2640,7 @@ impl Workspace {
     /// Removing it there would look like the drop went wrong (#16), so it goes back where it was
     /// instead. Nothing takes a dragged favorite, so that is all a drop outside does.
     fn pin_out_watch(&self, cx: &mut Context<Self>) -> Option<AnyElement> {
-        if !self.sidebar.favorite_drag.pin_dragging || !cx.has_active_drag() {
+        if !self.sidebar.read(cx).favorite_drag.pin_dragging || !cx.has_active_drag() {
             return None;
         }
         let workspace = cx.entity().downgrade();
@@ -2611,7 +2668,10 @@ impl Workspace {
                         cx.defer(move |cx| {
                             let out = out && crate::explorer::favorite_leaves_at(at, cx);
                             let _ = mover.update(cx, |ws, cx| {
-                                if ws.sidebar.favorite_drag.set_pin_out(out) {
+                                if ws
+                                    .sidebar
+                                    .update(cx, |s, _| s.favorite_drag.set_pin_out(out))
+                                {
                                     cx.notify();
                                 }
                             });
@@ -2663,7 +2723,8 @@ impl Workspace {
     /// rows making room, as tiles do among the tiles. A tile turns into a list entry on the way,
     /// its copy under the pointer turning into a row.
     fn pin_over_list(&mut self, at: usize, e: &DragMoveEvent<DraggedPin>, cx: &mut Context<Self>) {
-        if !e.bounds.contains(&e.event.position) || self.sidebar.favorite_drag.moved_now() {
+        if !e.bounds.contains(&e.event.position) || self.sidebar.read(cx).favorite_drag.moved_now()
+        {
             return;
         }
         let path = e.drag(cx).path.clone();
@@ -2673,11 +2734,12 @@ impl Workspace {
         if already {
             return;
         }
-        self.sidebar.favorite_drag.tiles.moving();
-        self.sidebar.favorite_drag.rows.moving();
+        self.sidebar.read(cx).favorite_drag.tiles.moving();
+        self.sidebar.read(cx).favorite_drag.rows.moving();
         self.move_pin(&path, PinSlot::List(at), cx);
-        self.sidebar.favorite_drag.mark_moved();
-        self.sidebar.favorite_drag.set_tile(None);
+        self.sidebar.update(cx, |s, _| s.favorite_drag.mark_moved());
+        self.sidebar
+            .update(cx, |s, _| s.favorite_drag.set_tile(None));
         pindrop::clear(cx);
     }
 
@@ -2739,14 +2801,16 @@ impl Workspace {
     fn drop_pin_outside(&mut self, cx: &mut Context<Self>) {
         let Some(path) = self
             .sidebar
+            .read(cx)
             .favorite_drag
             .dragged_pin()
             .map(Path::to_path_buf)
         else {
             return;
         };
-        self.sidebar.favorite_drag.pin_dragging = false;
-        self.sidebar.favorite_drag.end_tile();
+        self.sidebar
+            .update(cx, |s, _| s.favorite_drag.pin_dragging = false);
+        self.sidebar.update(cx, |s, _| s.favorite_drag.end_tile());
         pindrop::clear(cx);
         // It may have become a list entry or a tile on its way out, moving others: the order
         // goes back to how it was, so Undo puts it back where the drag started.
@@ -2757,11 +2821,12 @@ impl Workspace {
     /// The drag ended where nothing took it (This PC, the tabs, a folder outside the sidebar): the
     /// favorite goes back where it was when the drag started.
     fn end_pin_drag_nowhere(&mut self, cx: &mut Context<Self>) {
-        if !self.sidebar.favorite_drag.pin_dragging {
+        if !self.sidebar.read(cx).favorite_drag.pin_dragging {
             return;
         }
-        self.sidebar.favorite_drag.pin_dragging = false;
-        self.sidebar.favorite_drag.end_tile();
+        self.sidebar
+            .update(cx, |s, _| s.favorite_drag.pin_dragging = false);
+        self.sidebar.update(cx, |s, _| s.favorite_drag.end_tile());
         pindrop::clear(cx);
         self.restore_pins(cx);
         cx.notify();
@@ -2769,12 +2834,15 @@ impl Workspace {
 
     /// Puts the favorites back the way they were when the drag started (`FavoriteDrag::origin`).
     pub(super) fn restore_pins(&mut self, cx: &mut Context<Self>) {
-        let Some(origin) = self.sidebar.favorite_drag.origin.take() else {
+        let Some(origin) = self
+            .sidebar
+            .update(cx, |s, _| s.favorite_drag.origin.take())
+        else {
             return;
         };
         // The tiles and rows slide back with it.
-        self.sidebar.favorite_drag.tiles.moving();
-        self.sidebar.favorite_drag.rows.moving();
+        self.sidebar.read(cx).favorite_drag.tiles.moving();
+        self.sidebar.read(cx).favorite_drag.rows.moving();
         SettingsStore::global(cx).update(cx, |s, cx| {
             s.update(
                 |st| {
@@ -2869,7 +2937,7 @@ impl Workspace {
     /// after this frame, once per change of folder (or of This PC's places, which load later).
     fn schedule_follow(&self, current: Option<&PathBuf>, places: &[Place], cx: &mut Context<Self>) {
         // A favorite that is the current folder is selected as it is, nothing is to follow (#424).
-        let Some(here) = current.filter(|_| !self.sidebar.fav_here.get()) else {
+        let Some(here) = current.filter(|_| !self.sidebar.read(cx).fav_here.get()) else {
             return;
         };
         let mapped = SettingsStore::global(cx)
@@ -2879,20 +2947,22 @@ impl Workspace {
         let count = this_pc_count(places, mapped);
         let followed = self
             .sidebar
+            .read(cx)
             .followed
             .as_ref()
             .is_some_and(|(path, n)| path == here && *n == count);
-        if followed || self.sidebar.follow_pending.replace(true) {
+        if followed || self.sidebar.read(cx).follow_pending.replace(true) {
             return;
         }
         #[cfg(test)]
         self.sidebar
+            .read(cx)
             .follows_scheduled
-            .set(self.sidebar.follows_scheduled.get() + 1);
+            .set(self.sidebar.read(cx).follows_scheduled.get() + 1);
         let this = cx.entity().downgrade();
         cx.defer(move |cx| {
             let _ = this.update(cx, |this, cx| {
-                this.sidebar.follow_pending.set(false);
+                this.sidebar.read(cx).follow_pending.set(false);
                 let here = this.sidebar_here(cx);
                 this.follow_tree(here, cx);
             });
@@ -2909,18 +2979,18 @@ impl Workspace {
         items: &mut Vec<AnyElement>,
         cx: &mut Context<Self>,
     ) {
-        self.sidebar.here_row.set(None);
+        self.sidebar.read(cx).here_row.set(None);
         for place in places.iter().filter(|p| in_this_pc(p.kind, mapped)) {
             self.render_device(place, current, items, cx);
         }
         // The tree just opened to the current folder: scroll its row into view if needed.
-        if self.sidebar.reveal.replace(false)
-            && let Some(ix) = self.sidebar.here_row.get()
+        if self.sidebar.read(cx).reveal.replace(false)
+            && let Some(ix) = self.sidebar.read(cx).here_row.get()
         {
-            self.sidebar.places_scroll.scroll_to_item(ix);
+            self.sidebar.read(cx).places_scroll.scroll_to_item(ix);
             // Once it has scrolled: not leaving the tiles cut in half at the top.
-            self.sidebar.snap_tiles.set(true);
-            self.sidebar.frame_wanted.set(true);
+            self.sidebar.read(cx).snap_tiles.set(true);
+            self.sidebar.read(cx).frame_wanted.set(true);
         }
     }
 
@@ -2929,9 +2999,9 @@ impl Workspace {
         reason = "the places, then the tabs with their heading, read top to bottom"
     )]
     pub(super) fn render_sidebar(&self, cx: &mut Context<Self>) -> impl IntoElement {
-        self.sidebar.snap_tile_rows();
-        if let Some(row) = self.sidebar.keys.start_frame() {
-            self.reveal_sidebar_row(row);
+        self.sidebar.read(cx).snap_tile_rows();
+        if let Some(row) = self.sidebar.read(cx).keys.start_frame() {
+            self.sidebar.read(cx).reveal_row(row);
         }
         let current = self.sidebar_here(cx);
         let places = Arc::clone(&self.active_view().read(cx).places);
@@ -2952,15 +3022,17 @@ impl Workspace {
         let horizontal = Self::horizontal_tabs(cx);
         // The favorites, their list and the Shelf.
         self.sidebar
+            .read(cx)
             .favorite_drag
             .tiles
-            .frame(self.sidebar.favorite_drag.pin_dragging);
+            .frame(self.sidebar.read(cx).favorite_drag.pin_dragging);
         self.sidebar
+            .read(cx)
             .favorite_drag
             .rows
-            .frame(self.sidebar.favorite_drag.pin_dragging);
+            .frame(self.sidebar.read(cx).favorite_drag.pin_dragging);
         // The current folder's highlight travels to its row (or tile) when it changes (#605).
-        self.sidebar.places_glide.target(current.as_ref());
+        self.sidebar.read(cx).places_glide.target(current.as_ref());
         let mut items = self.render_pins(current.as_deref(), cx);
         let pins_end = items.len();
         // After the favorites are drawn: whether the current folder is one of them is known.
@@ -2969,7 +3041,7 @@ impl Workspace {
         }
         if this_pc_hidden {
             // Hidden (#323): no row of the current folder to scroll to.
-            self.sidebar.here_row.set(None);
+            self.sidebar.read(cx).here_row.set(None);
         } else {
             if !items.is_empty() {
                 items.push(section_rule(section_id(SidebarSection::ThisPc).0));
@@ -2981,7 +3053,9 @@ impl Workspace {
             if !this_pc_collapsed {
                 let start = items.len();
                 self.render_this_pc(&places, current.as_deref(), network_hidden, &mut items, cx);
-                self.drop_in(SidebarSection::ThisPc, &mut items, start);
+                self.sidebar
+                    .read(cx)
+                    .drop_in(SidebarSection::ThisPc, &mut items, start);
             }
         }
         // Hidden (#387): no heading, rows or add button.
@@ -2995,17 +3069,18 @@ impl Workspace {
             );
         }
         // Under the favorites, rows move with them: a row more or less in the list moves them all.
-        if self.sidebar.favorite_drag.rows.wanted() {
+        if self.sidebar.read(cx).favorite_drag.rows.wanted() {
             let after: Vec<AnyElement> = items.drain(pins_end..).collect();
             items.extend(after.into_iter().enumerate().map(|(ix, row)| {
                 self.sidebar
+                    .read(cx)
                     .favorite_drag
                     .rows
                     .item(PlaceRow::After(ix), row)
             }));
         }
         // The tiles and rows went under the Home row: a shadow there says so.
-        let scrolled = self.sidebar.places_scroll.offset().y < px(-0.5);
+        let scrolled = self.sidebar.read(cx).places_scroll.offset().y < px(-0.5);
         let places = div()
             .id("sidebar-places")
             .flex()
@@ -3017,12 +3092,13 @@ impl Workspace {
         let places_area = scrolling_over(
             Some(
                 self.sidebar
+                    .read(cx)
                     .places_glide
-                    .layer(self.sidebar.places_scroll.clone()),
+                    .layer(self.sidebar.read(cx).places_scroll.clone()),
             ),
             places,
             items,
-            &self.sidebar.places_scroll,
+            &self.sidebar.read(cx).places_scroll,
             div()
                 .debug_selector(|| "sidebar-places-frame".to_owned())
                 // With tabs on top there is nothing below, so the places fill the sidebar.
@@ -3038,7 +3114,7 @@ impl Workspace {
         .when(scrolled, |d| d.child(scroll_shadow()))
         // A drag resting near the top or bottom scrolls the places.
         .children(crate::explorer::edge_scroller(
-            self.sidebar.places_scroll.clone(),
+            self.sidebar.read(cx).places_scroll.clone(),
             crate::explorer::ScrollAxis::Vertical,
             cx,
         ))
@@ -3046,19 +3122,19 @@ impl Workspace {
         // while the places don't fit.
         .child(
             crate::scrollbar::scrollbar(
-                self.sidebar.places_scroll.clone(),
-                std::rc::Rc::clone(&self.sidebar.places_bar),
+                self.sidebar.read(cx).places_scroll.clone(),
+                std::rc::Rc::clone(&self.sidebar.read(cx).places_bar),
             )
             .right(px(2.) - theme::s_8()),
         );
-        let keys_here = self.sidebar.keys.focused.get();
+        let keys_here = self.sidebar.read(cx).keys.focused.get();
         let sidebar = div().id("sidebar");
         // Where nothing under the pointer takes a drop in the sidebar, the drop policy says so.
         let sidebar = crate::explorer::report_nothing(sidebar, DropTarget::SidebarSpace)
             .a11y(gpui::Role::Tree, t!("a11y.sidebar"))
             .key_context("Sidebar")
             // Only while the keyboard is here (F6): a click in the sidebar leaves it in the list.
-            .when(keys_here, |d| d.track_focus(&self.sidebar.focus))
+            .when(keys_here, |d| d.track_focus(&self.sidebar.read(cx).focus))
             .on_action(cx.listener(Self::sidebar_up))
             .on_action(cx.listener(Self::sidebar_down))
             .on_action(cx.listener(Self::sidebar_first))
@@ -3131,18 +3207,19 @@ impl Workspace {
         let sidebar = sidebar.child(header);
         let sidebar = {
             let active = self.tabs.get(self.active).map(|t| t.id);
-            self.sidebar.tabs_glide.target(active.as_ref());
+            self.sidebar.read(cx).tabs_glide.target(active.as_ref());
             let tabs: Vec<AnyElement> = (0..self.tabs.len())
                 .map(|ix| self.render_tab(ix, cx))
                 .collect();
             let tab_count = tabs.len();
-            self.sidebar.reveal_tab(self.active);
+            self.sidebar.read(cx).reveal_tab(self.active);
             sidebar.child(
                 scrolling_over(
                     Some(
                         self.sidebar
+                            .read(cx)
                             .tabs_glide
-                            .layer(self.sidebar.tabs_scroll.clone()),
+                            .layer(self.sidebar.read(cx).tabs_scroll.clone()),
                     ),
                     div()
                         .id("tab-list")
@@ -3153,7 +3230,7 @@ impl Workspace {
                         // Dropping in the gaps between tabs moves the tab to the end.
                         .on_drop(cx.listener(Self::drop_tab_at_end)),
                     tabs,
-                    &self.sidebar.tabs_scroll,
+                    &self.sidebar.read(cx).tabs_scroll,
                     // Keeps up to three tabs in view however short the window gets.
                     div()
                         .debug_selector(|| "sidebar-tabs-frame".to_owned())
@@ -3164,7 +3241,7 @@ impl Workspace {
                 .relative()
                 // A drag resting near the top or bottom scrolls the tabs.
                 .children(crate::explorer::edge_scroller(
-                    self.sidebar.tabs_scroll.clone(),
+                    self.sidebar.read(cx).tabs_scroll.clone(),
                     crate::explorer::ScrollAxis::Vertical,
                     cx,
                 ))
@@ -3173,8 +3250,8 @@ impl Workspace {
                 // buttons.
                 .child(
                     crate::scrollbar::scrollbar(
-                        self.sidebar.tabs_scroll.clone(),
-                        std::rc::Rc::clone(&self.sidebar.tabs_bar),
+                        self.sidebar.read(cx).tabs_scroll.clone(),
+                        std::rc::Rc::clone(&self.sidebar.read(cx).tabs_bar),
                     )
                     .right(px(2.) - theme::s_8()),
                 ),
@@ -3195,16 +3272,16 @@ impl Workspace {
 
     /// A favorite taken from the list is dragged: the tiles show they take it.
     fn list_invites_tiles(&self, cx: &App) -> bool {
-        self.sidebar.favorite_drag.pin_dragging
+        self.sidebar.read(cx).favorite_drag.pin_dragging
             && cx.has_active_drag()
-            && self.sidebar.favorite_drag.pin_from_list()
-            && !self.sidebar.favorite_drag.started_on_tile()
+            && self.sidebar.read(cx).favorite_drag.pin_from_list()
+            && !self.sidebar.read(cx).favorite_drag.started_on_tile()
     }
 
     /// The places' height set by dragging the line above the tabs: while dragged, else as saved.
     /// `None`: the room is shared by itself.
     fn places_split(&self, cx: &mut Context<Self>) -> Option<Pixels> {
-        if let Some((_, _, height)) = self.sidebar.places_divider {
+        if let Some((_, _, height)) = self.sidebar.read(cx).places_divider {
             return Some(height);
         }
         let saved = SettingsStore::global(cx).read(cx).settings.sidebar_split;
@@ -3225,22 +3302,25 @@ impl Workspace {
             .bg(theme::line());
         Splitter::new("sidebar-split", gpui::CursorStyle::ResizeRow)
             .round(true)
-            .dragging(self.sidebar.places_divider.is_some())
+            .dragging(self.sidebar.read(cx).places_divider.is_some())
             .on_start(cx.listener(|this, e: &MouseDownEvent, _, cx| {
-                let height = this.sidebar.places_scroll.bounds().size.height;
-                this.sidebar.places_divider = Some((e.position.y, height, height));
+                let height = this.sidebar.read(cx).places_scroll.bounds().size.height;
+                this.sidebar.update(cx, |s, _| {
+                    s.places_divider = Some((e.position.y, height, height))
+                });
                 cx.notify();
             }))
             .on_double_click(cx.listener(|this, _: &MouseDownEvent, _, cx| {
-                this.sidebar.places_divider = None;
+                this.sidebar.update(cx, |s, _| s.places_divider = None);
                 SettingsStore::global(cx)
                     .update(cx, |s, cx| s.update(|st| st.sidebar_split = 0., cx));
                 cx.notify();
             }))
             .on_drag(cx.listener(|this, e: &MouseMoveEvent, _, cx| {
-                if let Some((from_y, from_h, _)) = this.sidebar.places_divider {
+                if let Some((from_y, from_h, _)) = this.sidebar.read(cx).places_divider {
                     let height = (from_h + e.position.y - from_y).max(px(0.));
-                    this.sidebar.places_divider = Some((from_y, from_h, height));
+                    this.sidebar
+                        .update(cx, |s, _| s.places_divider = Some((from_y, from_h, height)));
                     cx.notify();
                 }
             }))
@@ -3365,7 +3445,9 @@ impl Workspace {
                 cx,
             );
         }
-        self.drop_in(SidebarSection::Network, out, start);
+        self.sidebar
+            .read(cx)
+            .drop_in(SidebarSection::Network, out, start);
     }
 
     /// The menu of a place's row in the tree (`depth` 0) or of a folder in its tree, and of a
@@ -3429,7 +3511,7 @@ impl Workspace {
         let open = path.to_path_buf();
         let tab_path = path.to_path_buf();
         let menu_path = path.to_path_buf();
-        let renaming = self.sidebar.favorite_rename_box(path);
+        let renaming = self.sidebar.read(cx).favorite_rename_box(path);
         let renamed = renaming.is_some();
         // Renaming (#259): the name turns into the box, inside the tile.
         let name = match renaming {
@@ -3453,7 +3535,7 @@ impl Workspace {
             icon,
             from_tile: true,
             look: Some(TileLook {
-                size: self.sidebar.tile_size(layout),
+                size: self.sidebar.read(cx).tile_size(layout),
                 large,
                 here,
             }),
@@ -3475,7 +3557,7 @@ impl Workspace {
             .text_size(theme::fs_12())
             .when(here, |d| {
                 // Drawn by the tile once its highlight has travelled here (#605).
-                let glide = &self.sidebar.places_glide;
+                let glide = &self.sidebar.read(cx).places_glide;
                 d.relative()
                     .when(!glide.moving(), |d| d.child(here_layer()))
                     .child(glide.mark(here_look()))
@@ -3613,25 +3695,27 @@ impl Workspace {
         out: &mut Vec<AnyElement>,
         cx: &mut Context<Self>,
     ) {
-        let expanded = self.sidebar.tree.is_open(path, favorite);
+        let expanded = self.sidebar.read(cx).tree.is_open(path, favorite);
         // Just toggled: animate the chevron and the rows that appear.
         let cue = self
             .sidebar
+            .read(cx)
             .tree
             .cue_of(path, favorite)
             .filter(|cue| cue.live_at(std::time::Instant::now()))
             .map(crate::motion::Cue::serial);
         // A favorite that is the current folder is the selected row, not its twin under This PC.
-        let here = current == Some(path) && (favorite || !self.sidebar.fav_here.get());
+        let here = current == Some(path) && (favorite || !self.sidebar.read(cx).fav_here.get());
         if here {
             // Where the current folder's row is, for scrolling it into view (#241).
-            self.sidebar.here_row.set(Some(out.len()));
+            self.sidebar.read(cx).here_row.set(Some(out.len()));
         }
-        let children = self.sidebar.tree.children(path);
+        // Shared, not borrowed: the rows under it are drawn with the window's context.
+        let children = self.sidebar.read(cx).tree.children(path).cloned();
         // No chevron when the node was listed with no children, or a background check found no subfolders,
         // so users do not expand a folder only to find it empty.
         let leaf = matches!(children, Some(Some(list)) if list.is_empty())
-            || self.sidebar.tree.is_leaf(path);
+            || self.sidebar.read(cx).tree.is_leaf(path);
         // An expanded folder can draw hundreds of rows on every frame: the row's handlers share
         // one copy of its path, and copy it again only when they fire.
         let shared: Rc<Path> = Rc::from(path);
@@ -3639,9 +3723,9 @@ impl Workspace {
         let tab_path = Rc::clone(&shared);
         let menu_path = Rc::clone(&shared);
         let renaming = if favorite && depth == 0 {
-            self.sidebar.favorite_rename_box(path)
+            self.sidebar.read(cx).favorite_rename_box(path)
         } else {
-            self.sidebar_rename_box(path)
+            self.sidebar_rename_box(path, cx)
         };
         // A drive: what the number on the right is, as File Explorer's navigation pane tells.
         let space_tip = space.as_ref().map(|s| s.bytes);
@@ -3654,6 +3738,7 @@ impl Workspace {
         {
             // F6 lands here when the current folder's own row isn't shown.
             self.sidebar
+                .read(cx)
                 .keys
                 .note_ancestor(path.components().count(), &key);
         }
@@ -3681,7 +3766,7 @@ impl Workspace {
                 // Current location: neutral wash, drawn by the row once its highlight has
                 // travelled here (#605).
                 .when(here, |d| {
-                    let glide = &self.sidebar.places_glide;
+                    let glide = &self.sidebar.read(cx).places_glide;
                     d.when(!glide.moving(), |d| d.bg(theme::selection()))
                         .child(glide.mark(row_look()))
                 })
@@ -3775,7 +3860,7 @@ impl Workspace {
                     }),
                     expand: (!leaf).then(|| -> Expand {
                         Rc::new(move |this, want, cx| {
-                            if this.sidebar.tree.is_open(&at, favorite) != want {
+                            if this.sidebar.read(cx).tree.is_open(&at, favorite) != want {
                                 this.toggle_expand(at.to_path_buf(), favorite, cx);
                             }
                         })
@@ -3791,7 +3876,7 @@ impl Workspace {
         let start = out.len();
         match children {
             Some(Some(list)) => {
-                for child in list {
+                for child in list.iter() {
                     self.render_tree(
                         child,
                         display_name(child),
@@ -3809,8 +3894,8 @@ impl Workspace {
             _ => out.push(loading_row(indent + tree_indent() + theme::s_32())),
         }
         // Just expanded: the new rows drop in under their parent.
-        if let Some(cue) = self.sidebar.tree.cue_of(path, favorite)
-            && let Some(t) = self.cue_progress(cue)
+        if let Some(cue) = self.sidebar.read(cx).tree.cue_of(path, favorite)
+            && let Some(t) = self.sidebar.read(cx).cue_progress(cue)
         {
             let rows: Vec<AnyElement> = out.drain(start..).collect();
             out.extend(crate::motion::drop_in(rows, t));
@@ -3880,7 +3965,7 @@ impl Workspace {
         favorite: bool,
         cx: &mut Context<Self>,
     ) -> bool {
-        if self.sidebar.tree.is_open(path, favorite) {
+        if self.sidebar.read(cx).tree.is_open(path, favorite) {
             return false;
         }
         self.toggle_expand(path.to_path_buf(), favorite, cx);
@@ -3889,7 +3974,7 @@ impl Workspace {
 
     /// The drag that expanded the row of `path` ended without a drop: it closes again.
     pub(crate) fn spring_collapse(&mut self, path: &Path, favorite: bool, cx: &mut Context<Self>) {
-        if self.sidebar.tree.is_open(path, favorite) {
+        if self.sidebar.read(cx).tree.is_open(path, favorite) {
             self.toggle_expand(path.to_path_buf(), favorite, cx);
         }
     }
@@ -3899,7 +3984,10 @@ impl Workspace {
     /// now: following the current folder (#241) no longer closes it. The two trees open and
     /// close on their own, also for the same folder (#424).
     pub(super) fn toggle_expand(&mut self, path: PathBuf, favorite: bool, cx: &mut Context<Self>) {
-        if !self.sidebar.toggle_folder(&path, favorite) {
+        if !self
+            .sidebar
+            .update(cx, |s, _| s.toggle_folder(&path, favorite))
+        {
             cx.notify();
             return;
         }
@@ -3933,7 +4021,8 @@ impl Workspace {
         leaves: Vec<PathBuf>,
         cx: &mut Context<Self>,
     ) {
-        self.sidebar.tree.listed(dir, dirs, leaves);
+        self.sidebar
+            .update(cx, |s, _| s.tree.listed(dir, dirs, leaves));
         cx.notify();
     }
 
@@ -3948,7 +4037,14 @@ impl Workspace {
         };
         let places = Arc::clone(&self.active_view().read(cx).places);
         let settings = &SettingsStore::global(cx).read(cx).settings;
-        let Some(to_list) = self.sidebar.follow(here, &places, settings) else {
+        let mapped = settings.is_hidden(SidebarSection::Network);
+        let off = settings.is_collapsed(SidebarSection::ThisPc)
+            || settings.is_hidden(SidebarSection::ThisPc)
+            || !settings.sidebar_follow;
+        let Some(to_list) = self
+            .sidebar
+            .update(cx, |s, _| s.follow(here, &places, mapped, off))
+        else {
             return;
         };
         cx.notify();
@@ -3956,7 +4052,8 @@ impl Workspace {
             return;
         }
         let cancel = Arc::new(AtomicBool::new(false));
-        self.sidebar.follow_cancel = Some(Arc::clone(&cancel));
+        self.sidebar
+            .update(cx, |s, _| s.follow_cancel = Some(Arc::clone(&cancel)));
         let fs = Arc::clone(&self.services.fs);
         let shell = Arc::clone(&self.services.shell);
         let (tx, rx) = flume::unbounded::<(PathBuf, Vec<PathBuf>, Vec<PathBuf>)>();
@@ -3988,7 +4085,7 @@ impl Workspace {
             }
             // Every folder on the way is listed: the current folder's row is drawn now.
             let _ = this.update(cx, |this, cx| {
-                this.sidebar.reveal.set(true);
+                this.sidebar.read(cx).reveal.set(true);
                 cx.notify();
             });
         })
@@ -4007,7 +4104,7 @@ impl Workspace {
         cx: &mut Context<Self>,
     ) -> Stateful<Div> {
         let (id, title) = section_id(section);
-        let (cued, cue) = &self.sidebar.section_cue;
+        let (cued, cue) = &self.sidebar.read(cx).section_cue;
         let turning = (*cued == Some(section) && cue.live_at(std::time::Instant::now()))
             .then(|| cue.serial());
         let turn = move |t: f32| {
@@ -4152,7 +4249,7 @@ impl Workspace {
         });
         if on {
             // The folder was followed before: forget it, so the tree opens to it again.
-            self.sidebar.followed = None;
+            self.sidebar.update(cx, |s, _| s.followed = None);
             let here = self.sidebar_here(cx);
             self.follow_tree(here, cx);
         }
@@ -4162,26 +4259,14 @@ impl Workspace {
     /// Collapses a section or expands it again. This PC expanded again catches up with the
     /// current folder.
     fn toggle_section(&mut self, section: SidebarSection, cx: &mut Context<Self>) {
-        self.sidebar.section_cue.0 = Some(section);
-        self.sidebar.section_cue.1.fire();
+        self.sidebar.update(cx, |s, _| {
+            s.section_cue.0 = Some(section);
+            s.section_cue.1.fire();
+        });
         SettingsStore::global(cx).update(cx, |s, cx| {
             s.update(|st| st.toggle_collapsed(section), cx);
         });
         cx.notify();
-    }
-
-    /// The rows of `section` from `start` on: just expanded by its heading, they drop in under it
-    /// like a folder's in the tree.
-    fn drop_in(&self, section: SidebarSection, items: &mut Vec<AnyElement>, start: usize) {
-        let (cued, cue) = &self.sidebar.section_cue;
-        if *cued != Some(section) {
-            return;
-        }
-        let Some(t) = self.cue_progress(cue) else {
-            return;
-        };
-        let rows: Vec<AnyElement> = items.drain(start..).collect();
-        items.extend(crate::motion::drop_in(rows, t));
     }
 
     // --- Renaming favorites (#259) ---
@@ -4192,7 +4277,7 @@ impl Workspace {
         let places = Arc::clone(&self.active_view().read(cx).places);
         let settings = &SettingsStore::global(cx).read(cx).settings;
         // The box is drawn in the full sidebar, so it has to show.
-        if settings.sidebar_collapsed && !self.sidebar.peek.is_open() {
+        if settings.sidebar_collapsed && !self.sidebar.read(cx).peek.is_open() {
             return;
         }
         let on_tiles = settings.tiles(&places).iter().any(|p| p == path);
@@ -4227,18 +4312,20 @@ impl Workspace {
                     this.commit_favorite_rename(window, cx);
                 }),
             ];
-        self.sidebar.favorite_rename = Some(FavoriteRename {
-            path: path.to_path_buf(),
-            default,
-            input,
-            _subscriptions: subscriptions,
+        self.sidebar.update(cx, |s, _| {
+            s.favorite_rename = Some(FavoriteRename {
+                path: path.to_path_buf(),
+                default,
+                input,
+                _subscriptions: subscriptions,
+            });
         });
         window.focus(&focus, cx);
         cx.notify();
     }
 
     fn commit_favorite_rename(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        let Some(rename) = self.sidebar.favorite_rename.take() else {
+        let Some(rename) = self.sidebar.update(cx, |s, _| s.favorite_rename.take()) else {
             return;
         };
         let typed = rename.input.read(cx).committed_text();
@@ -4253,7 +4340,10 @@ impl Workspace {
     }
 
     fn cancel_favorite_rename(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        if self.sidebar.favorite_rename.take().is_some() {
+        if self
+            .sidebar
+            .update(cx, |s, _| s.favorite_rename.take().is_some())
+        {
             self.focus_active(window, cx);
             cx.notify();
         }
@@ -4330,13 +4420,19 @@ impl Workspace {
     /// Tests: the open menu's rows as drawn (`drawn_for_test`).
     #[cfg(test)]
     pub(crate) fn open_menu_drawn_for_test(&self, cx: &App) -> Option<Vec<String>> {
-        let menu = self.sidebar.menu.as_ref()?;
+        let menu = self.menu.as_ref()?;
         Some(self.drawn_for_test(&menu.items, cx))
     }
 
     #[cfg(test)]
     pub(super) fn sidebar_menu_action_for_test(&self, ix: usize) -> Option<SidebarAction> {
-        self.sidebar.menu_action(ix, &self.tab_ids())
+        let tabs = self.tab_ids();
+        self.menu
+            .as_ref()
+            .filter(|m| m.tabs == tabs)?
+            .items
+            .get(ix)
+            .map(|(_, a)| a.clone())
     }
 
     pub(super) fn open_sidebar_menu(
@@ -4346,9 +4442,89 @@ impl Workspace {
         cx: &mut Context<Self>,
     ) {
         let tabs = self.tab_ids();
-        self.sidebar.open_menu(position, items, tabs);
+        self.menu = Some(SidebarMenu {
+            position,
+            items,
+            tabs,
+            popup: crate::popup::Single::new(),
+        });
         cx.stop_propagation();
         cx.notify();
+    }
+
+    /// The open menu is a back or forward menu with `pane`'s folders.
+    pub(super) fn menu_lists_history_of(&self, pane: gpui::EntityId) -> bool {
+        self.menu.as_ref().is_some_and(|m| {
+            m.items
+                .iter()
+                .any(|(_, a)| matches!(a, SidebarAction::HistoryJump { pane: p, .. } if *p == pane))
+        })
+    }
+
+    /// The labels of the open menu (a tab's, a place's, the back or forward history).
+    #[cfg(test)]
+    pub(crate) fn menu_labels(&self) -> Option<Vec<String>> {
+        let menu = self.menu.as_ref()?;
+        Some(menu.items.iter().map(|(l, _)| l.to_string()).collect())
+    }
+
+    /// The second line of each row of the open menu ("" for none).
+    #[cfg(test)]
+    pub(crate) fn menu_details(&self) -> Option<Vec<String>> {
+        let menu = self.menu.as_ref()?;
+        Some(
+            menu.items
+                .iter()
+                .map(|(_, a)| menu_detail(a).map_or_default(|d| d.to_string()))
+                .collect(),
+        )
+    }
+
+    /// Which rows of the open menu have a check.
+    #[cfg(test)]
+    pub(crate) fn menu_checks(&self) -> Option<Vec<bool>> {
+        let menu = self.menu.as_ref()?;
+        Some(
+            menu.items
+                .iter()
+                .map(|(_, a)| {
+                    matches!(
+                        a,
+                        SidebarAction::ShowSection(_, true) | SidebarAction::ToggleFollow(true)
+                    )
+                })
+                .collect(),
+        )
+    }
+
+    /// The window the open menu is drawn in.
+    #[cfg(test)]
+    pub(crate) fn menu_window(&self) -> Option<gpui::AnyWindowHandle> {
+        self.menu.as_ref()?.popup.window()
+    }
+
+    /// Does what the sidebar asked.
+    pub(super) fn on_sidebar_event(
+        &mut self,
+        _: &Entity<Sidebar>,
+        event: &SidebarEvent,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        match event {
+            SidebarEvent::Action(action) => self.run_sidebar_action(action.clone(), window, cx),
+            SidebarEvent::Navigate(path) => self.navigate_active(path.clone(), window, cx),
+            SidebarEvent::OpenInNewTab(path) => {
+                self.run_sidebar_action(SidebarAction::OpenInNewTab(path.clone()), window, cx);
+            }
+            SidebarEvent::OpenSettings => {
+                self.open_settings(&super::OpenSettings, window, cx);
+            }
+            SidebarEvent::FavoriteDragEnded => {
+                self.restore_pins(cx);
+                cx.notify();
+            }
+        }
     }
 
     fn tab_ids(&self) -> Vec<u64> {
@@ -4359,9 +4535,11 @@ impl Workspace {
     /// before running a row).
     pub(super) fn drop_stale_menu(&mut self) {
         // Once a frame: the tabs are only listed while a menu is open.
-        if self.sidebar.menu.is_some() {
+        if self.menu.is_some() {
             let tabs = self.tab_ids();
-            self.sidebar.drop_stale_menu(&tabs);
+            if self.menu.as_ref().is_some_and(|m| m.tabs != tabs) {
+                self.menu = None;
+            }
         }
     }
 
@@ -4394,7 +4572,7 @@ impl Workspace {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        self.sidebar.menu = None;
+        self.menu = None;
         match action {
             SidebarAction::ShelfToHere { .. }
             | SidebarAction::ShelfClear
@@ -4727,14 +4905,14 @@ impl Workspace {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) -> Option<AnyElement> {
-        let menu = self.sidebar.menu.as_mut()?;
+        let menu = self.menu.as_mut()?;
         let at = crate::popup::to_screen(window, menu.position);
         menu.popup.ensure(
             || crate::popup::Anchor::At(at.0, at.1),
-            |this: &mut Self| this.sidebar.menu.as_mut().map(|m| &mut m.popup),
+            |this: &mut Self| this.menu.as_mut().map(|m| &mut m.popup),
             Self::sidebar_menu_panel,
             |this, _, cx| {
-                this.sidebar.menu = None;
+                this.menu = None;
                 cx.notify();
             },
             window,
@@ -4745,7 +4923,7 @@ impl Workspace {
                 .absolute()
                 .size_0()
                 .on_mouse_down_out(cx.listener(|this, _: &MouseDownEvent, _, cx| {
-                    this.sidebar.menu = None;
+                    this.menu = None;
                     cx.notify();
                 }))
                 .into_any_element(),
@@ -4797,7 +4975,7 @@ impl Workspace {
         _: &mut Window,
         cx: &mut Context<Self>,
     ) -> Option<AnyElement> {
-        let menu = self.sidebar.menu.as_ref()?;
+        let menu = self.menu.as_ref()?;
         let owner = menu.popup.owner();
         let mut rows: Vec<AnyElement> = Vec::with_capacity(menu.items.len() * 2);
         for (ix, (label, action)) in menu.items.iter().enumerate() {
@@ -4891,7 +5069,7 @@ impl Workspace {
                         cx,
                         move |this, _: &ClickEvent, window, cx| {
                             this.drop_stale_menu();
-                            if this.sidebar.menu.is_some() {
+                            if this.menu.is_some() {
                                 this.run_sidebar_action(action.clone(), window, cx);
                             }
                             cx.notify();
@@ -5218,7 +5396,7 @@ impl Workspace {
             // The active tab shares the paper surface with the list.
             .when(active, |d| {
                 // Drawn by the tab once its highlight has travelled here (#605).
-                let glide = &self.sidebar.tabs_glide;
+                let glide = &self.sidebar.read(cx).tabs_glide;
                 d.when(!glide.moving(), |d| d.child(here_layer()))
                     .child(glide.mark(here_look()))
                     .text_color(theme::text())
@@ -5383,8 +5561,8 @@ impl Workspace {
 
 #[cfg(test)]
 impl Workspace {
-    /// The sidebar's state, which tests read as they would read the sidebar's view.
-    pub(crate) const fn sidebar(&self) -> &Sidebar {
+    /// The sidebar, which tests read and drive as a view of its own.
+    pub(crate) const fn sidebar(&self) -> &Entity<Sidebar> {
         &self.sidebar
     }
 
@@ -5500,7 +5678,6 @@ impl Workspace {
         cx: &mut Context<Self>,
     ) {
         let action = self
-            .sidebar
             .menu
             .as_ref()
             .and_then(|m| m.items.iter().find(|(l, _)| l.as_ref() == label))
@@ -5519,6 +5696,7 @@ impl Workspace {
     /// Scrolls the sidebar's places `y` down from the top.
     pub(crate) fn scroll_places_for_test(&mut self, y: Pixels, cx: &mut Context<Self>) {
         self.sidebar
+            .read(cx)
             .places_scroll
             .set_offset(gpui::point(px(0.), -y));
         cx.notify();
