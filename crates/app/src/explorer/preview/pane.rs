@@ -104,12 +104,19 @@ pub(crate) struct PreviewPane {
     pub(crate) previewer: Previewer,
     /// Dates as the details show them (see `details.rs`), kept for the minute they were made in.
     dates: std::cell::RefCell<DateTexts>,
+    /// Redraws when the display preferences it draws from change: the boundary's place, dates
+    /// and size units.
+    _redraw: Vec<gpui::Subscription>,
 }
 
 impl gpui::EventEmitter<PreviewEvent> for PreviewPane {}
 
 impl PreviewPane {
-    pub(in crate::explorer) fn new(services: Services, events_tx: flume::Sender<AppEvent>) -> Self {
+    pub(in crate::explorer) fn new(
+        services: Services,
+        events_tx: flume::Sender<AppEvent>,
+        cx: &mut Context<Self>,
+    ) -> Self {
         Self {
             props: PreviewProps::default(),
             services,
@@ -117,6 +124,7 @@ impl PreviewPane {
             preview: None,
             previewer: Previewer::new(),
             dates: std::cell::RefCell::default(),
+            _redraw: crate::redraw::follow(crate::redraw::Stores::PREFS, cx),
         }
     }
 
@@ -1138,7 +1146,7 @@ impl PreviewPane {
             }))
             .on_double_click(cx.listener(|this, _: &MouseDownEvent, _, cx| {
                 cx.emit(PreviewEvent::Pressed);
-                crate::prefs::set_preview_split(None);
+                crate::prefs::set_preview_split(None, cx);
                 let mut split = this.previewer.split.get();
                 split.unsaved = true;
                 this.previewer.split.set(split);
@@ -1166,7 +1174,7 @@ impl PreviewPane {
             return;
         }
         let height = y - split.grab - split.top;
-        crate::prefs::set_preview_split(Some(f32::from(height) / f32::from(split.column)));
+        crate::prefs::set_preview_split(Some(f32::from(height) / f32::from(split.column)), cx);
         split.unsaved = true;
         self.previewer.split.set(split);
         cx.notify();
@@ -1437,6 +1445,7 @@ impl PreviewPane {
 /// ([`PreviewPane::render_quick_look`]).
 impl Render for PreviewPane {
     fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        crate::redraw::drawing(cx.entity_id());
         let frame = preview_frame(self.props.width).when(self.props.bordered, |frame| {
             frame.border_l_1().border_color(theme::line())
         });

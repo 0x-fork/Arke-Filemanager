@@ -33,6 +33,7 @@ use super::Workspace;
 use crate::a11y::A11yExt as _;
 use crate::assets::Icon;
 use crate::keynav::KeyStop as _;
+use crate::redraw::Stores;
 use crate::scrollbar::ScrollbarDrag;
 use crate::settings::{Accent, Settings, SettingsStore};
 use crate::text_input::TextInput;
@@ -545,13 +546,40 @@ impl Workspace {
     }
 
     /// The Settings view for the content area, or `None` when the active tab doesn't show it.
-    pub(super) fn render_settings_page(&self) -> Option<AnyElement> {
-        let page = self
+    /// With the tabs on top, the window's tab strip sits under the page's title row, as on the
+    /// other pages: the workspace draws it there, over the room the page leaves for it (see
+    /// `SettingsPanel::strip_room`), so the page draws from its own state only.
+    pub(super) fn render_settings_page(
+        &self,
+        window: &Window,
+        cx: &mut Context<Self>,
+    ) -> Option<AnyElement> {
+        let panel = self
             .pages
             .settings
             .as_ref()
-            .filter(|p| self.shows(&p.owner))?;
-        Some(page.panel.clone().into_any_element())
+            .filter(|p| self.shows(&p.owner))?
+            .panel
+            .clone();
+        let strip = self.tab_strip_under_bar(window, cx).map(|strip| {
+            div()
+                .absolute()
+                .top(theme::h_bar())
+                .left_0()
+                .right_0()
+                .child(strip)
+        });
+        Some(
+            div()
+                .relative()
+                .flex_1()
+                .min_w_0()
+                .h_full()
+                .flex()
+                .child(panel)
+                .children(strip)
+                .into_any_element(),
+        )
     }
 }
 
@@ -664,6 +692,18 @@ impl SettingsPanel {
             this.sync_accent_input(window, cx);
             cx.notify();
         }));
+        // What the pages show of the rest of the app: the update and the problem report (About),
+        // why the global shortcut isn't registered (Shortcuts), the search history and the index
+        // (Search), the views remembered per folder (Sorting).
+        subscriptions.extend(crate::redraw::follow(
+            Stores::UPDATE
+                | Stores::REPORT
+                | Stores::HOTKEY
+                | Stores::SEARCH_HISTORY
+                | Stores::GLOBAL_SEARCH
+                | Stores::FOLDER_VIEWS,
+            cx,
+        ));
         let shortcuts = shortcuts::Page::new(window, cx);
         let search = search::Search::new(window, cx);
         // List fonts in the background; there can be hundreds.
@@ -893,13 +933,11 @@ impl SettingsPanel {
         true
     }
 
-    /// The window's tab strip under the title bar, while the tabs are on top. The workspace isn't
-    /// being updated while this view draws, and the strip doesn't read this view.
-    fn tab_strip(&self, window: &Window, cx: &mut Context<Self>) -> Option<AnyElement> {
-        self.workspace
-            .update(cx, |ws, cx| ws.tab_strip_under_bar(window, cx))
-            .ok()
-            .flatten()
+    /// Room under the title row for the window's tab strip, while the tabs are on top: the
+    /// workspace draws the strip over it (`Workspace::render_settings_page`), as tall as the
+    /// title row.
+    fn strip_room(cx: &App) -> Option<gpui::Div> {
+        Workspace::horizontal_tabs(cx).then(|| div().h(theme::h_bar()).flex_none())
     }
 
     /// Settings top bar: title, the search box between drag areas, caption buttons.
@@ -1105,11 +1143,12 @@ impl SettingsPanel {
 
 impl Render for SettingsPanel {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        crate::redraw::drawing(cx.entity_id());
         self.sync_dropdown_popup(window, cx);
         let s = SettingsStore::global(cx).read(cx).settings.clone();
         let search_box = search::search_box(&self.search, window, cx);
         let top_bar = self.render_top_bar(search_box, window);
-        let tab_strip = self.tab_strip(window, cx);
+        let strip_room = Self::strip_room(cx);
         #[cfg(windows)]
         let uninstall_dialog = self.render_uninstall_dialog(cx);
         #[cfg(not(windows))]
@@ -1173,7 +1212,7 @@ impl Render for SettingsPanel {
             .flex()
             .flex_col()
             .child(top_bar)
-            .children(tab_strip)
+            .children(strip_room)
             .child(
                 // Same paper surface as the file list.
                 div()
