@@ -873,13 +873,13 @@ fn parent_failed(column: Div, dir: &Path, reason: &str) -> AnyElement {
 fn parent_empty(column: Div, dir: &Path) -> AnyElement {
     let state = if super::view::lists_shares(Some(dir)) {
         Explorer::empty_state(
-            crate::assets::tinted(Icon::NetDrive, theme::scaled_px(40.), theme::text_muted()),
+            crate::assets::tinted(Icon::NetDrive, theme::icon_empty(), theme::text_subtle()),
             t!("list.no_shares").into_owned(),
             None,
         )
     } else {
         Explorer::empty_state(
-            super::kind_icon(FileKind::Folder, theme::scaled_px(40.)),
+            super::kind_icon(FileKind::Folder, theme::icon_empty()),
             t!("list.empty").into_owned(),
             None,
         )

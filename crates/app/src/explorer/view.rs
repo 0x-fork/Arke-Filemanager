@@ -1568,7 +1568,7 @@ impl Explorer {
     ) -> AnyElement {
         let icon = svg()
             .path(Icon::Search.path())
-            .size(theme::s_32())
+            .size(theme::icon_empty())
             .text_color(theme::text_subtle())
             .into_any_element();
         let widen = if self.query.trim().is_empty() {
@@ -1596,7 +1596,7 @@ impl Explorer {
             .items_center()
             .justify_center()
             .gap(theme::s_8())
-            .child(div().opacity(0.7).child(icon))
+            .child(icon)
             .child(
                 div()
                     .text_size(theme::fs_15())
@@ -1616,7 +1616,7 @@ impl Explorer {
     /// A blank disc: nothing to list, and Arke doesn't burn (#470). File Explorer does.
     fn blank_disc_page(cx: &mut Context<Self>) -> AnyElement {
         Self::empty_state_with(
-            kind_icon(FileKind::Folder, crate::theme::scaled_px(40.)),
+            kind_icon(FileKind::Folder, theme::icon_empty()),
             t!("list.blank_disc").into_owned(),
             Some(t!("list.blank_disc_hint").into_owned()),
             Some(
@@ -1934,15 +1934,15 @@ impl Explorer {
                     Self::empty_state(
                         crate::assets::tinted(
                             Icon::NetDrive,
-                            crate::theme::scaled_px(40.),
-                            theme::text_muted(),
+                            theme::icon_empty(),
+                            theme::text_subtle(),
                         ),
                         t!("list.no_shares").into_owned(),
                         None,
                     )
                 }
                 Some(model) if view_len == Some(0) && model.complete => Self::empty_state(
-                    kind_icon(FileKind::Folder, crate::theme::scaled_px(40.)),
+                    kind_icon(FileKind::Folder, theme::icon_empty()),
                     t!("list.empty").into_owned(),
                     Some(t!("list.empty_hint").into_owned()),
                 ),
