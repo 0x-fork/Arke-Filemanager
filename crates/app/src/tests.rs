@@ -345,6 +345,10 @@ struct FakeShell {
     dragged_out: Mutex<Vec<Vec<PathBuf>>>,
     /// Programs started with files dropped on them (program, files).
     programs_run: Mutex<Vec<(PathBuf, Vec<PathBuf>)>>,
+    /// Drag-and-drop handlers of every folder and their menus (sessions from 200).
+    drop_handlers: Mutex<Vec<(crate::shell::MenuHandler, Vec<crate::shell::ShellMenuEntry>)>>,
+    /// Drag-and-drop handlers' menus read (dropped paths, folder).
+    drop_menus_read: Mutex<Vec<(Vec<PathBuf>, PathBuf)>>,
     /// What each of those drags offered the program it ended in.
     dragged_out_offers: Mutex<Vec<crate::shell::DragOffers>>,
     /// Network connect requests sent by Arke's dialog.
@@ -1255,6 +1259,46 @@ impl Shell for FakeShell {
             .iter()
             .find(|(link, _, _)| link == path)
             .map(|(_, target, dir)| (target.clone(), *dir))
+    }
+
+    fn shell_drop_handlers(
+        &self,
+        _folder: &Path,
+    ) -> Result<Vec<crate::shell::MenuHandler>, ShellError> {
+        assert!(!arke_core::fs::is_ui_thread());
+        Ok(self
+            .drop_handlers
+            .lock()
+            .iter()
+            .map(|(h, _)| h.clone())
+            .collect())
+    }
+
+    fn shell_drop_handler(
+        &self,
+        paths: &[PathBuf],
+        folder: &Path,
+        handler: &crate::shell::MenuHandler,
+        _group: u64,
+    ) -> Result<(crate::shell::ShellMenu, Duration), ShellError> {
+        assert!(!arke_core::fs::is_ui_thread());
+        let handlers = self.drop_handlers.lock();
+        let at = handlers
+            .iter()
+            .position(|(h, _)| h == handler)
+            .ok_or(ShellError::Unsupported)?;
+        self.drop_menus_read
+            .lock()
+            .push((paths.to_vec(), folder.to_path_buf()));
+        Ok((
+            crate::shell::ShellMenu {
+                session: 200 + at as u64,
+                entries: handlers[at].1.clone(),
+                partial: false,
+                filling: Vec::new(),
+            },
+            Duration::from_millis(5),
+        ))
     }
 
     fn run_with_files(&self, program: &Path, files: &[PathBuf]) -> Result<(), ShellError> {

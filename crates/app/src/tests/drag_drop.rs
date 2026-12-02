@@ -1176,3 +1176,78 @@ fn files_dropped_on_a_program_open_with_it(cx: &mut TestAppContext) {
     );
     assert!(shell.ops().is_empty(), "nothing moved or copied");
 }
+
+/// The drop menu on a folder also lists what the folder's drag-and-drop handlers add (an
+/// archiver's "Extract here"), after Arke's own items and a separator, as File Explorer's does.
+/// The handler is read for the dropped paths and the folder, and its item runs in its own menu.
+#[gpui::test]
+fn the_drop_menu_lists_the_folders_drop_handlers(cx: &mut TestAppContext) {
+    use crate::explorer::MenuCommand as C;
+    use crate::shell::{HandlerKind, MenuHandler, ShellMenuEntry};
+    let fs = FakeFs::new();
+    fs.insert_dir(r"C:\d", vec![dir("target"), file("a.zip", 1)]);
+    fs.insert_many(r"C:\d\target", 1);
+    let shell = Arc::new(FakeShell::default());
+    let handler = MenuHandler {
+        key: "Directory".into(),
+        clsid: "{00000000-0000-0000-0000-000000000001}".into(),
+        name: "Archiver".into(),
+        kind: HandlerKind::Extension,
+        parent: None,
+    };
+    let extract = ShellMenuEntry::Item {
+        id: 3,
+        verb: None,
+        label: "Extract here".into(),
+        access: None,
+        enabled: true,
+        checked: false,
+        default: false,
+        icon: None,
+    };
+    shell.drop_handlers.lock().push((handler, vec![extract]));
+    let (view, cx) = setup(cx, fs, Arc::clone(&shell), r"C:\d");
+    wait_until(cx, &view, "load", loaded(r"C:\d"));
+    let sources = vec![PathBuf::from(r"C:\d\a.zip")];
+    let dest = PathBuf::from(r"C:\d\target");
+    cx.update(|window, cx| {
+        view.update(cx, |v, cx| {
+            v.open_drop_menu(
+                crate::explorer::PendingDrop::paths(sources.clone(), Some(dest.clone())),
+                Choice::Transfer(Transfer::Move),
+                Offers::Transfers(Allowed::ALL),
+                gpui::point(gpui::px(100.), gpui::px(100.)),
+                window,
+                cx,
+            );
+        });
+    });
+    wait_until(cx, &view, "the handler's item", |v| {
+        v.context_menu
+            .open
+            .as_ref()
+            .is_some_and(|m| m.labels().iter().any(|l| l == "Extract here"))
+    });
+    let shown = menu_labels(&view, cx).unwrap_or_default();
+    // Move, copy, create shortcut, separator, the handler's item, separator, cancel.
+    assert_eq!(shown.len(), 7, "{shown:?}");
+    assert_eq!(shown[4], "Extract here", "{shown:?}");
+    assert_eq!(*shell.drop_menus_read.lock(), [(sources, dest)]);
+    let part = C::ShellPart {
+        session: 200,
+        id: 3,
+    };
+    let commands = view.update(cx, |v, _| {
+        v.context_menu
+            .open
+            .as_ref()
+            .map_or_default(crate::explorer::ContextMenuForTest::commands)
+    });
+    assert!(commands.contains(&part), "{commands:?}");
+    cx.update(|window, cx| view.update(cx, |v, cx| v.run_menu_command(part, window, cx)));
+    wait_shell_in(cx, "the handler's command", || {
+        !shell.shell_invoked.lock().is_empty()
+    });
+    assert_eq!(*shell.shell_invoked.lock(), [(200, 3)]);
+    assert!(shell.ops().is_empty(), "nothing moved or copied by Arke");
+}
