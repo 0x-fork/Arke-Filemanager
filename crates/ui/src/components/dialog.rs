@@ -412,7 +412,7 @@ mod tests {
         assert_eq!((cancels.get(), oks.get()), (2, 1), "and round to Cancel");
     }
 
-    actions!(dialog_test, [Confirm]);
+    gpui::actions!(dialog_test, [Confirm]);
 
     /// Enter on a focused Cancel cancels: the dialog's own Enter, its default button, is left
     /// out while one of its buttons has the keyboard.
