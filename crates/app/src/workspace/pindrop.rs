@@ -462,8 +462,9 @@ impl Workspace {
         cx: &mut Context<Self>,
     ) -> Option<(AnyElement, bool)> {
         // One sign at a time: at a tile's edge the insertion mark says where it goes.
-        let marked = self.pin_target.slot().is_some()
+        let marked = self.sidebar.pin_target.slot().is_some()
             && self
+                .sidebar
                 .pin_target
                 .mark()
                 .is_some_and(|m| m.area == PinArea::Tiles);
@@ -471,14 +472,14 @@ impl Workspace {
         // the drag, not only once it is over them (it becomes a tile on entering one).
         // Only one that started in the list: a tile dragged down into the list leaves the tiles
         // just closing its gap, nothing to add there.
-        let from_list = self.tab_drag.pin_dragging
+        let from_list = self.sidebar.favorite_drag.pin_dragging
             && cx.has_active_drag()
-            && self.tab_drag.pin_from_list()
-            && !self.tab_drag.started_on_tile();
+            && self.sidebar.favorite_drag.pin_from_list()
+            && !self.sidebar.favorite_drag.started_on_tile();
         if !(over_tiles(cx) || from_list) || marked {
             return None;
         }
-        let hot = self.pin_target.slot() == Some(PinSlot::Tile(count));
+        let hot = self.sidebar.pin_target.slot() == Some(PinSlot::Tile(count));
         let slot = PinSlot::Tile(count);
         // A favorite from the list is one already: it moves up, not in.
         let label = if from_list {
@@ -490,7 +491,7 @@ impl Workspace {
         let per_row = u16::try_from(layout.per_row()).unwrap_or(3);
         let free = per_row - u16::try_from(drawn % usize::from(per_row)).unwrap_or(0);
         let cells = f32::from(free);
-        let room = self.tile_size(layout).width * cells + theme::s_4() * (cells - 1.)
+        let room = self.sidebar.tile_size(layout).width * cells + theme::s_4() * (cells - 1.)
             - theme::s_4() * 3.
             - theme::icon_sm();
         let fits = cx
