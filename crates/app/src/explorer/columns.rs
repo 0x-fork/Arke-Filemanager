@@ -576,6 +576,12 @@ impl Explorer {
                 .px(theme::s_8())
                 .flex_1(),
             )
+            // A drag resting near its top or bottom scrolls it, as it does the current column.
+            .children(super::dnd::edge_scroller(
+                parent.scroll.0.borrow().base_handle.clone(),
+                super::dnd::ScrollAxis::Vertical,
+                cx,
+            ))
             .into_any_element()
     }
 
@@ -906,6 +912,12 @@ fn chevron() -> impl IntoElement {
 
 #[cfg(test)]
 impl Explorer {
+    /// How far the parent column is scrolled down (`None` without one).
+    pub(crate) fn parent_column_scrolled(&self) -> Option<Pixels> {
+        let parent = self.column_view.parent.as_ref()?;
+        Some(-parent.scroll.0.borrow().base_handle.offset().y)
+    }
+
     pub(crate) fn parent_column_names(&self) -> Vec<String> {
         let Some(listing) = self
             .column_view

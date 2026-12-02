@@ -374,6 +374,59 @@ fn drag_and_drop(
     cx.run_until_parked();
 }
 
+/// A file dragged from the current column and held near the bottom of a long parent column
+/// scrolls that column, so its folders out of view can be dropped on, as the current column
+/// scrolls at its edges.
+#[gpui::test]
+fn a_drag_at_the_parent_columns_edge_scrolls_it(cx: &mut TestAppContext) {
+    let fs = FakeFs::new();
+    let mut parents = vec![dir("one")];
+    parents.extend((0..80).map(|i| dir(&format!("zz{i:02}"))));
+    fs.insert_dir(r"C:\m", parents);
+    fs.insert_dir(r"C:\m\one", vec![file("x.txt", 1), file("y.txt", 1)]);
+    let shell = Arc::new(FakeShell::default());
+    let (ws, cx) = setup_workspace_with(cx, Arc::clone(&fs), Arc::clone(&shell), r"C:\m\one");
+    let view = ws.update(cx, |ws, _| ws.active_view().clone());
+    wait_until(cx, &view, "load", loaded(r"C:\m\one"));
+    cx.simulate_resize(gpui::size(px(1800.), px(800.)));
+    cx.dispatch_action(crate::explorer::ViewColumns);
+    wait_until(cx, &view, "parent column", |v| {
+        v.parent_column_names().len() == 81
+    });
+    cx.run_until_parked();
+    let before = view.update(cx, |v, _| v.parent_column_scrolled());
+    assert_eq!(before, Some(px(0.)), "the current folder is first");
+
+    let from = x_txt_row(&view, cx);
+    let column = cx.debug_bounds("parent-column").expect("column drawn");
+    let near_bottom = point(column.center().x, column.bottom() - px(3.));
+    cx.simulate_mouse_down(from, MouseButton::Left, Modifiers::none());
+    cx.simulate_mouse_move(
+        from + point(px(30.), px(4.)),
+        MouseButton::Left,
+        Modifiers::none(),
+    );
+    cx.simulate_mouse_move(near_bottom, MouseButton::Left, Modifiers::none());
+    cx.simulate_mouse_move(
+        near_bottom + point(px(1.), px(0.)),
+        MouseButton::Left,
+        Modifiers::none(),
+    );
+    assert!(cx.update(|_, cx| cx.has_active_drag()), "the drag started");
+    for _ in 0..20 {
+        cx.executor().advance_clock(Duration::from_millis(20));
+        cx.run_until_parked();
+    }
+    let after = view.update(cx, |v, _| v.parent_column_scrolled());
+    assert!(
+        after.is_some_and(|down| down > px(0.)),
+        "scrolled down: {after:?}"
+    );
+    cx.simulate_keystrokes("escape");
+    cx.run_until_parked();
+    assert!(shell.ops().is_empty(), "nothing was dropped");
+}
+
 /// #430: a folder in the parent column takes drops like a folder row in the list: same volume
 /// moves, Ctrl copies, and the current folder (where the items already are) takes none.
 #[gpui::test]
