@@ -2684,18 +2684,9 @@ fn toast_button(
     label: String,
     on_click: Listener,
 ) -> impl IntoElement {
-    div()
-        .id(("toast-action", ix))
-        .debug_selector(move || format!("{id}-action-{ix}"))
-        .a11y_button(label.clone())
-        .flex_none()
-        .px(theme::s_6())
-        .rounded(theme::r_4())
-        .cursor_pointer()
-        .text_size(theme::fs_12())
-        .text_color(theme::text_muted())
-        .hover(|s| s.bg(theme::wash_strong()).text_color(theme::text()))
-        .child(label)
+    crate::components::Button::new(("toast-action", ix), label)
+        .variant(crate::components::ButtonVariant::Subtle)
+        .selector(format!("{id}-action-{ix}"))
         .on_click(on_click)
 }
 
@@ -2981,7 +2972,9 @@ pub(crate) fn ghost_button_signal(
     ghost_button_inked(id, icon, 0., ink, enabled, tip, on_click)
 }
 
-/// [`ghost_button_turned`], its icon drawn in `ink` instead of the muted text color.
+/// [`ghost_button_turned`], its icon drawn in `ink` instead of the muted text color. The top
+/// bar's icon button ([`crate::components::IconButton`] at its full size), with the toolbar's
+/// keys and its tooltip below it.
 fn ghost_button_inked(
     id: &'static str,
     icon: Icon,
@@ -2992,35 +2985,12 @@ fn ghost_button_inked(
     on_click: impl Fn(&ClickEvent, &mut Window, &mut App) + 'static,
 ) -> impl IntoElement {
     let tip = SharedString::from(tip.to_string());
-    div()
-        .id(id)
-        .debug_selector(|| id.to_owned())
-        .a11y_button(tip.clone())
-        .a11y_disabled(!enabled)
-        .size(theme::h_ctl())
-        .flex()
-        .flex_none()
-        .items_center()
-        .justify_center()
-        .rounded(theme::r_8())
-        .when(enabled, |d| {
-            d.cursor_pointer()
-                .hover(|s| s.bg(theme::wash_strong()))
-                .toolbar_button(id, on_click)
-        })
-        .child(
-            svg()
-                .path(icon.path())
-                .size(theme::icon())
-                .with_transformation(gpui::Transformation::rotate(gpui::radians(turn)))
-                .text_color(match ink {
-                    Some(ink) => ink,
-                    None if enabled => theme::text_muted(),
-                    None => theme::text_disabled(),
-                }),
-        )
-        .a11y_button(tip.clone())
-        .a11y_disabled(!enabled)
+    crate::components::IconButton::new(id, icon, tip.clone())
+        .disabled(!enabled)
+        .turn(turn)
+        .when_some(ink, crate::components::IconButton::icon_color)
+        .into_div()
+        .when(enabled, |d| d.toolbar_button(id, on_click))
         .tooltip_below(tip)
 }
 
@@ -3096,28 +3066,8 @@ fn accept_drops_into(
 /// Toggle the side preview pane (setting shared by all tabs).
 fn preview_button(on: bool, cx: &mut Context<Explorer>) -> impl IntoElement + use<> {
     use crate::settings::SettingsStore;
-    div()
-        .id("toggle-preview")
-        .a11y_toggle(t!("ctx.preview"), on)
-        .h(theme::h_ctl_sm())
-        .px(theme::s_6())
-        .flex()
-        .flex_none()
-        .items_center()
-        .rounded(theme::r_8())
-        .cursor_pointer()
-        .when(on, |d| d.bg(theme::wash_strong()))
-        .when(!on, |d| d.hover(|s| s.bg(theme::wash())))
-        .child(
-            svg()
-                .path(Icon::Preview.path())
-                .size(theme::icon())
-                .text_color(if on {
-                    theme::text()
-                } else {
-                    theme::text_subtle()
-                }),
-        )
+    crate::components::Toggle::new("toggle-preview", Icon::Preview, t!("ctx.preview"), on)
+        .into_div()
         .toolbar_button(
             "toggle-preview",
             cx.listener(move |_, _: &ClickEvent, _, cx| {
@@ -3133,44 +3083,23 @@ fn split_button(
     split: bool,
     on_click: impl Fn(&ClickEvent, &mut Window, &mut App) + 'static,
 ) -> impl IntoElement {
-    div()
-        // Different ids per state so the old tooltip ("Split into two panes") doesn't linger after
-        // the click.
-        .id(if split { "toggle-split-off" } else { "toggle-split" })
-        .a11y_toggle(
-            if split {
-                t!("ctx.split_off")
-            } else {
-                t!("ctx.split_on")
-            },
-            split,
-        )
-        .h(theme::h_ctl_sm())
-        .px(theme::s_6())
-        .flex()
-        .flex_none()
-        .items_center()
-        .rounded(theme::r_8())
-        .cursor_pointer()
-        .when(split, |d| d.bg(theme::wash_strong()))
-        .when(!split, |d| d.hover(|s| s.bg(theme::wash())))
-        // One id in both states, so the keyboard stays on it.
-        .toolbar_button("toggle-split", on_click)
-        .child(
-            svg()
-                .path(Icon::Split.path())
-                .size(theme::icon())
-                .text_color(if split {
-                    theme::text()
-                } else {
-                    theme::text_subtle()
-                }),
-        )
-        .tooltip_below(if split {
-            t!("ctx.split_off")
-        } else {
-            t!("ctx.split_on")
-        })
+    let label = if split {
+        t!("ctx.split_off")
+    } else {
+        t!("ctx.split_on")
+    };
+    crate::components::Toggle::new(
+        // Different ids per state so the old tooltip ("Split into two panes") doesn't linger
+        // after the click.
+        if split { "toggle-split-off" } else { "toggle-split" },
+        Icon::Split,
+        label.clone(),
+        split,
+    )
+    .into_div()
+    // One id in both states, so the keyboard stays on it.
+    .toolbar_button("toggle-split", on_click)
+    .tooltip_below(label)
 }
 
 /// Split view "Copy to/Move to the other side": thin accent outline naming the destination.
