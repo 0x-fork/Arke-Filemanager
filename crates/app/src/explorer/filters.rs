@@ -617,7 +617,7 @@ impl Explorer {
 
     /// Row `ix` of `facet`'s menu (`count` rows): a check on the current choice, `at` the
     /// keyboard row (`focused`: reported as focused).
-    fn menu_row(
+    fn menu_option(
         facet: Facet,
         ix: usize,
         count: usize,
@@ -626,46 +626,11 @@ impl Explorer {
         at: bool,
         cx: &mut Context<Self>,
     ) -> AnyElement {
-        div()
-            .id((facet_id(facet), ix))
-            .a11y(gpui::Role::ListBoxOption, choice.label.clone())
-            .aria_selected(choice.selected)
-            .aria_position_in_set(ix)
-            .aria_size_of_set(count)
-            .when(
-                focused,
-                gpui::StatefulInteractiveElement::aria_active_descendant,
-            )
-            .flex_none()
-            .h(theme::h_ctl_md())
-            .pl(theme::s_8())
-            .pr(theme::s_16())
-            .flex()
-            .items_center()
-            .gap(theme::s_8())
-            .rounded(theme::r_4())
-            .cursor_pointer()
-            .text_size(theme::fs_13())
-            .text_color(theme::text())
-            .whitespace_nowrap()
-            .hover(|s| s.bg(theme::wash()))
-            .when(at, |d| d.bg(theme::wash_strong()))
-            .child(
-                svg()
-                    .path(Icon::Check.path())
-                    .flex_none()
-                    .size(theme::icon())
-                    .text_color(if choice.selected {
-                        theme::signal()
-                    } else {
-                        theme::clear()
-                    }),
-            )
-            .child(
-                div()
-                    .when(choice.selected, |d| d.font_weight(theme::FW_STRONG))
-                    .child(choice.label),
-            )
+        crate::components::DropdownOption::new((facet_id(facet), ix), choice.label)
+            .selected(choice.selected)
+            .highlighted(at)
+            .focused(focused)
+            .position(ix, count)
             .on_click(cx.listener(move |this, _: &ClickEvent, window, cx| {
                 this.pick_menu_choice(facet, ix, window, cx);
             }))
@@ -696,7 +661,7 @@ impl Explorer {
         let mut rows: Vec<AnyElement> = Vec::with_capacity(count + 1);
         for (ix, choice) in choices.into_iter().enumerate() {
             let at = ix == self.panel.menu_cursor;
-            rows.push(Self::menu_row(
+            rows.push(Self::menu_option(
                 facet,
                 ix,
                 count,
@@ -707,15 +672,7 @@ impl Explorer {
             ));
             // "Any …" stands apart from the choices.
             if ix == 0 {
-                rows.push(
-                    div()
-                        .flex_none()
-                        .h(px(1.))
-                        .my(theme::s_2())
-                        .mx(theme::s_8())
-                        .bg(theme::line())
-                        .into_any_element(),
-                );
+                rows.push(crate::components::dropdown_divider().into_any_element());
             }
         }
         Some(
@@ -724,11 +681,11 @@ impl Explorer {
                 .left(left)
                 .top(top)
                 .child(
-                    div()
-                        .id(("filter-menu", facet_slot(facet)))
-                        .a11y(gpui::Role::ListBox, facet_name(facet).into_owned())
-                        .aria_size_of_set(count)
-                        .occlude()
+                    crate::components::Dropdown::new(("filter-menu", facet_slot(facet)), count)
+                        .label(facet_name(facet).into_owned())
+                        .min_w(theme::filter_menu_w())
+                        .children(rows)
+                        .into_div()
                         .on_mouse_down(MouseButton::Left, |_: &MouseDownEvent, _, cx| {
                             cx.stop_propagation();
                         })
@@ -745,21 +702,11 @@ impl Explorer {
                                 }
                             })
                         })
-                        .min_w(theme::filter_menu_w())
-                        .p(theme::s_4())
-                        .flex()
-                        .flex_col()
-                        .gap(theme::s_2())
-                        .rounded(theme::r_8())
-                        .border_1()
-                        .border_color(theme::line())
-                        .bg(theme::overlay())
-                        .shadow(theme::elev_2())
-                        .children(rows)
+                        // A dropdown's list appears as a menu does: a short fade in place.
                         .with_animation(
                             ("filter-menu-appear", facet_slot(facet)),
-                            crate::motion::enter(),
-                            |el, t| crate::motion::slide_in(el, t, 0., -crate::motion::NUDGE),
+                            crate::motion::menu_enter(),
+                            crate::motion::fade_in,
                         ),
                 )
                 .into_any_element(),

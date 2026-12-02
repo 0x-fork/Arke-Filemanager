@@ -34,7 +34,7 @@ use crate::settings::{
     NewTabAction, Settings, SettingsStore, SortBy, StartLocation, TabLayout, ThemeMode, Tint,
 };
 use crate::text_input::{InputEvent, TextInput};
-use crate::theme::{self, UiFont as _};
+use crate::theme;
 
 mod search;
 
@@ -2805,13 +2805,8 @@ pub(super) fn choice_with<T: Copy + PartialEq + 'static>(
                 if mods.modified() {
                     return;
                 }
-                let last = appliers.len().saturating_sub(1);
-                let to = match key {
-                    "up" => at.saturating_sub(1),
-                    "down" => (at + 1).min(last),
-                    "home" => 0,
-                    "end" => last,
-                    _ => return,
+                let Some(to) = crate::components::dropdown::step(at, appliers.len(), key) else {
+                    return;
                 };
                 cx.stop_propagation();
                 if to != at
@@ -2850,6 +2845,7 @@ pub(super) fn choice_with<T: Copy + PartialEq + 'static>(
     if !open {
         return div().child(button).into_any_element();
     }
+    let count = options.len();
     let rows: std::rc::Rc<Vec<(T, SharedString)>> = std::rc::Rc::new(
         options
             .iter()
@@ -2864,51 +2860,31 @@ pub(super) fn choice_with<T: Copy + PartialEq + 'static>(
             let font = fonts.as_ref().and_then(|font| font(ix));
             let workspace = workspace.clone();
             let pick = pick.clone();
-            div()
-                .id((id, ix))
-                .debug_selector(move || format!("{id}-{ix}"))
-                .a11y(gpui::Role::ListBoxOption, label.clone())
-                .aria_selected(on)
-                .aria_position_in_set(ix)
-                // Keep row height fixed when the list scrolls.
-                .flex_none()
-                .h(theme::h_ctl())
-                .pl(theme::s_8())
-                .pr(theme::s_16())
-                .flex()
-                .items_center()
-                .gap(theme::s_8())
-                .rounded(theme::r_4())
-                .cursor_pointer()
-                .hover(|s| s.bg(theme::wash()))
-                // Keyboard cursor.
-                .when(cursor == Some(ix), |d| d.bg(theme::wash_strong()))
-                .when(on, |d| d.font_weight(theme::FW_STRONG))
-                .child(
-                    svg()
-                        .path(Icon::Check.path())
-                        .flex_none()
-                        .size(theme::icon())
-                        .text_color(if on { theme::signal() } else { theme::clear() }),
-                )
-                .child(match font {
+            crate::components::DropdownOption::new((id, ix), label.clone())
+                .selector(format!("{id}-{ix}"))
+                .selected(on)
+                .highlighted(cursor == Some(ix))
+                .position(ix, count)
+                .map(|row| match font {
                     // Font list: the name and a sample, both in that font.
-                    Some(font) => div()
-                        .flex_1()
-                        .min_w_0()
-                        .flex()
-                        .items_center()
-                        .justify_between()
-                        .gap(theme::s_16())
-                        .font_family(font)
-                        .child(div().min_w_0().truncate().child(label))
-                        .child(
-                            div()
-                                .flex_none()
-                                .text_color(theme::text_subtle())
-                                .child(t!("settings.font_sample").into_owned()),
-                        ),
-                    None => div().child(label),
+                    Some(font) => row.content(
+                        div()
+                            .flex_1()
+                            .min_w_0()
+                            .flex()
+                            .items_center()
+                            .justify_between()
+                            .gap(theme::s_16())
+                            .font_family(font)
+                            .child(div().min_w_0().truncate().child(label))
+                            .child(
+                                div()
+                                    .flex_none()
+                                    .text_color(theme::text_subtle())
+                                    .child(t!("settings.font_sample").into_owned()),
+                            ),
+                    ),
+                    None => row,
                 })
                 .on_click(move |_, _, cx| {
                     pick(value, cx);
@@ -2916,7 +2892,6 @@ pub(super) fn choice_with<T: Copy + PartialEq + 'static>(
                 })
         }
     };
-    let count = options.len();
     let row = std::rc::Rc::new(row);
     let list_scroll = ui.list_scroll.clone();
     // At least as wide as its button, like a Windows combo box, so the edges it is lined up with
@@ -2932,12 +2907,14 @@ pub(super) fn choice_with<T: Copy + PartialEq + 'static>(
         let row = std::rc::Rc::clone(&row);
         let list = if long {
             // Only the rows in view are built, each in its own font.
-            let height = (theme::h_ctl() * count as f32).min(dropdown_max_h() - theme::s_8());
+            let height = (theme::h_ctl_md() * count as f32).min(dropdown_max_h() - theme::s_8());
             div()
                 .w(font_list_w())
                 .child(
                     uniform_list((id, usize::MAX - 3), count, move |range, _, _| {
-                        range.map(|ix| row(ix)).collect::<Vec<_>>()
+                        range
+                            .map(|ix| row(ix).into_any_element())
+                            .collect::<Vec<_>>()
                     })
                     .track_scroll(&list_scroll)
                     .h(height),
@@ -2947,29 +2924,14 @@ pub(super) fn choice_with<T: Copy + PartialEq + 'static>(
             div()
                 .flex()
                 .flex_col()
-                .gap(theme::s_2())
                 .children((0..count).map(|ix| row(ix)))
                 .into_any_element()
         };
-        div()
-            .id((id, usize::MAX - 1))
-            .role(gpui::Role::ListBox)
-            .aria_size_of_set(count)
-            .occlude()
+        crate::components::Dropdown::new((id, usize::MAX - 1), count)
+            .scrolls(!long)
             .max_h(dropdown_max_h())
-            .when(!long, gpui::StatefulInteractiveElement::overflow_y_scroll)
             .min_w(min_w)
-            .p(theme::s_4())
-            .rounded(theme::r_8())
-            .bg(theme::overlay())
-            .shadow(theme::elev_2())
-            .ui_font()
-            .text_size(theme::fs_14())
-            .text_color(theme::text())
             .child(list)
-            .with_animation((id, usize::MAX - 2), anim(), |el, t| {
-                crate::motion::slide_in(el, t, 0., -ANIM_SLIDE)
-            })
             .into_any_element()
     }));
     let scrim = deferred(
