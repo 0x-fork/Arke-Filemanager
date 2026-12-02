@@ -462,8 +462,9 @@ impl Workspace {
         cx: &mut Context<Self>,
     ) -> Option<(AnyElement, bool)> {
         // One sign at a time: at a tile's edge the insertion mark says where it goes.
-        let marked = self.pin_target.slot().is_some()
+        let marked = self.sidebar.pin_target.slot().is_some()
             && self
+                .sidebar
                 .pin_target
                 .mark()
                 .is_some_and(|m| m.area == PinArea::Tiles);
@@ -478,7 +479,7 @@ impl Workspace {
         if !(over_tiles(cx) || from_list) || marked {
             return None;
         }
-        let hot = self.pin_target.slot() == Some(PinSlot::Tile(count));
+        let hot = self.sidebar.pin_target.slot() == Some(PinSlot::Tile(count));
         let slot = PinSlot::Tile(count);
         // A favorite from the list is one already: it moves up, not in.
         let label = if from_list {

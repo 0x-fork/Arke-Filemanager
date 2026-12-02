@@ -564,9 +564,12 @@ impl Workspace {
         // A folder or tab over its edge (all of it, for a tab) goes in beside it
         // (`workspace/pindrop.rs`).
         let mark = self
+            .sidebar
             .pin_target
             .mark()
-            .filter(|m| self.pin_target.slot().is_some() && m.area == PinArea::Tiles && m.ix == ix)
+            .filter(|m| {
+                self.sidebar.pin_target.slot().is_some() && m.area == PinArea::Tiles && m.ix == ix
+            })
             .map(|m| pindrop::insertion_mark(true, m.before));
         div()
             .id(("tile-slot", ix))

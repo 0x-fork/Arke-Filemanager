@@ -406,7 +406,7 @@ impl Workspace {
         };
         let places = Arc::clone(&self.active_view().read(cx).places);
         let rename = self
-            .sidebar_ui
+            .sidebar
             .place_rename
             .as_ref()
             .map(|r| (r.path.clone(), r.input.clone()));

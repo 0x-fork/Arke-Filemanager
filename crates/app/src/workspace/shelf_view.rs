@@ -102,9 +102,9 @@ impl Workspace {
 
     /// Shows or hides the items; opening rechecks which ones still exist.
     pub(super) fn toggle_shelf(&mut self, cx: &mut Context<Self>) {
-        self.sidebar_ui.shelf_open = !self.sidebar_ui.shelf_open;
-        self.sidebar_ui.shelf_cue.fire();
-        if self.sidebar_ui.shelf_open {
+        self.sidebar.shelf_open = !self.sidebar.shelf_open;
+        self.sidebar.shelf_cue.fire();
+        if self.sidebar.shelf_open {
             let fs = Arc::clone(&self.services.fs);
             ShelfStore::global(cx).update(cx, |s, cx| s.recheck(fs, cx));
         }
@@ -142,11 +142,11 @@ impl Workspace {
     pub(super) fn render_shelf(&self, cx: &mut Context<Self>) -> Vec<AnyElement> {
         let held = ShelfStore::global(cx).read(cx).shelf().clone();
         let present: Vec<PathBuf> = held.present();
-        let open = self.sidebar_ui.shelf_open;
+        let open = self.sidebar.shelf_open;
         let menu = self.shelf_menu(cx);
         let source = self.active_view().downgrade();
         // Just clicked: the chevron turns and, opening, the items drop in, as in a section.
-        let cue = &self.sidebar_ui.shelf_cue;
+        let cue = &self.sidebar.shelf_cue;
         let turning = cue.live_at(std::time::Instant::now()).then(|| cue.serial());
         let turn = move |t: f32| {
             gpui::Transformation::rotate(gpui::percentage(if open {
@@ -279,7 +279,7 @@ impl Workspace {
             }
             rows.push(self.shelf_actions(&held, cx));
         }
-        match self.cue_progress(&self.sidebar_ui.shelf_cue) {
+        match self.cue_progress(&self.sidebar.shelf_cue) {
             Some(t) => out.extend(crate::motion::drop_in(rows, t)),
             None => out.extend(rows),
         }
