@@ -190,22 +190,6 @@ impl SidebarKeys {
 }
 
 impl Workspace {
-    /// Gives `el` (a sidebar row with an id and a role) what the keyboard and screen readers need:
-    /// the actions `row` makes, the cursor's outline and focus report. `here`: it is the current
-    /// folder's row. `row` only runs while the keyboard is in the sidebar or a screen reader is
-    /// attached.
-    pub(super) fn nav_row(
-        &self,
-        el: Stateful<Div>,
-        key: SharedString,
-        here: bool,
-        row: impl FnOnce() -> NavRow,
-        cx: &mut Context<Self>,
-    ) -> Stateful<Div> {
-        let ws = cx.entity().downgrade();
-        self.sidebar.read(cx).nav_row(el, key, here, row, ws)
-    }
-
     /// Whether the sidebar can take the keyboard (shown, not collapsed to its icons).
     fn sidebar_takes_keys(cx: &mut gpui::App) -> bool {
         !crate::settings::SettingsStore::global(cx)

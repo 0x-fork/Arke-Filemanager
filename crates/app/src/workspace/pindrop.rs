@@ -19,14 +19,13 @@ use std::sync::Arc;
 
 use gpui::{
     AnyElement, App, Context, DragMoveEvent, ExternalPaths, Global, IntoElement, Pixels, Point,
-    SharedString, Styled, Window, div, prelude::*, px, svg,
+    SharedString, Styled, Window, div, prelude::*, px,
 };
 use rust_i18n::t;
 
 use super::{DraggedTab, Workspace};
-use crate::assets::Icon;
 use crate::explorer::drop_policy::{Folders, Highlight, Insert, Op, Source, Target, Zone};
-use crate::explorer::{DraggedFiles, FileDrag, TakesDrops as _};
+use crate::explorer::{DraggedFiles, FileDrag};
 use crate::settings::{PinSlot, SettingsStore};
 use crate::theme;
 

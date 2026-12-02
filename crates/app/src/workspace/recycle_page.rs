@@ -8,7 +8,6 @@ use rust_i18n::t;
 use std::sync::Arc;
 
 use super::Workspace;
-use crate::a11y::A11yExt as _;
 use crate::assets::Icon;
 use crate::page_filter::FilterPage as _;
 use crate::recycle_bin::{RecycleBin, RecycleEvent};

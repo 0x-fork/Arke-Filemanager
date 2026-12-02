@@ -2241,7 +2241,7 @@ impl Sidebar {
     }
 
     /// While a tile is dragged: a block under the Favorites heading, where it goes into the list.
-    fn list_drop_block(&self, cx: &mut Context<Self>) -> AnyElement {
+    fn list_drop_block(&self, _cx: &mut Context<Self>) -> AnyElement {
         div()
             .id("pin-list-drop")
             .debug_selector(|| "pin-list-drop".to_owned())
@@ -2287,10 +2287,11 @@ impl Sidebar {
 
     /// The favorites shown as tiles: the user's list, or six common folders by default.
     fn favorites(&self, cx: &App) -> Vec<(PathBuf, String, Icon)> {
-        tiles_of(
-            &SettingsStore::global(cx).read(cx).settings,
-            self.places(cx),
-        )
+        // Read only: the settings exist by the time the sidebar draws (memory-only in tests).
+        let store = SettingsStore::try_global(cx);
+        let default = crate::settings::Settings::default();
+        let settings = store.as_ref().map_or(&default, |s| &s.read(cx).settings);
+        tiles_of(settings, self.places(cx))
     }
 
     /// Pins section: the "Favorites" heading, then what it owns (#648): the draggable tiles, and
@@ -2558,7 +2559,7 @@ impl Sidebar {
     }
 
     /// Pinned-list row for the Recycle Bin. Click opens it here (Ctrl: new tab; middle click: a new tab behind).
-    fn render_recycle_row(&self, cx: &mut Context<Self>) -> AnyElement {
+    fn render_recycle_row(&self, _cx: &mut Context<Self>) -> AnyElement {
         let open = self.props.recycle_open;
         let menu = vec![
             (
@@ -3352,7 +3353,7 @@ impl Workspace {
     }
 
     /// The spring-loading target for a drag resting on a place of window `ws`: its current tab.
-    pub(super) fn tab_target(ws: &gpui::WeakEntity<Workspace>) -> crate::spring::Target {
+    pub(super) fn tab_target(ws: &gpui::WeakEntity<Self>) -> crate::spring::Target {
         crate::spring::Target::Workspace(ws.clone())
     }
 
@@ -3363,7 +3364,7 @@ impl Workspace {
         path: &Path,
         tile: bool,
         ix: usize,
-        ws: gpui::WeakEntity<Workspace>,
+        ws: gpui::WeakEntity<Self>,
     ) -> DropPlace {
         let (list, edges, area) = if tile {
             (pindrop::TILES, Edges::LeftRight, PinArea::Tiles)
@@ -3388,7 +3389,7 @@ impl Workspace {
     pub(super) fn favorites_gap_place(
         slot: PinSlot,
         key: &str,
-        ws: gpui::WeakEntity<Workspace>,
+        ws: gpui::WeakEntity<Self>,
     ) -> DropPlace {
         let (list, ix) = match slot {
             PinSlot::Tile(ix) => (pindrop::TILES, ix),
@@ -3407,7 +3408,7 @@ impl Workspace {
 
     /// The Recycle Bin row as a place that takes file drags: recycled; at its edges, dragged
     /// folders join the favorites above it (`end`, the last slot of the list).
-    pub(super) fn recycle_drop_place(end: usize, ws: gpui::WeakEntity<Workspace>) -> DropPlace {
+    pub(super) fn recycle_drop_place(end: usize, ws: gpui::WeakEntity<Self>) -> DropPlace {
         DropPlace::new(DropTarget::RecycleBin, Self::tab_target(&ws))
             .edges(Edges::TopBottom)
             .item(pindrop::LIST, end)
@@ -3421,7 +3422,7 @@ impl Workspace {
 
     /// The shelf (its sidebar row, the rail's button) as a place that takes file drags: they join
     /// it.
-    pub(super) fn shelf_drop_place(key: &str, ws: gpui::WeakEntity<Workspace>) -> DropPlace {
+    pub(super) fn shelf_drop_place(key: &str, ws: gpui::WeakEntity<Self>) -> DropPlace {
         DropPlace::new(DropTarget::Shelf, Self::tab_target(&ws))
             .key(key.to_owned())
             .on_add(move |added, _, cx| {
@@ -4075,8 +4076,8 @@ impl Workspace {
                 .settings
                 .is_hidden(SidebarSection::Shelf)
             {
-                let shelf = self.render_shelf(cx);
-                items.extend(shelf.into_iter().enumerate().map(|(ix, row)| {
+                let shelf_rows = self.render_shelf(cx);
+                items.extend(shelf_rows.into_iter().enumerate().map(|(ix, row)| {
                     self.sidebar
                         .read(cx)
                         .favorite_drag

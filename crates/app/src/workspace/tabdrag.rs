@@ -31,7 +31,7 @@ use crate::explorer::drop_policy::{Role, Target};
 use crate::reorder::Reorder;
 use crate::theme;
 
-use super::pindrop::{self, PinArea, PinDrops as _};
+use super::pindrop::{self};
 use super::sidebar::DraggedPin;
 use super::{DraggedTab, Workspace};
 
@@ -75,7 +75,7 @@ pub(super) struct FavoriteDrag {
     /// Already swapped during this mouse move; blocks further swaps until the next frame.
     moved: bool,
     /// Favorite tile being dragged (its slot is left empty).
-    tile: Option<PathBuf>,
+    pub(super) tile: Option<PathBuf>,
     /// Favorite being dragged, from the tiles or the list: dropped outside the sidebar, it leaves
     /// the favorites (`workspace/sidebar.rs`).
     pin: Option<PathBuf>,
