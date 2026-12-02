@@ -1766,6 +1766,7 @@ impl Workspace {
             pinned_rows.push(
                 div()
                     .id("recycle-drop")
+                    .debug_selector(|| "recycle-drop".to_owned())
                     .relative()
                     .child(self.render_recycle_row(cx))
                     .when(marked, |d| d.child(pindrop::insertion_mark(false, true)))

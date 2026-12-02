@@ -80,8 +80,8 @@ mod viewopts;
 pub(crate) use dnd::{
     Added, DragPreview, DraggedFiles, DraggingOutside, DropPlace, Edges, FileDrag, Look,
     PendingDragOut, PendingDrop, RightDrag, ScrollAxis, ShelfDrag, TakesDrops, clear_drop_hover,
-    edge_scroller, end_list_drag, favorite_leaves_at, hovered_at, list_drag_ended, new_drop_folder,
-    report_nothing, stop_drag, told_highlight,
+    decide_other, edge_scroller, end_list_drag, favorite_leaves_at, hovered_at, list_drag_ended,
+    new_drop_folder, report_nothing, stop_drag, told_highlight,
 };
 #[cfg(test)]
 pub(crate) use dnd::{ListDragStart, decide_for_test, drop_for_test, drop_hover_for_test};

@@ -535,8 +535,6 @@ pub(crate) struct HoveredPlace {
     pub(crate) key: SharedString,
     /// The place's [`DropPlace::item`].
     pub(crate) item: Option<(u32, usize)>,
-    #[expect(dead_code, reason = "read once tab drags over the favorites ask the policy")]
-    pub(crate) target: Target,
     pub(crate) zone: Zone,
     /// The folder it shows.
     pub(crate) dest: Option<PathBuf>,
@@ -603,7 +601,6 @@ fn report<T: 'static>(
                 area,
                 key: place.key.clone(),
                 item: place.item,
-                target: place.target,
                 zone,
                 dest: place.dest.as_deref().map(Path::to_path_buf),
                 decision,
@@ -1320,6 +1317,9 @@ fn moved<T: 'static>(
     let Some(tab) = &place.tab else {
         return;
     };
+    if let Some(spring) = decision.spring {
+        debug_assert_eq!(spring.delay, crate::spring::SPRING_DELAY, "one delay");
+    }
     match decision.spring.and_then(|s| place.spring_action(s.action)) {
         Some(action) => crate::spring::hover_at(
             place.key.to_string(),

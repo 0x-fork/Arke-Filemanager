@@ -25,7 +25,7 @@ use rust_i18n::t;
 
 use super::{DraggedTab, Workspace};
 use crate::assets::Icon;
-use crate::explorer::drop_policy::{Folders, Highlight, Insert};
+use crate::explorer::drop_policy::{Folders, Highlight, Insert, Op, Source, Target, Zone};
 use crate::explorer::{DraggedFiles, FileDrag, TakesDrops as _};
 use crate::settings::{PinSlot, SettingsStore};
 use crate::theme;
@@ -226,7 +226,11 @@ pub(super) trait PinDrag: 'static {
 
 impl PinDrag for DraggedTab {
     fn adds(&self, ws: &Workspace, cx: &App) -> bool {
-        ws.dragged_tab_folder(cx).is_some()
+        let source = Source::Tab {
+            folder: ws.dragged_tab_folder(cx).is_some(),
+        };
+        crate::explorer::decide_other(source, Target::FavoritesGap, Zone::Middle).op
+            == Op::AddFavorite
     }
 }
 
