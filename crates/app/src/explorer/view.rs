@@ -772,6 +772,19 @@ impl Explorer {
         arke_core::tree::parent(&entry.name).map(|parent| (model.path.join(parent), false))
     }
 
+    /// The program, batch script or shortcut item `ix` is, which opens files dropped on it
+    /// (#458), as a place to drop on; `None` for any other item, and in search results.
+    pub(super) fn drop_program(&self, ix: usize) -> Option<PathBuf> {
+        if self.search.mode {
+            return None;
+        }
+        let model = self.model.as_ref()?;
+        let view = self.view()?;
+        let entry = view.get(ix)?;
+        (!entry.is_dir_like() && super::dnd::runs_dropped_files(&entry.name))
+            .then(|| model.path.join(&*entry.name))
+    }
+
     /// Total size of the selection: its files, and its folders whose size is known. Skipped
     /// when too many are selected (see [`Self::selection_totals`]).
     pub(crate) fn selected_size(&self) -> Option<u64> {
@@ -902,7 +915,13 @@ impl Explorer {
         focused: bool,
         cx: &mut Context<Self>,
     ) -> gpui::Stateful<gpui::Div> {
-        let drop_dir = self.drop_dir(ix);
+        // A program opens files dropped on it; it isn't a file inside an expanded folder then.
+        let program = self.drop_program(ix);
+        let drop_dir = if program.is_some() {
+            None
+        } else {
+            self.drop_dir(ix)
+        };
         let height = self.row_height();
         // Details rows end with their last column, like the header above (the list is blank past
         // it); the column view's rows span the list.
@@ -911,9 +930,7 @@ impl Explorer {
         // The row's answer to the drag over it, for its highlight (drawn as a drop target only
         // when the row takes the drop). The row paints before its highlight, so it asks first and
         // the highlight doesn't ask again.
-        let drop_ok = drop_dir
-            .as_ref()
-            .is_some_and(|(_, own)| *own)
+        let drop_ok = (program.is_some() || drop_dir.as_ref().is_some_and(|(_, own)| *own))
             .then(|| Rc::new(Cell::new(false)));
         let wash = row_wash(
             ix,
@@ -923,12 +940,18 @@ impl Explorer {
             focused,
             drop_ok.as_ref().map(Rc::clone),
         );
-        // The row's wash draws the highlight of a folder row; a file inside an expanded folder
-        // passes drops to that folder and isn't highlighted itself.
-        let place = drop_dir.map(|(dir, _)| {
-            let look = drop_ok.map_or(Look::Not, Look::Told);
-            DropPlace::folder(dir, Role::ListRow, Self::drop_tab(cx)).look(look)
-        });
+        // The row's wash draws the highlight of a folder or program row; a file inside an expanded
+        // folder passes drops to that folder and isn't highlighted itself.
+        let place = match program {
+            Some(program) => {
+                let look = drop_ok.map_or(Look::Not, Look::Told);
+                Some(DropPlace::program(program, Self::drop_tab(cx)).look(look))
+            }
+            None => drop_dir.map(|(dir, _)| {
+                let look = drop_ok.map_or(Look::Not, Look::Told);
+                DropPlace::folder(dir, Role::ListRow, Self::drop_tab(cx)).look(look)
+            }),
+        };
         Self::item_events(ix, place, cx)
             .debug_selector(move || format!("row-{ix}"))
             .group(group)
@@ -947,20 +970,24 @@ impl Explorer {
     }
 
     /// A tile: [`Self::item_events`], with the selection background, cursor ring and drop
-    /// target drawn on the tile itself.
+    /// target drawn on the tile itself. `program`: it is a program that opens files dropped on it
+    /// ([`Self::drop_program`]).
     fn item_shell(
         ix: usize,
         is_selected: bool,
         is_cursor: bool,
         focused: bool,
-        drop_dir: Option<(PathBuf, bool)>,
+        (drop_dir, program): (Option<(PathBuf, bool)>, Option<PathBuf>),
         cx: &mut Context<Self>,
     ) -> gpui::Stateful<gpui::Div> {
-        // A folder tile is highlighted itself; a file inside an expanded folder isn't.
-        let place = drop_dir.map(|(dir, own)| {
-            let look = if own { Look::Itself } else { Look::Not };
-            DropPlace::folder(dir, Role::Tile, Self::drop_tab(cx)).look(look)
-        });
+        // A folder or program tile is highlighted itself; a file inside an expanded folder isn't.
+        let place = match program {
+            Some(program) => Some(DropPlace::program(program, Self::drop_tab(cx))),
+            None => drop_dir.map(|(dir, own)| {
+                let look = if own { Look::Itself } else { Look::Not };
+                DropPlace::folder(dir, Role::Tile, Self::drop_tab(cx)).look(look)
+            }),
+        };
         Self::item_events(ix, place, cx)
             .rounded(theme::r_8())
             .border_1()
@@ -1008,7 +1035,7 @@ impl Explorer {
                     cx.notify();
                 }
             }))
-            // Drop: folders, and files inside an expanded folder (into that folder).
+            // Drop: folders, files inside an expanded folder (into that folder), and programs.
             .when_some(place, super::dnd::TakesDrops::drop_target)
             .on_mouse_down(
                 MouseButton::Left,
@@ -1363,7 +1390,8 @@ impl Explorer {
                                 .left(theme::s_6())
                                 .child(self.item_checkbox(ix, is_selected, cx))
                         });
-                        Self::item_shell(ix, is_selected, is_cursor, focused, self.drop_dir(ix), cx)
+                        let drops = (self.drop_dir(ix), self.drop_program(ix));
+                        Self::item_shell(ix, is_selected, is_cursor, focused, drops, cx)
                             .a11y_item(ix, is_selected, cursor == Some(ix), || {
                                 self.item_a11y_label(entry)
                             })

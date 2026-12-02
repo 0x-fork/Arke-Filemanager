@@ -424,14 +424,13 @@ fn shelf_collects_items_and_copies_or_moves_them(cx: &mut TestAppContext) {
     assert_eq!(shelf_paths(cx).len(), 3);
 
     // Dragging a shelf item out copies even on the same drive; Shift would move.
-    let dragged = crate::explorer::DraggedFiles {
-        source: view.downgrade(),
-        ix: 0,
-        shelf: Some(ShelfDrag {
+    let dragged = crate::explorer::DraggedFiles::from_shelf(
+        view.downgrade(),
+        ShelfDrag {
             paths: Arc::new(vec![PathBuf::from(r"C:\one\a.txt")]),
             kind: FileKind::Text,
-        }),
-    };
+        },
+    );
     cx.update(|window, cx| {
         crate::explorer::drop_for_test(
             &dragged,

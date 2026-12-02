@@ -76,6 +76,14 @@ pub(crate) enum ShellMenuEvent {
     PinTypes(Vec<(String, Vec<String>)>),
     /// A submenu filled only when opened (`explorer/menu/lazy.rs`).
     Submenu(super::lazy::Filled),
+    /// One drag-and-drop handler's menu for a drop menu (`explorer/menu/drop_parts.rs`), the
+    /// handler `order`th in its folder's list.
+    DropPart {
+        request: u64,
+        order: usize,
+        name: String,
+        result: super::drop_parts::DropPartResult,
+    },
 }
 
 impl Explorer {
@@ -422,6 +430,12 @@ impl Explorer {
             } => self.handle_menu_part(request, &name, &owner, kind, result, cx),
             ShellMenuEvent::PinSeen(seen) => note_pin_seen(seen, cx),
             ShellMenuEvent::Submenu(filled) => self.handle_submenu_filled(filled, cx),
+            ShellMenuEvent::DropPart {
+                request,
+                order,
+                name,
+                result,
+            } => self.handle_drop_part(request, order, &name, result, cx),
             // Remembers where pinned commands come from.
             ShellMenuEvent::PinOwners(owners) => {
                 SettingsStore::global(cx).update(cx, |store, cx| {

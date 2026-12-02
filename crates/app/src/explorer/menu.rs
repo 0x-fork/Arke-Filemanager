@@ -50,6 +50,7 @@ use crate::settings::SettingsStore;
 use crate::shell::Access;
 use crate::shell::{OpProgress, ShellMenu, ShellMenuEntry};
 
+mod drop_parts;
 mod lazy;
 mod parts;
 use crate::theme::{self, UiFont as _};
@@ -93,6 +94,14 @@ const SUBMENU_DELAY: Duration = Duration::from_millis(180);
 /// Row ids for submenu alignment are `level * LEVEL_STRIDE + row`.
 const LEVEL_STRIDE: usize = 1000;
 static NEXT_MENU: AtomicU64 = AtomicU64::new(1);
+
+/// A new id for a read of Windows menus: the whole menu, or the menus read on their own for a
+/// context menu or a drop menu. One count for all, since the menu host releases the menus of
+/// every id older than the newest asked for.
+fn next_request() -> u64 {
+    static NEXT_REQUEST: AtomicU64 = AtomicU64::new(1);
+    NEXT_REQUEST.fetch_add(1, Ordering::Relaxed)
+}
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum MenuCommand {
@@ -909,6 +918,12 @@ pub(crate) struct ContextMenu {
     parts: Vec<(u64, Vec<MenuEntry>)>,
     /// Id those were asked for with (the whole menu's request).
     parts_request: Option<u64>,
+    /// A drop menu: id its folder's drag-and-drop handlers were asked for with
+    /// (`explorer/menu/drop_parts.rs`).
+    drop_request: Option<u64>,
+    /// A drop menu: the drag-and-drop handlers' rows shown, as (the handler's place in the
+    /// folder's list, how many rows), in that order.
+    drop_rows: Vec<(usize, usize)>,
     /// Opened with Shift held: the Windows menu includes its Shift-only commands (#272).
     pub(super) extended: bool,
     /// Pinned commands known to show here (registry and packaged-app commands), drawn as soon
@@ -1009,6 +1024,8 @@ impl ContextMenu {
             pinned_rows: 0,
             parts: Vec::new(),
             parts_request: None,
+            drop_request: None,
+            drop_rows: Vec::new(),
             whole_request: None,
             extended: false,
             coming: Vec::new(),
@@ -3172,7 +3189,10 @@ impl Explorer {
         let focus = cx.focus_handle();
         window.focus(&focus, cx);
         self.release_shell_menu();
-        let menu = ContextMenu::new(position, entries, focus, Vec::new());
+        let mut menu = ContextMenu::new(position, entries, focus, Vec::new());
+        if matches!(offers, Offers::Transfers(_)) {
+            self.request_drop_parts(&mut menu, &drop);
+        }
         self.show_menu(menu, window, cx);
         self.pending_drop = Some(drop);
     }
@@ -3277,12 +3297,11 @@ impl Explorer {
 
     /// Requests the menu for the selected items, or the folder background menu for empty space.
     fn request_shell_menu(&self, menu: &mut ContextMenu) {
-        static NEXT_REQUEST: AtomicU64 = AtomicU64::new(1);
         let Some((paths, background)) = self.menu_paths(menu) else {
             return;
         };
         let extended = menu.extended;
-        let request = NEXT_REQUEST.fetch_add(1, Ordering::Relaxed);
+        let request = next_request();
         menu.shell_request = Some(request);
         let shell = Arc::clone(&self.services.shell);
         let tx = self.events_tx.clone();

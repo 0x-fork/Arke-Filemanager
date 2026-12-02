@@ -238,17 +238,16 @@ impl Workspace {
             .drop_target(Self::shelf_drop_place("shelf-row", cx));
         // The whole shelf drags out from its row.
         if !present.is_empty() {
-            let dragged = DraggedFiles {
-                source: source.clone(),
-                ix: 0,
-                shelf: Some(ShelfDrag {
+            let dragged = DraggedFiles::from_shelf(
+                source.clone(),
+                ShelfDrag {
                     kind: match held.items() {
                         [one] => item_kind(one),
                         _ => FileKind::Other,
                     },
                     paths: Arc::new(present),
-                }),
-            };
+                },
+            );
             header = header.on_drag(dragged, |dragged, grab, _, cx| {
                 let preview = DragPreview::start(dragged, grab, cx);
                 cx.new(|_| preview)
@@ -426,14 +425,13 @@ impl Workspace {
         if missing {
             return row.into_any_element();
         }
-        let dragged = DraggedFiles {
-            source: source.clone(),
-            ix: 0,
-            shelf: Some(ShelfDrag {
+        let dragged = DraggedFiles::from_shelf(
+            source.clone(),
+            ShelfDrag {
                 paths: Arc::new(vec![path]),
                 kind: item_kind(item),
-            }),
-        };
+            },
+        );
         row.on_drag(dragged, |dragged, grab, _, cx| {
             let preview = DragPreview::start(dragged, grab, cx);
             cx.new(|_| preview)
