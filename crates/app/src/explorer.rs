@@ -40,6 +40,12 @@ mod conflict_dialog;
 mod conflicts;
 mod details;
 mod dnd;
+// The shared drop policy; the surfaces still decide for themselves until they are moved to it.
+#[cfg_attr(
+    not(test),
+    expect(dead_code, reason = "no drop surface asks the policy yet")
+)]
+pub(crate) mod drop_policy;
 mod elevate;
 mod filters;
 mod fold;

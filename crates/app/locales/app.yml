@@ -7578,6 +7578,14 @@ dnd.keys:
   es: Ctrl copiar · Mayús mover · Alt elegir
   pt-BR: Ctrl copiar · Shift mover · Alt escolher
   ja: Ctrl でコピー · Shift で移動 · Alt で選択
+dnd.keys_delete:
+  en: "Shift delete permanently · Alt choose"
+  zh-TW: "Shift 永久刪除 · Alt 選擇"
+  zh-CN: "Shift 永久删除 · Alt 选择"
+  de: Umschalt endgültig löschen · Alt wählen
+  es: Mayús eliminar permanentemente · Alt elegir
+  pt-BR: Shift excluir permanentemente · Alt escolher
+  ja: Shift で完全に削除 · Alt で選択
 dnd.will_ask:
   en: "Release to choose an action"
   zh-TW: "放開後選擇要做什麼"
