@@ -202,49 +202,8 @@ impl Workspace {
         row: impl FnOnce() -> NavRow,
         cx: &mut Context<Self>,
     ) -> Stateful<Div> {
-        let keys = &self.sidebar.read(cx).keys;
-        if here {
-            *keys.here.borrow_mut() = Some(key.clone());
-        }
-        let focused = keys.focused.get();
-        if !focused && !crate::a11y::active() {
-            return el;
-        }
-        let row = row();
         let ws = cx.entity().downgrade();
-        let open = Rc::clone(&row.open);
-        let mut el = el.relative().a11y_on_click(move |window, cx| {
-            let _ = ws.update(cx, |this, cx| open(this, window, cx));
-        });
-        if let Some(expand) = row.expand.clone() {
-            let ws = cx.entity().downgrade();
-            el = el.a11y_on_expand(move |want, _, cx| {
-                let _ = ws.update(cx, |this, cx| expand(this, want, cx));
-            });
-        }
-        let at = Rc::new(Cell::new(None));
-        keys.rows
-            .borrow_mut()
-            .insert(key.clone(), (row, Rc::clone(&at)));
-        if !focused {
-            return el;
-        }
-        let cursor = keys.cursor.borrow().as_ref() == Some(&key);
-        el.child(
-            canvas(move |bounds, _, _| at.set(Some(bounds)), |_, (), _, _| {})
-                .absolute()
-                .size_full(),
-        )
-        .when(cursor, |d| {
-            d.aria_active_descendant().child(
-                div()
-                    .absolute()
-                    .inset_0()
-                    .rounded(theme::r_8())
-                    .border_1()
-                    .border_color(theme::signal_line()),
-            )
-        })
+        self.sidebar.read(cx).nav_row(el, key, here, row, ws)
     }
 
     /// Whether the sidebar can take the keyboard (shown, not collapsed to its icons).
@@ -697,5 +656,63 @@ impl Workspace {
             Region::Toolbar => "toolbar",
             Region::Search => "search",
         }
+    }
+}
+
+impl super::sidebar::Sidebar {
+    /// Gives `el` (a sidebar row with an id and a role) what the keyboard and screen readers
+    /// need: the actions `row` makes, run on the window `ws`, the cursor's outline and focus
+    /// report. `here`: it is the current folder's row. `row` only runs while the keyboard is in
+    /// the sidebar or a screen reader is attached.
+    pub(super) fn nav_row(
+        &self,
+        el: Stateful<Div>,
+        key: SharedString,
+        here: bool,
+        row: impl FnOnce() -> NavRow,
+        ws: gpui::WeakEntity<Workspace>,
+    ) -> Stateful<Div> {
+        let keys = &self.keys;
+        if here {
+            *keys.here.borrow_mut() = Some(key.clone());
+        }
+        let focused = keys.focused.get();
+        if !focused && !crate::a11y::active() {
+            return el;
+        }
+        let row = row();
+        let open = Rc::clone(&row.open);
+        let expand_ws = ws.clone();
+        let mut el = el.relative().a11y_on_click(move |window, cx| {
+            let _ = ws.update(cx, |this, cx| open(this, window, cx));
+        });
+        if let Some(expand) = row.expand.clone() {
+            el = el.a11y_on_expand(move |want, _, cx| {
+                let _ = expand_ws.update(cx, |this, cx| expand(this, want, cx));
+            });
+        }
+        let at = Rc::new(Cell::new(None));
+        keys.rows
+            .borrow_mut()
+            .insert(key.clone(), (row, Rc::clone(&at)));
+        if !focused {
+            return el;
+        }
+        let cursor = keys.cursor.borrow().as_ref() == Some(&key);
+        el.child(
+            canvas(move |bounds, _, _| at.set(Some(bounds)), |_, (), _, _| {})
+                .absolute()
+                .size_full(),
+        )
+        .when(cursor, |d| {
+            d.aria_active_descendant().child(
+                div()
+                    .absolute()
+                    .inset_0()
+                    .rounded(theme::r_8())
+                    .border_1()
+                    .border_color(theme::signal_line()),
+            )
+        })
     }
 }

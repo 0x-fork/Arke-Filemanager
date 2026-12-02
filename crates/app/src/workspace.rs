@@ -735,7 +735,8 @@ impl Workspace {
             this.remember_bounds(window, cx);
         });
         // The sidebar's state is its own; what it asks of the window comes as events.
-        let sidebar = cx.new(|cx| sidebar::Sidebar::new(cx.focus_handle()));
+        let this_ws = cx.entity().downgrade();
+        let sidebar = cx.new(|cx| sidebar::Sidebar::new(cx.focus_handle(), this_ws));
         let sidebar_events = cx.subscribe_in(&sidebar, window, Self::on_sidebar_event);
         let mut this = Self {
             closed: Vec::new(),

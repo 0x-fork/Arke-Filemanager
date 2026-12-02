@@ -97,17 +97,4 @@ impl Workspace {
             cx.notify();
         }
     }
-
-    /// The box to draw in the sidebar for `path`, while it is the place being renamed (Home draws
-    /// it instead when it shows).
-    pub(super) fn sidebar_rename_box(
-        &self,
-        path: &Path,
-        cx: &gpui::App,
-    ) -> Option<Entity<TextInput>> {
-        if self.home_open() {
-            return None;
-        }
-        self.sidebar.read(cx).place_rename_input(path)
-    }
 }

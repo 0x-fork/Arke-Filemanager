@@ -787,11 +787,23 @@ pub(super) struct RemovedFavorite {
     name: Option<String>,
 }
 
+/// What the sidebar draws from the window's state, which the window keeps current
+/// ([`Sidebar::set_props`]).
+#[derive(Clone, Default, PartialEq, Eq)]
+pub(super) struct SidebarProps {
+    /// Home is showing: a place being renamed is renamed there, not in the sidebar.
+    pub(super) home_open: bool,
+}
+
 /// The sidebar's own state: its folder trees, scroll positions, keyboard, renames, highlights,
 /// the favorites' drag and the collapsed sidebar's peek, apart from the window's tabs and panes.
 /// An entity of its own, which the workspace holds and, for now, still draws; what the sidebar
 /// asks of the window comes as [`SidebarEvent`]s.
 pub(crate) struct Sidebar {
+    /// The window this sidebar is in: drops and the rows' keyboard actions go to it.
+    pub(super) workspace: gpui::WeakEntity<Workspace>,
+    /// What the sidebar draws from the window's state, kept current by the window.
+    pub(super) props: SidebarProps,
     /// The folder trees: open folders and listed children.
     pub(super) tree: Tree,
     /// The full sidebar open over the collapsed one (`rail.rs` keeps it).
@@ -876,8 +888,10 @@ pub(crate) struct Sidebar {
 }
 
 impl Sidebar {
-    pub(super) fn new(focus: gpui::FocusHandle) -> Self {
+    pub(super) fn new(focus: gpui::FocusHandle, workspace: gpui::WeakEntity<Workspace>) -> Self {
         Self {
+            workspace,
+            props: SidebarProps::default(),
             tree: Tree::default(),
             peek: super::rail::Peek::default(),
             focus,
@@ -1161,6 +1175,314 @@ impl Sidebar {
         items.extend(crate::motion::drop_in(rows, t));
     }
 
+    /// An expandable folder; renders subfolders recursively when open. `favorite`: the row is a
+    /// favorite's (in the list under the tiles), so its menu and "Rename" are the favorite's.
+    #[expect(
+        clippy::too_many_arguments,
+        clippy::too_many_lines,
+        reason = "a tree row needs its place, depth and state, and draws its children"
+    )]
+    pub(super) fn render_tree(
+        &self,
+        path: &Path,
+        label: String,
+        space: Option<DriveSpace>,
+        icon: Option<Icon>,
+        depth: usize,
+        parent: Option<&SharedString>,
+        current: Option<&Path>,
+        favorite: bool,
+        out: &mut Vec<AnyElement>,
+        cx: &mut Context<Self>,
+    ) {
+        let expanded = self.tree.is_open(path, favorite);
+        // Just toggled: animate the chevron and the rows that appear.
+        let cue = self
+            .tree
+            .cue_of(path, favorite)
+            .filter(|cue| cue.live_at(std::time::Instant::now()))
+            .map(crate::motion::Cue::serial);
+        // A favorite that is the current folder is the selected row, not its twin under This PC.
+        let here = current == Some(path) && (favorite || !self.fav_here.get());
+        if here {
+            // Where the current folder's row is, for scrolling it into view (#241).
+            self.here_row.set(Some(out.len()));
+        }
+        // Shared, not borrowed: the rows under it are drawn with the window's context.
+        let children = self.tree.children(path).cloned();
+        // No chevron when the node was listed with no children, or a background check found no subfolders,
+        // so users do not expand a folder only to find it empty.
+        let leaf =
+            matches!(&children, Some(Some(list)) if list.is_empty()) || self.tree.is_leaf(path);
+        // An expanded folder can draw hundreds of rows on every frame: the row's handlers share
+        // one copy of its path, and copy it again only when they fire.
+        let shared: Rc<Path> = Rc::from(path);
+        let open = Rc::clone(&shared);
+        let tab_path = Rc::clone(&shared);
+        let menu_path = Rc::clone(&shared);
+        let renaming = if favorite && depth == 0 {
+            self.favorite_rename_box(path)
+        } else {
+            self.place_rename_box(path)
+        };
+        // A drive: what the number on the right is, as File Explorer's navigation pane tells.
+        let space_tip = space.as_ref().map(|s| s.bytes);
+        let indent = tree_indent() * depth as f32;
+        let side = if favorite { "f" } else { "" };
+        let key = SharedString::from(format!("{side}tree-{depth}-{}", path.display()));
+        if !here
+            && let Some(current) = current
+            && current.starts_with(path)
+        {
+            // F6 lands here when the current folder's own row isn't shown.
+            self.keys.note_ancestor(path.components().count(), &key);
+        }
+        let row = div()
+                .id(key.clone())
+                .a11y_lazy(gpui::Role::TreeItem, || label.clone())
+                .debug_selector(|| format!("sidebar {label}"))
+                // Nesting level, from 0 as AccessKit counts it (UI Automation gets it plus one);
+                // "selected" only on the current row.
+                .aria_level(depth)
+                // Rows are drawn one after another; each is read as under its parent's row.
+                .a11y_tree_row(expanded.then_some(&key), parent)
+                .when(here, |d| d.aria_selected(true))
+                .when(!leaf, |d| d.aria_expanded(expanded))
+                .relative()
+                .h(theme::h_row_side())
+                .flex()
+                .flex_none()
+                .items_center()
+                .gap(theme::s_4())
+                .pl(indent + theme::s_4())
+                .pr(theme::s_8())
+                .rounded(theme::r_8())
+                .cursor_pointer()
+                // Current location: neutral wash, drawn by the row once its highlight has
+                // travelled here (#605).
+                .when(here, |d| {
+                    let glide = &self.places_glide;
+                    d.when(!glide.moving(), |d| d.bg(theme::selection()))
+                        .child(glide.mark(row_look()))
+                })
+                .when(!here, |d| d.hover(|s| s.bg(theme::wash())))
+                .child(Self::tree_chevron(
+                    Rc::clone(&shared),
+                    depth,
+                    favorite,
+                    expanded,
+                    leaf,
+                    cue,
+                    cx,
+                ))
+                .child(match icon {
+                    Some(icon) => crate::assets::tinted(icon, theme::icon(), theme::text_muted()),
+                    None => kind_icon(FileKind::Folder, theme::icon()),
+                })
+                .child(match renaming {
+                    Some(input) => crate::place_names::rename_box(input),
+                    None => tree_label(label, space).into_any_element(),
+                })
+                // A favorite's own row takes drops where it is drawn in the list
+                // (`Self::pin_list_row`), which knows its place there.
+                .when(!(favorite && depth == 0), |d| {
+                    let place = DropPlace::folder(
+                        Rc::clone(&shared),
+                        Role::Tree { children: !leaf },
+                        crate::spring::Target::Workspace(self.workspace.clone()),
+                    )
+                    .key(key.clone())
+                    .favorites_tree(favorite);
+                    d.with_file_drop(place, cx)
+                })
+                .on_click(cx.listener(move |_, e: &ClickEvent, _, cx| {
+                    // Like File Explorer's navigation pane: the first click opens the folder,
+                    // a double-click also expands or collapses it (#242). The clicks after the
+                    // first don't open it again (that would reload it).
+                    match e.click_count() {
+                        0 | 1 => cx.emit(SidebarEvent::Open {
+                            path: open.to_path_buf(),
+                            modifiers: e.modifiers(),
+                        }),
+                        2 if !leaf && !e.modifiers().control => {
+                            cx.emit(SidebarEvent::ToggleFolder {
+                                path: open.to_path_buf(),
+                                favorite,
+                            });
+                        }
+                        _ => {}
+                    }
+                }))
+                .on_mouse_down(
+                    MouseButton::Middle,
+                    cx.listener(move |_, e: &MouseDownEvent, _, cx| {
+                        cx.emit(SidebarEvent::OpenMiddle {
+                            path: tab_path.to_path_buf(),
+                            modifiers: e.modifiers,
+                        });
+                    }),
+                )
+                .on_mouse_down(
+                    MouseButton::Right,
+                    cx.listener(move |_, e: &MouseDownEvent, _, cx| {
+                        // Taken here, as opening the menu took it: the press is this row's.
+                        cx.stop_propagation();
+                        cx.emit(SidebarEvent::FolderMenu {
+                            path: menu_path.to_path_buf(),
+                            depth,
+                            favorite,
+                            position: e.position,
+                        });
+                    }),
+                )
+                .when_some(space_tip, |d, (free, total)| {
+                    d.tooltip(move |_, cx| {
+                        let text = t!(
+                            "home.space",
+                            free = arke_core::format::format_size(free),
+                            total = arke_core::format::format_size(total)
+                        );
+                        cx.new(|_| Tooltip(text.into_owned().into())).into()
+                    })
+                });
+        // Only made while the keyboard is in the sidebar or a screen reader is attached.
+        let at = shared;
+        let row = self.nav_row(
+            row,
+            key.clone(),
+            here,
+            move || {
+                let open = Rc::clone(&at);
+                NavRow {
+                    depth: depth + 1,
+                    expanded: (!leaf).then_some(expanded),
+                    open: Rc::new(move |this, window, cx| {
+                        this.open_clicked(
+                            open.to_path_buf(),
+                            gpui::Modifiers::default(),
+                            window,
+                            cx,
+                        );
+                    }),
+                    expand: (!leaf).then(|| -> Expand {
+                        Rc::new(move |this, want, cx| {
+                            if this.sidebar.read(cx).tree.is_open(&at, favorite) != want {
+                                this.toggle_expand(at.to_path_buf(), favorite, cx);
+                            }
+                        })
+                    }),
+                }
+            },
+            self.workspace.clone(),
+        );
+        out.push(row.into_any_element());
+        if !expanded {
+            return;
+        }
+        let start = out.len();
+        match children {
+            Some(Some(list)) => {
+                for child in list.iter() {
+                    self.render_tree(
+                        child,
+                        display_name(child),
+                        None,
+                        None,
+                        depth + 1,
+                        Some(&key),
+                        current,
+                        favorite,
+                        out,
+                        cx,
+                    );
+                }
+            }
+            _ => out.push(loading_row(indent + tree_indent() + theme::s_32())),
+        }
+        // Just expanded: the new rows drop in under their parent.
+        if let Some(cue) = self.tree.cue_of(path, favorite)
+            && let Some(t) = self.cue_progress(cue)
+        {
+            let rows: Vec<AnyElement> = out.drain(start..).collect();
+            out.extend(crate::motion::drop_in(rows, t));
+        }
+    }
+
+    /// Expand chevron: right when collapsed, down when expanded. `cue`: just toggled, so it turns.
+    /// `path` is the row's own copy, shared with its other handlers.
+    fn tree_chevron(
+        path: Rc<Path>,
+        depth: usize,
+        favorite: bool,
+        expanded: bool,
+        leaf: bool,
+        cue: Option<u64>,
+        cx: &mut Context<Self>,
+    ) -> impl IntoElement + use<> {
+        let turn = move |t: f32| {
+            gpui::Transformation::rotate(gpui::percentage(if expanded {
+                0.25 * t
+            } else {
+                0.25 * (1. - t)
+            }))
+        };
+        let glyph = svg()
+            .path(Icon::ChevronRight.path())
+            .size(theme::icon_sm())
+            .text_color(theme::text_subtle());
+        let glyph = match cue {
+            Some(serial) => glyph
+                .with_animation(
+                    ("chev-turn", serial),
+                    // A control changing state in place.
+                    crate::motion::fast(),
+                    move |s, t| s.with_transformation(turn(t)),
+                )
+                .into_any_element(),
+            None => glyph.with_transformation(turn(1.)).into_any_element(),
+        };
+        div()
+            .id(SharedString::from(format!(
+                "{}chev-{depth}-{}",
+                if favorite { "f" } else { "" },
+                path.display()
+            )))
+            .size(theme::s_20())
+            .flex()
+            .flex_none()
+            .items_center()
+            .justify_center()
+            .rounded(theme::r_4())
+            .when(!leaf, |d| {
+                d.hover(|s| s.bg(theme::wash_strong()))
+                    .child(glyph)
+                    .on_click(cx.listener(move |_, _: &ClickEvent, _, cx| {
+                        cx.stop_propagation();
+                        cx.emit(SidebarEvent::ToggleFolder {
+                            path: path.to_path_buf(),
+                            favorite,
+                        });
+                    }))
+            })
+    }
+
+    /// The window's state the sidebar draws from changed, or may have: redraws only if it did.
+    pub(super) fn set_props(&mut self, props: SidebarProps, cx: &mut Context<Self>) {
+        if self.props != props {
+            self.props = props;
+            cx.notify();
+        }
+    }
+
+    /// The box to draw in the tree for `path`, while it is the place being renamed (Home draws
+    /// it instead when it shows).
+    fn place_rename_box(&self, path: &Path) -> Option<Entity<TextInput>> {
+        if self.props.home_open {
+            return None;
+        }
+        self.place_rename_input(path)
+    }
+
     /// The box to draw for `path` while it is the favorite being renamed.
     pub(crate) fn favorite_rename_box(&self, path: &Path) -> Option<Entity<TextInput>> {
         self.favorite_rename
@@ -1249,23 +1571,31 @@ impl Sidebar {
     }
 }
 
-/// What the sidebar asks of the window it is in: it can't open tabs, navigate or show Settings
-/// itself. The workspace subscribes to these.
-#[expect(
-    dead_code,
-    reason = "the sidebar is still drawn by the workspace, whose listeners act directly; its own drawing emits these"
-)]
+/// What the sidebar asks of the window it is in: it can't open tabs, navigate, expand a folder
+/// (which lists it with the window's services) or build a menu that names tabs itself. The
+/// workspace subscribes to these. More come as more of the sidebar draws itself.
 pub(super) enum SidebarEvent {
-    /// One of the sidebar's actions: a menu row, or a click that does what a menu row does.
-    Action(SidebarAction),
-    /// Show `path` in the active tab.
-    Navigate(PathBuf),
-    /// Open `path` in a new tab.
-    OpenInNewTab(PathBuf),
-    /// Open Settings (or switch to its tab).
-    OpenSettings,
-    /// A favorite's drag ended without a drop that took it: the favorites go back as they were.
-    FavoriteDragEnded,
+    /// A row of `path` was clicked (`modifiers`: Ctrl opens it in a new tab).
+    Open {
+        path: PathBuf,
+        modifiers: gpui::Modifiers,
+    },
+    /// A row of `path` was middle clicked: it opens in a new tab, or flashes the one it is in.
+    OpenMiddle {
+        path: PathBuf,
+        modifiers: gpui::Modifiers,
+    },
+    /// The folder `path` of the tree under the favorites (`favorite`) or This PC is to expand
+    /// or collapse.
+    ToggleFolder { path: PathBuf, favorite: bool },
+    /// A tree row was right clicked at `position`: its menu (a favorite's at depth 0 under the
+    /// favorites, a folder's otherwise).
+    FolderMenu {
+        path: PathBuf,
+        depth: usize,
+        favorite: bool,
+        position: Point<Pixels>,
+    },
 }
 
 impl gpui::EventEmitter<SidebarEvent> for Sidebar {}
@@ -2225,18 +2555,20 @@ impl Workspace {
         };
         for (ix, (path, (label, icon))) in listed.iter().zip(looks).enumerate() {
             let row_at = pinned_rows.len();
-            self.render_tree(
-                path,
-                label.clone(),
-                None,
-                icon,
-                0,
-                None,
-                current,
-                true,
-                &mut pinned_rows,
-                cx,
-            );
+            self.sidebar.update(cx, |sidebar, cx| {
+                sidebar.render_tree(
+                    path,
+                    label.clone(),
+                    None,
+                    icon,
+                    0,
+                    None,
+                    current,
+                    true,
+                    &mut pinned_rows,
+                    cx,
+                )
+            });
             // The list row itself (not its expanded children) is draggable: reorder or drop onto tiles.
             let row = pinned_rows.remove(row_at);
             pinned_rows.insert(row_at, self.pin_list_row(ix, path, label, row, cx));
@@ -2999,6 +3331,12 @@ impl Workspace {
         reason = "the places, then the tabs with their heading, read top to bottom"
     )]
     pub(super) fn render_sidebar(&self, cx: &mut Context<Self>) -> impl IntoElement {
+        // What the sidebar draws from the window's state.
+        let props = SidebarProps {
+            home_open: self.home_open(),
+        };
+        self.sidebar
+            .update(cx, |sidebar, cx| sidebar.set_props(props, cx));
         self.sidebar.read(cx).snap_tile_rows();
         if let Some(row) = self.sidebar.read(cx).keys.start_frame() {
             self.sidebar.read(cx).reveal_row(row);
@@ -3418,32 +3756,36 @@ impl Workspace {
             (shares, remotes)
         };
         for (share, label) in shares {
-            self.render_tree(
-                &share,
-                label,
-                None,
-                Some(Icon::NetDrive),
-                0,
-                None,
-                current,
-                false,
-                out,
-                cx,
-            );
+            self.sidebar.update(cx, |sidebar, cx| {
+                sidebar.render_tree(
+                    &share,
+                    label,
+                    None,
+                    Some(Icon::NetDrive),
+                    0,
+                    None,
+                    current,
+                    false,
+                    out,
+                    cx,
+                )
+            });
         }
         for (url, label) in remotes {
-            self.render_tree(
-                &url,
-                label,
-                None,
-                Some(Icon::NetDrive),
-                0,
-                None,
-                current,
-                false,
-                out,
-                cx,
-            );
+            self.sidebar.update(cx, |sidebar, cx| {
+                sidebar.render_tree(
+                    &url,
+                    label,
+                    None,
+                    Some(Icon::NetDrive),
+                    0,
+                    None,
+                    current,
+                    false,
+                    out,
+                    cx,
+                )
+            });
         }
         self.sidebar
             .read(cx)
@@ -3661,300 +4003,20 @@ impl Workspace {
             &SettingsStore::global(cx).read(cx).settings.place_names,
             place,
         );
-        self.render_tree(
-            &place.path,
-            label,
-            space,
-            Some(icon),
-            0,
-            None,
-            current,
-            false,
-            out,
-            cx,
-        );
-    }
-
-    /// An expandable folder; renders subfolders recursively when open. `favorite`: the row is a
-    /// favorite's (in the list under the tiles), so its menu and "Rename" are the favorite's.
-    #[expect(
-        clippy::too_many_arguments,
-        clippy::too_many_lines,
-        reason = "a tree row needs its place, depth and state, and draws its children"
-    )]
-    fn render_tree(
-        &self,
-        path: &Path,
-        label: String,
-        space: Option<DriveSpace>,
-        icon: Option<Icon>,
-        depth: usize,
-        parent: Option<&SharedString>,
-        current: Option<&Path>,
-        favorite: bool,
-        out: &mut Vec<AnyElement>,
-        cx: &mut Context<Self>,
-    ) {
-        let expanded = self.sidebar.read(cx).tree.is_open(path, favorite);
-        // Just toggled: animate the chevron and the rows that appear.
-        let cue = self
-            .sidebar
-            .read(cx)
-            .tree
-            .cue_of(path, favorite)
-            .filter(|cue| cue.live_at(std::time::Instant::now()))
-            .map(crate::motion::Cue::serial);
-        // A favorite that is the current folder is the selected row, not its twin under This PC.
-        let here = current == Some(path) && (favorite || !self.sidebar.read(cx).fav_here.get());
-        if here {
-            // Where the current folder's row is, for scrolling it into view (#241).
-            self.sidebar.read(cx).here_row.set(Some(out.len()));
-        }
-        // Shared, not borrowed: the rows under it are drawn with the window's context.
-        let children = self.sidebar.read(cx).tree.children(path).cloned();
-        // No chevron when the node was listed with no children, or a background check found no subfolders,
-        // so users do not expand a folder only to find it empty.
-        let leaf = matches!(&children, Some(Some(list)) if list.is_empty())
-            || self.sidebar.read(cx).tree.is_leaf(path);
-        // An expanded folder can draw hundreds of rows on every frame: the row's handlers share
-        // one copy of its path, and copy it again only when they fire.
-        let shared: Rc<Path> = Rc::from(path);
-        let open = Rc::clone(&shared);
-        let tab_path = Rc::clone(&shared);
-        let menu_path = Rc::clone(&shared);
-        let renaming = if favorite && depth == 0 {
-            self.sidebar.read(cx).favorite_rename_box(path)
-        } else {
-            self.sidebar_rename_box(path, cx)
-        };
-        // A drive: what the number on the right is, as File Explorer's navigation pane tells.
-        let space_tip = space.as_ref().map(|s| s.bytes);
-        let indent = tree_indent() * depth as f32;
-        let side = if favorite { "f" } else { "" };
-        let key = SharedString::from(format!("{side}tree-{depth}-{}", path.display()));
-        if !here
-            && let Some(current) = current
-            && current.starts_with(path)
-        {
-            // F6 lands here when the current folder's own row isn't shown.
-            self.sidebar
-                .read(cx)
-                .keys
-                .note_ancestor(path.components().count(), &key);
-        }
-        let row = div()
-                .id(key.clone())
-                .a11y_lazy(gpui::Role::TreeItem, || label.clone())
-                .debug_selector(|| format!("sidebar {label}"))
-                // Nesting level, from 0 as AccessKit counts it (UI Automation gets it plus one);
-                // "selected" only on the current row.
-                .aria_level(depth)
-                // Rows are drawn one after another; each is read as under its parent's row.
-                .a11y_tree_row(expanded.then_some(&key), parent)
-                .when(here, |d| d.aria_selected(true))
-                .when(!leaf, |d| d.aria_expanded(expanded))
-                .relative()
-                .h(theme::h_row_side())
-                .flex()
-                .flex_none()
-                .items_center()
-                .gap(theme::s_4())
-                .pl(indent + theme::s_4())
-                .pr(theme::s_8())
-                .rounded(theme::r_8())
-                .cursor_pointer()
-                // Current location: neutral wash, drawn by the row once its highlight has
-                // travelled here (#605).
-                .when(here, |d| {
-                    let glide = &self.sidebar.read(cx).places_glide;
-                    d.when(!glide.moving(), |d| d.bg(theme::selection()))
-                        .child(glide.mark(row_look()))
-                })
-                .when(!here, |d| d.hover(|s| s.bg(theme::wash())))
-                .child(Self::tree_chevron(
-                    Rc::clone(&shared),
-                    depth,
-                    favorite,
-                    expanded,
-                    leaf,
-                    cue,
-                    cx,
-                ))
-                .child(match icon {
-                    Some(icon) => crate::assets::tinted(icon, theme::icon(), theme::text_muted()),
-                    None => kind_icon(FileKind::Folder, theme::icon()),
-                })
-                .child(match renaming {
-                    Some(input) => crate::place_names::rename_box(input),
-                    None => tree_label(label, space).into_any_element(),
-                })
-                // A favorite's own row takes drops where it is drawn in the list
-                // (`Self::pin_list_row`), which knows its place there.
-                .when(!(favorite && depth == 0), |d| {
-                    let place = DropPlace::folder(
-                        Rc::clone(&shared),
-                        Role::Tree { children: !leaf },
-                        Self::current_tab_target(cx),
-                    )
-                    .key(key.clone())
-                    .favorites_tree(favorite);
-                    d.with_file_drop(place, cx)
-                })
-                .on_click(cx.listener(move |this, e: &ClickEvent, window, cx| {
-                    // Like File Explorer's navigation pane: the first click opens the folder,
-                    // a double-click also expands or collapses it (#242). The clicks after the
-                    // first don't open it again (that would reload it).
-                    match e.click_count() {
-                        0 | 1 => this.open_clicked(open.to_path_buf(), e.modifiers(), window, cx),
-                        2 if !leaf && !e.modifiers().control => {
-                            this.toggle_expand(open.to_path_buf(), favorite, cx);
-                        }
-                        _ => {}
-                    }
-                }))
-                .on_mouse_down(
-                    MouseButton::Middle,
-                    cx.listener(move |this, e: &MouseDownEvent, window, cx| {
-                        this.open_middle_clicked(tab_path.to_path_buf(), e.modifiers, window, cx);
-                    }),
-                )
-                .on_mouse_down(
-                    MouseButton::Right,
-                    cx.listener(move |this, e: &MouseDownEvent, _, cx| {
-                        let menu = if favorite && depth == 0 {
-                            this.favorite_menu(&menu_path, cx)
-                        } else {
-                            this.tree_menu(&menu_path, depth, cx)
-                        };
-                        this.open_sidebar_menu(e.position, menu, cx);
-                    }),
-                )
-                .when_some(space_tip, |d, (free, total)| {
-                    d.tooltip(move |_, cx| {
-                        let text = t!(
-                            "home.space",
-                            free = arke_core::format::format_size(free),
-                            total = arke_core::format::format_size(total)
-                        );
-                        cx.new(|_| Tooltip(text.into_owned().into())).into()
-                    })
-                });
-        // Only made while the keyboard is in the sidebar or a screen reader is attached.
-        let at = shared;
-        let row = self.nav_row(
-            row,
-            key.clone(),
-            here,
-            move || {
-                let open = Rc::clone(&at);
-                NavRow {
-                    depth: depth + 1,
-                    expanded: (!leaf).then_some(expanded),
-                    open: Rc::new(move |this, window, cx| {
-                        this.open_clicked(
-                            open.to_path_buf(),
-                            gpui::Modifiers::default(),
-                            window,
-                            cx,
-                        );
-                    }),
-                    expand: (!leaf).then(|| -> Expand {
-                        Rc::new(move |this, want, cx| {
-                            if this.sidebar.read(cx).tree.is_open(&at, favorite) != want {
-                                this.toggle_expand(at.to_path_buf(), favorite, cx);
-                            }
-                        })
-                    }),
-                }
-            },
-            cx,
-        );
-        out.push(row.into_any_element());
-        if !expanded {
-            return;
-        }
-        let start = out.len();
-        match children {
-            Some(Some(list)) => {
-                for child in list.iter() {
-                    self.render_tree(
-                        child,
-                        display_name(child),
-                        None,
-                        None,
-                        depth + 1,
-                        Some(&key),
-                        current,
-                        favorite,
-                        out,
-                        cx,
-                    );
-                }
-            }
-            _ => out.push(loading_row(indent + tree_indent() + theme::s_32())),
-        }
-        // Just expanded: the new rows drop in under their parent.
-        if let Some(cue) = self.sidebar.read(cx).tree.cue_of(path, favorite)
-            && let Some(t) = self.sidebar.read(cx).cue_progress(cue)
-        {
-            let rows: Vec<AnyElement> = out.drain(start..).collect();
-            out.extend(crate::motion::drop_in(rows, t));
-        }
-    }
-
-    /// Expand chevron: right when collapsed, down when expanded. `cue`: just toggled, so it turns.
-    /// `path` is the row's own copy, shared with its other handlers.
-    fn tree_chevron(
-        path: Rc<Path>,
-        depth: usize,
-        favorite: bool,
-        expanded: bool,
-        leaf: bool,
-        cue: Option<u64>,
-        cx: &mut Context<Self>,
-    ) -> impl IntoElement + use<> {
-        let turn = move |t: f32| {
-            gpui::Transformation::rotate(gpui::percentage(if expanded {
-                0.25 * t
-            } else {
-                0.25 * (1. - t)
-            }))
-        };
-        let glyph = svg()
-            .path(Icon::ChevronRight.path())
-            .size(theme::icon_sm())
-            .text_color(theme::text_subtle());
-        let glyph = match cue {
-            Some(serial) => glyph
-                .with_animation(
-                    ("chev-turn", serial),
-                    // A control changing state in place.
-                    crate::motion::fast(),
-                    move |s, t| s.with_transformation(turn(t)),
-                )
-                .into_any_element(),
-            None => glyph.with_transformation(turn(1.)).into_any_element(),
-        };
-        div()
-            .id(SharedString::from(format!(
-                "{}chev-{depth}-{}",
-                if favorite { "f" } else { "" },
-                path.display()
-            )))
-            .size(theme::s_20())
-            .flex()
-            .flex_none()
-            .items_center()
-            .justify_center()
-            .rounded(theme::r_4())
-            .when(!leaf, |d| {
-                d.hover(|s| s.bg(theme::wash_strong()))
-                    .child(glyph)
-                    .on_click(cx.listener(move |this, _: &ClickEvent, _, cx| {
-                        cx.stop_propagation();
-                        this.toggle_expand(path.to_path_buf(), favorite, cx);
-                    }))
-            })
+        self.sidebar.update(cx, |sidebar, cx| {
+            sidebar.render_tree(
+                &place.path,
+                label,
+                space,
+                Some(icon),
+                0,
+                None,
+                current,
+                false,
+                out,
+                cx,
+            )
+        });
     }
 
     /// A drag rested on the tree row of `path` (`spring.rs`): it expands. Returns whether it was
@@ -4512,17 +4574,27 @@ impl Workspace {
         cx: &mut Context<Self>,
     ) {
         match event {
-            SidebarEvent::Action(action) => self.run_sidebar_action(action.clone(), window, cx),
-            SidebarEvent::Navigate(path) => self.navigate_active(path.clone(), window, cx),
-            SidebarEvent::OpenInNewTab(path) => {
-                self.run_sidebar_action(SidebarAction::OpenInNewTab(path.clone()), window, cx);
+            SidebarEvent::Open { path, modifiers } => {
+                self.open_clicked(path.clone(), *modifiers, window, cx);
             }
-            SidebarEvent::OpenSettings => {
-                self.open_settings(&super::OpenSettings, window, cx);
+            SidebarEvent::OpenMiddle { path, modifiers } => {
+                self.open_middle_clicked(path.clone(), *modifiers, window, cx);
             }
-            SidebarEvent::FavoriteDragEnded => {
-                self.restore_pins(cx);
-                cx.notify();
+            SidebarEvent::ToggleFolder { path, favorite } => {
+                self.toggle_expand(path.clone(), *favorite, cx);
+            }
+            SidebarEvent::FolderMenu {
+                path,
+                depth,
+                favorite,
+                position,
+            } => {
+                let menu = if *favorite && *depth == 0 {
+                    self.favorite_menu(path, cx)
+                } else {
+                    self.tree_menu(path, *depth, cx)
+                };
+                self.open_sidebar_menu(*position, menu, cx);
             }
         }
     }
