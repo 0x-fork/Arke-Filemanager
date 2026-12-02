@@ -109,7 +109,7 @@ pub(super) struct FavoriteDrag {
     pub(super) rows: Reorder<PlaceRow>,
 }
 
-/// A row of the sidebar's places list, as [`TabDrag::rows`] knows it across a change: a pinned
+/// A row of the sidebar's places list, as [`FavoriteDrag::rows`] knows it across a change: a pinned
 /// folder (`n`-th row of it, its folders under it when it is expanded), the Recycle Bin, the
 /// Shelf's rows and the rows after the favorites, by their place.
 #[derive(Clone, Debug, PartialEq, Eq, Hash)]

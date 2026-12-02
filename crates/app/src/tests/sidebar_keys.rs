@@ -164,7 +164,8 @@ fn f6_lands_on_the_nearest_folder_above_when_the_current_one_is_hidden(cx: &mut 
     assert_eq!(cursor(&ws, cx).as_deref(), Some(r"tree-0-C:\"));
     assert!(
         !ws.update(cx, |ws, _| ws
-            .tree_for_test()
+            .sidebar()
+            .tree()
             .is_open(Path::new(r"C:\"), false)),
         "nothing opens for it"
     );
@@ -307,7 +308,8 @@ fn the_arrow_keys_switch_drives(cx: &mut TestAppContext) {
     key(cx, "left");
     assert!(
         !ws.update(cx, |ws, _| ws
-            .tree_for_test()
+            .sidebar()
+            .tree()
             .is_open(Path::new(r"C:\"), false)),
         "the drive collapses"
     );

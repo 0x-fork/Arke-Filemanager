@@ -918,6 +918,150 @@ impl Sidebar {
             tabs_glide: crate::motion::Glide::default(),
         }
     }
+
+    /// The width of the places list last frame (an estimate from the sidebar's width before the
+    /// first): the tiles' grid is as wide.
+    fn places_width(&self) -> Pixels {
+        let drawn = self.places_scroll.bounds().size.width;
+        if drawn > px(0.) {
+            drawn
+        } else {
+            theme::sidebar_full_width() - theme::s_12() - theme::s_8()
+        }
+    }
+
+    /// The tile grid is `rows` rows high now. Scrolled out of sight above, a change in its height
+    /// (the "Move to the tiles" slot opening a row while a list entry is dragged, a tile coming or
+    /// going) scrolls with it, so the rows in view stay where they are, under the pointer.
+    pub(super) fn keep_rows_under_tiles_still(&self, rows: usize, large: bool) {
+        let height = if rows == 0 {
+            0.
+        } else {
+            let rows = rows as f32;
+            rows * f32::from(tile_height(large)) + (rows - 1.) * f32::from(theme::s_4())
+        };
+        let Some(was) = self.grid_height.replace(Some(height)) else {
+            return;
+        };
+        let grew = height - was;
+        if grew.abs() < 0.5 {
+            return;
+        }
+        let scroll = &self.places_scroll;
+        // Laid out unscrolled: the top of the view in those terms follows the scroll.
+        let view_top = scroll.bounds().top() - scroll.offset().y;
+        if scroll
+            .bounds_for_item(self.tiles_item.get())
+            .is_none_or(|grid| grid.bottom() > view_top + px(0.5))
+        {
+            return;
+        }
+        let offset = scroll.offset();
+        scroll.set_offset(gpui::point(offset.x, (offset.y - px(grew)).min(px(0.))));
+    }
+
+    /// A tile's size in the grid.
+    pub(super) fn tile_size(&self, layout: TileLayout) -> gpui::Size<Pixels> {
+        let per_row = layout.per_row() as f32;
+        let gap = f32::from(theme::s_4());
+        let width = (f32::from(self.places_width()) - gap * (per_row - 1.)) / per_row;
+        gpui::size(px(width), tile_height(layout.large()))
+    }
+
+    /// How many of `count` tiles a row (`split_tiles`), in the width the places list had last
+    /// frame (an estimate from the sidebar's width before the first).
+    pub(super) fn tile_layout(&self, count: usize) -> TileLayout {
+        split_tiles(self.places_width(), count)
+    }
+
+    /// Right after the places scrolled to the current folder's row (the frame before): when
+    /// their top edge cuts through a row of favorite tiles, they scroll to a whole row
+    /// ([`tile_snap`]) if the current folder's row stays in view. Scrolling to a row only ever
+    /// moves as little as it needs, which often left the tiles under Home cut in half on start.
+    pub(super) fn snap_tile_rows(&self) {
+        if !self.snap_tiles.replace(false) {
+            return;
+        }
+        let scroll = &self.places_scroll;
+        // The tiles' item (under the Favorites heading); rows are laid out unscrolled, as in
+        // `scrolling`.
+        let (Some(tiles), Some(here)) = (
+            scroll.bounds_for_item(self.tiles_item.get()),
+            self.here_row
+                .get()
+                .and_then(|ix| scroll.bounds_for_item(ix)),
+        ) else {
+            return;
+        };
+        let view = scroll.bounds();
+        let view_top = f32::from(view.top());
+        let Some(top) = tile_snap(
+            view_top - f32::from(scroll.offset().y),
+            (f32::from(tiles.top()), f32::from(tiles.bottom())),
+            self.tile_rows.get(),
+            f32::from(theme::s_4()),
+            (f32::from(here.top()), f32::from(here.bottom())),
+            f32::from(view.size.height),
+            view_top + f32::from(scroll.max_offset().y),
+        ) else {
+            return;
+        };
+        scroll.set_offset(gpui::point(scroll.offset().x, px(view_top - top)));
+    }
+
+    /// The active tab is scrolled into view in the vertical tab list each time it changes (opened,
+    /// switched to with keys), and again when the list changes height. Only as far as needed: a
+    /// tab already in view stays where it is. Uses last frame's layout, like the tab strip on top.
+    pub(super) fn reveal_tab(&self, active: usize) {
+        let scroll = &self.tabs_scroll;
+        let reveal = (active, scroll.bounds().size.height);
+        if self.tabs_revealed.get() == Some(reveal) || reveal.1 <= px(0.) {
+            return;
+        }
+        if scroll.bounds_for_item(active).is_some() {
+            self.tabs_revealed.set(Some(reveal));
+            scroll.scroll_to_item(active);
+        } else {
+            // Just opened, so not laid out yet: once more next frame (the list is drawn, so it
+            // will be, and this doesn't repeat).
+            self.frame_wanted.set(true);
+        }
+    }
+}
+
+/// What tests read of the sidebar, as they would read it of the sidebar's view.
+#[cfg(test)]
+impl Sidebar {
+    /// The sidebar's folder trees.
+    pub(crate) const fn tree(&self) -> &Tree {
+        &self.tree
+    }
+
+    /// The current folder's row under the favorites is the one drawn selected (the one under This
+    /// PC isn't).
+    pub(crate) fn favorite_selected(&self) -> bool {
+        self.fav_here.get()
+    }
+
+    /// How many times following the folder was scheduled after a frame.
+    pub(crate) fn follows_scheduled(&self) -> usize {
+        self.follows_scheduled.get()
+    }
+
+    /// How far the places scroll past what is shown.
+    pub(crate) fn places_overflow(&self) -> Pixels {
+        self.places_scroll.max_offset().y
+    }
+
+    /// How far the places are scrolled.
+    pub(crate) fn places_offset(&self) -> Pixels {
+        self.places_scroll.offset().y
+    }
+
+    /// How far the vertical tab list scrolls past what is shown, and how far it is scrolled.
+    pub(crate) fn tabs_scroll(&self) -> (Pixels, Pixels) {
+        (self.tabs_scroll.max_offset().y, self.tabs_scroll.offset().y)
+    }
 }
 
 pub(super) struct SidebarMenu {
@@ -1831,7 +1975,7 @@ impl Workspace {
         self.sidebar.fav_here.set(at_favorite);
         // Slots count every favorite, tiles or rows: drops and the saved order use them.
         let tile_count = favorites.len();
-        let layout = self.tile_layout(tile_count);
+        let layout = self.sidebar.tile_layout(tile_count);
         let mut tiles: Vec<AnyElement> = Vec::new();
         // Folded away, the tiles aren't drawn, nor their custom icons asked for.
         if !folded {
@@ -2038,7 +2182,8 @@ impl Workspace {
         let tile_rows = tiles.len().div_ceil(layout.per_row());
         self.sidebar.tile_rows.set(tile_rows);
         let slot_row = add_slot.as_ref().is_some_and(|(_, own_row)| *own_row);
-        self.keep_rows_under_tiles_still(tile_rows + usize::from(slot_row), layout.large());
+        self.sidebar
+            .keep_rows_under_tiles_still(tile_rows + usize::from(slot_row), layout.large());
         let add_slot = add_slot.map(|(slot, _)| slot);
         div()
             .id("pin-tiles")
@@ -2083,61 +2228,6 @@ impl Workspace {
                 this.drop_pin_between_tiles(dragged, tile_count, window, cx);
             }))
             .into_any_element()
-    }
-
-    /// The width of the places list last frame (an estimate from the sidebar's width before the
-    /// first): the tiles' grid is as wide.
-    fn places_width(&self) -> Pixels {
-        let drawn = self.sidebar.places_scroll.bounds().size.width;
-        if drawn > px(0.) {
-            drawn
-        } else {
-            theme::sidebar_full_width() - theme::s_12() - theme::s_8()
-        }
-    }
-
-    /// The tile grid is `rows` rows high now. Scrolled out of sight above, a change in its height
-    /// (the "Move to the tiles" slot opening a row while a list entry is dragged, a tile coming or
-    /// going) scrolls with it, so the rows in view stay where they are, under the pointer.
-    fn keep_rows_under_tiles_still(&self, rows: usize, large: bool) {
-        let height = if rows == 0 {
-            0.
-        } else {
-            let rows = rows as f32;
-            rows * f32::from(tile_height(large)) + (rows - 1.) * f32::from(theme::s_4())
-        };
-        let Some(was) = self.sidebar.grid_height.replace(Some(height)) else {
-            return;
-        };
-        let grew = height - was;
-        if grew.abs() < 0.5 {
-            return;
-        }
-        let scroll = &self.sidebar.places_scroll;
-        // Laid out unscrolled: the top of the view in those terms follows the scroll.
-        let view_top = scroll.bounds().top() - scroll.offset().y;
-        if scroll
-            .bounds_for_item(self.sidebar.tiles_item.get())
-            .is_none_or(|grid| grid.bottom() > view_top + px(0.5))
-        {
-            return;
-        }
-        let offset = scroll.offset();
-        scroll.set_offset(gpui::point(offset.x, (offset.y - px(grew)).min(px(0.))));
-    }
-
-    /// A tile's size in the grid.
-    pub(super) fn tile_size(&self, layout: TileLayout) -> gpui::Size<Pixels> {
-        let per_row = layout.per_row() as f32;
-        let gap = f32::from(theme::s_4());
-        let width = (f32::from(self.places_width()) - gap * (per_row - 1.)) / per_row;
-        gpui::size(px(width), tile_height(layout.large()))
-    }
-
-    /// How many of `count` tiles a row (`split_tiles`), in the width the places list had last
-    /// frame (an estimate from the sidebar's width before the first).
-    pub(super) fn tile_layout(&self, count: usize) -> TileLayout {
-        split_tiles(self.places_width(), count)
     }
 
     /// The favorites drawn as tiles, in order: the grid the tiles reorder and slide on.
@@ -2515,7 +2605,7 @@ impl Workspace {
         cx.notify();
     }
 
-    /// Puts the favorites back the way they were when the drag started (`TabDrag::origin`).
+    /// Puts the favorites back the way they were when the drag started (`FavoriteDrag::origin`).
     pub(super) fn restore_pins(&mut self, cx: &mut Context<Self>) {
         let Some(origin) = self.sidebar.favorite_drag.origin.take() else {
             return;
@@ -2672,48 +2762,12 @@ impl Workspace {
         }
     }
 
-    /// Right after the places scrolled to the current folder's row (the frame before): when
-    /// their top edge cuts through a row of favorite tiles, they scroll to a whole row
-    /// ([`tile_snap`]) if the current folder's row stays in view. Scrolling to a row only ever
-    /// moves as little as it needs, which often left the tiles under Home cut in half on start.
-    fn snap_tile_rows(&self) {
-        if !self.sidebar.snap_tiles.replace(false) {
-            return;
-        }
-        let scroll = &self.sidebar.places_scroll;
-        // The tiles' item (under the Favorites heading); rows are laid out unscrolled, as in
-        // `scrolling`.
-        let (Some(tiles), Some(here)) = (
-            scroll.bounds_for_item(self.sidebar.tiles_item.get()),
-            self.sidebar
-                .here_row
-                .get()
-                .and_then(|ix| scroll.bounds_for_item(ix)),
-        ) else {
-            return;
-        };
-        let view = scroll.bounds();
-        let view_top = f32::from(view.top());
-        let Some(top) = tile_snap(
-            view_top - f32::from(scroll.offset().y),
-            (f32::from(tiles.top()), f32::from(tiles.bottom())),
-            self.sidebar.tile_rows.get(),
-            f32::from(theme::s_4()),
-            (f32::from(here.top()), f32::from(here.bottom())),
-            f32::from(view.size.height),
-            view_top + f32::from(scroll.max_offset().y),
-        ) else {
-            return;
-        };
-        scroll.set_offset(gpui::point(scroll.offset().x, px(view_top - top)));
-    }
-
     #[expect(
         clippy::too_many_lines,
         reason = "the places, then the tabs with their heading, read top to bottom"
     )]
     pub(super) fn render_sidebar(&self, cx: &mut Context<Self>) -> impl IntoElement {
-        self.snap_tile_rows();
+        self.sidebar.snap_tile_rows();
         if let Some(row) = self.sidebar.keys.start_frame() {
             self.reveal_sidebar_row(row);
         }
@@ -2920,7 +2974,7 @@ impl Workspace {
                 .map(|ix| self.render_tab(ix, cx))
                 .collect();
             let tab_count = tabs.len();
-            self.reveal_active_tab();
+            self.sidebar.reveal_tab(self.active);
             sidebar.child(
                 scrolling_over(
                     Some(
@@ -3031,45 +3085,6 @@ impl Workspace {
             .on_end(cx.listener(|this, _: &DragEnd, _, cx| this.finish_split_drag(cx)))
             .render(hit, line)
             .into_any_element()
-    }
-
-    /// How far the sidebar's places scroll past what is shown (tests).
-    #[cfg(test)]
-    pub(crate) fn places_overflow_for_test(&self) -> Pixels {
-        self.sidebar.places_scroll.max_offset().y
-    }
-
-    /// How far the sidebar's places are scrolled (tests).
-    #[cfg(test)]
-    pub(crate) fn places_offset_for_test(&self) -> Pixels {
-        self.sidebar.places_scroll.offset().y
-    }
-
-    /// The active tab is scrolled into view in the vertical tab list each time it changes (opened,
-    /// switched to with keys), and again when the list changes height. Only as far as needed: a
-    /// tab already in view stays where it is. Uses last frame's layout, like the tab strip on top.
-    fn reveal_active_tab(&self) {
-        let scroll = &self.sidebar.tabs_scroll;
-        let reveal = (self.active, scroll.bounds().size.height);
-        if self.sidebar.tabs_revealed.get() == Some(reveal) || reveal.1 <= px(0.) {
-            return;
-        }
-        if scroll.bounds_for_item(self.active).is_some() {
-            self.sidebar.tabs_revealed.set(Some(reveal));
-            scroll.scroll_to_item(self.active);
-        } else {
-            // Just opened, so not laid out yet: once more next frame (the list is drawn, so it
-            // will be, and this doesn't repeat).
-            self.sidebar.frame_wanted.set(true);
-        }
-    }
-
-    /// How far the vertical tab list scrolls past what is shown, and how far it is scrolled
-    /// (tests).
-    #[cfg(test)]
-    pub(crate) fn tabs_scroll_for_test(&self) -> (Pixels, Pixels) {
-        let scroll = &self.sidebar.tabs_scroll;
-        (scroll.max_offset().y, scroll.offset().y)
     }
 
     /// Height the vertical tab list keeps when the sidebar runs out of room: up to three tabs.
@@ -3276,7 +3291,7 @@ impl Workspace {
             icon,
             from_tile: true,
             look: Some(TileLook {
-                size: self.tile_size(layout),
+                size: self.sidebar.tile_size(layout),
                 large,
                 here,
             }),
@@ -5301,6 +5316,11 @@ impl Workspace {
 
 #[cfg(test)]
 impl Workspace {
+    /// The sidebar's state, which tests read as they would read the sidebar's view.
+    pub(crate) const fn sidebar(&self) -> &Sidebar {
+        &self.sidebar
+    }
+
     pub(crate) fn toggle_expand_for_test(&mut self, path: PathBuf, cx: &mut Context<Self>) {
         self.toggle_expand(path, false, cx);
     }
@@ -5312,22 +5332,6 @@ impl Workspace {
         cx: &mut Context<Self>,
     ) {
         self.toggle_expand(path, true, cx);
-    }
-
-    /// The current folder's row under the favorites is the one drawn selected (the one under This
-    /// PC isn't).
-    pub(crate) fn favorite_selected_for_test(&self) -> bool {
-        self.sidebar.fav_here.get()
-    }
-
-    /// How many times following the folder was scheduled after a frame.
-    pub(crate) fn follows_scheduled_for_test(&self) -> usize {
-        self.sidebar.follows_scheduled.get()
-    }
-
-    /// The sidebar's folder trees.
-    pub(crate) const fn tree_for_test(&self) -> &Tree {
-        &self.sidebar.tree
     }
 
     pub(crate) fn sidebar_here_for_test(&self, cx: &App) -> Option<PathBuf> {

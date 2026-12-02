@@ -2345,7 +2345,7 @@ fn tab_shown(cx: &mut VisualTestContext, ix: usize) -> bool {
 fn many_tabs_leave_the_places_alone(cx: &mut TestAppContext) {
     let (ws, cx) = sidebar_with_tabs(cx, 20, 1000.);
     // Less than a pixel: rounding, not squeezed.
-    assert!(ws.update(cx, |ws, _| ws.places_overflow_for_test()) < gpui::px(1.));
+    assert!(ws.update(cx, |ws, _| ws.sidebar().places_overflow()) < gpui::px(1.));
     assert!(tab_shown(cx, 0) && tab_shown(cx, 2), "the first tabs show");
     assert!(!tab_shown(cx, 19), "the rest scroll");
 }
@@ -2354,7 +2354,7 @@ fn many_tabs_leave_the_places_alone(cx: &mut TestAppContext) {
 #[gpui::test]
 fn a_short_window_keeps_three_tabs_then_shrinks_the_places(cx: &mut TestAppContext) {
     let (ws, cx) = sidebar_with_tabs(cx, 20, 520.);
-    assert!(ws.update(cx, |ws, _| ws.places_overflow_for_test()) > gpui::px(0.));
+    assert!(ws.update(cx, |ws, _| ws.sidebar().places_overflow()) > gpui::px(0.));
     for ix in 0..3 {
         assert!(tab_shown(cx, ix), "tab {ix} shows");
     }
@@ -2365,7 +2365,7 @@ fn a_short_window_keeps_three_tabs_then_shrinks_the_places(cx: &mut TestAppConte
 fn few_tabs_and_room_to_spare_scroll_nothing(cx: &mut TestAppContext) {
     let (ws, cx) = sidebar_with_tabs(cx, 3, 1000.);
     // Less than a pixel: rounding, not squeezed.
-    assert!(ws.update(cx, |ws, _| ws.places_overflow_for_test()) < gpui::px(1.));
+    assert!(ws.update(cx, |ws, _| ws.sidebar().places_overflow()) < gpui::px(1.));
     for ix in 0..3 {
         assert!(tab_shown(cx, ix), "tab {ix} shows");
     }

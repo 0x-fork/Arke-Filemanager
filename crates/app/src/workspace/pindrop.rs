@@ -491,7 +491,7 @@ impl Workspace {
         let per_row = u16::try_from(layout.per_row()).unwrap_or(3);
         let free = per_row - u16::try_from(drawn % usize::from(per_row)).unwrap_or(0);
         let cells = f32::from(free);
-        let room = self.tile_size(layout).width * cells + theme::s_4() * (cells - 1.)
+        let room = self.sidebar.tile_size(layout).width * cells + theme::s_4() * (cells - 1.)
             - theme::s_4() * 3.
             - theme::icon_sm();
         let fits = cx
