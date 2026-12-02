@@ -3700,6 +3700,30 @@ settings.confirm_recycle_desc:
   es: La eliminación permanente siempre requiere confirmación
   pt-BR: A exclusão permanente sempre exige confirmação
   ja: 完全に削除する場合は常に確認します
+settings.drag_default:
+  en: "Dragging files with no key held"
+  zh-TW: "不按任何鍵拖曳檔案時"
+  zh-CN: "不按任何键拖动文件时"
+  de: Dateien ohne gedrückte Taste ziehen
+  es: Arrastrar archivos sin pulsar ninguna tecla
+  pt-BR: Arrastar arquivos sem pressionar nenhuma tecla
+  ja: キーを押さずにファイルをドラッグしたとき
+settings.drag_default_explorer:
+  en: "Move on the same drive, copy to another"
+  zh-TW: "同一磁碟內移動，到其他磁碟則複製"
+  zh-CN: "同一驱动器内移动，到其他驱动器则复制"
+  de: Auf demselben Laufwerk verschieben, auf ein anderes kopieren
+  es: Mover en la misma unidad, copiar a otra
+  pt-BR: Mover na mesma unidade, copiar para outra
+  ja: 同じドライブでは移動、別のドライブにはコピー
+settings.drag_default_copy:
+  en: "Always copy"
+  zh-TW: "一律複製"
+  zh-CN: "始终复制"
+  de: Immer kopieren
+  es: Copiar siempre
+  pt-BR: Sempre copiar
+  ja: 常にコピー
 settings.warn_extension:
   en: "Warn when changing a file extension"
   zh-TW: "變更副檔名時先提醒"

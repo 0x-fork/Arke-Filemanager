@@ -1087,3 +1087,50 @@ fn a_right_button_drag_from_another_program_asks_what_to_do(cx: &mut TestAppCont
     );
     assert!(shell.ops().is_empty(), "nothing was done yet");
 }
+
+/// With "always copy" as the drag default (the Total / Double Commander preset), a plain drag on
+/// one drive copies, and the cursor says so; Shift still moves.
+#[gpui::test]
+fn the_copy_drag_default_copies_on_the_same_drive(cx: &mut TestAppContext) {
+    use crate::explorer::drop_policy::DragDefault;
+    use crate::platform::DropEffect;
+    use gpui::Modifiers;
+    let fs = FakeFs::new();
+    fs.insert_dir(r"C:\a", vec![]);
+    fs.insert_dir(r"C:\src", vec![file("near.txt", 1), file("other.txt", 1)]);
+    let shell = Arc::new(FakeShell::default());
+    let (view, cx) = setup(cx, fs, Arc::clone(&shell), r"C:\a");
+    wait_until(cx, &view, "load", loaded(r"C:\a"));
+    cx.update(|_, cx| {
+        crate::settings::SettingsStore::global(cx).update(cx, |s, cx| {
+            s.update(|st| st.drag_default = DragDefault::Copy, cx);
+        });
+    });
+    cx.run_until_parked();
+
+    let shown = drop_from_another_program(cx, &view, &[r"C:\src\near.txt"], Modifiers::default());
+    assert_eq!(shown, Some(Some(DropEffect::Copy)), "the cursor");
+    wait_shell_in(cx, "the copy", || !shell.ops().is_empty());
+    assert_eq!(
+        shell.ops(),
+        [FileOp::Copy {
+            sources: vec![PathBuf::from(r"C:\src\near.txt")],
+            dest: PathBuf::from(r"C:\a"),
+        }]
+    );
+
+    let shift = Modifiers {
+        shift: true,
+        ..Modifiers::default()
+    };
+    let shown = drop_from_another_program(cx, &view, &[r"C:\src\other.txt"], shift);
+    assert_eq!(shown, Some(Some(DropEffect::Move)), "Shift moves");
+    wait_shell_in(cx, "the move", || shell.ops().len() > 1);
+    assert_eq!(
+        shell.ops()[1],
+        FileOp::Move {
+            sources: vec![PathBuf::from(r"C:\src\other.txt")],
+            dest: PathBuf::from(r"C:\a"),
+        }
+    );
+}

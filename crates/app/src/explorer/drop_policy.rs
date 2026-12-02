@@ -50,7 +50,9 @@
 //!
 //! [`DragDefault`] is what a drag with no key does. [`DragDefault::Explorer`] (the default) follows
 //! the volume rule above. [`DragDefault::Copy`] always copies, as Total Commander and Double
-//! Commander do; Shift still moves. It is an input here, not a setting yet.
+//! Commander do; Shift still moves. It is the setting `drag_default`, which the setup guide's
+//! Total / Double Commander preset sets to [`DragDefault::Copy`] (`onboarding.rs`, with its basis
+//! in `docs/onboarding-presets.md`); Settings has no row for it yet.
 //!
 //! # The shelf
 //!
@@ -376,10 +378,12 @@ pub(crate) enum Button {
     Touch,
 }
 
-/// What a drag with no key does ([`Keys`] and [`Button`] change it).
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+/// What a drag with no key does ([`Keys`] and [`Button`] change it). The setting `drag_default`.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+#[serde(rename_all = "snake_case")]
 pub(crate) enum DragDefault {
     /// File Explorer's rule: a move on the same volume, a copy across.
+    #[default]
     Explorer,
     /// Always a copy, as in Total Commander and Double Commander.
     Copy,

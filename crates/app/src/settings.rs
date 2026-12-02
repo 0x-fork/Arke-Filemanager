@@ -133,6 +133,7 @@ mod lenient {
         language,
         update_channel_choice,
         page,
+        drag_default,
     );
 }
 
@@ -813,6 +814,11 @@ pub(crate) struct Settings {
     pub(crate) fast_copy: bool,
     #[serde(deserialize_with = "lenient::language")]
     pub(crate) language: Language,
+    /// What a drag of files with no key held does: File Explorer's rule (a move on the same
+    /// drive, a copy to another) or always a copy, as in Total Commander and Double Commander
+    /// (`explorer/drop_policy.rs`). No row in Settings yet; the setup guide's preset sets it.
+    #[serde(deserialize_with = "lenient::drag_default")]
+    pub(crate) drag_default: crate::explorer::drop_policy::DragDefault,
     /// Ask before moving to the Recycle Bin. Permanent deletes are always confirmed by Windows.
     pub(crate) confirm_recycle: bool,
     /// Ask when a rename changes the extension.
@@ -1033,6 +1039,7 @@ impl Default for Settings {
             fast_recycle: true,
             fast_copy: true,
             language: Language::default(),
+            drag_default: crate::explorer::drop_policy::DragDefault::Explorer,
             confirm_recycle: false,
             warn_extension_change: true,
             queue_same_drive: true,
@@ -2664,6 +2671,20 @@ mod tests {
         assert_eq!(Accent::parse_hex("0078d4"), Some(0x0078d4));
         assert_eq!(Accent::parse_hex("#0078d"), None);
         assert_eq!(Accent::parse_hex("zzzzzz"), None);
+        // What a drag does with no key: read back, and a later version's value is the default.
+        std::fs::write(&path, br#"{"drag_default":"copy","density":"compact"}"#).unwrap();
+        let copies = load(&path).unwrap();
+        assert_eq!(
+            copies.drag_default,
+            crate::explorer::drop_policy::DragDefault::Copy
+        );
+        std::fs::write(&path, br#"{"drag_default":"ask","density":"compact"}"#).unwrap();
+        let later = load(&path).unwrap();
+        assert_eq!(
+            later.drag_default,
+            crate::explorer::drop_policy::DragDefault::Explorer
+        );
+        assert_eq!(later.density, Density::Compact);
         // A corrupt file does not panic.
         std::fs::write(&path, b"{not json").unwrap();
         assert_eq!(load(&path), None);

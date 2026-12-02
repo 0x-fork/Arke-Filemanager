@@ -724,6 +724,14 @@ fn drag_button(source: Source, cx: &App) -> Button {
     }
 }
 
+/// What a drag with no key does: the setting (`drag_default`), File Explorer's rule before the
+/// settings are there.
+fn drag_default(cx: &App) -> DragDefault {
+    crate::settings::SettingsStore::try_global(cx).map_or(DragDefault::Explorer, |store| {
+        store.read(cx).settings.drag_default
+    })
+}
+
 /// What a file drag carries, read for the drop policy each time it is asked (shared, not
 /// copied: every place under the pointer asks on every move and frame).
 pub(crate) struct FileDrag {
@@ -838,7 +846,7 @@ impl FileDrag {
             dest,
             keys: Keys::from(window.modifiers()),
             button: drag_button(self.source, cx),
-            drag_default: DragDefault::Explorer,
+            drag_default: drag_default(cx),
         })
     }
 
