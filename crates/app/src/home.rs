@@ -32,8 +32,9 @@ use arke_core::format::format_size;
 
 use crate::a11y::A11yExt as _;
 use crate::assets::Icon;
+use crate::explorer::drop_policy::Role;
 use crate::explorer::scope::Scope;
-use crate::explorer::{kind_icon, spawn_thread};
+use crate::explorer::{DropPlace, TakesDrops as _, kind_icon, spawn_thread};
 use crate::page_filter::{FilterPage, FilterTarget, SearchBox, SearchBoxEvent};
 use crate::press_guard::is_double_click;
 use crate::settings::{SettingsStore, SidebarSection};
@@ -465,6 +466,8 @@ pub(crate) struct HomePage {
     /// The search box in the page's title row (#559).
     search: Entity<SearchBox>,
     _search: gpui::Subscription,
+    /// The tab the page covers, which runs drops on the favorite cards and their countdowns.
+    drop_tab: Option<crate::spring::Target>,
 }
 
 impl EventEmitter<HomeEvent> for HomePage {}
@@ -615,9 +618,16 @@ impl HomePage {
             reveal: Rc::new(Cell::new(false)),
             search,
             _search: searched,
+            drop_tab: None,
         };
         this.reload(cx);
         this
+    }
+
+    /// The tab the page covers: files dropped on a favorite card are moved or copied by its
+    /// list, and a drag resting on a card opens the folder in it.
+    pub(crate) fn set_drop_tab(&mut self, tab: crate::spring::Target) {
+        self.drop_tab = Some(tab);
     }
 
     /// Typing in Home's box hands the text on to the tab's search (the workspace does that);
@@ -1083,6 +1093,15 @@ impl HomePage {
                     .child(label.to_owned()),
             )
             .tooltip(crate::workspace::tooltip(label.to_owned()));
+        // Files dropped on a card go into its folder, as on any folder (the drop policy).
+        let card = match &self.drop_tab {
+            Some(tab) => {
+                let place = DropPlace::folder(path, Role::HomeCard, tab.clone())
+                    .key(format!("home-card:{}", path.display()));
+                card.children(place.spring_bar(cx)).drop_target(place)
+            }
+            None => card,
+        };
         let menu_path = path.to_path_buf();
         let card = Self::card_actions(
             card,

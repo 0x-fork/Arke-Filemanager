@@ -164,6 +164,10 @@ pub(crate) enum Source {
     /// A favorite dragged from the sidebar. Never a file drag.
     Favorite,
     /// A tab, `folder` when it shows a folder (not Home, Settings or the Recycle Bin).
+    #[cfg_attr(
+        not(test),
+        expect(dead_code, reason = "tab drags over the favorites don't ask the policy yet")
+    )]
     Tab { folder: bool },
 }
 
@@ -208,6 +212,10 @@ impl Allowed {
     };
 
     /// A copy only (a browser's files).
+    #[cfg_attr(
+        not(test),
+        expect(dead_code, reason = "what a program allows is read from its drag")
+    )]
     pub(crate) const COPY: Self = Self {
         copy: true,
         moves: false,

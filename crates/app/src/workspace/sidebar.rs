@@ -35,7 +35,10 @@ use super::{DraggedTab, Tab, Workspace};
 use crate::a11y::A11yExt as _;
 use crate::assets::Icon;
 use crate::components::{IconButton, IconButtonSize};
-use crate::explorer::{DraggedFiles, Explorer, drop_external_into, drop_into, kind_icon};
+use crate::explorer::drop_policy::{Role, Target as DropTarget};
+use crate::explorer::{
+    Added, DraggedFiles, DropPlace, Edges, Explorer, Look, TakesDrops as _, kind_icon,
+};
 use crate::place_names::share_label;
 use crate::settings::{FAVORITES_MAX, PinSlot, SettingsStore, SidebarSection};
 use crate::shell::{KnownFolder, Place, PlaceKind};
@@ -1339,77 +1342,99 @@ fn loading_row(indent: Pixels) -> AnyElement {
         .into_any_element()
 }
 
-/// Lets sidebar items accept dropped files, from Arke or from Windows Explorer.
+/// Lets sidebar items take dropped files, from Arke or from Windows Explorer, as the drop policy
+/// says for `place`, with its countdown's bar.
 trait FileDropTarget: Sized {
-    fn with_file_drop(self, dest: Rc<Path>, cx: &mut Context<Workspace>) -> Self;
+    fn with_file_drop(self, place: DropPlace, cx: &App) -> Self;
 }
 
 impl FileDropTarget for gpui::Stateful<gpui::Div> {
-    fn with_file_drop(self, dest: Rc<Path>, cx: &mut Context<Workspace>) -> Self {
-        // Every tree row takes these on every frame: the handlers share one path and copy it
-        // only when a drag or drop gets to them.
-        let external = Rc::clone(&dest);
-        let check = Rc::clone(&dest);
-        let hovered = Rc::clone(&dest);
-        let hovered_external = Rc::clone(&dest);
-        // Hovering this folder during a drag opens it in the current tab after a countdown (see `spring.rs`).
-        let spring_key = format!("side:{}", dest.display());
-        let spring_bar = crate::spring::bar(&spring_key, cx);
-        let workspace = cx.entity().downgrade();
-        // Near the edge of a favorite or pinned folder, dragged folders are added to the sidebar
-        // there instead (`workspace/pindrop.rs`), not dropped into this one. That is handled here:
-        // GPUI ends the drag at the first target of its kind, even one that turns it down.
+    fn with_file_drop(self, place: DropPlace, cx: &App) -> Self {
         self.relative()
-            .children(spring_bar)
-            .can_drop(move |value, window, cx| {
-                pindrop::inserting(window, cx) || crate::explorer::accepts_drop(value, &check, cx)
-            })
-            .on_drag_move(move |e: &gpui::DragMoveEvent<DraggedFiles>, window, cx| {
-                let inserting = pindrop::inserting(window, cx);
-                if !inserting {
-                    crate::explorer::report_drop_target(&hovered, e, cx);
+            .children(place.spring_bar(cx))
+            .drop_target(place)
+    }
+}
+
+impl Workspace {
+    /// The current tab, which runs drops on the sidebar and its countdowns.
+    pub(super) fn current_tab_target(cx: &Context<Self>) -> crate::spring::Target {
+        crate::spring::Target::Workspace(cx.entity().downgrade())
+    }
+
+    /// The favorite at `path`, item `ix` of the tiles (`tile`) or of the list, as a place that
+    /// takes file drags: into its folder, or, at its thin edges, the dragged folders join the
+    /// favorites beside it.
+    pub(super) fn favorite_drop_place(
+        path: &Path,
+        tile: bool,
+        ix: usize,
+        cx: &Context<Self>,
+    ) -> DropPlace {
+        let (list, edges, area) = if tile {
+            (pindrop::TILES, Edges::LeftRight, PinArea::Tiles)
+        } else {
+            (pindrop::LIST, Edges::TopBottom, PinArea::List)
+        };
+        let side = if tile { "tile" } else { "row" };
+        let ws = cx.entity().downgrade();
+        DropPlace::folder(path, Role::Favorite, Self::current_tab_target(cx))
+            .edges(edges)
+            .item(list, ix)
+            .key(format!("fav-{side}-{ix}:{}", path.display()))
+            .on_add(move |added, _, cx| {
+                if let Added::Favorites { folders, at } = added {
+                    let slot = pindrop::slot_at(area, ix, at);
+                    let _ = ws.update(cx, |ws, cx| ws.pin_paths(&folders, slot, cx));
                 }
-                crate::spring::hover_at(
-                    spring_key.clone(),
-                    crate::spring::Action::Open(hovered.to_path_buf()),
-                    crate::spring::Target::Workspace(workspace.clone()),
-                    !inserting && e.bounds.contains(&e.event.position),
-                    e.event.position,
-                    window,
-                    cx,
-                );
             })
-            .on_drag_move(move |e: &gpui::DragMoveEvent<ExternalPaths>, window, cx| {
-                if !pindrop::inserting(window, cx) {
-                    crate::explorer::report_external_target(&hovered_external, e, window, cx);
+    }
+
+    /// A place where dragged folders join the favorites at `slot` and nothing else is dropped
+    /// (the Favorites heading, the "Add to favorites" slot, the tiles' gaps).
+    pub(super) fn favorites_gap_place(slot: PinSlot, key: &str, cx: &Context<Self>) -> DropPlace {
+        let ws = cx.entity().downgrade();
+        let (list, ix) = match slot {
+            PinSlot::Tile(ix) => (pindrop::TILES, ix),
+            PinSlot::List(ix) => (pindrop::LIST, ix),
+        };
+        DropPlace::new(DropTarget::FavoritesGap, Self::current_tab_target(cx))
+            .key(key.to_owned())
+            .item(list, ix)
+            .look(Look::Not)
+            .on_add(move |added, _, cx| {
+                if let Added::Favorites { folders, .. } = added {
+                    let _ = ws.update(cx, |ws, cx| ws.pin_paths(&folders, slot, cx));
                 }
             })
-            .drag_over::<DraggedFiles>(|s, _, window, cx| {
-                if pindrop::inserting(window, cx) {
-                    return s;
+    }
+
+    /// The Recycle Bin row as a place that takes file drags: recycled; at its edges, dragged
+    /// folders join the favorites above it (`end`, the last slot of the list).
+    pub(super) fn recycle_drop_place(end: usize, cx: &Context<Self>) -> DropPlace {
+        let ws = cx.entity().downgrade();
+        DropPlace::new(DropTarget::RecycleBin, Self::current_tab_target(cx))
+            .edges(Edges::TopBottom)
+            .item(pindrop::LIST, end)
+            .key("recycle-row")
+            .on_add(move |added, _, cx| {
+                if let Added::Favorites { folders, .. } = added {
+                    let _ = ws.update(cx, |ws, cx| ws.pin_paths(&folders, PinSlot::List(end), cx));
                 }
-                s.bg(theme::signal_wash())
-                    .border_color(theme::signal_line())
             })
-            .drag_over::<ExternalPaths>(|s, _, window, cx| {
-                if pindrop::inserting(window, cx) {
-                    return s;
+    }
+
+    /// The shelf (its sidebar row, the rail's button) as a place that takes file drags: they join
+    /// it.
+    pub(super) fn shelf_drop_place(key: &str, cx: &Context<Self>) -> DropPlace {
+        let ws = cx.entity().downgrade();
+        DropPlace::new(DropTarget::Shelf, Self::current_tab_target(cx))
+            .key(key.to_owned())
+            .on_add(move |added, _, cx| {
+                if let Added::Shelf(items) = added {
+                    let _ = ws.update(cx, |ws, cx| ws.add_to_shelf_from_drop(items, cx));
                 }
-                s.bg(theme::signal_wash())
             })
-            .on_drop(
-                cx.listener(move |this, dragged: &DraggedFiles, window, cx| {
-                    if !this.drop_files_to_pin(dragged, window, cx) {
-                        drop_into(dragged, dest.to_path_buf(), window, cx);
-                    }
-                }),
-            )
-            .on_drop(cx.listener(move |this, paths: &ExternalPaths, window, cx| {
-                if !this.drop_external_to_pin(paths, true, window, cx) {
-                    let target = this.active_view().clone();
-                    drop_external_into(paths, external.to_path_buf(), &target, window, cx);
-                }
-            }))
     }
 }
 
@@ -1547,18 +1572,9 @@ impl Workspace {
                 row
             })
             .children(mark)
+            .with_file_drop(Self::favorite_drop_place(path, false, ix, cx), cx)
             .on_drag_move(
                 cx.listener(move |this, e: &DragMoveEvent<DraggedTab>, _, cx| {
-                    this.pin_hover(PinArea::List, ix, e, cx);
-                }),
-            )
-            .on_drag_move(
-                cx.listener(move |this, e: &DragMoveEvent<DraggedFiles>, _, cx| {
-                    this.pin_hover(PinArea::List, ix, e, cx);
-                }),
-            )
-            .on_drag_move(
-                cx.listener(move |this, e: &DragMoveEvent<ExternalPaths>, _, cx| {
                     this.pin_hover(PinArea::List, ix, e, cx);
                 }),
             )
@@ -1741,14 +1757,21 @@ impl Workspace {
         // favorite or folder dragged over it goes in last in the list, just above it.
         if recycle_pinned && !list_hidden && !folded {
             let end = pinned.len();
+            // Its own mark, or none: a pinned row's bottom edge marks that row instead.
             let marked = self.pin_target.slot() == Some(PinSlot::List(end))
-                && self.pin_target.mark().is_none();
+                && self
+                    .pin_target
+                    .mark()
+                    .is_none_or(|m| m.area == PinArea::List && m.ix == end);
             pinned_rows.push(
                 div()
                     .id("recycle-drop")
                     .relative()
                     .child(self.render_recycle_row(cx))
                     .when(marked, |d| d.child(pindrop::insertion_mark(false, true)))
+                    // Files let go on it are recycled (Shift: deleted); folders at its edges join
+                    // the favorites above it.
+                    .with_file_drop(Self::recycle_drop_place(end, cx), cx)
                     .on_drag_move(
                         cx.listener(move |this, e: &DragMoveEvent<DraggedPin>, _, cx| {
                             this.pin_over_list(end, e, cx);
@@ -1759,16 +1782,6 @@ impl Workspace {
                             this.pin_hover_at(PinSlot::List(end), e, cx);
                         }),
                     )
-                    .on_drag_move(cx.listener(
-                        move |this, e: &DragMoveEvent<DraggedFiles>, _, cx| {
-                            this.pin_hover_at(PinSlot::List(end), e, cx);
-                        },
-                    ))
-                    .on_drag_move(cx.listener(
-                        move |this, e: &DragMoveEvent<ExternalPaths>, _, cx| {
-                            this.pin_hover_at(PinSlot::List(end), e, cx);
-                        },
-                    ))
                     .with_pin_drops(cx)
                     .on_drop(cx.listener(move |this, dragged: &DraggedPin, window, cx| {
                         this.drop_pin_in_list(dragged, end, window, cx);
@@ -1796,12 +1809,11 @@ impl Workspace {
                     .on_drag_move(cx.listener(|this, e: &DragMoveEvent<DraggedTab>, _, cx| {
                         this.pin_hover_at(PinSlot::List(0), e, cx);
                     }))
-                    .on_drag_move(cx.listener(|this, e: &DragMoveEvent<DraggedFiles>, _, cx| {
-                        this.pin_hover_at(PinSlot::List(0), e, cx);
-                    }))
-                    .on_drag_move(cx.listener(|this, e: &DragMoveEvent<ExternalPaths>, _, cx| {
-                        this.pin_hover_at(PinSlot::List(0), e, cx);
-                    }))
+                    .drop_target(Self::favorites_gap_place(
+                        PinSlot::List(0),
+                        "fav-heading",
+                        cx,
+                    ))
                     .on_drag_move(cx.listener(|this, e: &DragMoveEvent<DraggedPin>, _, cx| {
                         this.pin_over_list(0, e, cx);
                     }))
@@ -1921,6 +1933,12 @@ impl Workspace {
             .on_drag_move(cx.listener(|this, e: &DragMoveEvent<ExternalPaths>, _, cx| {
                 this.tiles_hover(e, cx);
             }))
+            // Between the tiles: the dragged folders join them at the end.
+            .drop_target(Self::favorites_gap_place(
+                PinSlot::Tile(tile_count),
+                "fav-tiles",
+                cx,
+            ))
             .with_pin_drops(cx)
             .on_drop(cx.listener(move |this, dragged: &DraggedPin, window, cx| {
                 this.drop_pin_between_tiles(dragged, tile_count, window, cx);
@@ -2169,10 +2187,10 @@ impl Workspace {
 
     /// While a favorite is dragged: watches the pointer anywhere in the window. Outside the
     /// sidebar (`bounds`, this element's) the dragged copy shows it would be removed, and letting
-    /// go there removes it, unless it is over a folder that takes dropped files (a row or tile of
-    /// the list, a folder in the column view, a crumb of the path bar). Removing it there would
-    /// look like the drop went wrong (#16), so it goes back where it was instead. Nothing takes a
-    /// dragged favorite, so that is all a drop outside does.
+    /// go there removes it, unless it is over a place that takes drops (any folder, the list's
+    /// background, the shelf, Back: the drop policy's [`crate::explorer::favorite_leaves_at`]).
+    /// Removing it there would look like the drop went wrong (#16), so it goes back where it was
+    /// instead. Nothing takes a dragged favorite, so that is all a drop outside does.
     fn pin_out_watch(&self, cx: &mut Context<Self>) -> Option<AnyElement> {
         if !self.tab_drag.pin_dragging || !cx.has_active_drag() {
             return None;
@@ -2200,7 +2218,7 @@ impl Workspace {
                         // is there.
                         let (mover, at) = (mover.clone(), e.position);
                         cx.defer(move |cx| {
-                            let out = out && crate::explorer::drop_target_at(at, cx).is_none();
+                            let out = out && crate::explorer::favorite_leaves_at(at, cx);
                             let _ = mover.update(cx, |ws, cx| {
                                 if ws.tab_drag.set_pin_out(out) {
                                     cx.notify();
@@ -2219,8 +2237,9 @@ impl Workspace {
                                 e.position,
                                 window.viewport_size(),
                             )
-                            // Over a folder (as the last move found): the favorite stays.
-                            || crate::explorer::drop_target_at(e.position, cx).is_some()
+                            // Over a place that takes drops (as the last move found): the
+                            // favorite stays, as the drop policy says.
+                            || !crate::explorer::favorite_leaves_at(e.position, cx)
                         {
                             return;
                         }
@@ -2661,8 +2680,9 @@ impl Workspace {
             .right(px(2.) - theme::s_8()),
         );
         let keys_here = self.sidebar_ui.keys.focused.get();
-        let sidebar = div()
-            .id("sidebar")
+        let sidebar = div().id("sidebar");
+        // Where nothing under the pointer takes a drop in the sidebar, the drop policy says so.
+        let sidebar = crate::explorer::report_nothing(sidebar, DropTarget::SidebarSpace)
             .a11y(gpui::Role::Tree, t!("a11y.sidebar"))
             .key_context("Sidebar")
             // Only while the keyboard is here (F6): a click in the sidebar leaves it in the list.
@@ -3129,7 +3149,7 @@ impl Workspace {
             })
             .child(glyph)
             .child(name)
-            .with_file_drop(Rc::from(path), cx)
+            .with_file_drop(Self::favorite_drop_place(path, true, ix, cx), cx)
             // Drag to reorder (live, see `tile_drag_shell`) or onto the list below.
             .on_drag(dragged, move |dragged, grab, _, cx| {
                 start_pin_drag(&workspace, dragged, grab, cx)
@@ -3343,7 +3363,18 @@ impl Workspace {
                     Some(input) => crate::place_names::rename_box(input),
                     None => tree_label(label, space).into_any_element(),
                 })
-                .with_file_drop(Rc::clone(&shared), cx)
+                // A favorite's own row takes drops where it is drawn in the list
+                // (`Self::pin_list_row`), which knows its place there.
+                .when(!(favorite && depth == 0), |d| {
+                    let place = DropPlace::folder(
+                        Rc::clone(&shared),
+                        Role::Tree { children: !leaf },
+                        Self::current_tab_target(cx),
+                    )
+                    .key(key.clone())
+                    .favorites_tree(favorite);
+                    d.with_file_drop(place, cx)
+                })
                 .on_click(cx.listener(move |this, e: &ClickEvent, window, cx| {
                     // Like File Explorer's navigation pane: the first click opens the folder,
                     // a double-click also expands or collapses it (#242). The clicks after the
@@ -3499,6 +3530,28 @@ impl Workspace {
                         this.toggle_expand(path.to_path_buf(), favorite, cx);
                     }))
             })
+    }
+
+    /// A drag rested on the tree row of `path` (`spring.rs`): it expands. Returns whether it was
+    /// closed.
+    pub(crate) fn spring_expand(
+        &mut self,
+        path: &Path,
+        favorite: bool,
+        cx: &mut Context<Self>,
+    ) -> bool {
+        if self.tree.is_open(path, favorite) {
+            return false;
+        }
+        self.toggle_expand(path.to_path_buf(), favorite, cx);
+        true
+    }
+
+    /// The drag that expanded the row of `path` ended without a drop: it closes again.
+    pub(crate) fn spring_collapse(&mut self, path: &Path, favorite: bool, cx: &mut Context<Self>) {
+        if self.tree.is_open(path, favorite) {
+            self.toggle_expand(path.to_path_buf(), favorite, cx);
+        }
     }
 
     /// Expands or collapses a folder of the tree under the favorites (`favorite`) or under This
@@ -4943,8 +4996,9 @@ impl Workspace {
             })
             // Dragging another tab over this one reorders live (workspace/tabdrag.rs); dropping on the right half
             // of the content area opens it side by side. Files dropped on a tab go into its current folder (#32).
-            .when_some(self.tab_drop_folder(ix, cx), |d, dest| {
-                self.with_tab_file_drop(ix, dest, d)
+            .map(|d| {
+                let place = self.tab_drop_place(ix, cx);
+                d.children(place.spring_bar(cx)).drop_target(place)
             })
             // A tab let go over the tabs: its slot takes it (`Self::tab_drag_shell`).
             .on_click(cx.listener(move |this, _: &ClickEvent, window, cx| {

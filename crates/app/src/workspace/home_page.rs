@@ -182,7 +182,12 @@ impl Workspace {
             .net_places
             .clone();
         let favorites = sidebar_favorites(&places, cx);
-        let view = cx.new(|cx| HomePage::new(shell, places, favorites, shares, window, cx));
+        let under = crate::spring::Target::Explorer(self.active_view().downgrade());
+        let view = cx.new(|cx| {
+            let mut page = HomePage::new(shell, places, favorites, shares, window, cx);
+            page.set_drop_tab(under);
+            page
+        });
         let events = cx.subscribe_in(&view, window, Self::on_home_event);
         let owner = self.owner_here(new_tab, cx);
         // One page per tab: a page this tab already has is replaced.
