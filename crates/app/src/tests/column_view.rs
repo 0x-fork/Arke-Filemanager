@@ -465,6 +465,39 @@ fn dropping_on_a_parent_column_folder_moves_or_copies_into_it(cx: &mut TestAppCo
     assert_eq!(shell.ops().len(), 2, "{:?}", shell.ops());
 }
 
+/// #525: an item of the parent column drags like a list row's: let go on the current column's
+/// empty space, a folder there moves into the folder shown, and the drag card names it.
+#[gpui::test]
+fn a_parent_column_row_drags_like_a_list_row(cx: &mut TestAppContext) {
+    let (shell, view, _ws, cx) = drop_columns(cx);
+    let aaa = centre(cx, "parent-row-0");
+    let row = view.update(cx, |v, _| v.row_height());
+    let blank = x_txt_row(&view, cx) + point(px(0.), row * 6.);
+    cx.simulate_mouse_down(aaa, MouseButton::Left, Modifiers::none());
+    cx.simulate_mouse_move(
+        aaa + point(px(30.), px(4.)),
+        MouseButton::Left,
+        Modifiers::none(),
+    );
+    cx.simulate_mouse_move(blank, MouseButton::Left, Modifiers::none());
+    cx.run_until_parked();
+    assert!(cx.update(|_, cx| cx.has_active_drag()), "the drag started");
+    let carried = cx.update(|_, cx| {
+        crate::explorer::DraggedFiles::from_parent_column(view.downgrade(), 0).paths(cx)
+    });
+    assert_eq!(carried, [PathBuf::from(r"C:\m\aaa")]);
+    cx.simulate_mouse_up(blank, MouseButton::Left, Modifiers::none());
+    cx.run_until_parked();
+    wait_shell_in(cx, "the move", || !shell.ops().is_empty());
+    assert_eq!(
+        shell.ops(),
+        [FileOp::Move {
+            sources: vec![PathBuf::from(r"C:\m\aaa")],
+            dest: PathBuf::from(r"C:\m\one"),
+        }]
+    );
+}
+
 /// #430: the empty space of the parent column takes drops for the folder it shows, and so does a
 /// file row in it (like the list's background under a file).
 #[gpui::test]

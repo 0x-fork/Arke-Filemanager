@@ -33,7 +33,10 @@ use rust_i18n::t;
 
 use super::drop_policy::Role;
 use super::view::listed_visual;
-use super::{AppEvent, DropPlace, Explorer, Look, TakesDrops as _, ViewMode, layout};
+use super::{
+    AppEvent, DragPreview, DraggedFiles, DropPlace, Explorer, Look, TakesDrops as _, ViewMode,
+    layout,
+};
 use crate::assets::Icon;
 use crate::media::MediaKey;
 use crate::prefs::ViewColumn;
@@ -348,6 +351,10 @@ impl Explorer {
             .collect()
     }
 
+    #[expect(
+        clippy::too_many_lines,
+        reason = "one row's look, hover, drop target and drag, read top to bottom"
+    )]
     fn render_parent_rows(
         &mut self,
         range: Range<usize>,
@@ -401,6 +408,14 @@ impl Explorer {
                 div()
                     .id(("parent-col", ix))
                     .debug_selector(move || format!("parent-row-{ix}"))
+                    // Its item drags like a list row's (#525).
+                    .on_drag(
+                        DraggedFiles::from_parent_column(me.downgrade(), ix),
+                        |dragged, grab, _, cx| {
+                            let preview = DragPreview::start(dragged, grab, cx);
+                            cx.new(|_| preview)
+                        },
+                    )
                     .when(cut, |d| {
                         d.tooltip(crate::workspace::tooltip(SharedString::from(&*entry.name)))
                     })
@@ -908,6 +923,26 @@ fn chevron() -> impl IntoElement {
         .size(theme::icon_sm())
         .flex_none()
         .text_color(theme::text_subtle())
+}
+
+impl Explorer {
+    /// The item of the parent column's row `ix` (its path and whether it is a folder), for a
+    /// drag from it (#525). `None` for the drives, which drag from the sidebar.
+    pub(super) fn parent_column_item(&self, ix: usize) -> Option<(PathBuf, bool)> {
+        let listing = self.column_view.parent.as_ref()?.listing.as_ref()?;
+        let entry = listing.model.entries.get(ix)?;
+        Some((listing.model.path.join(&*entry.name), entry.is_dir_like()))
+    }
+
+    /// The kind of the parent column's row `ix`, for the drag card's icon.
+    pub(super) fn parent_column_kind(&self, ix: usize) -> FileKind {
+        self.column_view
+            .parent
+            .as_ref()
+            .and_then(|c| c.listing.as_ref())
+            .and_then(|l| l.model.entries.get(ix))
+            .map_or(FileKind::Other, arke_core::filetype::file_kind)
+    }
 }
 
 #[cfg(test)]

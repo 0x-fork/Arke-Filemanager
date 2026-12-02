@@ -67,6 +67,9 @@ pub(crate) struct DraggedFiles {
     pub(crate) ix: usize,
     /// Dragged from the shelf: these paths, with `source` (the active tab) running the drop.
     pub(crate) shelf: Option<ShelfDrag>,
+    /// Dragged from the column view's parent column (#525): `ix` is its row there, and the drag
+    /// carries that one item.
+    pub(crate) parent_column: bool,
 }
 
 /// Shelf items being dragged.
@@ -84,6 +87,27 @@ impl DraggedFiles {
             source,
             ix,
             shelf: None,
+            parent_column: false,
+        }
+    }
+
+    /// A drag from row `ix` of the column view's parent column in `source` (#525).
+    pub(crate) const fn from_parent_column(source: WeakEntity<Explorer>, ix: usize) -> Self {
+        Self {
+            source,
+            ix,
+            shelf: None,
+            parent_column: true,
+        }
+    }
+
+    /// The shelf's `items` dragged, with `source` (the active tab) running the drop.
+    pub(crate) const fn from_shelf(source: WeakEntity<Explorer>, items: ShelfDrag) -> Self {
+        Self {
+            source,
+            ix: 0,
+            shelf: Some(items),
+            parent_column: false,
         }
     }
 
@@ -97,7 +121,7 @@ impl DraggedFiles {
         }
         self.source
             .upgrade()
-            .map_or_default(|e| e.read(cx).drag_paths(self.ix))
+            .map_or_default(|e| e.read(cx).dragged(self.ix, self.parent_column).paths)
     }
 
     /// The dragged paths if they are all folders (they can go on the sidebar), else `None`.
@@ -108,7 +132,8 @@ impl DraggedFiles {
         if let Some(start) = self.start(cx) {
             return start.folders.clone();
         }
-        self.source.upgrade()?.read(cx).drag_folders(self.ix)
+        let list = self.source.upgrade()?;
+        list.read(cx).dragged(self.ix, self.parent_column).folders
     }
 
     /// The dragged paths, each with whether it is a folder (for the shelf).
@@ -118,7 +143,7 @@ impl DraggedFiles {
         }
         self.source
             .upgrade()
-            .map_or_default(|e| e.read(cx).drag_items(self.ix))
+            .map_or_default(|e| e.read(cx).dragged(self.ix, self.parent_column).items)
     }
 
     /// What this list drag carried when it started, if it is the drag in progress.
@@ -126,9 +151,22 @@ impl DraggedFiles {
         if self.shelf.is_some() {
             return None;
         }
-        cx.try_global::<ListDragStart>()
-            .filter(|start| start.source == self.source.entity_id() && start.ix == self.ix)
+        cx.try_global::<ListDragStart>().filter(|start| {
+            start.source == self.source.entity_id()
+                && start.ix == self.ix
+                && start.parent_column == self.parent_column
+        })
     }
+}
+
+/// What a drag from a list carries, read from the list.
+#[derive(Default)]
+pub(crate) struct Dragged {
+    pub(crate) paths: Vec<PathBuf>,
+    /// The paths if they are all folders.
+    pub(crate) folders: Option<Vec<PathBuf>>,
+    /// The paths with whether each is a folder.
+    pub(crate) items: Vec<(PathBuf, bool)>,
 }
 
 /// Files in the current drag, kept so they can be handed to Windows if the cursor leaves the
@@ -188,6 +226,8 @@ pub(crate) struct ListDragStart {
     source: gpui::EntityId,
     /// The item it started on.
     ix: usize,
+    /// It started in the column view's parent column ([`DraggedFiles::parent_column`]).
+    parent_column: bool,
     paths: Arc<Vec<PathBuf>>,
     /// The volume they are all on, if one ([`common_volume`]).
     volume: Option<String>,
@@ -205,15 +245,19 @@ impl ListDragStart {
         let Some(list) = dragged.source.upgrade() else {
             return;
         };
-        let list = list.read(cx);
-        let paths = list.drag_paths(dragged.ix);
+        let Dragged {
+            paths,
+            folders,
+            items,
+        } = list.read(cx).dragged(dragged.ix, dragged.parent_column);
         let start = Self {
             source: dragged.source.entity_id(),
             ix: dragged.ix,
+            parent_column: dragged.parent_column,
             volume: common_volume(&paths),
             paths: Arc::new(paths),
-            folders: list.drag_folders(dragged.ix),
-            items: list.drag_items(dragged.ix),
+            folders,
+            items,
         };
         cx.set_global(start);
     }
@@ -318,8 +362,9 @@ impl DragPreview {
                 id,
             });
         }
-        if dragged.shelf.is_some() {
-            // Shelf items: Windows' own icon for the first one, nothing read from disk here.
+        if dragged.shelf.is_some() || dragged.parent_column {
+            // Shelf items and a parent column's row: Windows' own icon for the first one, nothing
+            // read from disk here.
             if let (Some(path), Some(source)) = (first, dragged.source.upgrade()) {
                 let is_dir = preview.kind == FileKind::Folder;
                 let job = shelf_image_job(path, is_dir, count);
@@ -416,7 +461,12 @@ impl DragPreview {
                 || (Vec::new(), FileKind::Other),
                 |e| {
                     let e = e.read(cx);
-                    (e.drag_paths(dragged.ix), e.drag_kind(dragged.ix))
+                    if dragged.parent_column {
+                        let kind = e.parent_column_kind(dragged.ix);
+                        (e.dragged(dragged.ix, true).paths, kind)
+                    } else {
+                        (e.drag_paths(dragged.ix), e.drag_kind(dragged.ix))
+                    }
                 },
             ),
         };
@@ -1989,6 +2039,26 @@ fn drop_for_shell_into(dest: &Path, transfer: Transfer, target: &Entity<Explorer
 }
 
 impl Explorer {
+    /// What a drag starting on item `ix` carries: from the list ([`Self::drag_paths`]), or for a
+    /// drag from the column view's parent column (`parent_column`, #525), that row's item.
+    pub(crate) fn dragged(&self, ix: usize, parent_column: bool) -> Dragged {
+        if parent_column {
+            let Some((path, is_dir)) = self.parent_column_item(ix) else {
+                return Dragged::default();
+            };
+            return Dragged {
+                paths: vec![path.clone()],
+                folders: is_dir.then(|| vec![path.clone()]),
+                items: vec![(path, is_dir)],
+            };
+        }
+        Dragged {
+            paths: self.drag_paths(ix),
+            folders: self.drag_folders(ix),
+            items: self.drag_items(ix),
+        }
+    }
+
     /// Paths dragged when starting from item `ix`: the whole selection if it's selected, else just
     /// that item.
     pub(crate) fn drag_paths(&self, ix: usize) -> Vec<PathBuf> {
