@@ -1802,34 +1802,18 @@ fn chevron(
     open: bool,
     label: impl Into<SharedString>,
 ) -> gpui::Stateful<gpui::Div> {
-    div()
-        .id(id)
-        .a11y_button(label)
-        .aria_expanded(open)
-        .flex_none()
-        .size(theme::s_20())
-        .flex()
-        .items_center()
-        .justify_center()
-        .rounded(theme::r_4())
-        .cursor_pointer()
-        .when(open, |d| d.bg(theme::wash_strong()))
-        .hover(|s| s.bg(theme::wash_strong()))
-        .child(
-            svg()
-                .path(Icon::ChevronRight.path())
-                .size(theme::icon_sm())
-                .text_color(if open {
-                    theme::text()
-                } else {
-                    theme::text_subtle()
-                })
-                .with_transformation(gpui::Transformation::rotate(gpui::radians(if open {
-                    std::f32::consts::FRAC_PI_2
-                } else {
-                    0.
-                }))),
-        )
+    // A small icon button that stays pressed while its menu is open, its › turned down.
+    crate::components::IconButton::new(id, Icon::ChevronRight, label)
+        .size(crate::components::IconButtonSize::Small)
+        .icon_color(theme::text_subtle())
+        .selected(open)
+        .expanded(open)
+        .turn(if open {
+            std::f32::consts::FRAC_PI_2
+        } else {
+            0.
+        })
+        .into_div()
 }
 
 fn menu_panel(id: &'static str) -> gpui::Stateful<gpui::Div> {
