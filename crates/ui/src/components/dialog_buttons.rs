@@ -6,7 +6,8 @@ use super::{Button, ButtonSize, ButtonVariant};
 use crate::theme;
 
 /// A dialog's buttons, at its bottom right: Cancel outlined, then OK filled with the accent (or
-/// the danger color for a dialog that deletes or removes), both at the dialog size.
+/// the danger color for a dialog that deletes or removes), both at the dialog size and both Tab
+/// stops, with the ring while one has the keyboard.
 ///
 /// Children given with `.child(...)` go at the start of the row, on the left (a link to another
 /// way of signing in).
@@ -79,9 +80,10 @@ impl RenderOnce for DialogButtons {
             .child(
                 cancel
                     .variant(ButtonVariant::Standard)
-                    .size(ButtonSize::Regular),
+                    .size(ButtonSize::Regular)
+                    .key_stop(),
             )
-            .child(ok.variant(ok_variant).size(ButtonSize::Regular));
+            .child(ok.variant(ok_variant).size(ButtonSize::Regular).key_stop());
         el.style().refine(&refine);
         el
     }
