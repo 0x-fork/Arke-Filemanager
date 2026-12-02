@@ -274,6 +274,11 @@ pub(crate) fn settle(window: &mut Window, cx: &mut App) {
         return;
     }
     let state = std::mem::take(cx.global_mut::<SpringState>());
+    // The bar under a counting place is drawn from the state just cleared: redraw, or it stays on
+    // screen after the drop until something else repaints.
+    if state.pending.is_some() {
+        window.refresh();
+    }
     if state.dropped {
         return;
     }

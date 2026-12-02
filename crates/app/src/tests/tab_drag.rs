@@ -328,6 +328,8 @@ fn drop_files_on_a_tab(cx: &mut TestAppContext, layout: TabLayout) {
             dest: p(r"C:\t"),
         }
     );
+    // The drop clears the countdown when the drag ends, and the next frame draws no bar.
+    cx.run_until_parked();
     assert!(
         cx.debug_bounds("spring-bar").is_none(),
         "gone after the drop"
