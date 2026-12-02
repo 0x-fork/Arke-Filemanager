@@ -2353,35 +2353,18 @@ fn about_legal() -> AnyElement {
         .text_size(theme::fs_12())
         .text_color(theme::text_muted())
         .child(t!("settings.about_legal").into_owned())
-        .child(about_link(
-            "about-source",
-            t!("settings.source_code"),
-            |cx| super::update_page::open_url(crate::build_info::SOURCE_URL, cx),
-        ))
-        .child(about_link(
-            "about-licenses",
-            t!("settings.licenses"),
-            |_| open_licenses(),
-        ))
-        .into_any_element()
-}
-
-fn about_link(
-    id: &'static str,
-    label: Cow<'static, str>,
-    on_click: impl Fn(&mut App) + 'static,
-) -> AnyElement {
-    let name = label.to_string();
-    div()
-        .id(id)
-        .debug_selector(move || id.to_owned())
-        .a11y(gpui::Role::Link, name)
-        .key_stop()
-        .cursor_pointer()
-        .text_color(theme::signal())
-        .hover(Styled::underline)
-        .child(label.into_owned())
-        .on_click(move |_, _, cx| on_click(cx))
+        .child(
+            crate::components::Link::new("about-source", t!("settings.source_code").into_owned())
+                .key_stop()
+                .on_click(|_, _, cx| {
+                    super::update_page::open_url(crate::build_info::SOURCE_URL, cx);
+                }),
+        )
+        .child(
+            crate::components::Link::new("about-licenses", t!("settings.licenses").into_owned())
+                .key_stop()
+                .on_click(|_, _, _| open_licenses()),
+        )
         .into_any_element()
 }
 

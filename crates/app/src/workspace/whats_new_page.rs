@@ -502,31 +502,23 @@ impl Render for WhatsNewPage {
                                     .when(matches!(self.mode, Mode::Updated { .. }), |d| {
                                         d.child(t!("whats_new.reopen").into_owned())
                                     })
-                                    .child(link(
-                                        "whats-new-changelog",
-                                        t!("whats_new.changelog"),
-                                        changelog,
-                                    )),
+                                    .child(
+                                        crate::components::Link::new(
+                                            "whats-new-changelog",
+                                            t!("whats_new.changelog").into_owned(),
+                                        )
+                                        .key_stop()
+                                        .on_click(
+                                            move |_, _, cx| {
+                                                super::update_page::open_url(&changelog, cx);
+                                            },
+                                        ),
+                                    ),
                             )
                             .child(div().flex().child(star_line())),
                     ),
             )
     }
-}
-
-fn link(id: &'static str, label: std::borrow::Cow<'static, str>, url: String) -> AnyElement {
-    let name = label.to_string();
-    div()
-        .id(id)
-        .debug_selector(move || id.to_owned())
-        .a11y(gpui::Role::Link, name)
-        .key_stop()
-        .cursor_pointer()
-        .text_color(theme::signal())
-        .hover(Styled::underline)
-        .child(label.into_owned())
-        .on_click(move |_, _, cx| super::update_page::open_url(&url, cx))
-        .into_any_element()
 }
 
 /// The page's last line: if Arke is useful, a star on GitHub helps other people find it. Small
