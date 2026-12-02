@@ -570,7 +570,7 @@ pub(super) fn report_card(
                 .py(theme::s_8())
                 .rounded(theme::r_8())
                 .bg(theme::wash())
-                .font_family("Cascadia Mono")
+                .font_family(theme::MONO_FONT)
                 .text_size(theme::fs_12())
                 .text_color(theme::text_muted())
                 .child(SharedString::from(preview)),

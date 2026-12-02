@@ -15,7 +15,7 @@ use crate::assets::Icon;
 use crate::theme::{self, UiFont as _};
 
 /// Code font (the text and code previews use the same).
-const MONO: &str = "Cascadia Mono";
+const MONO: &str = theme::MONO_FONT;
 
 /// One Markdown document. `large` is Quick Look: bigger text and more room between blocks.
 pub(super) fn markdown(doc: &Doc, large: bool) -> AnyElement {
