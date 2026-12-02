@@ -678,6 +678,8 @@ impl Workspace {
             // Esc during a drag cancels it; spring-opened folders go back to where they were.
             // Taken here, before the list's or a menu's own Esc binding can take the key.
             if event.keystroke.key == "escape" && cx.has_active_drag() {
+                // Live reorders go back to how they were when the drag started.
+                let _ = weak.update(cx, Self::cancel_reorders);
                 crate::explorer::stop_drag(window, cx);
                 window.refresh();
                 cx.stop_propagation();
@@ -3138,10 +3140,23 @@ impl Workspace {
             }
             self.tab_drag.pin_dragging = false;
             self.tab_drag.tab = None;
+            self.tab_drag.tabs_origin = None;
+            menuprefs::forget_reorder();
             self.close_tab_ghost(cx);
             self.tab_drag.end_tile();
             pindrop::clear(cx);
         }
+    }
+}
+
+impl Workspace {
+    /// Esc during a drag: every live reorder goes back to how it was when the drag started (the
+    /// tabs, Home's favorite cards, the menu's rows; the favorites go back as the drag ends
+    /// without a drop).
+    fn cancel_reorders(&mut self, cx: &mut Context<Self>) {
+        self.restore_tabs_origin(cx);
+        self.cancel_home_card_drags(cx);
+        menuprefs::cancel_reorder(cx);
     }
 }
 
@@ -3584,7 +3599,10 @@ impl Workspace {
         Self::horizontal_tabs(cx).then(|| self.render_tab_strip(window, cx).into_any_element())
     }
 
-    #[expect(clippy::too_many_lines, reason = "the strip's layout, read top to bottom")]
+    #[expect(
+        clippy::too_many_lines,
+        reason = "the strip's layout, read top to bottom"
+    )]
     fn render_tab_strip(&self, _window: &Window, cx: &mut Context<Self>) -> impl IntoElement {
         // The active tab's highlight travels to the new one when it changes (#605).
         let active = self.tabs.get(self.active).map(|t| t.id);

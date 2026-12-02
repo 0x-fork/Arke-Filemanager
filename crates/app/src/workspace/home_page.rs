@@ -171,6 +171,15 @@ impl Workspace {
         }
     }
 
+    /// Esc during a drag: a favorite card being dragged on a Home page goes back with the others
+    /// to where they were.
+    pub(super) fn cancel_home_card_drags(&self, cx: &mut Context<Self>) {
+        for home in &self.pages.homes {
+            home.view
+                .update(cx, super::super::home::HomePage::cancel_card_drag);
+        }
+    }
+
     /// Shows the Home page over the active tab (`new_tab`: the tab was opened for it). The
     /// history is the caller's: this only draws the page.
     pub(super) fn show_home(&mut self, new_tab: bool, window: &mut Window, cx: &mut Context<Self>) {

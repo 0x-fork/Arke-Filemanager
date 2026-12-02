@@ -5055,6 +5055,7 @@ impl Workspace {
             },
             move |dragged, grab, _, cx| {
                 let _ = workspace.update(cx, |ws, cx| {
+                    ws.note_tabs_origin();
                     ws.tab_drag.tab = Some(dragged.ix);
                     if let Some(tab) = ws.tabs.get(dragged.ix) {
                         ws.tab_drag.tabs.lift(tab.id, grab);

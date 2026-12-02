@@ -468,6 +468,9 @@ pub(crate) struct HomePage {
     _search: gpui::Subscription,
     /// The tab the page covers, which runs drops on the favorite cards and their countdowns.
     drop_tab: Option<crate::spring::Target>,
+    /// The favorites' order when a card drag started: the drag reorders them live, and Esc puts
+    /// them back. Dropped when the drag ends.
+    cards_origin: Option<Vec<PathBuf>>,
 }
 
 impl EventEmitter<HomeEvent> for HomePage {}
@@ -619,9 +622,24 @@ impl HomePage {
             search,
             _search: searched,
             drop_tab: None,
+            cards_origin: None,
         };
         this.reload(cx);
         this
+    }
+
+    /// Esc during a card drag: the favorites go back to the order they had when it started.
+    pub(crate) fn cancel_card_drag(&mut self, cx: &mut Context<Self>) {
+        let Some(origin) = self.cards_origin.take() else {
+            return;
+        };
+        self.cards.moving();
+        self.favorites
+            .sort_by_key(|(p, ..)| origin.iter().position(|o| o == p).unwrap_or(usize::MAX));
+        for (to, path) in origin.into_iter().enumerate() {
+            cx.emit(HomeEvent::MoveFavorite { path, to });
+        }
+        cx.notify();
     }
 
     /// The tab the page covers: files dropped on a favorite card are moved or copied by its
@@ -1154,6 +1172,8 @@ impl HomePage {
             .child(self.cards.item(key.clone(), card.into_any_element()))
             .on_drag(drag, move |card, grab, _, cx| {
                 let _ = home.update(cx, |home, cx| {
+                    let origin = home.favorites.iter().map(|(p, ..)| p.clone()).collect();
+                    home.cards_origin = Some(origin);
                     home.cards.lift(card.path.clone(), grab);
                     cx.notify();
                 });
@@ -1169,6 +1189,7 @@ impl HomePage {
             ))
             // Let go over the cards: it glides from under the pointer into its cell.
             .on_drop(cx.listener(|this, card: &DraggedCard, window, cx| {
+                this.cards_origin = None;
                 this.cards
                     .settle(card.path.clone(), window.mouse_position(), CARD_LIFT);
                 this.cards.end();
@@ -1561,6 +1582,9 @@ impl Render for HomePage {
         // A card drag that ended without a drop on a card (empty space, Esc): forgotten, so a
         // later drag of something else doesn't hide that card.
         self.cards.frame(cx.has_active_drag());
+        if !cx.has_active_drag() {
+            self.cards_origin = None;
+        }
         // The cards record themselves again as they are drawn.
         let (was_focused, was_ring) = (self.focused, self.ring);
         self.focused = self.focus.is_focused(window);

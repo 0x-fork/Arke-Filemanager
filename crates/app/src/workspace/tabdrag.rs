@@ -86,6 +86,9 @@ pub(super) struct TabDrag {
     /// where nothing takes it, or cancelled (Esc), they go back to this; removed, Undo puts the
     /// favorite back where it was. Taken by a drop that keeps the new order.
     pub(super) origin: Option<PinSnapshot>,
+    /// The tabs (id, pinned) as they were when a tab drag started: the drag reorders them live,
+    /// and Esc puts them back. Dropped when the drag ends.
+    pub(super) tabs_origin: Option<Vec<(u64, bool)>>,
     /// The dragged favorite started on the tiles (`start_tile`).
     from_tile: bool,
     /// The tiles' height when a tile was taken: kept while it is dragged, so a tile gone to the
@@ -262,6 +265,38 @@ impl Workspace {
             return;
         }
         self.reorder_dragged_tab(from, over, cx);
+    }
+
+    /// A tab drag starts: the tabs' order as it is, for Esc to put back.
+    pub(super) fn note_tabs_origin(&mut self) {
+        self.tab_drag.tabs_origin = Some(self.tabs.iter().map(|t| (t.id, t.pinned)).collect());
+    }
+
+    /// Esc during a tab drag: the tabs go back to the order (and pinned group) they had when it
+    /// started, the active tab staying the active one.
+    pub(super) fn restore_tabs_origin(&mut self, cx: &mut Context<Self>) {
+        let Some(order) = self.tab_drag.tabs_origin.take() else {
+            return;
+        };
+        let active = self.tabs.get(self.active).map(|t| t.id);
+        let mut left = std::mem::take(&mut self.tabs);
+        let mut tabs = Vec::with_capacity(left.len());
+        for (id, pinned) in order {
+            if let Some(ix) = left.iter().position(|t| t.id == id) {
+                let mut tab = left.remove(ix);
+                tab.pinned = pinned;
+                tabs.push(tab);
+            }
+        }
+        // Opened while it was dragged (none can be, but none is lost either).
+        tabs.extend(left);
+        self.tabs = tabs;
+        if let Some(ix) = active.and_then(|id| self.tabs.iter().position(|t| t.id == id)) {
+            self.active = ix;
+        }
+        // They slide back from where they are drawn.
+        self.tab_drag.tabs.moving();
+        cx.notify();
     }
 
     fn reorder_dragged_tab(&mut self, from: usize, to: usize, cx: &mut Context<Self>) {
