@@ -1233,8 +1233,7 @@ impl Workspace {
                     .a11y(gpui::Role::Heading, title.clone())
                     .aria_level(1)
                     .pb(theme::s_4())
-                    .text_size(theme::fs_24())
-                    .font_weight(theme::FW_STRONG)
+                    .map(theme::type_page_title)
                     .child(title)
                     .into_any_element(),
                 div()

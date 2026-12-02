@@ -415,6 +415,10 @@ fn render_block(line: usize, block: &Block) -> AnyElement {
 }
 
 impl Render for WhatsNewPage {
+    #[expect(
+        clippy::too_many_lines,
+        reason = "the page's layout, read top to bottom"
+    )]
     fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let (title, subtitle) = self.heading();
         let sections = self.sections_shown(cx);
@@ -476,9 +480,13 @@ impl Render for WhatsNewPage {
                                             .flex_col()
                                             .gap(theme::s_4())
                                             .child(
+                                                // The page's title, as Settings' is: a heading
+                                                // screen readers can jump to.
                                                 div()
-                                                    .text_size(theme::fs_24())
-                                                    .font_weight(theme::FW_STRONG)
+                                                    .id("whats-new-title")
+                                                    .a11y(gpui::Role::Heading, title.clone())
+                                                    .aria_level(1)
+                                                    .map(theme::type_page_title)
                                                     .child(title),
                                             )
                                             .children(subtitle.map(|s| {
