@@ -4,10 +4,11 @@
 use gpui::{
     AnimationExt as _, AnyElement, App, ElementId, FocusHandle, Interactivity, KeyBinding,
     MouseButton, MouseDownEvent, Pixels, Role, SharedString, Size, Stateful, StyleRefinement,
-    Window, actions, div, prelude::*,
+    Window, actions, div, prelude::*, svg,
 };
 
 use crate::a11y::A11yExt as _;
+use crate::assets::Icon;
 use crate::motion;
 use crate::theme::{self, UiFont as _};
 
@@ -293,6 +294,28 @@ impl RenderOnce for Dialog {
             None => veil.into_any_element(),
         }
     }
+}
+
+/// A line saying what went wrong (a wrong password, a connection that failed): 12 px in the
+/// danger color, after an icon in it. Danger text never stands alone: the icon says it is a
+/// warning to anyone who doesn't tell the color apart.
+pub fn error_line(text: impl Into<SharedString>) -> gpui::Div {
+    div()
+        .flex()
+        .items_start()
+        .gap(theme::s_6())
+        .text_size(theme::fs_12())
+        .text_color(theme::danger())
+        .child(
+            svg()
+                .path(Icon::Info.path())
+                .flex_none()
+                // Centered on the first line of the text beside it.
+                .mt(theme::s_4())
+                .size(theme::icon_sm())
+                .text_color(theme::danger()),
+        )
+        .child(div().min_w_0().child(text.into()))
 }
 
 #[cfg(test)]

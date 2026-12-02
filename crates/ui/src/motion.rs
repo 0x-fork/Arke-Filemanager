@@ -364,6 +364,40 @@ impl<T: 'static> Leaving<T> {
         cx.notify();
     }
 
+    /// [`Self::start`] for a ghost kept in something the view may drop meanwhile (a page that
+    /// can be closed): `slot` finds its place, `None` once that is gone (and then there is no
+    /// ghost).
+    pub fn start_in<V: 'static>(
+        view: &mut V,
+        value: T,
+        slot: fn(&mut V) -> Option<&mut Option<Self>>,
+        cx: &mut Context<V>,
+    ) {
+        if !enabled() {
+            return;
+        }
+        let Some(place) = slot(view) else {
+            return;
+        };
+        let serial = NEXT_LEAVING.fetch_add(1, Ordering::Relaxed);
+        *place = Some(Self { value, serial });
+        cx.spawn(async move |this, cx| {
+            cx.background_executor()
+                .timer(EXIT + Duration::from_millis(20))
+                .await;
+            let _ = this.update(cx, |view, cx| {
+                if let Some(ghost) = slot(view)
+                    && ghost.as_ref().is_some_and(|g| g.serial == serial)
+                {
+                    *ghost = None;
+                    cx.notify();
+                }
+            });
+        })
+        .detach();
+        cx.notify();
+    }
+
     /// Animation id for this ghost, so the next ghost of the same surface replays the exit.
     pub fn id(&self, name: &'static str) -> ElementId {
         ElementId::NamedInteger(name.into(), self.serial)
