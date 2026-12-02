@@ -1027,6 +1027,23 @@ impl Sidebar {
             self.frame_wanted.set(true);
         }
     }
+
+    /// The box to draw for `path` while it is the favorite being renamed.
+    pub(crate) fn favorite_rename_box(&self, path: &Path) -> Option<Entity<TextInput>> {
+        self.favorite_rename
+            .as_ref()
+            .filter(|r| r.path == path)
+            .map(|r| r.input.clone())
+    }
+
+    /// The open menu is a back or forward menu with `pane`'s folders.
+    pub(super) fn menu_lists_history_of(&self, pane: gpui::EntityId) -> bool {
+        self.menu.as_ref().is_some_and(|m| {
+            m.items
+                .iter()
+                .any(|(_, a)| matches!(a, SidebarAction::HistoryJump { pane: p, .. } if *p == pane))
+        })
+    }
 }
 
 /// What tests read of the sidebar, as they would read it of the sidebar's view.
@@ -1061,6 +1078,49 @@ impl Sidebar {
     /// How far the vertical tab list scrolls past what is shown, and how far it is scrolled.
     pub(crate) fn tabs_scroll(&self) -> (Pixels, Pixels) {
         (self.tabs_scroll.max_offset().y, self.tabs_scroll.offset().y)
+    }
+
+    /// Where the active tab's highlight is travelling from, while it travels (#605).
+    pub(crate) fn tab_glide(&self) -> Option<Bounds<Pixels>> {
+        self.tabs_glide.moving_from()
+    }
+
+    /// The labels of the open menu (a tab's, a place's, the back or forward history).
+    pub(crate) fn menu_labels(&self) -> Option<Vec<String>> {
+        let menu = self.menu.as_ref()?;
+        Some(menu.items.iter().map(|(l, _)| l.to_string()).collect())
+    }
+
+    /// The second line of each row of the open menu ("" for none).
+    pub(crate) fn menu_details(&self) -> Option<Vec<String>> {
+        let menu = self.menu.as_ref()?;
+        Some(
+            menu.items
+                .iter()
+                .map(|(_, a)| menu_detail(a).map_or_default(|d| d.to_string()))
+                .collect(),
+        )
+    }
+
+    /// Which rows of the open menu have a check.
+    pub(crate) fn menu_checks(&self) -> Option<Vec<bool>> {
+        let menu = self.menu.as_ref()?;
+        Some(
+            menu.items
+                .iter()
+                .map(|(_, a)| {
+                    matches!(
+                        a,
+                        SidebarAction::ShowSection(_, true) | SidebarAction::ToggleFollow(true)
+                    )
+                })
+                .collect(),
+        )
+    }
+
+    /// The window the open menu is drawn in.
+    pub(crate) fn menu_window(&self) -> Option<gpui::AnyWindowHandle> {
+        self.menu.as_ref()?.popup.window()
     }
 }
 
@@ -3267,7 +3327,7 @@ impl Workspace {
         let open = path.to_path_buf();
         let tab_path = path.to_path_buf();
         let menu_path = path.to_path_buf();
-        let renaming = self.favorite_rename_box(path);
+        let renaming = self.sidebar.favorite_rename_box(path);
         let renamed = renaming.is_some();
         // Renaming (#259): the name turns into the box, inside the tile.
         let name = match renaming {
@@ -3477,7 +3537,7 @@ impl Workspace {
         let tab_path = Rc::clone(&shared);
         let menu_path = Rc::clone(&shared);
         let renaming = if favorite && depth == 0 {
-            self.favorite_rename_box(path)
+            self.sidebar.favorite_rename_box(path)
         } else {
             self.sidebar_rename_box(path)
         };
@@ -4142,15 +4202,6 @@ impl Workspace {
         }
     }
 
-    /// The box to draw for `path` while it is the favorite being renamed.
-    fn favorite_rename_box(&self, path: &Path) -> Option<Entity<TextInput>> {
-        self.sidebar
-            .favorite_rename
-            .as_ref()
-            .filter(|r| r.path == path)
-            .map(|r| r.input.clone())
-    }
-
     // --- Context menu ---
 
     /// Tests: the entries of the menu a right click on the place's row opens.
@@ -4227,12 +4278,6 @@ impl Workspace {
     }
 
     #[cfg(test)]
-    pub(super) fn sidebar_menu_labels_for_test(&self) -> Option<Vec<String>> {
-        let menu = self.sidebar.menu.as_ref()?;
-        Some(menu.items.iter().map(|(l, _)| l.to_string()).collect())
-    }
-
-    #[cfg(test)]
     pub(super) fn sidebar_menu_action_for_test(&self, ix: usize) -> Option<SidebarAction> {
         self.sidebar
             .menu
@@ -4241,18 +4286,6 @@ impl Workspace {
             .items
             .get(ix)
             .map(|(_, a)| a.clone())
-    }
-
-    /// The second line of each row of the open menu ("" for none).
-    #[cfg(test)]
-    pub(super) fn sidebar_menu_details_for_test(&self) -> Option<Vec<String>> {
-        let menu = self.sidebar.menu.as_ref()?;
-        Some(
-            menu.items
-                .iter()
-                .map(|(_, a)| menu_detail(a).map_or_default(|d| d.to_string()))
-                .collect(),
-        )
     }
 
     pub(super) fn open_sidebar_menu(
@@ -4287,15 +4320,6 @@ impl Workspace {
         {
             self.sidebar.menu = None;
         }
-    }
-
-    /// The open menu is a back or forward menu with `pane`'s folders.
-    pub(super) fn menu_lists_history_of(&self, pane: gpui::EntityId) -> bool {
-        self.sidebar.menu.as_ref().is_some_and(|m| {
-            m.items
-                .iter()
-                .any(|(_, a)| matches!(a, SidebarAction::HistoryJump { pane: p, .. } if *p == pane))
-        })
     }
 
     /// Removes a saved remote location, and its saved password unless another saved location
@@ -5369,11 +5393,6 @@ impl Workspace {
         );
     }
 
-    /// The window the open tab, sidebar or history menu is drawn in.
-    pub(crate) fn sidebar_menu_window_for_test(&self) -> Option<gpui::AnyWindowHandle> {
-        self.sidebar.menu.as_ref()?.popup.window()
-    }
-
     pub(crate) fn tab_menu_labels_for_test(&self, ix: usize, cx: &App) -> Vec<String> {
         self.tab_menu(ix, cx)
             .into_iter()
@@ -5425,11 +5444,6 @@ impl Workspace {
         );
     }
 
-    /// The box a favorite is being renamed in.
-    pub(crate) fn favorite_rename_for_test(&self, path: &Path) -> Option<Entity<TextInput>> {
-        self.favorite_rename_box(path)
-    }
-
     /// "Remove from sidebar" picked from the Recycle Bin row's menu.
     pub(crate) fn unpin_recycle_for_test(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         self.run_sidebar_action(SidebarAction::SetRecyclePinned(false), window, cx);
@@ -5454,30 +5468,9 @@ impl Workspace {
         self.run_sidebar_action(action, window, cx);
     }
 
-    /// Which rows of the open sidebar menu have a check.
-    pub(crate) fn open_menu_checks_for_test(&self) -> Option<Vec<bool>> {
-        let menu = self.sidebar.menu.as_ref()?;
-        Some(
-            menu.items
-                .iter()
-                .map(|(_, a)| {
-                    matches!(
-                        a,
-                        SidebarAction::ShowSection(_, true) | SidebarAction::ToggleFollow(true)
-                    )
-                })
-                .collect(),
-        )
-    }
-
     /// How much bigger a dragged tile is drawn under the pointer.
     pub(crate) const fn tile_lift_for_test() -> f32 {
         TILE_LIFT
-    }
-
-    /// Where the active tab's highlight is travelling from, while it travels (#605).
-    pub(crate) fn tab_glide_for_test(&self) -> Option<Bounds<Pixels>> {
-        self.sidebar.tabs_glide.moving_from()
     }
 
     /// Scrolls the sidebar's places `y` down from the top.

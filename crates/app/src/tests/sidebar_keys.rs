@@ -379,7 +379,7 @@ fn a_click_in_the_sidebar_leaves_the_keyboard_in_the_list(cx: &mut TestAppContex
 fn the_path_bar_folders_have_the_sidebar_menu(cx: &mut TestAppContext) {
     let (ws, cx) = window(cx);
     let labels = |cx: &mut VisualTestContext| {
-        ws.update(cx, |ws, _| ws.history_menu_labels_for_test())
+        ws.update(cx, |ws, _| ws.sidebar().menu_labels())
             .unwrap_or_default()
     };
     let right_click = |cx: &mut VisualTestContext, at: gpui::Point<gpui::Pixels>| {

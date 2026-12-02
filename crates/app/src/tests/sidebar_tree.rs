@@ -449,14 +449,14 @@ fn open_space_menu(cx: &mut VisualTestContext) {
 fn follow_row(ws: &Entity<Workspace>, cx: &mut VisualTestContext) -> (usize, bool) {
     let label = t!("sidebar.follow_folder").into_owned();
     let labels = ws
-        .update(cx, |ws, _| ws.history_menu_labels_for_test())
+        .update(cx, |ws, _| ws.sidebar().menu_labels())
         .expect("a menu is open");
     let ix = labels
         .iter()
         .position(|l| *l == label)
         .unwrap_or_else(|| panic!("no {label:?} in {labels:?}"));
     let checks = ws
-        .update(cx, |ws, _| ws.open_menu_checks_for_test())
+        .update(cx, |ws, _| ws.sidebar().menu_checks())
         .expect("a menu is open");
     (ix, checks[ix])
 }

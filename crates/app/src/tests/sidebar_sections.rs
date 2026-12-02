@@ -440,7 +440,7 @@ fn with_hide(hide: &str) -> Vec<String> {
 }
 
 fn checks(ws: &Entity<Workspace>, cx: &mut VisualTestContext) -> Option<Vec<bool>> {
-    ws.update(cx, |ws, _| ws.open_menu_checks_for_test())
+    ws.update(cx, |ws, _| ws.sidebar().menu_checks())
 }
 
 fn pick(ws: &Entity<Workspace>, cx: &mut VisualTestContext, label: &str) {
