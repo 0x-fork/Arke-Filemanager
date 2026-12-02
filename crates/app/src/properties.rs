@@ -268,6 +268,7 @@ impl Properties {
             .read(cx)
             .settings
             .properties_window
+            .as_ref()
             .is_some_and(|p| p.height.is_some());
         let mut subscriptions = vec![
             cx.subscribe_in(
@@ -398,7 +399,7 @@ impl Properties {
             }
             Msg::TableTime(volume, time) => {
                 use crate::settings::TableTime;
-                TableTime::learn(&mut self.table_times, volume.clone(), time);
+                TableTime::learn(&mut self.table_times, volume.clone(), time.clone());
                 crate::settings::SettingsStore::global(cx).update(cx, |store, cx| {
                     store.update(|s| TableTime::learn(&mut s.mft_list, volume, time), cx);
                 });

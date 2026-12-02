@@ -87,13 +87,16 @@ pub(crate) fn start_bounds(
     let saved = SettingsStore::global(cx)
         .read(cx)
         .settings
-        .properties_window;
+        .properties_window
+        .clone();
     let height = saved
+        .as_ref()
         .and_then(|p| p.height)
         .unwrap_or_else(|| sc(START_HEIGHT));
     // A width saved by the old, narrow window would only give a single column: start afresh.
-    let narrow = saved.is_some_and(|p| p.width < sc(MIN_WIDTH));
+    let narrow = saved.as_ref().is_some_and(|p| p.width < sc(MIN_WIDTH));
     let width = saved
+        .as_ref()
         .filter(|p| !narrow && p.width >= sc(MIN_WIDTH))
         .map_or_else(|| sc(WIDTH), |p| p.width.min(sc(1200.)));
     let fresh = size(px(width), px(height));
@@ -188,6 +191,7 @@ impl Properties {
             width: f32::from(bounds.size.width),
             height: self.user_sized.then_some(height),
             scale: Some(window.scale_factor()),
+            other: serde_json::Map::new(),
         };
         SettingsStore::global(cx).update(cx, |store, cx| {
             store.update(|s| s.properties_window = Some(place), cx);
