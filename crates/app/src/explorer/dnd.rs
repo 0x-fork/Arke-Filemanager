@@ -1369,6 +1369,152 @@ fn finish_drop(cx: &mut App) {
     }
 }
 
+/// How deep the band along a scrolling area's edge is where a drag scrolls it, in unscaled
+/// pixels.
+const SCROLL_BAND: f32 = 28.;
+/// How far a drag at the very edge scrolls each tick, in unscaled pixels; less further in.
+const SCROLL_STEP: f32 = 14.;
+/// How often a drag resting in the band scrolls.
+const SCROLL_TICK: std::time::Duration = std::time::Duration::from_millis(16);
+
+/// Which way an area scrolls.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum ScrollAxis {
+    Vertical,
+    Horizontal,
+}
+
+/// A drag resting near an edge is scrolling an area: one at a time, app-wide.
+struct EdgeScrolling;
+
+impl gpui::Global for EdgeScrolling {}
+
+/// While anything is dragged (files, a favorite, a tab), an area scrolled by `scroll` scrolls
+/// when the pointer rests in the band along its start or end edge, faster nearer the edge, as
+/// File Explorer and Total Commander do: places out of view can be reached without letting go.
+/// Placed in the area's element (it draws nothing).
+pub(crate) fn edge_scroller(
+    scroll: gpui::ScrollHandle,
+    axis: ScrollAxis,
+    cx: &App,
+) -> Option<AnyElement> {
+    if !cx.has_active_drag() {
+        return None;
+    }
+    Some(
+        canvas(
+            |_, _, _| (),
+            move |_, (), window, _| {
+                window.on_mouse_event(move |e: &MouseMoveEvent, phase, window, cx| {
+                    if phase != DispatchPhase::Bubble
+                        || !cx.has_active_drag()
+                        || edge_step(&scroll, axis, e.position) == 0.
+                    {
+                        return;
+                    }
+                    start_edge_scroll(scroll.clone(), axis, window, cx);
+                });
+            },
+        )
+        .absolute()
+        .size_0()
+        .into_any_element(),
+    )
+}
+
+/// How far `scroll` moves this tick for the pointer at `at`: toward the start (negative) or the
+/// end, or not at all outside the bands.
+fn edge_step(scroll: &gpui::ScrollHandle, axis: ScrollAxis, at: Point<Pixels>) -> f32 {
+    let view = scroll.bounds();
+    let (start, end, along, across, from, to) = match axis {
+        ScrollAxis::Vertical => (
+            view.top(),
+            view.bottom(),
+            at.y,
+            at.x,
+            view.left(),
+            view.right(),
+        ),
+        ScrollAxis::Horizontal => (
+            view.left(),
+            view.right(),
+            at.x,
+            at.y,
+            view.top(),
+            view.bottom(),
+        ),
+    };
+    if across < from || across > to || along < start || along > end {
+        return 0.;
+    }
+    let band = f32::from(crate::theme::scaled_px(SCROLL_BAND));
+    let step = f32::from(crate::theme::scaled_px(SCROLL_STEP));
+    let (into_start, into_end) = (f32::from(along - start), f32::from(end - along));
+    if f32::from(end - start) < band * 3. {
+        0.
+    } else if into_start < band {
+        -step * (band - into_start) / band
+    } else if into_end < band {
+        step * (band - into_end) / band
+    } else {
+        0.
+    }
+}
+
+/// Starts scrolling `scroll` while the drag rests in one of its bands, unless a drag is
+/// scrolling an area already.
+fn start_edge_scroll(
+    scroll: gpui::ScrollHandle,
+    axis: ScrollAxis,
+    window: &mut Window,
+    cx: &mut App,
+) {
+    if cx.has_global::<EdgeScrolling>() {
+        return;
+    }
+    cx.set_global(EdgeScrolling);
+    window
+        .spawn(cx, async move |cx| {
+            loop {
+                cx.background_executor().timer(SCROLL_TICK).await;
+                let going = cx
+                    .update(|window, cx| {
+                        let step = edge_step(&scroll, axis, window.mouse_position());
+                        if !cx.has_active_drag() || step == 0. {
+                            return false;
+                        }
+                        let (offset, max) = (scroll.offset(), scroll.max_offset());
+                        // Offsets run from zero (the start) down to minus the most it scrolls.
+                        let next = match axis {
+                            ScrollAxis::Vertical => gpui::point(
+                                offset.x,
+                                (offset.y - gpui::px(step)).min(gpui::px(0.)).max(-max.y),
+                            ),
+                            ScrollAxis::Horizontal => gpui::point(
+                                (offset.x - gpui::px(step)).min(gpui::px(0.)).max(-max.x),
+                                offset.y,
+                            ),
+                        };
+                        if next != offset {
+                            scroll.set_offset(next);
+                            window.refresh();
+                        }
+                        true
+                    })
+                    .unwrap_or(false);
+                if !going {
+                    break;
+                }
+            }
+            let _ = cx.update(|_, cx| {
+                if cx.has_global::<EdgeScrolling>() {
+                    cx.remove_global::<EdgeScrolling>();
+                }
+            });
+        })
+        .detach();
+}
+
 /// Ends a right-button drag that was released where nothing takes a drop (or outside the window).
 fn end_right_drag(window: &mut Window, cx: &mut App) {
     if cx.has_global::<RightDrag>() {
@@ -1949,6 +2095,20 @@ mod tests {
         assert_eq!(
             dest_kind(Path::new("mtp://phone/Internal")),
             DestKind::Phone
+        );
+    }
+
+    #[test]
+    fn a_drag_scrolls_only_near_the_edges() {
+        let scroll = gpui::ScrollHandle::new();
+        // Never laid out: no bounds, so nowhere in a band.
+        assert_eq!(
+            edge_step(
+                &scroll,
+                ScrollAxis::Vertical,
+                gpui::point(gpui::px(5.), gpui::px(5.))
+            ),
+            0.
         );
     }
 

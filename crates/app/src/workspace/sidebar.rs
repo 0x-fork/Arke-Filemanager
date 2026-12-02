@@ -2670,6 +2670,12 @@ impl Workspace {
         )
         .relative()
         .when(scrolled, |d| d.child(scroll_shadow()))
+        // A drag resting near the top or bottom scrolls the places.
+        .children(crate::explorer::edge_scroller(
+            self.sidebar_ui.places_scroll.clone(),
+            crate::explorer::ScrollAxis::Vertical,
+            cx,
+        ))
         // The same scrollbar as the tab list's (#427), in the gutter beside the rows and only
         // while the places don't fit.
         .child(
@@ -2790,6 +2796,12 @@ impl Workspace {
                         .min_h(Self::tab_list_min_height(tab_count)),
                 )
                 .relative()
+                // A drag resting near the top or bottom scrolls the tabs.
+                .children(crate::explorer::edge_scroller(
+                    self.sidebar_ui.tabs_scroll.clone(),
+                    crate::explorer::ScrollAxis::Vertical,
+                    cx,
+                ))
                 // The file list's scrollbar (#323), only while the tabs don't fit. It sits in the
                 // gutter between the tabs and the sidebar's edge, so it doesn't cover their close
                 // buttons.

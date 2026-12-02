@@ -3584,6 +3584,7 @@ impl Workspace {
         Self::horizontal_tabs(cx).then(|| self.render_tab_strip(window, cx).into_any_element())
     }
 
+    #[expect(clippy::too_many_lines, reason = "the strip's layout, read top to bottom")]
     fn render_tab_strip(&self, _window: &Window, cx: &mut Context<Self>) -> impl IntoElement {
         // The active tab's highlight travels to the new one when it changes (#605).
         let active = self.tabs.get(self.active).map(|t| t.id);
@@ -3641,6 +3642,12 @@ impl Workspace {
             })
             // Under the tabs: where the active tab's highlight travels.
             .child(self.sidebar_ui.tabs_glide.layer(scroll.clone()))
+            // A drag resting at either end scrolls the tabs that way.
+            .children(crate::explorer::edge_scroller(
+                scroll.clone(),
+                crate::explorer::ScrollAxis::Horizontal,
+                cx,
+            ))
             // Too many tabs to fit: they scroll sideways (the wheel scrolls them too) instead of
             // the last ones being cut off.
             .child(

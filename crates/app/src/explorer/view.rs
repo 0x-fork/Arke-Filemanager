@@ -2031,6 +2031,12 @@ impl Explorer {
             }))
             .child(body)
             .children(self.render_marquee(cx))
+            // A drag resting near the top or bottom scrolls the list.
+            .children(super::dnd::edge_scroller(
+                self.marquee_list().0.borrow().base_handle.clone(),
+                super::dnd::ScrollAxis::Vertical,
+                cx,
+            ))
             .child(Self::render_zoom_capture(cx))
     }
 
