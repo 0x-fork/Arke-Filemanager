@@ -372,9 +372,8 @@ impl Render for CardPreview {
             .justify_center()
             .gap(theme::s_8() * lift)
             .rounded(theme::r_8() * lift)
-            .bg(theme::frame_solid())
-            .border_1()
-            .border_color(theme::line())
+            // A drag preview: the overlay, lifted, no border.
+            .bg(theme::overlay())
             .shadow(theme::elev_float())
             .ui_font()
             .text_size(theme::fs_13() * lift)
