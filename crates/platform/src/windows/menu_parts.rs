@@ -135,12 +135,12 @@ fn drop_keys(folder: &Path) -> Vec<String> {
     keys.iter().map(ToString::to_string).collect()
 }
 
-/// The extensions listed under `shellex\<list>` of each of `keys`, in order, each once; ones an
+/// The extensions listed under `shellex\<kind>` of each of `keys`, in order, each once; ones an
 /// administrator blocked are left out.
-fn extensions(keys: &[String], list: &str) -> Vec<MenuHandler> {
+fn extensions(keys: &[String], kind: &str) -> Vec<MenuHandler> {
     let mut out: Vec<MenuHandler> = Vec::new();
     for key in keys {
-        let list = format!(r"{key}\shellex\{list}");
+        let list = format!(r"{key}\shellex\{kind}");
         for entry in reg::subkeys(&list) {
             let clsid = if is_clsid(&entry) {
                 entry.clone()
