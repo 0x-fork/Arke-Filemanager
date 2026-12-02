@@ -1095,6 +1095,41 @@ impl Sidebar {
         Some(to_list)
     }
 
+    /// Opens the sidebar's small menu at `position`, with the tabs open now (`tabs`, by id): its
+    /// rows name tabs by index.
+    pub(super) fn open_menu(
+        &mut self,
+        position: Point<Pixels>,
+        items: Vec<(SharedString, SidebarAction)>,
+        tabs: Vec<u64>,
+    ) {
+        self.menu = Some(SidebarMenu {
+            position,
+            items,
+            tabs,
+            popup: crate::popup::Single::new(),
+        });
+    }
+
+    /// Closes the open menu if the tabs (`tabs`, by id) changed since it opened: its rows would
+    /// act on the wrong ones.
+    pub(super) fn drop_stale_menu(&mut self, tabs: &[u64]) {
+        if self.menu.as_ref().is_some_and(|m| m.tabs != tabs) {
+            self.menu = None;
+        }
+    }
+
+    /// Row `ix` of the open menu, if the tabs (`tabs`, by id) are still the ones it opened with.
+    #[cfg(test)]
+    pub(super) fn menu_action(&self, ix: usize, tabs: &[u64]) -> Option<SidebarAction> {
+        self.menu
+            .as_ref()
+            .filter(|m| m.tabs == tabs)?
+            .items
+            .get(ix)
+            .map(|(_, a)| a.clone())
+    }
+
     /// The box to draw for `path` while it is the favorite being renamed.
     pub(crate) fn favorite_rename_box(&self, path: &Path) -> Option<Entity<TextInput>> {
         self.favorite_rename
@@ -4301,13 +4336,7 @@ impl Workspace {
 
     #[cfg(test)]
     pub(super) fn sidebar_menu_action_for_test(&self, ix: usize) -> Option<SidebarAction> {
-        self.sidebar
-            .menu
-            .as_ref()
-            .filter(|m| m.tabs == self.tab_ids())?
-            .items
-            .get(ix)
-            .map(|(_, a)| a.clone())
+        self.sidebar.menu_action(ix, &self.tab_ids())
     }
 
     pub(super) fn open_sidebar_menu(
@@ -4317,12 +4346,7 @@ impl Workspace {
         cx: &mut Context<Self>,
     ) {
         let tabs = self.tab_ids();
-        self.sidebar.menu = Some(SidebarMenu {
-            position,
-            items,
-            tabs,
-            popup: crate::popup::Single::new(),
-        });
+        self.sidebar.open_menu(position, items, tabs);
         cx.stop_propagation();
         cx.notify();
     }
@@ -4334,13 +4358,10 @@ impl Workspace {
     /// Closes the open menu if tabs were opened or closed since it opened (before paint, and
     /// before running a row).
     pub(super) fn drop_stale_menu(&mut self) {
-        if self
-            .sidebar
-            .menu
-            .as_ref()
-            .is_some_and(|m| m.tabs != self.tab_ids())
-        {
-            self.sidebar.menu = None;
+        // Once a frame: the tabs are only listed while a menu is open.
+        if self.sidebar.menu.is_some() {
+            let tabs = self.tab_ids();
+            self.sidebar.drop_stale_menu(&tabs);
         }
     }
 
