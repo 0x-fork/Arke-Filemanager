@@ -268,7 +268,7 @@ impl Workspace {
                 }),
         );
         if items.is_empty() {
-            self.sidebar.menu = None;
+            self.menu = None;
             cx.notify();
         } else {
             self.open_sidebar_menu(position, items, cx);
@@ -423,8 +423,8 @@ impl Workspace {
             self.nav.timeline.shift(pane, steps, back);
             self.sync_nav_buttons(cx);
         }
-        if kind != NavKind::Refresh && self.sidebar.menu_lists_history_of(pane) {
-            self.sidebar.menu = None;
+        if kind != NavKind::Refresh && self.menu_lists_history_of(pane) {
+            self.menu = None;
             cx.notify();
         }
     }

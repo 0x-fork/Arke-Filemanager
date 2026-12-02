@@ -290,8 +290,9 @@ fn a_click_during_the_drop_in_still_lands(cx: &mut TestAppContext) {
     click(cx, at);
     assert!(!collapsed(cx, SidebarSection::ThisPc));
     // Drawn mid-transition (the cue's clock is real time, so it is set going again here).
-    ws.update(cx, |ws, _| {
-        ws.section_cue_for_test().set_playing_for_test(true);
+    ws.update(cx, |ws, cx| {
+        ws.sidebar()
+            .update(cx, |sidebar, _| sidebar.set_section_cue_playing(true));
     });
     cx.update(|window, _| window.refresh());
     cx.run_until_parked();
@@ -304,8 +305,9 @@ fn a_click_during_the_drop_in_still_lands(cx: &mut TestAppContext) {
         first_mouse: false,
     });
     // Over before the release, and drawn so.
-    ws.update(cx, |ws, _| {
-        ws.section_cue_for_test().set_playing_for_test(false);
+    ws.update(cx, |ws, cx| {
+        ws.sidebar()
+            .update(cx, |sidebar, _| sidebar.set_section_cue_playing(false));
     });
     refresh(cx);
     cx.simulate_event(MouseUpEvent {
@@ -328,7 +330,7 @@ fn the_home_row_casts_a_shadow_only_when_scrolled(cx: &mut TestAppContext) {
     });
     refresh(cx);
     assert!(
-        ws.update(cx, |ws, _| ws.sidebar().places_overflow()) > px(40.),
+        ws.update(cx, |ws, cx| ws.sidebar().read(cx).places_overflow()) > px(40.),
         "the places scroll"
     );
     assert!(!drawn(cx, "sidebar-scroll-shadow"), "at the top: none");
@@ -378,7 +380,7 @@ fn tab_track(cx: &mut VisualTestContext) -> gpui::Point<Pixels> {
 }
 
 fn tabs_scroll(ws: &Entity<Workspace>, cx: &mut VisualTestContext) -> (Pixels, Pixels) {
-    ws.update(cx, |ws, _| ws.sidebar().tabs_scroll())
+    ws.update(cx, |ws, cx| ws.sidebar().read(cx).tabs_scroll())
 }
 
 /// The vertical tabs get the file list's scrollbar once they don't fit, and only then: a press on
@@ -440,7 +442,7 @@ fn with_hide(hide: &str) -> Vec<String> {
 }
 
 fn checks(ws: &Entity<Workspace>, cx: &mut VisualTestContext) -> Option<Vec<bool>> {
-    ws.update(cx, |ws, _| ws.sidebar().menu_checks())
+    ws.update(cx, |ws, _| ws.menu_checks())
 }
 
 fn pick(ws: &Entity<Workspace>, cx: &mut VisualTestContext, label: &str) {
@@ -735,10 +737,10 @@ fn places_track(cx: &mut VisualTestContext, from_bottom: Pixels) -> gpui::Point<
 fn the_places_list_has_a_scrollbar_once_it_overflows(cx: &mut TestAppContext) {
     let (ws, cx) = window(cx);
     let overflow = |ws: &Entity<Workspace>, cx: &mut VisualTestContext| {
-        ws.update(cx, |ws, _| ws.sidebar().places_overflow())
+        ws.update(cx, |ws, cx| ws.sidebar().read(cx).places_overflow())
     };
     let offset = |ws: &Entity<Workspace>, cx: &mut VisualTestContext| {
-        ws.update(cx, |ws, _| ws.sidebar().places_offset())
+        ws.update(cx, |ws, cx| ws.sidebar().read(cx).places_offset())
     };
     // Fits: no scrollbar to take the press.
     assert!(overflow(&ws, cx) < px(1.), "the places fit");

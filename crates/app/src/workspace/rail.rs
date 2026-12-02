@@ -146,7 +146,9 @@ impl Workspace {
         _: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        let peeking = std::mem::take(&mut self.sidebar.peek.open);
+        let peeking = self
+            .sidebar
+            .update(cx, |s, _| std::mem::take(&mut s.peek.open));
         let collapsing = !theme::sidebar_collapsed();
         SettingsStore::global(cx).update(cx, |s, cx| {
             s.update(|st| st.sidebar_collapsed = collapsing, cx);
@@ -165,19 +167,9 @@ impl Workspace {
         if collapsing {
             self.fade_out_peek(cx);
         } else if !peeking {
-            self.sidebar.expand_cue.fire();
+            self.sidebar.update(cx, |s, _| s.expand_cue.fire());
         }
         cx.notify();
-    }
-
-    /// Linear progress of `cue` for the sidebar's drawing code, which has no `Window`: while it
-    /// plays, the frame being drawn asks for the next one (see `Workspace::render`).
-    pub(super) fn cue_progress(&self, cue: &crate::motion::Cue) -> Option<f32> {
-        let t = cue.progress();
-        if t.is_some() {
-            self.sidebar.frame_wanted.set(true);
-        }
-        t
     }
 
     /// How far the full sidebar travels sliding into or out of the column of icons: from its own
@@ -274,8 +266,8 @@ impl Workspace {
                 this.rail_hovered(true, cx);
             }))
             // Heard before the button under the pointer takes the press.
-            .capture_any_mouse_down(cx.listener(|this, _: &MouseDownEvent, _, _| {
-                this.sidebar.peek.bump();
+            .capture_any_mouse_down(cx.listener(|this, _: &MouseDownEvent, _, cx| {
+                this.sidebar.update(cx, |s, _| s.peek.bump());
             }))
             .on_mouse_down(
                 MouseButton::Right,
@@ -305,15 +297,12 @@ impl Workspace {
                     .items_center()
                     .gap(theme::s_2()),
                 places,
-                &self.sidebar.rail_places_scroll,
+                &self.sidebar.read(cx).rail_places_scroll,
                 div().w_full().flex_initial().min_h(buttons_h(2.)),
             ))
             .when(!horizontal, |d| {
-                d.children(Self::rail_tab_list(
-                    tabs,
-                    &self.sidebar.rail_tabs_scroll,
-                    cx,
-                ))
+                let scroll = self.sidebar.read(cx).rail_tabs_scroll.clone();
+                d.children(Self::rail_tab_list(tabs, &scroll, cx))
             })
             .child(div().flex_1().min_h(theme::s_8()))
             .child(Self::rail_settings(settings_open, cx))
@@ -586,13 +575,13 @@ impl Workspace {
             )
         })
         // Files dropped on it join the shelf.
-        .drop_target(Self::shelf_drop_place("rail-shelf", cx))
+        .drop_target(Self::shelf_drop_place("rail-shelf", cx.entity().downgrade()))
         .on_click(cx.listener(|this, _: &ClickEvent, _, cx| {
-            if !this.sidebar.shelf_open {
+            if !this.sidebar.read(cx).shelf_open {
                 this.toggle_shelf(cx);
             }
-            this.sidebar.peek.bump();
-            this.sidebar.peek.open = true;
+            this.sidebar.update(cx, |s, _| s.peek.bump());
+            this.sidebar.update(cx, |s, _| s.peek.open = true);
             cx.notify();
         }))
         .into_any_element()
@@ -728,9 +717,9 @@ impl Workspace {
     /// once it has rested there, still, for a moment (when that is on). Moving again, clicking or
     /// leaving before then cancels it.
     fn rail_hovered(&mut self, hovered: bool, cx: &mut Context<Self>) {
-        let ticket = self.sidebar.peek.bump();
+        let ticket = self.sidebar.update(cx, |s, _| s.peek.bump());
         if !hovered
-            || self.sidebar.peek.open
+            || self.sidebar.read(cx).peek.open
             || !SettingsStore::global(cx).read(cx).settings.sidebar_peek
         {
             return;
@@ -738,8 +727,8 @@ impl Workspace {
         cx.spawn(async move |this, cx| {
             cx.background_executor().timer(PEEK_OPEN).await;
             let _ = this.update(cx, |this, cx| {
-                if this.sidebar.peek.is_current(ticket) && theme::sidebar_collapsed() {
-                    this.sidebar.peek.open = true;
+                if this.sidebar.read(cx).peek.is_current(ticket) && theme::sidebar_collapsed() {
+                    this.sidebar.update(cx, |s, _| s.peek.open = true);
                     cx.notify();
                 }
             });
@@ -750,28 +739,28 @@ impl Workspace {
     /// The pointer moved anywhere in the window: past the open sidebar's edge it closes after a
     /// moment; back over it, it stays.
     pub(super) fn peek_pointer_moved(&mut self, e: &MouseMoveEvent, cx: &mut Context<Self>) {
-        if !self.sidebar.peek.open {
+        if !self.sidebar.read(cx).peek.open {
             return;
         }
         // A favorite being dragged out of it to be removed: it stays until the drag ends.
-        let outside =
-            e.position.x > theme::sidebar_full_width() && !self.sidebar.favorite_drag.pin_dragging;
+        let outside = e.position.x > theme::sidebar_full_width()
+            && !self.sidebar.read(cx).favorite_drag.pin_dragging;
         if !outside {
             // Cancels a pending close.
-            self.sidebar.peek.bump();
+            self.sidebar.update(cx, |s, _| s.peek.bump());
             return;
         }
-        if self.sidebar.peek.closing {
+        if self.sidebar.read(cx).peek.closing {
             return;
         }
-        self.sidebar.peek.closing = true;
-        let ticket = self.sidebar.peek.bump();
+        self.sidebar.update(cx, |s, _| s.peek.closing = true);
+        let ticket = self.sidebar.update(cx, |s, _| s.peek.bump());
         cx.spawn(async move |this, cx| {
             cx.background_executor().timer(PEEK_CLOSE).await;
             let _ = this.update(cx, |this, cx| {
-                this.sidebar.peek.closing = false;
-                if this.sidebar.peek.is_current(ticket) {
-                    this.sidebar.peek.open = false;
+                this.sidebar.update(cx, |s, _| s.peek.closing = false);
+                if this.sidebar.read(cx).peek.is_current(ticket) {
+                    this.sidebar.update(cx, |s, _| s.peek.open = false);
                     this.fade_out_peek(cx);
                     cx.notify();
                 }
@@ -787,19 +776,22 @@ impl Workspace {
         if !crate::motion::enabled() {
             return;
         }
-        let serial = self.sidebar.peek.ghost.unwrap_or(0) + 1;
-        self.sidebar.peek.ghost = Some(serial);
-        self.sidebar.peek.ghost_task = Some(cx.spawn(async move |this, cx| {
+        let serial = self.sidebar.read(cx).peek.ghost.unwrap_or(0) + 1;
+        let task = cx.spawn(async move |this, cx| {
             cx.background_executor()
                 .timer(crate::motion::EXIT + Duration::from_millis(20))
                 .await;
             let _ = this.update(cx, |this, cx| {
-                if this.sidebar.peek.ghost == Some(serial) {
-                    this.sidebar.peek.ghost = None;
+                if this.sidebar.read(cx).peek.ghost == Some(serial) {
+                    this.sidebar.update(cx, |s, _| s.peek.ghost = None);
                     cx.notify();
                 }
             });
-        }));
+        });
+        self.sidebar.update(cx, |s, _| {
+            s.peek.ghost = Some(serial);
+            s.peek.ghost_task = Some(task);
+        });
     }
 
     /// The full sidebar over the content while the collapsed one is open (painted after the panes,
@@ -817,7 +809,7 @@ impl Workspace {
                 .h_full()
                 .w(theme::sidebar_full_width())
         };
-        if self.sidebar.peek.open {
+        if self.sidebar.read(cx).peek.open {
             let body = self.peek_body(cx);
             return Some(
                 deferred(
@@ -836,7 +828,7 @@ impl Workspace {
                 .into_any_element(),
             );
         }
-        let serial = self.sidebar.peek.ghost?;
+        let serial = self.sidebar.read(cx).peek.ghost?;
         let body = self.peek_body(cx);
         let travel = Self::drawer_travel();
         Some(
@@ -899,24 +891,6 @@ impl Workspace {
     /// Right click on the column: turn opening on hover on or off.
     pub(super) fn set_sidebar_peek(on: bool, cx: &mut App) {
         SettingsStore::global(cx).update(cx, |s, cx| s.update(|st| st.sidebar_peek = on, cx));
-    }
-
-    /// Whether the full sidebar is open over the collapsed one (tests).
-    #[cfg(test)]
-    pub(crate) const fn peek_for_test(&self) -> bool {
-        self.sidebar.peek.is_open()
-    }
-
-    /// The cue of the sidebar section heading last clicked (tests).
-    #[cfg(test)]
-    pub(crate) const fn section_cue_for_test(&mut self) -> &mut crate::motion::Cue {
-        &mut self.sidebar.section_cue.1
-    }
-
-    /// Changes each time expanding the sidebar plays its slide (tests).
-    #[cfg(test)]
-    pub(crate) const fn sidebar_expand_serial_for_test(&self) -> u64 {
-        self.sidebar.expand_cue.serial()
     }
 }
 

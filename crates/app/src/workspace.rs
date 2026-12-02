@@ -439,7 +439,10 @@ pub(crate) struct Workspace {
     /// Recently closed tabs, newest last (Ctrl+Shift+T).
     closed: Vec<ClosedTab>,
     /// The sidebar's own state: trees, menu, scrolling, keyboard, peek (`sidebar.rs` keeps it).
-    sidebar: sidebar::Sidebar,
+    sidebar: Entity<sidebar::Sidebar>,
+    /// The window's small menu while open: a place's or heading's in the sidebar, a tab's, or the
+    /// back or forward history. Drawn in a window of its own, which finds it here (`popup.rs`).
+    menu: Option<sidebar::SidebarMenu>,
     /// A tab was just split: the new right pane (its view) slides in from the right as it fades in.
     split_cue: (Option<gpui::EntityId>, crate::motion::Cue),
     /// The window a settings dropdown's list was drawn in last frame, drawn again after this one.
@@ -494,6 +497,8 @@ pub(crate) struct Workspace {
     /// Any key in this window closes the sidebar, tab or history menu, wherever the focus is.
     _menu_keys: Subscription,
     _settings: Subscription,
+    /// What the sidebar asks of the window.
+    _sidebar_events: Subscription,
     /// Back and forward across tabs.
     nav: nav::NavState,
     /// What this window last saved of its tabs and place (`save_session_if_changed`,
@@ -677,7 +682,7 @@ impl Workspace {
             }
             // The window may be closing; then there is no menu to close.
             let _ = weak.update(cx, |this, cx| {
-                if this.sidebar.menu.take().is_some() {
+                if this.menu.take().is_some() {
                     cx.notify();
                 }
             });
@@ -729,12 +734,17 @@ impl Workspace {
         let bounds = cx.observe_window_bounds(window, |this: &mut Self, window, cx| {
             this.remember_bounds(window, cx);
         });
+        // The sidebar's state is its own; what it asks of the window comes as events.
+        let this_ws = cx.entity().downgrade();
+        let sidebar = cx.new(|cx| sidebar::Sidebar::new(cx.focus_handle(), this_ws));
+        let sidebar_events = cx.subscribe_in(&sidebar, window, Self::on_sidebar_event);
         let mut this = Self {
             closed: Vec::new(),
             services,
             tabs: Vec::new(),
             active: 0,
-            sidebar: sidebar::Sidebar::new(cx.focus_handle()),
+            sidebar,
+            menu: None,
             split_cue: (None, crate::motion::Cue::default()),
             dropdown_window: None,
             tab_flash: None,
@@ -764,6 +774,7 @@ impl Workspace {
             _activation: activation,
             _menu_keys: menu_keys,
             _settings: settings,
+            _sidebar_events: sidebar_events,
             nav: nav::NavState::default(),
             session: session_save::SessionSave::new(bounds),
             look_seen: theme::look(),
@@ -2497,14 +2508,14 @@ impl Workspace {
     /// tall as they were drawn: a drag past what the tabs leave stops where they stopped. A press
     /// that didn't move saves nothing.
     pub(crate) fn finish_split_drag(&mut self, cx: &mut Context<Self>) {
-        let Some((_, from, to)) = self.sidebar.places_divider.take() else {
+        let Some((_, from, to)) = self.sidebar.update(cx, |s, _| s.places_divider.take()) else {
             return;
         };
         if from == to {
             cx.notify();
             return;
         }
-        let drawn = f32::from(self.sidebar.places_scroll.bounds().size.height);
+        let drawn = f32::from(self.sidebar.read(cx).places_scroll.bounds().size.height);
         let base = drawn * 100. / theme::scale_pct() as f32;
         SettingsStore::global(cx).update(cx, |s, cx| s.update(|st| st.sidebar_split = base, cx));
         cx.notify();
@@ -3121,15 +3132,16 @@ impl Workspace {
         if !cx.has_active_drag() {
             // A favorite drag that ended with no drop (Esc, or the window losing the mouse): the
             // favorites go back the way they were.
-            if self.sidebar.favorite_drag.pin_dragging {
+            if self.sidebar.read(cx).favorite_drag.pin_dragging {
                 self.restore_pins(cx);
             }
-            self.sidebar.favorite_drag.pin_dragging = false;
+            self.sidebar
+                .update(cx, |s, _| s.favorite_drag.pin_dragging = false);
             self.tab_drag.tab = None;
             self.tab_drag.tabs_origin = None;
             menuprefs::forget_reorder();
             self.close_tab_ghost(cx);
-            self.sidebar.favorite_drag.end_tile();
+            self.sidebar.update(cx, |s, _| s.favorite_drag.end_tile());
             pindrop::clear(cx);
         }
     }
@@ -3154,25 +3166,27 @@ impl Render for Workspace {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         crate::frame_probe::frame_started();
         crate::a11y::sync(window);
-        self.sidebar
-            .keys
-            .focused
-            .set(self.sidebar.focus.is_focused(window));
+        {
+            let sidebar = self.sidebar.read(cx);
+            sidebar.keys.focused.set(sidebar.focus.is_focused(window));
+        }
         // Only the first frame times the start.
         let start_clock = std::mem::take(&mut self.start_clock);
         self.last_viewport_width = window.viewport_size().width;
         self.sync_window_title(window, cx);
         self.publish_api_state(window, cx);
         self.drop_stale_menu();
-        note_menu_open(window, self.sidebar.menu.is_some());
+        note_menu_open(window, self.menu.is_some());
         let sidebar_menu = self.render_sidebar_menu(window, cx);
         // Opened and redrawn after this frame, with the list the settings page draws in it.
         self.sync_dropdown_popup(window, cx);
         self.after_drag(window, cx);
         self.tab_drag.frame();
-        self.sidebar.favorite_drag.frame();
+        self.sidebar.update(cx, |s, cx| {
+            s.favorite_drag.frame();
+            s.pin_target.update(window, cx);
+        });
         self.tab_layout.borrow_mut().clear();
-        self.sidebar.pin_target.update(window, cx);
         self.sync_locks(cx);
         self.sync_panes(cx);
         self.settings_follow_navigation(cx);
@@ -3231,7 +3245,7 @@ impl Render for Workspace {
             })
             .children(self.render_sidebar_edge(cx));
         // A transition drawn in the sidebar (rows dropping in) is still playing.
-        if self.sidebar.frame_wanted.take() {
+        if self.sidebar.read(cx).frame_wanted.take() {
             window.request_animation_frame();
         }
         let root = div().id("workspace").key_context("Workspace");
@@ -3253,7 +3267,10 @@ impl Render for Workspace {
                 self.dividers.panes || self.dividers.sidebar,
                 gpui::Styled::cursor_col_resize,
             )
-            .when(self.sidebar.places_divider.is_some(), gpui::Styled::cursor_row_resize)
+            .when(
+                self.sidebar.read(cx).places_divider.is_some(),
+                gpui::Styled::cursor_row_resize,
+            )
             .on_action(cx.listener(Self::new_tab))
             .on_action(cx.listener(|this, _: &DuplicateTab, window, cx| {
                 this.duplicate_tab(this.active, window, cx);
@@ -3479,7 +3496,7 @@ impl Workspace {
             .children(self.render_home_button(cx))
             .child(self.render_sidebar(cx))
             .child(self.render_sidebar_footer(cx));
-        self.sidebar.expand_cue.slide(
+        self.sidebar.read(cx).expand_cue.slide(
             body,
             window,
             crate::motion::ease_out_soft,
@@ -3593,7 +3610,7 @@ impl Workspace {
     fn render_tab_strip(&self, _window: &Window, cx: &mut Context<Self>) -> impl IntoElement {
         // The active tab's highlight travels to the new one when it changes (#605).
         let active = self.tabs.get(self.active).map(|t| t.id);
-        self.sidebar.tabs_glide.target(active.as_ref());
+        self.sidebar.read(cx).tabs_glide.target(active.as_ref());
         let tabs: Vec<AnyElement> = (0..self.tabs.len())
             .map(|ix| {
                 // Pinned tabs are narrow and don't shrink, like a browser's.
@@ -3646,7 +3663,7 @@ impl Workspace {
                 d.child(Self::strip_scroll_button(false, edges.back, cx))
             })
             // Under the tabs: where the active tab's highlight travels.
-            .child(self.sidebar.tabs_glide.layer(scroll.clone()))
+            .child(self.sidebar.read(cx).tabs_glide.layer(scroll.clone()))
             // A drag resting at either end scrolls the tabs that way.
             .children(crate::explorer::edge_scroller(
                 scroll.clone(),
