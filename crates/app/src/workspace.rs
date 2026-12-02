@@ -488,6 +488,8 @@ pub(crate) struct Workspace {
     /// The full sidebar open over the collapsed one (`rail.rs` keeps it).
     peek: rail::Peek,
     sidebar_ui: rail::SidebarUi,
+    /// Tabs on top: the strip's scroll and hover (`tabstrip.rs` keeps it).
+    strip: tabstrip::Strip,
     /// The sidebar has the keyboard (F6, `sidebar_keys`).
     sidebar_focus: gpui::FocusHandle,
     /// Repaint when the shelf changes (any window may change it).
@@ -769,6 +771,7 @@ impl Workspace {
             pin_target: pindrop::PinTarget::default(),
             peek: rail::Peek::default(),
             sidebar_ui: rail::SidebarUi::default(),
+            strip: tabstrip::Strip::default(),
             sidebar_focus: cx.focus_handle(),
             _shelf: shelf,
             last_viewport_width: crate::theme::scaled_px(1200.),
@@ -3625,13 +3628,13 @@ impl Workspace {
             })
             .collect();
         // The active tab is scrolled into view each time it changes (opened, switched to with keys).
-        let scroll = &self.sidebar_ui.strip_scroll;
+        let scroll = &self.strip.scroll;
         // Again when the strip changes width (the window was made narrower, say).
         let reveal = (self.active, scroll.bounds().size.width);
-        if self.sidebar_ui.strip_revealed.get() != Some(reveal) {
+        if self.strip.revealed.get() != Some(reveal) {
             // Once the tabs were laid out (the first frame after opening has no places yet).
             if scroll.bounds_for_item(self.active).is_some() {
-                self.sidebar_ui.strip_revealed.set(Some(reveal));
+                self.strip.revealed.set(Some(reveal));
                 scroll.scroll_to_item(self.active);
             } else if reveal.1 <= px(0.) {
                 // Not laid out yet: once more next frame (never in a loop).

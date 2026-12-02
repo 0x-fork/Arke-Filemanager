@@ -75,13 +75,6 @@ pub(super) struct SidebarUi {
     pub(super) tabs_revealed: std::cell::Cell<Option<(usize, gpui::Pixels)>>,
     rail_places_scroll: gpui::ScrollHandle,
     rail_tabs_scroll: gpui::ScrollHandle,
-    /// Tabs on top: the strip, which scrolls sideways when the tabs don't fit, and the tab last
-    /// scrolled into view there (the active one, once each time it changes).
-    pub(super) strip_scroll: gpui::ScrollHandle,
-    pub(super) strip_revealed: std::cell::Cell<Option<(usize, gpui::Pixels)>>,
-    /// The tab on top the pointer rests on (its place), as the strip was last laid out: its
-    /// close button shows and takes its room from the title (`workspace/tabstrip.rs`).
-    pub(super) strip_hovered: std::rc::Rc<std::cell::Cell<Option<usize>>>,
     /// The mapped drive or network place being renamed in place.
     pub(super) place_rename: Option<super::place_rename::PlaceRename>,
     /// The favorite being renamed in place (#259).
