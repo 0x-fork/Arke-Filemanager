@@ -468,7 +468,7 @@ impl Workspace {
     /// The tile in grid cell `cell` reports its bounds during a pin drag. Entering it with another
     /// tile moves that one here; a favorite dragged up from the list becomes a tile here, its cell
     /// left empty under the pointer like a dragged tile's.
-    fn on_tile_drag_move(
+    pub(super) fn on_tile_drag_move(
         &mut self,
         cell: usize,
         path: &Path,
@@ -559,72 +559,6 @@ impl Workspace {
         self.sidebar.update(cx, |s, _| s.favorite_drag.end_tile());
         pindrop::clear(cx);
         cx.notify();
-    }
-
-    /// Wraps a favorite tile like [`Self::tab_drag_shell`]: reports drag bounds and slides it from
-    /// its old slot after a reorder. The dragged tile's slot stays empty (the tile is under the
-    /// pointer), keeping its place in the grid.
-    ///
-    /// `ix` is the tile's slot among all the favorites (some are rows, #174), `cell` its place in
-    /// the grid.
-    pub(super) fn tile_drag_shell(
-        &self,
-        ix: usize,
-        cell: usize,
-        path: &Path,
-        tile: impl IntoElement + Styled + 'static,
-        cx: &mut Context<Self>,
-    ) -> AnyElement {
-        let dragged = self.sidebar.read(cx).favorite_drag.tile.as_deref() == Some(path)
-            && cx.has_active_drag();
-        let key = path.to_path_buf();
-        // Sliding from its old slot: only the drawing moves, like a tab's slide; the cell holds
-        // still and reports where it is laid out.
-        let inner = self.sidebar.read(cx).favorite_drag.tiles.item(
-            key.clone(),
-            crate::reorder::draggable(tile, dragged).into_any_element(),
-        );
-        // A folder or tab over its edge (all of it, for a tab) goes in beside it
-        // (`workspace/pindrop.rs`).
-        let mark = self
-            .sidebar
-            .read(cx)
-            .pin_target
-            .mark()
-            .filter(|m| {
-                self.sidebar.read(cx).pin_target.slot().is_some()
-                    && m.area == PinArea::Tiles
-                    && m.ix == ix
-            })
-            .map(|m| pindrop::insertion_mark(true, m.before));
-        div()
-            .id(("tile-slot", ix))
-            .debug_selector(move || format!("tile-slot-{ix}"))
-            .relative()
-            .on_drag_move(cx.listener(
-                move |this, e: &DragMoveEvent<DraggedPin>, _: &mut Window, cx| {
-                    this.on_tile_drag_move(cell, &key, e, cx);
-                },
-            ))
-            .on_drag_move(
-                cx.listener(move |this, e: &DragMoveEvent<DraggedTab>, _, cx| {
-                    this.pin_hover(PinArea::Tiles, ix, e, cx);
-                }),
-            )
-            .with_pin_drops(cx)
-            .child(inner)
-            .children(mark)
-            .when(dragged, |d| {
-                d.child(
-                    div()
-                        .absolute()
-                        .top_0()
-                        .left_0()
-                        .size_full()
-                        .debug_selector(|| "tile-gap".to_owned()),
-                )
-            })
-            .into_any_element()
     }
 }
 

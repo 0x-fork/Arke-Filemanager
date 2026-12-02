@@ -1757,6 +1757,522 @@ impl Sidebar {
         cx.notify();
     }
 
+    /// A listener that runs on the window, as `cx.listener` does in the window's own drawing:
+    /// what is dragged over or dropped on a favorite reorders the window's favorites and tabs.
+    pub(super) fn on_window<E: ?Sized>(
+        &self,
+        listener: impl Fn(&mut Workspace, &E, &mut Window, &mut Context<Workspace>) + 'static,
+    ) -> impl Fn(&E, &mut Window, &mut App) + 'static {
+        let ws = self.workspace.clone();
+        move |event: &E, window: &mut Window, cx: &mut App| {
+            let _ = ws.update(cx, |this, cx| listener(this, event, window, cx));
+        }
+    }
+
+    #[expect(
+        clippy::too_many_lines,
+        reason = "a tile needs its place, label, icon and state, drawn top to bottom"
+    )]
+    fn render_tile(
+        &self,
+        ix: usize,
+        path: &Path,
+        label: String,
+        (icon, custom): (Icon, Option<Arc<gpui::RenderImage>>),
+        here: bool,
+        layout: TileLayout,
+        cx: &mut Context<Self>,
+    ) -> gpui::Stateful<gpui::Div> {
+        let large = layout.large();
+        // The folder's own icon from its desktop.ini (#274) in its own colors, else the place's.
+        let glyph = match custom {
+            Some(image) => gpui::img(image)
+                .size(tile_icon_size(large))
+                .flex_none()
+                .object_fit(gpui::ObjectFit::Contain)
+                .into_any_element(),
+            None => crate::assets::tinted(
+                icon,
+                tile_icon_size(large),
+                if here {
+                    theme::signal()
+                } else {
+                    theme::text_muted()
+                },
+            ),
+        };
+        let open = path.to_path_buf();
+        let tab_path = path.to_path_buf();
+        let menu_path = path.to_path_buf();
+        let renaming = self.favorite_rename_box(path);
+        let renamed = renaming.is_some();
+        // Renaming (#259): the name turns into the box, inside the tile.
+        let name = match renaming {
+            Some(input) => div()
+                .w_full()
+                .px(theme::s_2())
+                .flex()
+                .child(crate::place_names::rename_box(input))
+                .into_any_element(),
+            None => div()
+                .max_w_full()
+                .px(theme::s_4())
+                .truncate()
+                .child(label.clone())
+                .into_any_element(),
+        };
+        let workspace = self.workspace.clone();
+        let dragged = DraggedPin {
+            path: path.to_path_buf(),
+            label: label.clone().into(),
+            icon,
+            from_tile: true,
+            look: Some(TileLook {
+                size: self.tile_size(layout),
+                large,
+                here,
+            }),
+        };
+        let tile = div()
+            .id(SharedString::from(format!("tile-{}", path.display())))
+            .a11y_lazy(gpui::Role::TreeItem, || label.clone())
+            .debug_selector(move || format!("tile {label}"))
+            // "Selected" only on the current place, as on tree rows.
+            .when(here, |d| d.aria_selected(true))
+            .h(tile_height(large))
+            .flex()
+            .flex_col()
+            .items_center()
+            .justify_center()
+            .gap(if large { theme::s_4() } else { theme::s_2() })
+            .rounded(theme::r_8())
+            .cursor_pointer()
+            .text_size(theme::fs_12())
+            .when(here, |d| {
+                // Drawn by the tile once its highlight has travelled here (#605).
+                let glide = &self.places_glide;
+                d.relative()
+                    .when(!glide.moving(), |d| d.child(here_layer()))
+                    .child(glide.mark(here_look()))
+                    .text_color(theme::text())
+            })
+            // No background by default (six gray tiles look heavy), only on hover. The current location gets the paper surface.
+            .when(!here, |d| {
+                d.text_color(theme::text_muted())
+                    .hover(|s| s.bg(theme::wash_strong()).text_color(theme::text()))
+            })
+            .child(glyph)
+            .child(name)
+            .with_file_drop(Workspace::favorite_drop_place(path, true, ix, self.workspace.clone()), cx)
+            // Drag to reorder (live, see `tile_drag_shell`) or onto the list below.
+            .on_drag(dragged, move |dragged, grab, _, cx| {
+                start_pin_drag(&workspace, dragged, grab, cx)
+            })
+            // Only a list entry highlights its target; tiles make room instead.
+            .drag_over::<DraggedPin>(|s, dragged, _, _| {
+                if dragged.from_tile {
+                    s
+                } else {
+                    s.bg(theme::signal_wash())
+                }
+            })
+            .on_drop(self.on_window(move |this, dragged: &DraggedPin, window, cx| {
+                cx.stop_propagation();
+                let slot = crate::settings::PinSlot::Tile(ix);
+                if dragged.from_tile {
+                    // The tiles already reordered live while it moved: the drop only settles it.
+                    this.drop_tile(&dragged.path, window, cx);
+                } else {
+                    this.place_pin(&dragged.path, slot, cx);
+                }
+            }))
+            .on_click(self.on_window(move |this, e: &ClickEvent, window, cx| {
+                this.open_clicked(open.clone(), e.modifiers(), window, cx);
+            }))
+            .on_mouse_down(
+                MouseButton::Middle,
+                self.on_window(move |this, e: &MouseDownEvent, window, cx| {
+                    this.open_middle_clicked(tab_path.clone(), e.modifiers, window, cx);
+                }),
+            )
+            .on_mouse_down(
+                MouseButton::Right,
+                self.on_window(move |this, e: &MouseDownEvent, _, cx| {
+                    let menu = this.favorite_menu(&menu_path, cx);
+                    this.open_sidebar_menu(e.position, menu, cx);
+                }),
+            )
+            // Not over its own rename box.
+            .when(!renamed, |d| {
+                d.tooltip(crate::workspace::tooltip(
+                    t!("sidebar.tile_tooltip", path = path.display()).to_string(),
+                ))
+            });
+        let open = path.to_path_buf();
+        self.nav_row(
+            tile,
+            SharedString::from(format!("tile-{}", path.display())),
+            here,
+            move || NavRow {
+                depth: 1,
+                expanded: None,
+                open: Rc::new(move |this, window, cx| {
+                    this.open_clicked(open.clone(), gpui::Modifiers::default(), window, cx);
+                }),
+                expand: None,
+            },
+            self.workspace.clone(),
+        )
+    }
+
+    /// Wraps a favorite tile like [`Workspace::tab_drag_shell`]: reports drag bounds and slides it from
+    /// its old slot after a reorder. The dragged tile's slot stays empty (the tile is under the
+    /// pointer), keeping its place in the grid.
+    ///
+    /// `ix` is the tile's slot among all the favorites (some are rows, #174), `cell` its place in
+    /// the grid.
+    pub(super) fn tile_drag_shell(
+        &self,
+        ix: usize,
+        cell: usize,
+        path: &Path,
+        tile: impl IntoElement + Styled + 'static,
+        cx: &mut Context<Self>,
+    ) -> AnyElement {
+        let dragged = self.favorite_drag.tile.as_deref() == Some(path) && cx.has_active_drag();
+        let key = path.to_path_buf();
+        // Sliding from its old slot: only the drawing moves, like a tab's slide; the cell holds
+        // still and reports where it is laid out.
+        let inner = self.favorite_drag.tiles.item(
+            key.clone(),
+            crate::reorder::draggable(tile, dragged).into_any_element(),
+        );
+        // A folder or tab over its edge (all of it, for a tab) goes in beside it
+        // (`workspace/pindrop.rs`).
+        let mark = self
+            .pin_target
+            .mark()
+            .filter(|m| self.pin_target.slot().is_some() && m.area == PinArea::Tiles && m.ix == ix)
+            .map(|m| pindrop::insertion_mark(true, m.before));
+        div()
+            .id(("tile-slot", ix))
+            .debug_selector(move || format!("tile-slot-{ix}"))
+            .relative()
+            .on_drag_move(self.on_window(
+                move |this, e: &DragMoveEvent<DraggedPin>, _: &mut Window, cx| {
+                    this.on_tile_drag_move(cell, &key, e, cx);
+                },
+            ))
+            .on_drag_move(
+                self.on_window(move |this, e: &DragMoveEvent<DraggedTab>, _, cx| {
+                    this.pin_hover(PinArea::Tiles, ix, e, cx);
+                }),
+            )
+            .with_pin_drops(&self.workspace)
+            .child(inner)
+            .children(mark)
+            .when(dragged, |d| {
+                d.child(
+                    div()
+                        .absolute()
+                        .top_0()
+                        .left_0()
+                        .size_full()
+                        .debug_selector(|| "tile-gap".to_owned()),
+                )
+            })
+            .into_any_element()
+    }
+
+    /// The favorite tiles' grid, under the Favorites heading. A folder or tab over it washes it
+    /// over, and an "Add to favorites" slot follows the last tile (`workspace/pindrop.rs`).
+    fn render_tile_grid(
+        &self,
+        tiles: Vec<AnyElement>,
+        tile_count: usize,
+        layout: TileLayout,
+        cx: &mut Context<Self>,
+    ) -> AnyElement {
+        let add_slot = self.render_add_favorite_slot(tile_count, tiles.len(), layout, cx);
+        let tile_rows = tiles.len().div_ceil(layout.per_row());
+        self.tile_rows.set(tile_rows);
+        let slot_row = add_slot.as_ref().is_some_and(|(_, own_row)| *own_row);
+        self.keep_rows_under_tiles_still(tile_rows + usize::from(slot_row), layout.large());
+        let add_slot = add_slot.map(|(slot, _)| slot);
+        div()
+            .id("pin-tiles")
+            .debug_selector(|| "pin-tiles".to_owned())
+            .when_some(
+                self.favorite_drag
+                    .grid_hold
+                    .filter(|_| self.favorite_drag.pin_dragging && cx.has_active_drag()),
+                |d, height| d.min_h(px(height)),
+            )
+            .grid()
+            .grid_cols(u16::try_from(layout.per_row()).unwrap_or(3))
+            .gap(theme::s_4())
+            .rounded(theme::r_8())
+            .when(add_slot.is_some() || self.list_invites_tiles(cx), |d| {
+                d.bg(theme::signal_wash())
+                    .child(div().absolute().debug_selector(|| "tiles-invite".to_owned()))
+            })
+            .children(tiles)
+            .children(add_slot)
+            .on_drag_move(self.on_window(|this, e: &DragMoveEvent<DraggedTab>, _, cx| {
+                this.tiles_hover(e, cx);
+            }))
+            // A favorite from the list over the space after the last tile becomes one again.
+            .on_drag_move(self.on_window(|this, e: &DragMoveEvent<DraggedPin>, _, cx| {
+                this.pin_over_tiles(e, cx);
+            }))
+            .on_drag_move(self.on_window(|this, e: &DragMoveEvent<DraggedFiles>, _, cx| {
+                this.tiles_hover(e, cx);
+            }))
+            .on_drag_move(self.on_window(|this, e: &DragMoveEvent<ExternalPaths>, _, cx| {
+                this.tiles_hover(e, cx);
+            }))
+            // Between the tiles: the dragged folders join them at the end.
+            .drop_target(Workspace::favorites_gap_place(
+                PinSlot::Tile(tile_count),
+                "fav-tiles", self.workspace.clone()))
+            .with_pin_drops(&self.workspace)
+            .on_drop(self.on_window(move |this, dragged: &DraggedPin, window, cx| {
+                this.drop_pin_between_tiles(dragged, tile_count, window, cx);
+            }))
+            .into_any_element()
+    }
+
+    /// The "Add to favorites" slot after the last tile while something that can be added is over
+    /// the tiles. `count` is the number of favorites (its slot), `drawn` the tiles in the grid.
+    /// It takes the rest of the last row, or a row of its own when its name doesn't fit there,
+    /// so the name is never cut (a single cell is too narrow for it in any language).
+    pub(super) fn render_add_favorite_slot(
+        &self,
+        count: usize,
+        drawn: usize,
+        layout: TileLayout,
+        cx: &mut Context<Self>,
+    ) -> Option<(AnyElement, bool)> {
+        // One sign at a time: at a tile's edge the insertion mark says where it goes.
+        let marked = self.pin_target.slot().is_some()
+            && self
+                .pin_target
+                .mark()
+                .is_some_and(|m| m.area == PinArea::Tiles);
+        // A favorite dragged from the list: the tiles show it can go up there from the start of
+        // the drag, not only once it is over them (it becomes a tile on entering one).
+        // Only one that started in the list: a tile dragged down into the list leaves the tiles
+        // just closing its gap, nothing to add there.
+        let from_list = self.favorite_drag.pin_dragging
+            && cx.has_active_drag()
+            && self.favorite_drag.pin_from_list()
+            && !self.favorite_drag.started_on_tile();
+        if !(pindrop::over_tiles(cx) || from_list) || marked {
+            return None;
+        }
+        let hot = self.pin_target.slot() == Some(PinSlot::Tile(count));
+        let slot = PinSlot::Tile(count);
+        // A favorite from the list is one already: it moves up, not in.
+        let label = if from_list {
+            t!("sidebar.move_to_tiles")
+        } else {
+            t!("sidebar.add_favorite")
+        }
+        .into_owned();
+        let per_row = u16::try_from(layout.per_row()).unwrap_or(3);
+        let free = per_row - u16::try_from(drawn % usize::from(per_row)).unwrap_or(0);
+        let cells = f32::from(free);
+        let room = self.tile_size(layout).width * cells + theme::s_4() * (cells - 1.)
+            - theme::s_4() * 3.
+            - theme::icon_sm();
+        let fits = cx
+            .text_system()
+            .line_wrapper(theme::ui_font_at(gpui::FontWeight::NORMAL), theme::fs_11())
+            .should_truncate_line(&label, room, "", gpui::TruncateFrom::End)
+            .is_none();
+        // A row of its own when it doesn't fit beside the last tiles.
+        let own_row = !fits || free == per_row;
+        // For a favorite taken from the list, a row of its own would push the list down under
+        // the pointer the moment it is taken: the tiles just wash over instead
+        // (`Workspace::list_invites_tiles`), and take it on any tile.
+        if from_list && own_row && !pindrop::over_tiles(cx) {
+            return None;
+        }
+        Some((
+            div()
+                .id("tile-add-favorite")
+                .debug_selector(|| "tile-add-favorite".to_owned())
+                .col_span(if fits { free } else { per_row })
+                .h(tile_height(layout.large()))
+                .flex()
+                .items_center()
+                .justify_center()
+                .gap(theme::s_4())
+                .px(theme::s_4())
+                .rounded(theme::r_8())
+                .border_1()
+                .border_dashed()
+                .border_color(if hot {
+                    theme::signal()
+                } else {
+                    theme::signal_line()
+                })
+                .when(hot, |d| d.bg(theme::signal_wash()))
+                .text_size(theme::fs_11())
+                .text_color(theme::text())
+                .child(
+                    svg()
+                        .path(Icon::Plus.path())
+                        .flex_none()
+                        .size(theme::icon_sm())
+                        .text_color(theme::signal()),
+                )
+                .child(div().min_w_0().truncate().child(label))
+                .on_drag_move(
+                    self.on_window(move |this, e: &DragMoveEvent<DraggedTab>, _, cx| {
+                        this.pin_hover_at(slot, e, cx);
+                    }),
+                )
+                .on_drag_move(
+                    self.on_window(move |this, e: &DragMoveEvent<DraggedPin>, _, cx| {
+                        this.pin_hover_at(slot, e, cx);
+                    }),
+                )
+                .drop_target(Workspace::favorites_gap_place(
+                    slot,
+                    "fav-add",
+                    self.workspace.clone(),
+                ))
+                .with_pin_drops(&self.workspace)
+                .into_any_element(),
+            own_row,
+        ))
+    }
+
+    /// Pinned list row: draggable, flashes when just added. A folder or tab dragged over its top or
+    /// bottom edge goes in above or below it (`workspace/pindrop.rs`).
+    fn pin_list_row(
+        &self,
+        ix: usize,
+        path: &Path,
+        label: String,
+        row: AnyElement,
+        cx: &mut Context<Self>,
+    ) -> AnyElement {
+        let workspace = self.workspace.clone();
+        let dragged = DraggedPin {
+            path: path.to_path_buf(),
+            label: label.into(),
+            icon: Icon::Folder,
+            from_tile: false,
+            look: None,
+        };
+        // Over this row, or over the "Pinned" heading (first in the list).
+        let mark = match (self.pin_target.slot(), self.pin_target.mark()) {
+            (Some(_), Some(m)) if m.area == PinArea::List && m.ix == ix => {
+                Some(pindrop::insertion_mark(false, m.before))
+            }
+            (Some(PinSlot::List(0)), None) if ix == 0 => Some(pindrop::insertion_mark(false, true)),
+            _ => None,
+        };
+        // The favorite being dragged, a list entry now: its row is the gap where it would land.
+        let gap = self.favorite_drag.pin_dragging
+            && cx.has_active_drag()
+            && !self.favorite_drag.is_tile_now()
+            && self.favorite_drag.dragged_pin() == Some(path);
+        let row = div()
+            .id(SharedString::from(format!("pin-row-{}", path.display())))
+            .debug_selector(move || format!("pin-row-{ix}"))
+            .relative()
+            .rounded(theme::r_8())
+            .when(gap, |d| {
+                // Where it lands, drawn like the block that showed the list takes it.
+                // A row's height with its border, so the rows under it don't move when it opens.
+                d.debug_selector(|| "pin-row-gap".to_owned())
+                    .h(theme::h_row_side())
+                    .overflow_hidden()
+                    .mx(theme::s_4())
+                    .border_1()
+                    .border_dashed()
+                    .border_color(theme::signal_line())
+                    .bg(theme::signal_wash())
+            })
+            .child(if gap {
+                div().invisible().child(row).into_any_element()
+            } else {
+                row
+            })
+            .children(mark)
+            .with_file_drop(Workspace::favorite_drop_place(path, false, ix, self.workspace.clone()), cx)
+            .on_drag_move(
+                self.on_window(move |this, e: &DragMoveEvent<DraggedTab>, _, cx| {
+                    this.pin_hover(PinArea::List, ix, e, cx);
+                }),
+            )
+            // A favorite dragged over the list (a tile taken out of the grid, or another entry)
+            // takes this row's place at once, the rows making room: no insertion line.
+            .on_drag_move(
+                self.on_window(move |this, e: &DragMoveEvent<DraggedPin>, _, cx| {
+                    this.pin_over_row(ix, e, cx);
+                }),
+            )
+            .with_pin_drops(&self.workspace)
+            .on_drag(dragged, move |dragged, grab, _, cx| {
+                start_pin_drag(&workspace, dragged, grab, cx)
+            })
+            .on_drop(self.on_window(move |this, dragged: &DraggedPin, window, cx| {
+                this.drop_pin_in_list(dragged, ix, window, cx);
+            }));
+        match crate::workspace::pin_flash(path) {
+            // Just pinned here: background fades out from the accent color.
+            Some(serial) => row
+                .with_animation(
+                    ("pin-flash", serial as usize),
+                    gpui::Animation::new(crate::motion::FLASH),
+                    |el, t| el.bg(theme::blend(theme::signal_wash(), theme::clear(), t)),
+                )
+                .into_any_element(),
+            None => row.into_any_element(),
+        }
+    }
+
+    /// While a tile is dragged: a block under the Favorites heading, where it goes into the list.
+    fn list_drop_block(&self, cx: &mut Context<Self>) -> AnyElement {
+        div()
+            .id("pin-list-drop")
+            .debug_selector(|| "pin-list-drop".to_owned())
+            // A row's height, as the gap it turns into: not squeezed by the list.
+            .flex_none()
+            .h(theme::h_row_side())
+            .mx(theme::s_4())
+            .flex()
+            .items_center()
+            .justify_center()
+            .rounded(theme::r_8())
+            .border_1()
+            .border_dashed()
+            .border_color(theme::signal_line())
+            .bg(theme::signal_wash())
+            .text_size(theme::fs_12())
+            .text_color(theme::text())
+            .child(t!("sidebar.drop_to_list").into_owned())
+            .on_drag_move(self.on_window(|this, e: &DragMoveEvent<DraggedPin>, _, cx| {
+                this.pin_over_list(0, e, cx);
+            }))
+            .on_drop(self.on_window(|this, dragged: &DraggedPin, window, cx| {
+                this.drop_pin_in_list(dragged, 0, window, cx);
+            }))
+            .into_any_element()
+    }
+
+    /// A favorite taken from the list is dragged: the tiles show they take it.
+    pub(super) fn list_invites_tiles(&self, cx: &App) -> bool {
+        self.favorite_drag.pin_dragging
+            && cx.has_active_drag()
+            && self.favorite_drag.pin_from_list()
+            && !self.favorite_drag.started_on_tile()
+    }
+
     /// The window's state the sidebar draws from changed, or may have: redraws only if it did.
     pub(super) fn set_props(&mut self, props: SidebarProps, cx: &mut Context<Self>) {
         if self.props != props {
@@ -2471,7 +2987,12 @@ impl FileDropTarget for gpui::Stateful<gpui::Div> {
 impl Workspace {
     /// The current tab, which runs drops on the sidebar and its countdowns.
     pub(super) fn current_tab_target(cx: &Context<Self>) -> crate::spring::Target {
-        crate::spring::Target::Workspace(cx.entity().downgrade())
+        Self::tab_target(&cx.entity().downgrade())
+    }
+
+    /// The spring-loading target for a drag resting on a place of window `ws`: its current tab.
+    pub(super) fn tab_target(ws: &gpui::WeakEntity<Workspace>) -> crate::spring::Target {
+        crate::spring::Target::Workspace(ws.clone())
     }
 
     /// The favorite at `path`, item `ix` of the tiles (`tile`) or of the list, as a place that
@@ -2481,7 +3002,7 @@ impl Workspace {
         path: &Path,
         tile: bool,
         ix: usize,
-        cx: &Context<Self>,
+        ws: gpui::WeakEntity<Workspace>,
     ) -> DropPlace {
         let (list, edges, area) = if tile {
             (pindrop::TILES, Edges::LeftRight, PinArea::Tiles)
@@ -2489,8 +3010,7 @@ impl Workspace {
             (pindrop::LIST, Edges::TopBottom, PinArea::List)
         };
         let side = if tile { "tile" } else { "row" };
-        let ws = cx.entity().downgrade();
-        DropPlace::folder(path, Role::Favorite, Self::current_tab_target(cx))
+        DropPlace::folder(path, Role::Favorite, Self::tab_target(&ws))
             .edges(edges)
             .item(list, ix)
             .key(format!("fav-{side}-{ix}:{}", path.display()))
@@ -2504,13 +3024,16 @@ impl Workspace {
 
     /// A place where dragged folders join the favorites at `slot` and nothing else is dropped
     /// (the Favorites heading, the "Add to favorites" slot, the tiles' gaps).
-    pub(super) fn favorites_gap_place(slot: PinSlot, key: &str, cx: &Context<Self>) -> DropPlace {
-        let ws = cx.entity().downgrade();
+    pub(super) fn favorites_gap_place(
+        slot: PinSlot,
+        key: &str,
+        ws: gpui::WeakEntity<Workspace>,
+    ) -> DropPlace {
         let (list, ix) = match slot {
             PinSlot::Tile(ix) => (pindrop::TILES, ix),
             PinSlot::List(ix) => (pindrop::LIST, ix),
         };
-        DropPlace::new(DropTarget::FavoritesGap, Self::current_tab_target(cx))
+        DropPlace::new(DropTarget::FavoritesGap, Self::tab_target(&ws))
             .key(key.to_owned())
             .item(list, ix)
             .look(Look::Not)
@@ -2523,9 +3046,8 @@ impl Workspace {
 
     /// The Recycle Bin row as a place that takes file drags: recycled; at its edges, dragged
     /// folders join the favorites above it (`end`, the last slot of the list).
-    pub(super) fn recycle_drop_place(end: usize, cx: &Context<Self>) -> DropPlace {
-        let ws = cx.entity().downgrade();
-        DropPlace::new(DropTarget::RecycleBin, Self::current_tab_target(cx))
+    pub(super) fn recycle_drop_place(end: usize, ws: gpui::WeakEntity<Workspace>) -> DropPlace {
+        DropPlace::new(DropTarget::RecycleBin, Self::tab_target(&ws))
             .edges(Edges::TopBottom)
             .item(pindrop::LIST, end)
             .key("recycle-row")
@@ -2538,9 +3060,8 @@ impl Workspace {
 
     /// The shelf (its sidebar row, the rail's button) as a place that takes file drags: they join
     /// it.
-    pub(super) fn shelf_drop_place(key: &str, cx: &Context<Self>) -> DropPlace {
-        let ws = cx.entity().downgrade();
-        DropPlace::new(DropTarget::Shelf, Self::current_tab_target(cx))
+    pub(super) fn shelf_drop_place(key: &str, ws: gpui::WeakEntity<Workspace>) -> DropPlace {
+        DropPlace::new(DropTarget::Shelf, Self::tab_target(&ws))
             .key(key.to_owned())
             .on_add(move |added, _, cx| {
                 if let Added::Shelf(items) = added {
@@ -2632,96 +3153,6 @@ impl Workspace {
             s.update(|st| st.place_pin(path, slot, &places), cx);
         });
         cx.notify();
-    }
-
-    /// Pinned list row: draggable, flashes when just added. A folder or tab dragged over its top or
-    /// bottom edge goes in above or below it (`workspace/pindrop.rs`).
-    fn pin_list_row(
-        &self,
-        ix: usize,
-        path: &Path,
-        label: String,
-        row: AnyElement,
-        cx: &mut Context<Self>,
-    ) -> AnyElement {
-        let workspace = cx.entity().downgrade();
-        let dragged = DraggedPin {
-            path: path.to_path_buf(),
-            label: label.into(),
-            icon: Icon::Folder,
-            from_tile: false,
-            look: None,
-        };
-        // Over this row, or over the "Pinned" heading (first in the list).
-        let mark = match (
-            self.sidebar.read(cx).pin_target.slot(),
-            self.sidebar.read(cx).pin_target.mark(),
-        ) {
-            (Some(_), Some(m)) if m.area == PinArea::List && m.ix == ix => {
-                Some(pindrop::insertion_mark(false, m.before))
-            }
-            (Some(PinSlot::List(0)), None) if ix == 0 => Some(pindrop::insertion_mark(false, true)),
-            _ => None,
-        };
-        // The favorite being dragged, a list entry now: its row is the gap where it would land.
-        let gap = self.sidebar.read(cx).favorite_drag.pin_dragging
-            && cx.has_active_drag()
-            && !self.sidebar.read(cx).favorite_drag.is_tile_now()
-            && self.sidebar.read(cx).favorite_drag.dragged_pin() == Some(path);
-        let row = div()
-            .id(SharedString::from(format!("pin-row-{}", path.display())))
-            .debug_selector(move || format!("pin-row-{ix}"))
-            .relative()
-            .rounded(theme::r_8())
-            .when(gap, |d| {
-                // Where it lands, drawn like the block that showed the list takes it.
-                // A row's height with its border, so the rows under it don't move when it opens.
-                d.debug_selector(|| "pin-row-gap".to_owned())
-                    .h(theme::h_row_side())
-                    .overflow_hidden()
-                    .mx(theme::s_4())
-                    .border_1()
-                    .border_dashed()
-                    .border_color(theme::signal_line())
-                    .bg(theme::signal_wash())
-            })
-            .child(if gap {
-                div().invisible().child(row).into_any_element()
-            } else {
-                row
-            })
-            .children(mark)
-            .with_file_drop(Self::favorite_drop_place(path, false, ix, cx), cx)
-            .on_drag_move(
-                cx.listener(move |this, e: &DragMoveEvent<DraggedTab>, _, cx| {
-                    this.pin_hover(PinArea::List, ix, e, cx);
-                }),
-            )
-            // A favorite dragged over the list (a tile taken out of the grid, or another entry)
-            // takes this row's place at once, the rows making room: no insertion line.
-            .on_drag_move(
-                cx.listener(move |this, e: &DragMoveEvent<DraggedPin>, _, cx| {
-                    this.pin_over_row(ix, e, cx);
-                }),
-            )
-            .with_pin_drops(cx)
-            .on_drag(dragged, move |dragged, grab, _, cx| {
-                start_pin_drag(&workspace, dragged, grab, cx)
-            })
-            .on_drop(cx.listener(move |this, dragged: &DraggedPin, window, cx| {
-                this.drop_pin_in_list(dragged, ix, window, cx);
-            }));
-        match crate::workspace::pin_flash(path) {
-            // Just pinned here: background fades out from the accent color.
-            Some(serial) => row
-                .with_animation(
-                    ("pin-flash", serial as usize),
-                    gpui::Animation::new(crate::motion::FLASH),
-                    |el, t| el.bg(theme::blend(theme::signal_wash(), theme::clear(), t)),
-                )
-                .into_any_element(),
-            None => row.into_any_element(),
-        }
     }
 
     /// The custom icons of the favorite folders that have one (#274), drawn `size` wide: asked of
@@ -2821,9 +3252,12 @@ impl Workspace {
             for (ix, ((path, label, icon), custom)) in favorites.into_iter().zip(custom).enumerate()
             {
                 let here = current == Some(path.as_path());
-                let tile = self.render_tile(ix, &path, label, (icon, custom), here, layout, cx);
                 let cell = tiles.len();
-                tiles.push(self.tile_drag_shell(ix, cell, &path, tile, cx));
+                tiles.push(self.sidebar.update(cx, |sidebar, cx| {
+                    let tile =
+                        sidebar.render_tile(ix, &path, label, (icon, custom), here, layout, cx);
+                    sidebar.tile_drag_shell(ix, cell, &path, tile, cx)
+                }));
             }
         }
         let mut pinned_rows = Vec::new();
@@ -2869,7 +3303,10 @@ impl Workspace {
             });
             // The list row itself (not its expanded children) is draggable: reorder or drop onto tiles.
             let row = pinned_rows.remove(row_at);
-            pinned_rows.insert(row_at, self.pin_list_row(ix, path, label, row, cx));
+            let row = self.sidebar.update(cx, |sidebar, cx| {
+                sidebar.pin_list_row(ix, path, label, row, cx)
+            });
+            pinned_rows.insert(row_at, row);
             pinned_keys
                 .extend((0..pinned_rows.len() - row_at).map(|n| PlaceRow::Pinned(path.clone(), n)));
         }
@@ -2895,7 +3332,7 @@ impl Workspace {
                     .when(marked, |d| d.child(pindrop::insertion_mark(false, true)))
                     // Files let go on it are recycled (Shift: deleted); folders at its edges join
                     // the favorites above it.
-                    .with_file_drop(Self::recycle_drop_place(end, cx), cx)
+                    .with_file_drop(Self::recycle_drop_place(end, cx.entity().downgrade()), cx)
                     .on_drag_move(
                         cx.listener(move |this, e: &DragMoveEvent<DraggedPin>, _, cx| {
                             this.pin_over_list(end, e, cx);
@@ -2906,7 +3343,7 @@ impl Workspace {
                             this.pin_hover_at(PinSlot::List(end), e, cx);
                         }),
                     )
-                    .with_pin_drops(cx)
+                    .with_pin_drops(&cx.entity().downgrade())
                     .on_drop(cx.listener(move |this, dragged: &DraggedPin, window, cx| {
                         this.drop_pin_in_list(dragged, end, window, cx);
                     }))
@@ -2938,13 +3375,11 @@ impl Workspace {
                     }))
                     .drop_target(Self::favorites_gap_place(
                         PinSlot::List(0),
-                        "fav-heading",
-                        cx,
-                    ))
+                        "fav-heading", cx.entity().downgrade()))
                     .on_drag_move(cx.listener(|this, e: &DragMoveEvent<DraggedPin>, _, cx| {
                         this.pin_over_list(0, e, cx);
                     }))
-                    .with_pin_drops(cx)
+                    .with_pin_drops(&cx.entity().downgrade())
                     // Dropping on the heading puts it first in the list.
                     .on_drop(cx.listener(|this, dragged: &DraggedPin, window, cx| {
                         this.drop_pin_in_list(dragged, 0, window, cx);
@@ -2959,7 +3394,10 @@ impl Workspace {
             self.sidebar.read(cx).tile_rows.set(0);
             self.sidebar.read(cx).grid_height.set(None);
             if tile_dragged {
-                out.push(Self::list_drop_block(cx));
+                out.push(
+                    self.sidebar
+                        .update(cx, |sidebar, cx| sidebar.list_drop_block(cx)),
+                );
             }
             return out;
         }
@@ -2972,12 +3410,17 @@ impl Workspace {
         } else {
             // Set before drawing the grid, which keeps the rows under it still by its index.
             self.sidebar.read(cx).tiles_item.set(start);
-            out.push(self.render_tile_grid(tiles, tile_count, layout, cx));
+            out.push(self.sidebar.update(cx, |sidebar, cx| {
+                sidebar.render_tile_grid(tiles, tile_count, layout, cx)
+            }));
         }
         // Where a tile dropped into the list lands (first of the pinned folders), so the block
         // turns into its gap in place when it gets there.
         if tile_dragged {
-            out.push(Self::list_drop_block(cx));
+            out.push(
+                self.sidebar
+                    .update(cx, |sidebar, cx| sidebar.list_drop_block(cx)),
+            );
         }
         // A parent for each pinned row, so a folder pinned and also shown under This PC doesn't
         // repeat an element id (the screen reader tree needs them unique). Each row stays its own
@@ -3018,68 +3461,6 @@ impl Workspace {
             .read(cx)
             .drop_in(SidebarSection::Favorites, &mut out, start);
         out
-    }
-
-    /// The favorite tiles' grid, under the Favorites heading. A folder or tab over it washes it
-    /// over, and an "Add to favorites" slot follows the last tile (`workspace/pindrop.rs`).
-    fn render_tile_grid(
-        &self,
-        tiles: Vec<AnyElement>,
-        tile_count: usize,
-        layout: TileLayout,
-        cx: &mut Context<Self>,
-    ) -> AnyElement {
-        let add_slot = self.render_add_favorite_slot(tile_count, tiles.len(), layout, cx);
-        let tile_rows = tiles.len().div_ceil(layout.per_row());
-        self.sidebar.read(cx).tile_rows.set(tile_rows);
-        let slot_row = add_slot.as_ref().is_some_and(|(_, own_row)| *own_row);
-        self.sidebar
-            .read(cx)
-            .keep_rows_under_tiles_still(tile_rows + usize::from(slot_row), layout.large());
-        let add_slot = add_slot.map(|(slot, _)| slot);
-        div()
-            .id("pin-tiles")
-            .debug_selector(|| "pin-tiles".to_owned())
-            .when_some(
-                self.sidebar.read(cx).favorite_drag
-                    .grid_hold
-                    .filter(|_| self.sidebar.read(cx).favorite_drag.pin_dragging && cx.has_active_drag()),
-                |d, height| d.min_h(px(height)),
-            )
-            .grid()
-            .grid_cols(u16::try_from(layout.per_row()).unwrap_or(3))
-            .gap(theme::s_4())
-            .rounded(theme::r_8())
-            .when(add_slot.is_some() || self.list_invites_tiles(cx), |d| {
-                d.bg(theme::signal_wash())
-                    .child(div().absolute().debug_selector(|| "tiles-invite".to_owned()))
-            })
-            .children(tiles)
-            .children(add_slot)
-            .on_drag_move(cx.listener(|this, e: &DragMoveEvent<DraggedTab>, _, cx| {
-                this.tiles_hover(e, cx);
-            }))
-            // A favorite from the list over the space after the last tile becomes one again.
-            .on_drag_move(cx.listener(|this, e: &DragMoveEvent<DraggedPin>, _, cx| {
-                this.pin_over_tiles(e, cx);
-            }))
-            .on_drag_move(cx.listener(|this, e: &DragMoveEvent<DraggedFiles>, _, cx| {
-                this.tiles_hover(e, cx);
-            }))
-            .on_drag_move(cx.listener(|this, e: &DragMoveEvent<ExternalPaths>, _, cx| {
-                this.tiles_hover(e, cx);
-            }))
-            // Between the tiles: the dragged folders join them at the end.
-            .drop_target(Self::favorites_gap_place(
-                PinSlot::Tile(tile_count),
-                "fav-tiles",
-                cx,
-            ))
-            .with_pin_drops(cx)
-            .on_drop(cx.listener(move |this, dragged: &DraggedPin, window, cx| {
-                this.drop_pin_between_tiles(dragged, tile_count, window, cx);
-            }))
-            .into_any_element()
     }
 
     /// The favorites drawn as tiles, in order: the grid the tiles reorder and slide on.
@@ -3399,35 +3780,6 @@ impl Workspace {
             }
         }
         self.pin_over_list(ix, e, cx);
-    }
-
-    /// While a tile is dragged: a block under the Favorites heading, where it goes into the list.
-    fn list_drop_block(cx: &mut Context<Self>) -> AnyElement {
-        div()
-            .id("pin-list-drop")
-            .debug_selector(|| "pin-list-drop".to_owned())
-            // A row's height, as the gap it turns into: not squeezed by the list.
-            .flex_none()
-            .h(theme::h_row_side())
-            .mx(theme::s_4())
-            .flex()
-            .items_center()
-            .justify_center()
-            .rounded(theme::r_8())
-            .border_1()
-            .border_dashed()
-            .border_color(theme::signal_line())
-            .bg(theme::signal_wash())
-            .text_size(theme::fs_12())
-            .text_color(theme::text())
-            .child(t!("sidebar.drop_to_list").into_owned())
-            .on_drag_move(cx.listener(|this, e: &DragMoveEvent<DraggedPin>, _, cx| {
-                this.pin_over_list(0, e, cx);
-            }))
-            .on_drop(cx.listener(|this, dragged: &DraggedPin, window, cx| {
-                this.drop_pin_in_list(dragged, 0, window, cx);
-            }))
-            .into_any_element()
     }
 
     /// The dragged favorite was let go outside the sidebar: it leaves the favorites.
@@ -3900,14 +4252,6 @@ impl Workspace {
         )
     }
 
-    /// A favorite taken from the list is dragged: the tiles show they take it.
-    fn list_invites_tiles(&self, cx: &App) -> bool {
-        self.sidebar.read(cx).favorite_drag.pin_dragging
-            && cx.has_active_drag()
-            && self.sidebar.read(cx).favorite_drag.pin_from_list()
-            && !self.sidebar.read(cx).favorite_drag.started_on_tile()
-    }
-
     /// The places' height set by dragging the line above the tabs: while dragged, else as saved.
     /// `None`: the room is shared by itself.
     fn places_split(&self, cx: &mut Context<Self>) -> Option<Pixels> {
@@ -4009,162 +4353,6 @@ impl Workspace {
                 this.open_palette(&super::OpenPalette, window, cx);
             }))
             .tooltip_below(tip)
-    }
-
-    #[expect(
-        clippy::too_many_lines,
-        reason = "a tile needs its place, label, icon and state, drawn top to bottom"
-    )]
-    fn render_tile(
-        &self,
-        ix: usize,
-        path: &Path,
-        label: String,
-        (icon, custom): (Icon, Option<Arc<gpui::RenderImage>>),
-        here: bool,
-        layout: TileLayout,
-        cx: &mut Context<Self>,
-    ) -> gpui::Stateful<gpui::Div> {
-        let large = layout.large();
-        // The folder's own icon from its desktop.ini (#274) in its own colors, else the place's.
-        let glyph = match custom {
-            Some(image) => gpui::img(image)
-                .size(tile_icon_size(large))
-                .flex_none()
-                .object_fit(gpui::ObjectFit::Contain)
-                .into_any_element(),
-            None => crate::assets::tinted(
-                icon,
-                tile_icon_size(large),
-                if here {
-                    theme::signal()
-                } else {
-                    theme::text_muted()
-                },
-            ),
-        };
-        let open = path.to_path_buf();
-        let tab_path = path.to_path_buf();
-        let menu_path = path.to_path_buf();
-        let renaming = self.sidebar.read(cx).favorite_rename_box(path);
-        let renamed = renaming.is_some();
-        // Renaming (#259): the name turns into the box, inside the tile.
-        let name = match renaming {
-            Some(input) => div()
-                .w_full()
-                .px(theme::s_2())
-                .flex()
-                .child(crate::place_names::rename_box(input))
-                .into_any_element(),
-            None => div()
-                .max_w_full()
-                .px(theme::s_4())
-                .truncate()
-                .child(label.clone())
-                .into_any_element(),
-        };
-        let workspace = cx.entity().downgrade();
-        let dragged = DraggedPin {
-            path: path.to_path_buf(),
-            label: label.clone().into(),
-            icon,
-            from_tile: true,
-            look: Some(TileLook {
-                size: self.sidebar.read(cx).tile_size(layout),
-                large,
-                here,
-            }),
-        };
-        let tile = div()
-            .id(SharedString::from(format!("tile-{}", path.display())))
-            .a11y_lazy(gpui::Role::TreeItem, || label.clone())
-            .debug_selector(move || format!("tile {label}"))
-            // "Selected" only on the current place, as on tree rows.
-            .when(here, |d| d.aria_selected(true))
-            .h(tile_height(large))
-            .flex()
-            .flex_col()
-            .items_center()
-            .justify_center()
-            .gap(if large { theme::s_4() } else { theme::s_2() })
-            .rounded(theme::r_8())
-            .cursor_pointer()
-            .text_size(theme::fs_12())
-            .when(here, |d| {
-                // Drawn by the tile once its highlight has travelled here (#605).
-                let glide = &self.sidebar.read(cx).places_glide;
-                d.relative()
-                    .when(!glide.moving(), |d| d.child(here_layer()))
-                    .child(glide.mark(here_look()))
-                    .text_color(theme::text())
-            })
-            // No background by default (six gray tiles look heavy), only on hover. The current location gets the paper surface.
-            .when(!here, |d| {
-                d.text_color(theme::text_muted())
-                    .hover(|s| s.bg(theme::wash_strong()).text_color(theme::text()))
-            })
-            .child(glyph)
-            .child(name)
-            .with_file_drop(Self::favorite_drop_place(path, true, ix, cx), cx)
-            // Drag to reorder (live, see `tile_drag_shell`) or onto the list below.
-            .on_drag(dragged, move |dragged, grab, _, cx| {
-                start_pin_drag(&workspace, dragged, grab, cx)
-            })
-            // Only a list entry highlights its target; tiles make room instead.
-            .drag_over::<DraggedPin>(|s, dragged, _, _| {
-                if dragged.from_tile {
-                    s
-                } else {
-                    s.bg(theme::signal_wash())
-                }
-            })
-            .on_drop(cx.listener(move |this, dragged: &DraggedPin, window, cx| {
-                cx.stop_propagation();
-                let slot = crate::settings::PinSlot::Tile(ix);
-                if dragged.from_tile {
-                    // The tiles already reordered live while it moved: the drop only settles it.
-                    this.drop_tile(&dragged.path, window, cx);
-                } else {
-                    this.place_pin(&dragged.path, slot, cx);
-                }
-            }))
-            .on_click(cx.listener(move |this, e: &ClickEvent, window, cx| {
-                this.open_clicked(open.clone(), e.modifiers(), window, cx);
-            }))
-            .on_mouse_down(
-                MouseButton::Middle,
-                cx.listener(move |this, e: &MouseDownEvent, window, cx| {
-                    this.open_middle_clicked(tab_path.clone(), e.modifiers, window, cx);
-                }),
-            )
-            .on_mouse_down(
-                MouseButton::Right,
-                cx.listener(move |this, e: &MouseDownEvent, _, cx| {
-                    let menu = this.favorite_menu(&menu_path, cx);
-                    this.open_sidebar_menu(e.position, menu, cx);
-                }),
-            )
-            // Not over its own rename box.
-            .when(!renamed, |d| {
-                d.tooltip(crate::workspace::tooltip(
-                    t!("sidebar.tile_tooltip", path = path.display()).to_string(),
-                ))
-            });
-        let open = path.to_path_buf();
-        self.nav_row(
-            tile,
-            SharedString::from(format!("tile-{}", path.display())),
-            here,
-            move || NavRow {
-                depth: 1,
-                expanded: None,
-                open: Rc::new(move |this, window, cx| {
-                    this.open_clicked(open.clone(), gpui::Modifiers::default(), window, cx);
-                }),
-                expand: None,
-            },
-            cx,
-        )
     }
 
     /// A drag rested on the tree row of `path` (`spring.rs`): it expands. Returns whether it was

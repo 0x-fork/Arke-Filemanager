@@ -237,7 +237,7 @@ impl Workspace {
                 }),
             )
             // Files dropped here join the shelf; nothing is copied or moved.
-            .drop_target(Self::shelf_drop_place("shelf-row", cx));
+            .drop_target(Self::shelf_drop_place("shelf-row", cx.entity().downgrade()));
         // The whole shelf drags out from its row.
         if !present.is_empty() {
             let dragged = DraggedFiles::from_shelf(

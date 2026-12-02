@@ -575,7 +575,7 @@ impl Workspace {
             )
         })
         // Files dropped on it join the shelf.
-        .drop_target(Self::shelf_drop_place("rail-shelf", cx))
+        .drop_target(Self::shelf_drop_place("rail-shelf", cx.entity().downgrade()))
         .on_click(cx.listener(|this, _: &ClickEvent, _, cx| {
             if !this.sidebar.read(cx).shelf_open {
                 this.toggle_shelf(cx);
