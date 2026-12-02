@@ -1028,6 +1028,73 @@ impl Sidebar {
         }
     }
 
+    /// Expands or collapses a folder of the tree under the favorites (`favorite`) or under This
+    /// PC; either way the folder is the user's now, which following the current folder no longer
+    /// closes. Returns whether it opened without its subfolders listed yet.
+    pub(super) fn toggle_folder(&mut self, path: &Path, favorite: bool) -> bool {
+        if !favorite {
+            self.tree_auto.remove(path);
+        }
+        self.tree.toggle(path, favorite)
+    }
+
+    /// Opens the tree under This PC down to `here` and closes what an earlier folder opened that
+    /// this one doesn't need. Returns the folders on the way still to be listed, in order, or
+    /// `None` when nothing changed: following is off, This PC is collapsed or hidden, `here` was
+    /// followed already with as many places, or it is a favorite shown as it is (#424).
+    pub(super) fn follow(
+        &mut self,
+        here: PathBuf,
+        places: &[Place],
+        settings: &crate::settings::Settings,
+    ) -> Option<Vec<PathBuf>> {
+        // Followed again when This PC's places change too: they load after the first frame.
+        let mapped = settings.is_hidden(SidebarSection::Network);
+        let key = (here.clone(), this_pc_count(places, mapped));
+        // Turned off (#299), the tree is the user's alone.
+        if settings.is_collapsed(SidebarSection::ThisPc)
+            || settings.is_hidden(SidebarSection::ThisPc)
+            || !settings.sidebar_follow
+            || self.followed.as_ref() == Some(&key)
+        {
+            return None;
+        }
+        // A favorite that is the current folder is selected as it is: nothing opens for it
+        // (#424). The folder isn't marked as followed, so unpinning it follows it.
+        if self.fav_here.get() {
+            return None;
+        }
+        self.followed = Some(key);
+        if let Some(cancel) = self.follow_cancel.take() {
+            cancel.store(true, Ordering::Relaxed);
+        }
+        let chain = follow_chain(places, &here, mapped);
+        let stale: Vec<PathBuf> = self
+            .tree_auto
+            .iter()
+            .filter(|dir| !chain.contains(*dir))
+            .cloned()
+            .collect();
+        for dir in &stale {
+            self.tree_auto.remove(dir);
+            self.tree.follow_close(dir);
+        }
+        let mut to_list = Vec::new();
+        for (ix, dir) in chain.iter().enumerate() {
+            if self.tree.follow_open(dir) {
+                self.tree_auto.insert(dir.clone());
+            }
+            let next = chain.get(ix + 1).unwrap_or(&here);
+            if self.tree.wants_listing(dir, next) {
+                to_list.push(dir.clone());
+            }
+        }
+        // The sidebar scrolls to the folder's row under This PC, in a favorite or not (#424):
+        // following never opens a favorite's own row, so this is where the folder is.
+        self.reveal.set(to_list.is_empty());
+        Some(to_list)
+    }
+
     /// The box to draw for `path` while it is the favorite being renamed.
     pub(crate) fn favorite_rename_box(&self, path: &Path) -> Option<Entity<TextInput>> {
         self.favorite_rename
@@ -3797,10 +3864,7 @@ impl Workspace {
     /// now: following the current folder (#241) no longer closes it. The two trees open and
     /// close on their own, also for the same folder (#424).
     pub(super) fn toggle_expand(&mut self, path: PathBuf, favorite: bool, cx: &mut Context<Self>) {
-        if !favorite {
-            self.sidebar.tree_auto.remove(&path);
-        }
-        if !self.sidebar.tree.toggle(&path, favorite) {
+        if !self.sidebar.toggle_folder(&path, favorite) {
             cx.notify();
             return;
         }
@@ -3848,52 +3912,10 @@ impl Workspace {
             return;
         };
         let places = Arc::clone(&self.active_view().read(cx).places);
-        // Followed again when This PC's places change too: they load after the first frame.
         let settings = &SettingsStore::global(cx).read(cx).settings;
-        let mapped = settings.is_hidden(SidebarSection::Network);
-        let key = (here.clone(), this_pc_count(&places, mapped));
-        // Turned off (#299), the tree is the user's alone.
-        if settings.is_collapsed(SidebarSection::ThisPc)
-            || settings.is_hidden(SidebarSection::ThisPc)
-            || !settings.sidebar_follow
-            || self.sidebar.followed.as_ref() == Some(&key)
-        {
+        let Some(to_list) = self.sidebar.follow(here, &places, settings) else {
             return;
-        }
-        // A favorite that is the current folder is selected as it is: nothing opens for it
-        // (#424). The folder isn't marked as followed, so unpinning it follows it.
-        if self.sidebar.fav_here.get() {
-            return;
-        }
-        self.sidebar.followed = Some(key);
-        if let Some(cancel) = self.sidebar.follow_cancel.take() {
-            cancel.store(true, Ordering::Relaxed);
-        }
-        let chain = follow_chain(&places, &here, mapped);
-        let stale: Vec<PathBuf> = self
-            .sidebar
-            .tree_auto
-            .iter()
-            .filter(|dir| !chain.contains(*dir))
-            .cloned()
-            .collect();
-        for dir in &stale {
-            self.sidebar.tree_auto.remove(dir);
-            self.sidebar.tree.follow_close(dir);
-        }
-        let mut to_list = Vec::new();
-        for (ix, dir) in chain.iter().enumerate() {
-            if self.sidebar.tree.follow_open(dir) {
-                self.sidebar.tree_auto.insert(dir.clone());
-            }
-            let next = chain.get(ix + 1).unwrap_or(&here);
-            if self.sidebar.tree.wants_listing(dir, next) {
-                to_list.push(dir.clone());
-            }
-        }
-        // The sidebar scrolls to the folder's row under This PC, in a favorite or not (#424):
-        // following never opens a favorite's own row, so this is where the folder is.
-        self.sidebar.reveal.set(to_list.is_empty());
+        };
         cx.notify();
         if to_list.is_empty() {
             return;
