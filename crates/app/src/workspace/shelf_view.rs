@@ -163,7 +163,7 @@ impl Workspace {
             Some(serial) => glyph
                 .with_animation(
                     ("shelf-chev", serial),
-                    crate::motion::enter(),
+                    crate::motion::fast(),
                     move |s, t| s.with_transformation(turn(t)),
                 )
                 .into_any_element(),

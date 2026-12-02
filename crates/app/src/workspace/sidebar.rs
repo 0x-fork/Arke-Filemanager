@@ -3508,7 +3508,8 @@ impl Workspace {
             Some(serial) => glyph
                 .with_animation(
                     ("chev-turn", serial),
-                    crate::motion::enter(),
+                    // A control changing state in place.
+                    crate::motion::fast(),
                     move |s, t| s.with_transformation(turn(t)),
                 )
                 .into_any_element(),
@@ -3712,7 +3713,7 @@ impl Workspace {
             Some(serial) => glyph
                 .with_animation(
                     gpui::ElementId::Name(format!("{id}-chev-{serial}").into()),
-                    crate::motion::enter(),
+                    crate::motion::fast(),
                     move |s, t| s.with_transformation(turn(t)),
                 )
                 .into_any_element(),
