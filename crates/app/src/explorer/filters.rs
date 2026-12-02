@@ -475,26 +475,14 @@ impl Explorer {
     ) -> AnyElement {
         let clear = self.any_filter().then(|| {
             let at = cursor == Some(PanelItem::ClearFilters);
-            div()
-                .id("filter-clear-all")
-                .a11y_button(t!("filter.clear_all"))
-                .when(at, gpui::StatefulInteractiveElement::aria_active_descendant)
-                .h(theme::s_24())
-                .px(theme::s_8())
-                .flex()
-                .items_center()
-                .rounded(theme::r_4())
-                .border_1()
-                .border_color(if at {
-                    theme::signal_line()
-                } else {
-                    theme::clear()
+            crate::components::Button::new("filter-clear-all", t!("filter.clear_all").into_owned())
+                .variant(crate::components::ButtonVariant::Subtle)
+                .into_div()
+                // The panel's keyboard cursor: the ring of a focused control (the panel keeps the
+                // real focus in its search box).
+                .when(at, |d| {
+                    d.aria_active_descendant().shadow(theme::focus_ring())
                 })
-                .cursor_pointer()
-                .text_size(theme::fs_12())
-                .text_color(theme::text_muted())
-                .hover(|s| s.bg(theme::wash_strong()).text_color(theme::text()))
-                .child(t!("filter.clear_all").into_owned())
                 .on_click(cx.listener(|this, _: &ClickEvent, window, cx| {
                     this.clear_filters(window, cx);
                 }))
@@ -576,13 +564,12 @@ impl Explorer {
             .text_size(theme::fs_12())
             .text_color(theme::text())
             .whitespace_nowrap()
-            .border_color(if at {
-                theme::signal_line()
-            } else if set {
+            .border_color(if set {
                 theme::clear()
             } else {
                 theme::line_strong()
             })
+            .when(at, |d| d.shadow(theme::focus_ring()))
             .when(set, |d| d.bg(theme::signal_wash()))
             .when(!set, |d| {
                 d.bg(if open {
@@ -738,12 +725,7 @@ impl Explorer {
             .items_center()
             .gap(theme::s_12())
             .rounded(theme::r_8())
-            .border_1()
-            .border_color(if at {
-                theme::signal_line()
-            } else {
-                theme::clear()
-            })
+            .when(at, |d| d.shadow(theme::focus_ring()))
             .when(usable, |d| {
                 d.cursor_pointer().hover(|s| s.bg(theme::wash()))
             })
