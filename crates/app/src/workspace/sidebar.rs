@@ -1466,6 +1466,297 @@ impl Sidebar {
             })
     }
 
+    /// This PC: user folders and all drives, all expandable (network drives go under Network).
+    /// Drawn straight into the places, so the current folder's row knows its index there.
+    pub(super) fn render_this_pc(
+        &self,
+        places: &[Place],
+        current: Option<&Path>,
+        mapped: bool,
+        items: &mut Vec<AnyElement>,
+        cx: &mut Context<Self>,
+    ) {
+        self.here_row.set(None);
+        for place in places.iter().filter(|p| in_this_pc(p.kind, mapped)) {
+            self.render_device(place, current, items, cx);
+        }
+        // The tree just opened to the current folder: scroll its row into view if needed.
+        if self.reveal.replace(false)
+            && let Some(ix) = self.here_row.get()
+        {
+            self.places_scroll.scroll_to_item(ix);
+            // Once it has scrolled: not leaving the tiles cut in half at the top.
+            self.snap_tiles.set(true);
+            self.frame_wanted.set(true);
+        }
+    }
+
+    /// Network section: header (with map drive button), network drives, and recently opened shares.
+    /// Shares are not contacted until clicked.
+    pub(super) fn render_network(
+        &self,
+        places: &[Place],
+        current: Option<&Path>,
+        collapsed: bool,
+        out: &mut Vec<AnyElement>,
+        cx: &mut Context<Self>,
+    ) {
+        if !out.is_empty() {
+            out.push(section_rule(section_id(SidebarSection::Network).0));
+        }
+        out.push(
+            self.section_header(
+                SidebarSection::Network,
+                collapsed,
+                vec![map_drive_button(cx).into_any_element()],
+                cx,
+            )
+            .into_any_element(),
+        );
+        // Collapsed to its heading; adding a location stays one click away.
+        if collapsed {
+            return;
+        }
+        let start = out.len();
+        for place in places
+            .iter()
+            .filter(|p| matches!(p.kind, PlaceKind::Drive { remote: true, .. }))
+        {
+            self.render_device(place, current, out, cx);
+        }
+        // Named first, with the names borrowed rather than copied on every frame: drawing the rows
+        // needs `cx` to itself.
+        let (shares, remotes) = {
+            let settings = &SettingsStore::global(cx).read(cx).settings;
+            let names = &settings.place_names;
+            // Stored newest first (for eviction) but listed by name, so rows don't jump around as
+            // shares are visited.
+            let mut shares = settings.net_places.clone();
+            shares.sort_by_cached_key(|s| s.to_string_lossy().to_lowercase());
+            let shares: Vec<(PathBuf, String)> = shares
+                .into_iter()
+                .map(|share| {
+                    let label = crate::place_names::shown_name(names, &share)
+                        .unwrap_or_else(|| share_label(&share));
+                    (share, label)
+                })
+                .collect();
+            // Saved SFTP and WebDAV locations; not contacted until expanded or opened.
+            let remotes: Vec<(PathBuf, String)> = settings
+                .remote_places
+                .iter()
+                .map(|p| {
+                    let label = crate::place_names::shown_name(names, &p.url)
+                        .unwrap_or_else(|| remote_label(&p.url));
+                    (p.url.clone(), label)
+                })
+                .collect();
+            (shares, remotes)
+        };
+        for (share, label) in shares {
+            self.render_tree(
+                &share,
+                label,
+                None,
+                Some(Icon::NetDrive),
+                0,
+                None,
+                current,
+                false,
+                out,
+                cx,
+            );
+        }
+        for (url, label) in remotes {
+            self.render_tree(
+                &url,
+                label,
+                None,
+                Some(Icon::NetDrive),
+                0,
+                None,
+                current,
+                false,
+                out,
+                cx,
+            );
+        }
+        self.drop_in(SidebarSection::Network, out, start);
+    }
+
+    fn render_device(
+        &self,
+        place: &Place,
+        current: Option<&Path>,
+        out: &mut Vec<AnyElement>,
+        cx: &mut Context<Self>,
+    ) {
+        let (icon, space) = match place.kind {
+            PlaceKind::Drive { remote, space } => {
+                (if remote { Icon::NetDrive } else { Icon::Drive }, space)
+            }
+            PlaceKind::Folder(kf) => (known_icon(kf), None),
+            PlaceKind::Wsl => (Icon::Terminal, None),
+            PlaceKind::Phone => (Icon::Phone, None),
+            PlaceKind::Cloud => (Icon::Cloud, None),
+        };
+        // Drives get free space on the right and a thin usage bar under the label.
+        let space = space.filter(|&(_, total)| total > 0).map(|(free, total)| {
+            let used = 1. - free as f32 / total as f32;
+            DriveSpace {
+                free: arke_core::format::format_size(free),
+                used: used.clamp(0., 1.),
+                bytes: (free, total),
+            }
+        });
+        let label = crate::place_names::place_label(
+            &SettingsStore::global(cx).read(cx).settings.place_names,
+            place,
+        );
+        self.render_tree(
+            &place.path,
+            label,
+            space,
+            Some(icon),
+            0,
+            None,
+            current,
+            false,
+            out,
+            cx,
+        );
+    }
+
+    /// A section's heading. A click collapses the section to it or expands it again
+    /// (remembered), like File Explorer's groups. The chevron at its right shows on hover, and
+    /// always while collapsed so the section doesn't seem to be gone. `buttons` sit before the
+    /// chevron and keep their clicks to themselves. Callers add the drops the heading takes.
+    pub(super) fn section_header(
+        &self,
+        section: SidebarSection,
+        collapsed: bool,
+        buttons: Vec<AnyElement>,
+        cx: &mut Context<Self>,
+    ) -> Stateful<Div> {
+        let (id, title) = section_id(section);
+        let (cued, cue) = &self.section_cue;
+        let turning = (*cued == Some(section) && cue.live_at(std::time::Instant::now()))
+            .then(|| cue.serial());
+        let turn = move |t: f32| {
+            gpui::Transformation::rotate(gpui::percentage(if collapsed {
+                0.25 * (1. - t)
+            } else {
+                0.25 * t
+            }))
+        };
+        let glyph = svg()
+            .path(Icon::ChevronRight.path())
+            .size(theme::icon_sm())
+            .text_color(theme::text_subtle());
+        let glyph = match turning {
+            Some(serial) => glyph
+                .with_animation(
+                    gpui::ElementId::Name(format!("{id}-chev-{serial}").into()),
+                    crate::motion::fast(),
+                    move |s, t| s.with_transformation(turn(t)),
+                )
+                .into_any_element(),
+            None => glyph.with_transformation(turn(1.)).into_any_element(),
+        };
+        let header = div()
+            .id(id)
+            .debug_selector(move || id.to_owned())
+            .a11y_button(title.clone())
+            .a11y_open_close(!collapsed, cx.entity().downgrade(), move |this, _, cx| {
+                this.toggle_section(section, cx);
+            })
+            .group(id)
+            .relative()
+            .flex()
+            .flex_none()
+            .items_center()
+            .rounded(theme::r_8())
+            .cursor_pointer()
+            // The chevron follows the title, so the heading's buttons keep the right edge and
+            // line up across sections whether or not the chevron shows.
+            .child(
+                div()
+                    .flex_1()
+                    .min_w_0()
+                    .flex()
+                    .items_center()
+                    .child(section_label(id, section_icon(section), title))
+                    .child(
+                        div()
+                            .h(theme::h_row_side())
+                            .ml(-theme::s_4())
+                            .flex()
+                            .flex_none()
+                            .items_center()
+                            .when(!collapsed, |d| {
+                                d.invisible().group_hover(id, gpui::Styled::visible)
+                            })
+                            .child(glyph),
+                    ),
+            )
+            .when(!buttons.is_empty(), |d| {
+                d.child(
+                    div()
+                        .flex()
+                        .flex_none()
+                        // A click on a button doesn't collapse the section too.
+                        .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
+                        .children(buttons),
+                )
+            })
+            .on_click(cx.listener(move |this, _: &ClickEvent, _, cx| {
+                this.toggle_section(section, cx);
+            }))
+            // Home, Favorites, This PC and Network can be hidden (#323, #387); the menu also
+            // brings them back (#465), as a right click elsewhere on the sidebar does.
+            .when(HIDEABLE.contains(&section), |d| {
+                d.on_mouse_down(
+                    MouseButton::Right,
+                    cx.listener(move |_, e: &MouseDownEvent, _, cx| {
+                        // Taken here, as opening the menu took it: the press is this heading's.
+                        cx.stop_propagation();
+                        let items = section_menu(section, cx);
+                        cx.emit(SidebarEvent::OpenMenu {
+                            position: e.position,
+                            items,
+                        });
+                    }),
+                )
+            });
+        self.nav_row(
+            header,
+            SharedString::from(format!("section-{id}")),
+            false,
+            move || NavRow {
+                depth: 0,
+                expanded: Some(!collapsed),
+                open: Rc::new(move |this, _, cx| this.toggle_section(section, cx)),
+                expand: Some(Rc::new(move |this, want, cx| {
+                    if want == collapsed {
+                        this.toggle_section(section, cx);
+                    }
+                })),
+            },
+            self.workspace.clone(),
+        )
+    }
+
+    /// Collapses a section or expands it again (remembered). This PC expanded again catches up
+    /// with the current folder.
+    pub(super) fn toggle_section(&mut self, section: SidebarSection, cx: &mut Context<Self>) {
+        self.section_cue.0 = Some(section);
+        self.section_cue.1.fire();
+        SettingsStore::global(cx).update(cx, |s, cx| {
+            s.update(|st| st.toggle_collapsed(section), cx);
+        });
+        cx.notify();
+    }
+
     /// The window's state the sidebar draws from changed, or may have: redraws only if it did.
     pub(super) fn set_props(&mut self, props: SidebarProps, cx: &mut Context<Self>) {
         if self.props != props {
@@ -1588,6 +1879,13 @@ pub(super) enum SidebarEvent {
     /// The folder `path` of the tree under the favorites (`favorite`) or This PC is to expand
     /// or collapse.
     ToggleFolder { path: PathBuf, favorite: bool },
+    /// One of the sidebar's actions, as a menu row would run it.
+    Action(SidebarAction),
+    /// A menu the sidebar built (a heading's) opens at `position`.
+    OpenMenu {
+        position: Point<Pixels>,
+        items: Vec<SidebarRow>,
+    },
     /// A tree row was right clicked at `position`: its menu (a favorite's at depth 0 under the
     /// favorites, a folder's otherwise).
     FolderMenu {
@@ -2127,7 +2425,7 @@ pub(super) fn place_default_name(
 }
 
 /// Button next to the Network header: opens Arke's "Add network location" dialog.
-fn map_drive_button(cx: &mut Context<Workspace>) -> impl IntoElement + use<> {
+fn map_drive_button(cx: &mut Context<Sidebar>) -> impl IntoElement + use<> {
     IconButton::new(
         "map-network-drive",
         Icon::Plus,
@@ -2136,8 +2434,8 @@ fn map_drive_button(cx: &mut Context<Workspace>) -> impl IntoElement + use<> {
     .size(IconButtonSize::Compact)
     .icon_color(theme::text_subtle())
     .into_div()
-    .on_click(cx.listener(|this, _: &ClickEvent, window, cx| {
-        this.run_sidebar_action(SidebarAction::MapDrive, window, cx);
+    .on_click(cx.listener(|_, _: &ClickEvent, _, cx| {
+        cx.emit(SidebarEvent::Action(SidebarAction::MapDrive));
     }))
     .tooltip_below(t!("sidebar.add_location"))
 }
@@ -2623,7 +2921,10 @@ impl Workspace {
                 out.push(section_rule(section_id(SidebarSection::Favorites).0));
             }
             out.push(
-                self.section_header(SidebarSection::Favorites, collapsed, Vec::new(), cx)
+                self.sidebar
+                    .update(cx, |sidebar, cx| {
+                        sidebar.section_header(SidebarSection::Favorites, collapsed, Vec::new(), cx)
+                    })
                     // A folder or tab goes first in the list; with the list collapsed, or no
                     // folder pinned and no Recycle Bin row to show the spot above, the heading
                     // itself shows it (one mark, where it lands).
@@ -3301,31 +3602,6 @@ impl Workspace {
         });
     }
 
-    /// This PC: user folders and all drives, all expandable (network drives go under Network).
-    /// Drawn straight into the places, so the current folder's row knows its index there.
-    fn render_this_pc(
-        &self,
-        places: &[Place],
-        current: Option<&Path>,
-        mapped: bool,
-        items: &mut Vec<AnyElement>,
-        cx: &mut Context<Self>,
-    ) {
-        self.sidebar.read(cx).here_row.set(None);
-        for place in places.iter().filter(|p| in_this_pc(p.kind, mapped)) {
-            self.render_device(place, current, items, cx);
-        }
-        // The tree just opened to the current folder: scroll its row into view if needed.
-        if self.sidebar.read(cx).reveal.replace(false)
-            && let Some(ix) = self.sidebar.read(cx).here_row.get()
-        {
-            self.sidebar.read(cx).places_scroll.scroll_to_item(ix);
-            // Once it has scrolled: not leaving the tiles cut in half at the top.
-            self.sidebar.read(cx).snap_tiles.set(true);
-            self.sidebar.read(cx).frame_wanted.set(true);
-        }
-    }
-
     #[expect(
         clippy::too_many_lines,
         reason = "the places, then the tabs with their heading, read top to bottom"
@@ -3385,26 +3661,42 @@ impl Workspace {
                 items.push(section_rule(section_id(SidebarSection::ThisPc).0));
             }
             items.push(
-                self.section_header(SidebarSection::ThisPc, this_pc_collapsed, Vec::new(), cx)
+                self.sidebar
+                    .update(cx, |sidebar, cx| {
+                        sidebar.section_header(
+                            SidebarSection::ThisPc,
+                            this_pc_collapsed,
+                            Vec::new(),
+                            cx,
+                        )
+                    })
                     .into_any_element(),
             );
             if !this_pc_collapsed {
                 let start = items.len();
-                self.render_this_pc(&places, current.as_deref(), network_hidden, &mut items, cx);
-                self.sidebar
-                    .read(cx)
-                    .drop_in(SidebarSection::ThisPc, &mut items, start);
+                self.sidebar.update(cx, |sidebar, cx| {
+                    sidebar.render_this_pc(
+                        &places,
+                        current.as_deref(),
+                        network_hidden,
+                        &mut items,
+                        cx,
+                    );
+                    sidebar.drop_in(SidebarSection::ThisPc, &mut items, start);
+                });
             }
         }
         // Hidden (#387): no heading, rows or add button.
         if !network_hidden {
-            self.render_network(
-                &places,
-                current.as_deref(),
-                network_collapsed,
-                &mut items,
-                cx,
-            );
+            self.sidebar.update(cx, |sidebar, cx| {
+                sidebar.render_network(
+                    &places,
+                    current.as_deref(),
+                    network_collapsed,
+                    &mut items,
+                    cx,
+                );
+            });
         }
         // Under the favorites, rows move with them: a row more or less in the list moves them all.
         if self.sidebar.read(cx).favorite_drag.rows.wanted() {
@@ -3693,105 +3985,6 @@ impl Workspace {
         self.move_tab(from, last, cx);
     }
 
-    /// Network section: header (with map drive button), network drives, and recently opened shares.
-    /// Shares are not contacted until clicked.
-    fn render_network(
-        &self,
-        places: &[Place],
-        current: Option<&Path>,
-        collapsed: bool,
-        out: &mut Vec<AnyElement>,
-        cx: &mut Context<Self>,
-    ) {
-        if !out.is_empty() {
-            out.push(section_rule(section_id(SidebarSection::Network).0));
-        }
-        out.push(
-            self.section_header(
-                SidebarSection::Network,
-                collapsed,
-                vec![map_drive_button(cx).into_any_element()],
-                cx,
-            )
-            .into_any_element(),
-        );
-        // Collapsed to its heading; adding a location stays one click away.
-        if collapsed {
-            return;
-        }
-        let start = out.len();
-        for place in places
-            .iter()
-            .filter(|p| matches!(p.kind, PlaceKind::Drive { remote: true, .. }))
-        {
-            self.render_device(place, current, out, cx);
-        }
-        // Named first, with the names borrowed rather than copied on every frame: drawing the rows
-        // needs `cx` to itself.
-        let (shares, remotes) = {
-            let settings = &SettingsStore::global(cx).read(cx).settings;
-            let names = &settings.place_names;
-            // Stored newest first (for eviction) but listed by name, so rows don't jump around as
-            // shares are visited.
-            let mut shares = settings.net_places.clone();
-            shares.sort_by_cached_key(|s| s.to_string_lossy().to_lowercase());
-            let shares: Vec<(PathBuf, String)> = shares
-                .into_iter()
-                .map(|share| {
-                    let label = crate::place_names::shown_name(names, &share)
-                        .unwrap_or_else(|| share_label(&share));
-                    (share, label)
-                })
-                .collect();
-            // Saved SFTP and WebDAV locations; not contacted until expanded or opened.
-            let remotes: Vec<(PathBuf, String)> = settings
-                .remote_places
-                .iter()
-                .map(|p| {
-                    let label = crate::place_names::shown_name(names, &p.url)
-                        .unwrap_or_else(|| remote_label(&p.url));
-                    (p.url.clone(), label)
-                })
-                .collect();
-            (shares, remotes)
-        };
-        for (share, label) in shares {
-            self.sidebar.update(cx, |sidebar, cx| {
-                sidebar.render_tree(
-                    &share,
-                    label,
-                    None,
-                    Some(Icon::NetDrive),
-                    0,
-                    None,
-                    current,
-                    false,
-                    out,
-                    cx,
-                );
-            });
-        }
-        for (url, label) in remotes {
-            self.sidebar.update(cx, |sidebar, cx| {
-                sidebar.render_tree(
-                    &url,
-                    label,
-                    None,
-                    Some(Icon::NetDrive),
-                    0,
-                    None,
-                    current,
-                    false,
-                    out,
-                    cx,
-                );
-            });
-        }
-        self.sidebar
-            .read(cx)
-            .drop_in(SidebarSection::Network, out, start);
-    }
-
     /// The menu of a place's row in the tree (`depth` 0) or of a folder in its tree, and of a
     /// drive or network card on Home.
     pub(super) fn tree_menu(
@@ -3974,51 +4167,6 @@ impl Workspace {
         )
     }
 
-    fn render_device(
-        &self,
-        place: &Place,
-        current: Option<&Path>,
-        out: &mut Vec<AnyElement>,
-        cx: &mut Context<Self>,
-    ) {
-        let (icon, space) = match place.kind {
-            PlaceKind::Drive { remote, space } => {
-                (if remote { Icon::NetDrive } else { Icon::Drive }, space)
-            }
-            PlaceKind::Folder(kf) => (known_icon(kf), None),
-            PlaceKind::Wsl => (Icon::Terminal, None),
-            PlaceKind::Phone => (Icon::Phone, None),
-            PlaceKind::Cloud => (Icon::Cloud, None),
-        };
-        // Drives get free space on the right and a thin usage bar under the label.
-        let space = space.filter(|&(_, total)| total > 0).map(|(free, total)| {
-            let used = 1. - free as f32 / total as f32;
-            DriveSpace {
-                free: arke_core::format::format_size(free),
-                used: used.clamp(0., 1.),
-                bytes: (free, total),
-            }
-        });
-        let label = crate::place_names::place_label(
-            &SettingsStore::global(cx).read(cx).settings.place_names,
-            place,
-        );
-        self.sidebar.update(cx, |sidebar, cx| {
-            sidebar.render_tree(
-                &place.path,
-                label,
-                space,
-                Some(icon),
-                0,
-                None,
-                current,
-                false,
-                out,
-                cx,
-            );
-        });
-    }
-
     /// A drag rested on the tree row of `path` (`spring.rs`): it expands. Returns whether it was
     /// closed.
     pub(crate) fn spring_expand(
@@ -4154,120 +4302,6 @@ impl Workspace {
         .detach();
     }
 
-    /// A section's heading. A click collapses the section to it or expands it again
-    /// (remembered), like File Explorer's groups. The chevron at its right shows on hover, and
-    /// always while collapsed so the section doesn't seem to be gone. `buttons` sit before the
-    /// chevron and keep their clicks to themselves. Callers add the drops the heading takes.
-    fn section_header(
-        &self,
-        section: SidebarSection,
-        collapsed: bool,
-        buttons: Vec<AnyElement>,
-        cx: &mut Context<Self>,
-    ) -> Stateful<Div> {
-        let (id, title) = section_id(section);
-        let (cued, cue) = &self.sidebar.read(cx).section_cue;
-        let turning = (*cued == Some(section) && cue.live_at(std::time::Instant::now()))
-            .then(|| cue.serial());
-        let turn = move |t: f32| {
-            gpui::Transformation::rotate(gpui::percentage(if collapsed {
-                0.25 * (1. - t)
-            } else {
-                0.25 * t
-            }))
-        };
-        let glyph = svg()
-            .path(Icon::ChevronRight.path())
-            .size(theme::icon_sm())
-            .text_color(theme::text_subtle());
-        let glyph = match turning {
-            Some(serial) => glyph
-                .with_animation(
-                    gpui::ElementId::Name(format!("{id}-chev-{serial}").into()),
-                    crate::motion::fast(),
-                    move |s, t| s.with_transformation(turn(t)),
-                )
-                .into_any_element(),
-            None => glyph.with_transformation(turn(1.)).into_any_element(),
-        };
-        let header = div()
-            .id(id)
-            .debug_selector(move || id.to_owned())
-            .a11y_button(title.clone())
-            .a11y_open_close(!collapsed, cx.entity().downgrade(), move |this, _, cx| {
-                this.toggle_section(section, cx);
-            })
-            .group(id)
-            .relative()
-            .flex()
-            .flex_none()
-            .items_center()
-            .rounded(theme::r_8())
-            .cursor_pointer()
-            // The chevron follows the title, so the heading's buttons keep the right edge and
-            // line up across sections whether or not the chevron shows.
-            .child(
-                div()
-                    .flex_1()
-                    .min_w_0()
-                    .flex()
-                    .items_center()
-                    .child(section_label(id, section_icon(section), title))
-                    .child(
-                        div()
-                            .h(theme::h_row_side())
-                            .ml(-theme::s_4())
-                            .flex()
-                            .flex_none()
-                            .items_center()
-                            .when(!collapsed, |d| {
-                                d.invisible().group_hover(id, gpui::Styled::visible)
-                            })
-                            .child(glyph),
-                    ),
-            )
-            .when(!buttons.is_empty(), |d| {
-                d.child(
-                    div()
-                        .flex()
-                        .flex_none()
-                        // A click on a button doesn't collapse the section too.
-                        .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
-                        .children(buttons),
-                )
-            })
-            .on_click(cx.listener(move |this, _: &ClickEvent, _, cx| {
-                this.toggle_section(section, cx);
-            }))
-            // Home, Favorites, This PC and Network can be hidden (#323, #387); the menu also
-            // brings them back (#465), as a right click elsewhere on the sidebar does.
-            .when(HIDEABLE.contains(&section), |d| {
-                d.on_mouse_down(
-                    MouseButton::Right,
-                    cx.listener(move |this, e: &MouseDownEvent, _, cx| {
-                        let items = section_menu(section, cx);
-                        this.open_sidebar_menu(e.position, items, cx);
-                    }),
-                )
-            });
-        self.nav_row(
-            header,
-            SharedString::from(format!("section-{id}")),
-            false,
-            move || NavRow {
-                depth: 0,
-                expanded: Some(!collapsed),
-                open: Rc::new(move |this, _, cx| this.toggle_section(section, cx)),
-                expand: Some(Rc::new(move |this, want, cx| {
-                    if want == collapsed {
-                        this.toggle_section(section, cx);
-                    }
-                })),
-            },
-            cx,
-        )
-    }
-
     /// Hides a section of the sidebar or shows it again (#323). Its room goes to the tabs below.
     fn show_section(section: SidebarSection, shown: bool, cx: &mut App) {
         SettingsStore::global(cx).update(cx, |s, cx| {
@@ -4321,13 +4355,8 @@ impl Workspace {
     /// Collapses a section or expands it again. This PC expanded again catches up with the
     /// current folder.
     fn toggle_section(&mut self, section: SidebarSection, cx: &mut Context<Self>) {
-        self.sidebar.update(cx, |s, _| {
-            s.section_cue.0 = Some(section);
-            s.section_cue.1.fire();
-        });
-        SettingsStore::global(cx).update(cx, |s, cx| {
-            s.update(|st| st.toggle_collapsed(section), cx);
-        });
+        self.sidebar
+            .update(cx, |sidebar, cx| sidebar.toggle_section(section, cx));
         cx.notify();
     }
 
@@ -4582,6 +4611,12 @@ impl Workspace {
             }
             SidebarEvent::ToggleFolder { path, favorite } => {
                 self.toggle_expand(path.clone(), *favorite, cx);
+            }
+            SidebarEvent::Action(action) => {
+                self.run_sidebar_action(action.clone(), window, cx);
+            }
+            SidebarEvent::OpenMenu { position, items } => {
+                self.open_sidebar_menu(*position, items.clone(), cx);
             }
             SidebarEvent::FolderMenu {
                 path,
