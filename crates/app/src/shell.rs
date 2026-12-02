@@ -1074,6 +1074,26 @@ pub(crate) trait Shell: Send + Sync + 'static {
     ) -> Result<(ShellMenu, std::time::Duration), ShellError> {
         Err(ShellError::Unsupported)
     }
+    /// The drag-and-drop handlers of the folder `folder` (`shellex\DragDropHandlers`), whose items
+    /// File Explorer adds to the menu of a drop there with the right button. Background thread.
+    fn shell_drop_handlers(
+        &self,
+        _folder: &Path,
+    ) -> Result<Vec<crate::shell::MenuHandler>, ShellError> {
+        Ok(Vec::new())
+    }
+    /// One drag-and-drop handler's menu for `paths` let go on `folder`, and how long that took.
+    /// `group` is the Arke menu asking, as for [`Shell::shell_menu_handler`]; its items are
+    /// invoked and released the same way. Background thread.
+    fn shell_drop_handler(
+        &self,
+        _paths: &[PathBuf],
+        _folder: &Path,
+        _handler: &crate::shell::MenuHandler,
+        _group: u64,
+    ) -> Result<(ShellMenu, std::time::Duration), ShellError> {
+        Err(ShellError::Unsupported)
+    }
     /// Puts text on the clipboard ("Copy path"). Background thread.
     fn set_clipboard_text(&self, text: &str) -> Result<(), ShellError>;
     /// Opens in Windows Explorer, selecting the item when `select` is set. Background thread.

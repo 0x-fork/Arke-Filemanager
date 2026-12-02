@@ -1268,6 +1268,25 @@ impl Shell for WinShell {
         crate::shell_host::query_handler(paths, background, extended, handler, group)
     }
 
+    fn shell_drop_handlers(
+        &self,
+        folder: &Path,
+    ) -> Result<Vec<crate::shell::MenuHandler>, ShellError> {
+        debug_assert!(!arke_core::fs::is_ui_thread());
+        crate::shell_host::drop_menu_handlers(folder)
+    }
+
+    fn shell_drop_handler(
+        &self,
+        paths: &[PathBuf],
+        folder: &Path,
+        handler: &crate::shell::MenuHandler,
+        group: u64,
+    ) -> Result<(crate::shell::ShellMenu, std::time::Duration), ShellError> {
+        debug_assert!(!arke_core::fs::is_ui_thread());
+        crate::shell_host::query_drop_handler(paths, folder, handler, group)
+    }
+
     fn set_clipboard_text(&self, text: &str) -> Result<(), ShellError> {
         debug_assert!(!arke_core::fs::is_ui_thread());
         fileops::set_clipboard_text(text).map_err(ShellError::from)

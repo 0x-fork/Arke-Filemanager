@@ -379,6 +379,14 @@ impl Explorer {
             return;
         };
         let Some(slot) = menu.shell_slot else {
+            // A drop menu: its drag-and-drop handlers' rows are its own (`drop_parts.rs`).
+            if menu.drop_request.is_some()
+                && let Some(path) = find(&menu.entries, None, filled.session, filled.index)
+            {
+                put_filled(&mut menu.entries, &path, filled.result);
+                super::drop_parts::without_pins(&mut menu.entries);
+                cx.notify();
+            }
             return;
         };
         let whole = menu.shell_session;

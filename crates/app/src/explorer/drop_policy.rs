@@ -144,6 +144,9 @@
 //!
 //! - Windows hears that a drop from another program was a copy, whatever Arke did: Arke moves the
 //!   files itself, and a program told they were moved may delete them.
+//! - A drop menu on a folder ([`Op::Ask`] with [`Offers::Transfers`]) also lists, after Arke's own
+//!   items, what the folder's drag-and-drop handlers add (an archiver's "Extract here"), as File
+//!   Explorer's does; they run in the menu host (`explorer/menu/drop_parts.rs`).
 //! - Reorders of tabs, Home cards, column headers and menu rows are their lists' own business, as
 //!   are the tab strip, the split zone and tabs dragged to other windows.
 

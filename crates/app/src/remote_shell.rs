@@ -1353,6 +1353,27 @@ impl Shell for RemoteShell {
         self.inner
             .shell_menu_handler(paths, background, extended, handler, group)
     }
+    fn shell_drop_handlers(
+        &self,
+        folder: &Path,
+    ) -> Result<Vec<crate::shell::MenuHandler>, ShellError> {
+        if remote(folder).is_some() {
+            return Err(ShellError::NotOnRemote);
+        }
+        self.inner.shell_drop_handlers(folder)
+    }
+    fn shell_drop_handler(
+        &self,
+        paths: &[PathBuf],
+        folder: &Path,
+        handler: &crate::shell::MenuHandler,
+        group: u64,
+    ) -> Result<(ShellMenu, std::time::Duration), ShellError> {
+        if remote(folder).is_some() || paths.iter().any(|p| remote(p).is_some()) {
+            return Err(ShellError::NotOnRemote);
+        }
+        self.inner.shell_drop_handler(paths, folder, handler, group)
+    }
     fn set_clipboard_text(&self, text: &str) -> Result<(), ShellError> {
         self.inner.set_clipboard_text(text)
     }
