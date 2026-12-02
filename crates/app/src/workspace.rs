@@ -473,8 +473,8 @@ pub(crate) struct Workspace {
     touch_hold: crate::touch_hold::TouchHold,
     /// The dragged tab beside the pointer once it is outside the window.
     tab_ghost: Option<tabghost::TabGhost>,
-    /// The tab or favorite being dragged, and the animation and hit testing that reorder them
-    /// (`tabdrag.rs` keeps it).
+    /// The tab being dragged, and the animation and hit testing that reorder the tabs
+    /// (`tabdrag.rs` keeps it; the favorites' drag is the sidebar's).
     tab_drag: tabdrag::TabDrag,
     /// Where the tabs were drawn last, for a tab dropped here from another window.
     tab_layout: Rc<std::cell::RefCell<tabmove::TabLayoutCache>>,
@@ -3121,15 +3121,15 @@ impl Workspace {
         if !cx.has_active_drag() {
             // A favorite drag that ended with no drop (Esc, or the window losing the mouse): the
             // favorites go back the way they were.
-            if self.tab_drag.pin_dragging {
+            if self.sidebar.favorite_drag.pin_dragging {
                 self.restore_pins(cx);
             }
-            self.tab_drag.pin_dragging = false;
+            self.sidebar.favorite_drag.pin_dragging = false;
             self.tab_drag.tab = None;
             self.tab_drag.tabs_origin = None;
             menuprefs::forget_reorder();
             self.close_tab_ghost(cx);
-            self.tab_drag.end_tile();
+            self.sidebar.favorite_drag.end_tile();
             pindrop::clear(cx);
         }
     }
@@ -3170,6 +3170,7 @@ impl Render for Workspace {
         self.sync_dropdown_popup(window, cx);
         self.after_drag(window, cx);
         self.tab_drag.frame();
+        self.sidebar.favorite_drag.frame();
         self.tab_layout.borrow_mut().clear();
         self.sidebar.pin_target.update(window, cx);
         self.sync_locks(cx);

@@ -526,7 +526,7 @@ impl Render for PinPreview {
             self.workspace
                 .upgrade()
                 .map_or((false, self.pin.from_tile, 0, None), |ws| {
-                    let drag = &ws.read(cx).tab_drag;
+                    let drag = &ws.read(cx).sidebar.favorite_drag;
                     (
                         drag.pin_out(),
                         drag.is_tile_now(),
@@ -737,15 +737,16 @@ fn start_pin_drag(
     cx: &mut App,
 ) -> Entity<PinPreview> {
     let _ = workspace.update(cx, |ws, cx| {
-        ws.tab_drag.pin_dragging = true;
-        ws.tab_drag
+        ws.sidebar.favorite_drag.pin_dragging = true;
+        ws.sidebar
+            .favorite_drag
             .start_tile(dragged.path.clone(), dragged.from_tile, grab);
-        ws.tab_drag.grid_hold = dragged
+        ws.sidebar.favorite_drag.grid_hold = dragged
             .from_tile
             .then(|| ws.sidebar.grid_height.get())
             .flatten();
         let settings = &SettingsStore::global(cx).read(cx).settings;
-        ws.tab_drag.origin = Some(super::tabdrag::PinSnapshot {
+        ws.sidebar.favorite_drag.origin = Some(super::tabdrag::PinSnapshot {
             favorites: settings.favorites.clone(),
             pinned: settings.pinned.clone(),
         });
@@ -804,6 +805,9 @@ pub(crate) struct Sidebar {
     /// The line between the places and the tabs is dragged: where the pointer took it and how
     /// tall the places were then (pixels), and how tall they are now.
     pub(super) places_divider: Option<(Pixels, Pixels, Pixels)>,
+    /// The favorite being dragged, and the animation and hit testing that reorder the tiles and
+    /// the list (`tabdrag.rs` keeps it).
+    pub(super) favorite_drag: super::tabdrag::FavoriteDrag,
     /// The shelf's items are shown in the sidebar.
     pub(super) shelf_open: bool,
     /// Ctrl+B or the button just expanded the sidebar: it slides out from the column of icons
@@ -881,6 +885,7 @@ impl Sidebar {
             focus,
             pin_target: pindrop::PinTarget::default(),
             places_divider: None,
+            favorite_drag: super::tabdrag::FavoriteDrag::default(),
             shelf_open: false,
             expand_cue: crate::motion::Cue::default(),
             places_scroll: ScrollHandle::new(),
@@ -1570,9 +1575,9 @@ impl Workspace {
 impl Workspace {
     /// Drops a dragged pin: reorders or moves it between tiles and list depending on the slot.
     fn place_pin(&mut self, path: &Path, slot: crate::settings::PinSlot, cx: &mut Context<Self>) {
-        self.tab_drag.pin_dragging = false;
-        self.tab_drag.origin = None;
-        self.tab_drag.end_tile();
+        self.sidebar.favorite_drag.pin_dragging = false;
+        self.sidebar.favorite_drag.origin = None;
+        self.sidebar.favorite_drag.end_tile();
         pindrop::clear(cx);
         self.move_pin(path, slot, cx);
     }
@@ -1607,9 +1612,9 @@ impl Workspace {
             Some(PinSlot::List(at)) => at,
             _ => ix,
         };
-        self.tab_drag.pin_dragging = false;
-        self.tab_drag.origin = None;
-        self.tab_drag.end_tile();
+        self.sidebar.favorite_drag.pin_dragging = false;
+        self.sidebar.favorite_drag.origin = None;
+        self.sidebar.favorite_drag.end_tile();
         pindrop::clear(cx);
         // Moved into the list on the way (`pin_over_list`): it is where it was let go.
         if SettingsStore::global(cx)
@@ -1677,10 +1682,10 @@ impl Workspace {
             _ => None,
         };
         // The favorite being dragged, a list entry now: its row is the gap where it would land.
-        let gap = self.tab_drag.pin_dragging
+        let gap = self.sidebar.favorite_drag.pin_dragging
             && cx.has_active_drag()
-            && !self.tab_drag.is_tile_now()
-            && self.tab_drag.dragged_pin() == Some(path);
+            && !self.sidebar.favorite_drag.is_tile_now()
+            && self.sidebar.favorite_drag.dragged_pin() == Some(path);
         let row = div()
             .id(SharedString::from(format!("pin-row-{}", path.display())))
             .debug_selector(move || format!("pin-row-{ix}"))
@@ -1806,10 +1811,10 @@ impl Workspace {
         // gap drawn like the block. A list entry dragged up onto the tiles shows nothing here:
         // the list only closes its gap.
         let tile_dragged = !list_hidden
-            && self.tab_drag.pin_dragging
+            && self.sidebar.favorite_drag.pin_dragging
             && cx.has_active_drag()
-            && self.tab_drag.is_tile_now()
-            && self.tab_drag.started_on_tile();
+            && self.sidebar.favorite_drag.is_tile_now()
+            && self.sidebar.favorite_drag.started_on_tile();
         // Nothing to head (no tile, no row, nothing dragged to the list): no heading, and no
         // placeholder text. "Add to favorites" makes it appear.
         let heading = !list_hidden
@@ -1981,7 +1986,7 @@ impl Workspace {
             self.sidebar.tiles_item.set(start);
             out.push(self.render_tile_grid(tiles, tile_count, layout, cx));
         }
-        let rows = &self.tab_drag.rows;
+        let rows = &self.sidebar.favorite_drag.rows;
         // Where a tile dropped into the list lands (first of the pinned folders), so the block
         // turns into its gap in place when it gets there.
         if tile_dragged {
@@ -2039,9 +2044,9 @@ impl Workspace {
             .id("pin-tiles")
             .debug_selector(|| "pin-tiles".to_owned())
             .when_some(
-                self.tab_drag
+                self.sidebar.favorite_drag
                     .grid_hold
-                    .filter(|_| self.tab_drag.pin_dragging && cx.has_active_drag()),
+                    .filter(|_| self.sidebar.favorite_drag.pin_dragging && cx.has_active_drag()),
                 |d, height| d.min_h(px(height)),
             )
             .grid()
@@ -2326,7 +2331,7 @@ impl Workspace {
     /// Removing it there would look like the drop went wrong (#16), so it goes back where it was
     /// instead. Nothing takes a dragged favorite, so that is all a drop outside does.
     fn pin_out_watch(&self, cx: &mut Context<Self>) -> Option<AnyElement> {
-        if !self.tab_drag.pin_dragging || !cx.has_active_drag() {
+        if !self.sidebar.favorite_drag.pin_dragging || !cx.has_active_drag() {
             return None;
         }
         let workspace = cx.entity().downgrade();
@@ -2354,7 +2359,7 @@ impl Workspace {
                         cx.defer(move |cx| {
                             let out = out && crate::explorer::favorite_leaves_at(at, cx);
                             let _ = mover.update(cx, |ws, cx| {
-                                if ws.tab_drag.set_pin_out(out) {
+                                if ws.sidebar.favorite_drag.set_pin_out(out) {
                                     cx.notify();
                                 }
                             });
@@ -2406,7 +2411,7 @@ impl Workspace {
     /// rows making room, as tiles do among the tiles. A tile turns into a list entry on the way,
     /// its copy under the pointer turning into a row.
     fn pin_over_list(&mut self, at: usize, e: &DragMoveEvent<DraggedPin>, cx: &mut Context<Self>) {
-        if !e.bounds.contains(&e.event.position) || self.tab_drag.moved_now() {
+        if !e.bounds.contains(&e.event.position) || self.sidebar.favorite_drag.moved_now() {
             return;
         }
         let path = e.drag(cx).path.clone();
@@ -2416,11 +2421,11 @@ impl Workspace {
         if already {
             return;
         }
-        self.tab_drag.tiles.moving();
-        self.tab_drag.rows.moving();
+        self.sidebar.favorite_drag.tiles.moving();
+        self.sidebar.favorite_drag.rows.moving();
         self.move_pin(&path, PinSlot::List(at), cx);
-        self.tab_drag.mark_moved();
-        self.tab_drag.set_tile(None);
+        self.sidebar.favorite_drag.mark_moved();
+        self.sidebar.favorite_drag.set_tile(None);
         pindrop::clear(cx);
     }
 
@@ -2480,11 +2485,16 @@ impl Workspace {
 
     /// The dragged favorite was let go outside the sidebar: it leaves the favorites.
     fn drop_pin_outside(&mut self, cx: &mut Context<Self>) {
-        let Some(path) = self.tab_drag.dragged_pin().map(Path::to_path_buf) else {
+        let Some(path) = self
+            .sidebar
+            .favorite_drag
+            .dragged_pin()
+            .map(Path::to_path_buf)
+        else {
             return;
         };
-        self.tab_drag.pin_dragging = false;
-        self.tab_drag.end_tile();
+        self.sidebar.favorite_drag.pin_dragging = false;
+        self.sidebar.favorite_drag.end_tile();
         pindrop::clear(cx);
         // It may have become a list entry or a tile on its way out, moving others: the order
         // goes back to how it was, so Undo puts it back where the drag started.
@@ -2495,11 +2505,11 @@ impl Workspace {
     /// The drag ended where nothing took it (This PC, the tabs, a folder outside the sidebar): the
     /// favorite goes back where it was when the drag started.
     fn end_pin_drag_nowhere(&mut self, cx: &mut Context<Self>) {
-        if !self.tab_drag.pin_dragging {
+        if !self.sidebar.favorite_drag.pin_dragging {
             return;
         }
-        self.tab_drag.pin_dragging = false;
-        self.tab_drag.end_tile();
+        self.sidebar.favorite_drag.pin_dragging = false;
+        self.sidebar.favorite_drag.end_tile();
         pindrop::clear(cx);
         self.restore_pins(cx);
         cx.notify();
@@ -2507,12 +2517,12 @@ impl Workspace {
 
     /// Puts the favorites back the way they were when the drag started (`TabDrag::origin`).
     pub(super) fn restore_pins(&mut self, cx: &mut Context<Self>) {
-        let Some(origin) = self.tab_drag.origin.take() else {
+        let Some(origin) = self.sidebar.favorite_drag.origin.take() else {
             return;
         };
         // The tiles and rows slide back with it.
-        self.tab_drag.tiles.moving();
-        self.tab_drag.rows.moving();
+        self.sidebar.favorite_drag.tiles.moving();
+        self.sidebar.favorite_drag.rows.moving();
         SettingsStore::global(cx).update(cx, |s, cx| {
             s.update(
                 |st| {
@@ -2725,8 +2735,14 @@ impl Workspace {
         // changes: the places take their height and the tabs follow right under them.
         let horizontal = Self::horizontal_tabs(cx);
         // The favorites, their list and the Shelf.
-        self.tab_drag.tiles.frame(self.tab_drag.pin_dragging);
-        self.tab_drag.rows.frame(self.tab_drag.pin_dragging);
+        self.sidebar
+            .favorite_drag
+            .tiles
+            .frame(self.sidebar.favorite_drag.pin_dragging);
+        self.sidebar
+            .favorite_drag
+            .rows
+            .frame(self.sidebar.favorite_drag.pin_dragging);
         // The current folder's highlight travels to its row (or tile) when it changes (#605).
         self.sidebar.places_glide.target(current.as_ref());
         let mut items = self.render_pins(current.as_deref(), cx);
@@ -2763,14 +2779,14 @@ impl Workspace {
             );
         }
         // Under the favorites, rows move with them: a row more or less in the list moves them all.
-        if self.tab_drag.rows.wanted() {
+        if self.sidebar.favorite_drag.rows.wanted() {
             let after: Vec<AnyElement> = items.drain(pins_end..).collect();
-            items.extend(
-                after
-                    .into_iter()
-                    .enumerate()
-                    .map(|(ix, row)| self.tab_drag.rows.item(PlaceRow::After(ix), row)),
-            );
+            items.extend(after.into_iter().enumerate().map(|(ix, row)| {
+                self.sidebar
+                    .favorite_drag
+                    .rows
+                    .item(PlaceRow::After(ix), row)
+            }));
         }
         // The tiles and rows went under the Home row: a shadow there says so.
         let scrolled = self.sidebar.places_scroll.offset().y < px(-0.5);
@@ -2963,10 +2979,10 @@ impl Workspace {
 
     /// A favorite taken from the list is dragged: the tiles show they take it.
     fn list_invites_tiles(&self, cx: &App) -> bool {
-        self.tab_drag.pin_dragging
+        self.sidebar.favorite_drag.pin_dragging
             && cx.has_active_drag()
-            && self.tab_drag.pin_from_list()
-            && !self.tab_drag.started_on_tile()
+            && self.sidebar.favorite_drag.pin_from_list()
+            && !self.sidebar.favorite_drag.started_on_tile()
     }
 
     /// The places' height set by dragging the line above the tabs: while dragged, else as saved.

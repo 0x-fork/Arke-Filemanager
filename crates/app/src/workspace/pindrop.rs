@@ -472,10 +472,10 @@ impl Workspace {
         // the drag, not only once it is over them (it becomes a tile on entering one).
         // Only one that started in the list: a tile dragged down into the list leaves the tiles
         // just closing its gap, nothing to add there.
-        let from_list = self.tab_drag.pin_dragging
+        let from_list = self.sidebar.favorite_drag.pin_dragging
             && cx.has_active_drag()
-            && self.tab_drag.pin_from_list()
-            && !self.tab_drag.started_on_tile();
+            && self.sidebar.favorite_drag.pin_from_list()
+            && !self.sidebar.favorite_drag.started_on_tile();
         if !(over_tiles(cx) || from_list) || marked {
             return None;
         }
