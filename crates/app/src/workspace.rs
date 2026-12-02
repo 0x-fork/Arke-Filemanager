@@ -136,6 +136,7 @@ fn pane_min() -> gpui::Pixels {
 }
 
 pub(crate) fn bind_keys(cx: &mut App) {
+    crate::components::dialog::bind_keys(cx);
     settings_panel::bind_keys(cx);
     #[cfg(windows)]
     uninstall_page::bind_keys(cx);
