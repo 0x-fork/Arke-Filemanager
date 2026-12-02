@@ -1128,7 +1128,7 @@ impl Sidebar {
     /// has reported.
     pub(super) fn tile_slots(&self, count: usize) -> Option<Vec<Bounds<Pixels>>> {
         (0..count)
-            .map(|cell| self.favorite_drag.tile_cells.get(&cell).copied())
+            .map(|cell| self.favorite_drag.tile_cell(cell))
             .collect()
     }
 
@@ -3714,7 +3714,7 @@ impl Workspace {
         let children = self.sidebar.read(cx).tree.children(path).cloned();
         // No chevron when the node was listed with no children, or a background check found no subfolders,
         // so users do not expand a folder only to find it empty.
-        let leaf = matches!(children, Some(Some(list)) if list.is_empty())
+        let leaf = matches!(&children, Some(Some(list)) if list.is_empty())
             || self.sidebar.read(cx).tree.is_leaf(path);
         // An expanded folder can draw hundreds of rows on every frame: the row's handlers share
         // one copy of its path, and copy it again only when they fire.

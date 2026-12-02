@@ -216,6 +216,11 @@ impl FavoriteDrag {
         self.moved = true;
     }
 
+    /// Where grid cell `cell` was last reported, if it was.
+    pub(super) fn tile_cell(&self, cell: usize) -> Option<Bounds<Pixels>> {
+        self.tile_cells.get(&cell).copied()
+    }
+
     /// The favorite being dragged, if any.
     pub(super) fn dragged_pin(&self) -> Option<&Path> {
         self.pin.as_deref()

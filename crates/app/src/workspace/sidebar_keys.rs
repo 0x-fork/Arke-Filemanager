@@ -184,7 +184,7 @@ impl SidebarKeys {
             .or_else(|| self.nearest.borrow().as_ref().map(|(_, k)| k.clone()))
     }
 
-    fn row(&self, key: &SharedString) -> Option<NavRow> {
+    pub(super) fn row(&self, key: &SharedString) -> Option<NavRow> {
         self.rows.borrow().get(key).map(|(row, _)| row.clone())
     }
 }
