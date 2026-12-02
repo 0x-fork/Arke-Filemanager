@@ -367,6 +367,8 @@ const STAYS_LOCAL: &[&str] = &[
     "workspace/tabghost.rs ghost_chip",
     // As tall as the tab strip and narrower than any IconButton (24 by 32).
     "workspace/tabstrip.rs strip_scroll_button",
+    // The bubble every tooltip draws in: a tooltip, not a control.
+    "workspace/tooltips.rs tooltip_card",
     // The first-run card in the window's corner, and its keys.
     "workspace/welcome.rs welcome_card",
     "workspace/welcome.rs card_keys",
@@ -973,11 +975,11 @@ const SHARED_STATE: &[(&str, &str)] = &[
         "video helper process handle; never drawn",
     ),
     (
-        "workspace.rs EARLY_MARKS",
+        "workspace/requests.rs EARLY_MARKS",
         "order of tabs opened early; never drawn",
     ),
     (
-        "workspace.rs MENU_OPEN",
+        "workspace/tooltips.rs MENU_OPEN",
         "read when a tooltip is about to show, not while a view draws",
     ),
     (
