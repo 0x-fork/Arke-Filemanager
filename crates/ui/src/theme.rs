@@ -135,7 +135,7 @@ macro_rules! scaled {
 }
 
 // Tiny marks beside other text only (a menu button's access key, counts and sort numbers);
-// everything else reads at 12 px or more, key labels too (`controls::keycap`).
+// everything else reads at 12 px or more, key labels too (`components::Keycap`).
 scaled!(fs_11, 11.);
 // Secondary text: dates, types, sizes, captions, hints.
 scaled!(fs_12, 12.);
@@ -187,6 +187,8 @@ pub fn side_rule_h() -> Pixels {
 scaled!(h_ctl, 32.);
 // Small controls: context bar actions.
 scaled!(h_ctl_sm, 26.);
+// Extra-small controls: subtle (ghost) buttons, 24 px icon buttons.
+scaled!(h_ctl_xs, 24.);
 // Controls inside popovers: segments, filter buttons, menu rows.
 scaled!(h_ctl_md, 30.);
 // Frame top bar.
@@ -469,6 +471,8 @@ pub(crate) struct Palette {
     a_wash: f32,
     a_wash_strong: f32,
     a_signal_wash: f32,
+    /// Ink over the paper for a filled control that can't be used ([`fill_disabled`]).
+    a_fill_disabled: f32,
     /// OKLCH lightness and chroma for file type colors.
     kind_l: f32,
     kind_c: f32,
@@ -508,6 +512,7 @@ pub(crate) const LIGHT: Palette = Palette {
     a_wash: 0.045,
     a_wash_strong: 0.08,
     a_signal_wash: 0.12,
+    a_fill_disabled: 0.12,
     kind_l: 0.60,
     kind_c: 0.15,
 };
@@ -541,6 +546,7 @@ pub(crate) const DARK: Palette = Palette {
     a_wash_strong: 0.08,
     // The signal is bright, so its wash stays low (text on it stays above 9.5:1).
     a_signal_wash: 0.10,
+    a_fill_disabled: 0.10,
     kind_l: 0.74,
     kind_c: 0.12,
 };
@@ -562,6 +568,7 @@ pub(crate) const GRAY: Palette = Palette {
     a_wash: 0.05,
     a_wash_strong: 0.09,
     a_signal_wash: 0.15,
+    a_fill_disabled: 0.11,
     ..DARK
 };
 
@@ -1298,7 +1305,9 @@ const fn subtle_raised(p: &Palette) -> f32 {
 }
 /// Extra ink for subtle text on overlays.
 const RAISED_LIFT: f32 = 0.05;
-/// Text of a control that can't be used now.
+/// Text and icons of a control that can't be used now and has no fill of its own (outlined,
+/// subtle and quiet buttons, icon buttons, menu rows). On a filled control it is
+/// [`text_on_disabled`].
 pub fn text_disabled() -> Rgba {
     alpha(p().ink, p().a_disabled)
 }
@@ -1316,11 +1325,14 @@ pub fn line() -> Rgba {
 pub fn line_strong() -> Rgba {
     alpha(p().ink, p().a_line_strong)
 }
-/// Hover, input background.
+/// Under the pointer: outlined and quiet buttons, quiet icon buttons, menu and list rows, a toggle
+/// that is off. Also a text box's fill at rest.
 pub fn wash() -> Rgba {
     alpha(p().ink, p().a_wash)
 }
-/// Pressed, active toggles, unfocused selection.
+/// Pressed: outlined, subtle and quiet buttons, icon buttons, menu rows, a toggle that is off.
+/// Also under the pointer where the light [`wash`] would vanish (icon buttons in a bar, subtle
+/// buttons), a toggle that is on, the row the arrow keys are on and an unfocused selection.
 pub fn wash_strong() -> Rgba {
     alpha(p().ink, p().a_wash_strong)
 }
@@ -1341,7 +1353,8 @@ pub fn signal_wash() -> Rgba {
     };
     alpha(signal(), strength)
 }
-/// Keyboard cursor and focus rings.
+/// The keyboard cursor of the list and the tree, and a focused text box's edge. A control with
+/// the keyboard focus shows [`focus_ring`] instead.
 pub fn signal_line() -> Rgba {
     alpha(signal(), 0.55)
 }
@@ -1390,6 +1403,80 @@ pub const fn diff_wash(color: Rgba) -> Rgba {
 /// Cloud file waiting for or in the middle of a transfer (status icon, paired with its tooltip).
 pub fn syncing() -> Rgba {
     text_muted()
+}
+
+// --- Semantic: control states ---
+//
+// A filled control (an accent or danger button, a switch or check box that is on) never changes
+// its opacity to show a state: under Mica and Acrylic the paper is translucent, and a faded fill
+// lets the desktop show through the control. Its states are colors of their own, derived from the
+// fill as the accent is from the user's color ([`accent_for`]): same hue and chroma, another
+// lightness. Text on them stays [`on_signal`].
+//
+// Controls without a fill (outlined, subtle and quiet buttons, icon buttons, menu rows) lay
+// [`wash`] under the pointer and [`wash_strong`] while pressed, and draw their text and icons in
+// [`text_disabled`] when they can't be used.
+
+/// How far a filled control's fill moves in OKLCH lightness under the pointer, toward the paper:
+/// about as far as Fluent's secondary accent fill (the accent at 90% over the paper) looks, but
+/// opaque.
+const HOVER_SHIFT: f32 = 0.04;
+/// How far it moves while pressed: about Fluent's tertiary accent fill (80%).
+const PRESSED_SHIFT: f32 = 0.08;
+
+/// `fill` moved `shift` in OKLCH lightness toward the paper of the light or `dark` theme (lighter
+/// in the light theme, darker in the dark one), keeping its hue; its chroma is lowered only where
+/// the new lightness can't show it.
+fn toward_paper(fill: Rgba, dark: bool, shift: f32) -> Rgba {
+    let (l, c, h) = to_oklch(fill);
+    let l = if dark { l - shift } else { l + shift };
+    in_gamut(l.clamp(0., 1.), c, h)
+}
+
+/// The fill of an accent-filled control under the pointer: a primary button, a switch or check
+/// box that is on.
+pub fn accent_hover() -> Rgba {
+    toward_paper(signal(), is_dark(), HOVER_SHIFT)
+}
+/// The fill of an accent-filled control while pressed.
+pub fn accent_pressed() -> Rgba {
+    toward_paper(signal(), is_dark(), PRESSED_SHIFT)
+}
+/// The fill of a danger-filled control (the OK of a dialog that deletes) under the pointer.
+pub fn danger_hover() -> Rgba {
+    toward_paper(danger(), is_dark(), HOVER_SHIFT)
+}
+/// The fill of a danger-filled control while pressed.
+pub fn danger_pressed() -> Rgba {
+    toward_paper(danger(), is_dark(), PRESSED_SHIFT)
+}
+/// The fill of a filled control that can't be used now (a primary or danger button, a switch or
+/// check box that is on): a neutral gray, not a faded accent, as Fluent draws a disabled accent
+/// button. A faded accent would still read as the one to press.
+pub fn fill_disabled() -> Rgba {
+    alpha(p().ink, p().a_fill_disabled)
+}
+/// Text and icons on [`fill_disabled`] (a disabled primary button's label, the check of a
+/// disabled check box). The fill is light enough that the disabled ink keeps about the contrast
+/// it has on the paper (`tests::disabled_fills_read_as_disabled`), so it is that ink: a disabled
+/// filled button reads as dimmed as a disabled outlined one beside it.
+pub fn text_on_disabled() -> Rgba {
+    text_disabled()
+}
+
+/// The keyboard focus ring: a line in the text color just inside the control's edge, as Windows
+/// draws it. The text color, not the accent, so it shows on what the accent fills (a switch that
+/// is on, the picked tile). Inside, drawn over the control, so it moves nothing; a shadow outside
+/// would show through the translucent fill of dropdowns and selected rows and tint them whole.
+/// For controls only: the list's and tree's cursor and a focused text box use [`signal_line`].
+pub fn focus_ring() -> Vec<BoxShadow> {
+    vec![BoxShadow {
+        color: text().into(),
+        offset: point(px(0.), px(0.)),
+        blur_radius: px(0.),
+        spread_radius: px(2.),
+        inset: true,
+    }]
 }
 
 // --- Shadows ---
@@ -2149,6 +2236,76 @@ mod tests {
         // oklch(0.628 0.2577 29.23) is pure sRGB red.
         let red = oklch(0.627_955, 0.257_683, 29.233_885);
         assert!((red.r - 1.).abs() < 0.01 && red.g < 0.01 && red.b < 0.01);
+    }
+
+    /// A filled control shows hover and press by lightness alone: each a step further toward the
+    /// paper, its hue kept, and the text on it still reads (3:1, as a control's state must).
+    #[test]
+    fn filled_states_step_toward_the_paper() {
+        let mut colors: Vec<u32> = ACCENT_PRESETS.iter().map(|&(_, c)| c).collect();
+        colors.push(ARKE_ACCENT);
+        colors.extend((0..12).map(|i| accent_from_hue(i as f32 * 30.)));
+        for (dark, palette) in [(false, &LIGHT), (true, &DARK), (true, &GRAY)] {
+            let fills = colors
+                .iter()
+                .map(|&rgb| accent_for(hex(rgb), palette))
+                .chain(std::iter::once((palette.danger, palette.on_signal)));
+            for (fill, on) in fills {
+                let hover = toward_paper(fill, dark, HOVER_SHIFT);
+                let pressed = toward_paper(fill, dark, PRESSED_SHIFT);
+                let [rest_l, hover_l, pressed_l] = [fill, hover, pressed].map(|c| to_oklch(c).0);
+                let stepped = if dark {
+                    rest_l > hover_l && hover_l > pressed_l
+                } else {
+                    rest_l < hover_l && hover_l < pressed_l
+                };
+                assert!(
+                    stepped,
+                    "{:06x} dark={dark}: {rest_l:.3} {hover_l:.3} {pressed_l:.3}",
+                    pack(fill)
+                );
+                let (_, chroma, hue) = to_oklch(fill);
+                for state in [hover, pressed] {
+                    // A gray's hue is noise; only a colored fill has one to keep.
+                    if chroma > 0.03 {
+                        let (_, _, h) = to_oklch(state);
+                        let turned = (h - hue).abs();
+                        assert!(
+                            turned.min(360. - turned) < 3.,
+                            "{:06x} dark={dark}: hue {hue:.1} became {h:.1}",
+                            pack(fill)
+                        );
+                    }
+                    assert!(
+                        contrast(on, state) >= 3.,
+                        "{:06x} dark={dark}: text on {:06x} is {:.2}",
+                        pack(fill),
+                        pack(state),
+                        contrast(on, state)
+                    );
+                }
+            }
+        }
+    }
+
+    /// A filled control that can't be used is a neutral fill that still shows on the paper, and
+    /// the disabled ink on it reads about as it does on the paper (2:1), in every theme.
+    #[test]
+    fn disabled_fills_read_as_disabled() {
+        for (name, p) in [("light", &LIGHT), ("dark", &DARK), ("gray", &GRAY)] {
+            let fill = mix(p.surface, p.ink, p.a_fill_disabled);
+            assert!(
+                contrast(fill, p.surface) >= 1.15,
+                "{name}: the fill is {:.2} against the paper",
+                contrast(fill, p.surface)
+            );
+            let text = alpha(p.ink, p.a_disabled);
+            assert!(
+                contrast(text, fill) >= 2.,
+                "{name}: disabled text on the fill is {:.2}",
+                contrast(text, fill)
+            );
+        }
     }
 
     /// A drive's usage bar is gray, and turns red only above 90% (the sidebar and Home share it).

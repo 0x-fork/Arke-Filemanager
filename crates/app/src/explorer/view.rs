@@ -156,7 +156,7 @@ impl Explorer {
             .rounded(theme::r_8())
             .border_1()
             .map(|d| {
-                let (fill, line) = crate::controls::search_field(focused, active);
+                let (fill, line) = crate::components::search_field(focused, active);
                 d.bg(fill).border_color(line)
             })
             .child(
@@ -216,8 +216,9 @@ impl Explorer {
 
     /// The × in the filter box: clear the text and go back to "this folder".
     fn filter_clear(cx: &mut Context<Self>) -> impl IntoElement {
-        crate::controls::x_button("filter-clear")
-            .a11y_button(t!("a11y.clear_filter"))
+        crate::components::IconButton::new("filter-clear", Icon::Close, t!("a11y.clear_filter"))
+            .size(crate::components::IconButtonSize::Small)
+            .into_div()
             .on_click(cx.listener(|this, _: &ClickEvent, window, cx| {
                 this.reset_filter(cx);
                 window.focus(&this.list_focus, cx);
@@ -339,7 +340,8 @@ impl Explorer {
     fn render_view_switcher(&self, window: &Window, cx: &mut Context<Self>) -> impl IntoElement {
         // The shared segmented control, as the search scope strip: a recessed track with the
         // current view raised in it.
-        crate::controls::segmented_track()
+        crate::components::Segmented::new()
+            .into_div()
             .debug_selector(|| "view-switcher".to_owned())
             .flex_none()
             .items_center()
@@ -2773,9 +2775,10 @@ const fn hide_order(peer: bool, count: usize) -> &'static [Act] {
 /// nothing selected): it opens the selection's context menu under it, or the folder's, which
 /// have them all (see [`Explorer::open_more_menu`]).
 fn more_button(id: &'static str, cx: &mut Context<Explorer>) -> impl IntoElement + use<> {
-    crate::controls::button(id, Some(Icon::More), None, crate::controls::Button::quiet())
-        .debug_selector(move || id.to_owned())
-        .a11y_button(t!("sel.more"))
+    crate::components::IconButton::new(id, Icon::More, t!("sel.more"))
+        .size(crate::components::IconButtonSize::Medium)
+        .quiet()
+        .into_div()
         .tooltip_below(t!("sel.more").to_string())
         // A screen reader's Enter and the keyboard in the pane row: opens where Shift+F10 would
         // (#322).
@@ -3037,20 +3040,29 @@ fn action_button(
     compact: bool,
     on_click: impl Fn(&ClickEvent, &mut Window, &mut App) + 'static,
 ) -> impl IntoElement {
-    // Destructive actions look like the others until pointed at (`Button::danger`).
+    use crate::components::{Button, ButtonVariant, IconButton, IconButtonSize};
+    // Destructive actions look like the others until pointed at (`ButtonVariant::QuietDanger`).
     let danger = tone == Tone::Danger;
     let label = SharedString::from(label.to_string());
     // At half width keep only the icon and move the label to the tooltip.
-    crate::controls::button(
-        id,
-        Some(icon),
-        (!compact).then(|| label.clone()),
-        crate::controls::Button::quiet().danger(danger),
-    )
-    .debug_selector(|| id.to_owned())
-    .a11y_button(label.clone())
-    .when(compact, |d| d.tooltip_below(label))
-    .toolbar_button(id, on_click)
+    let button = if compact {
+        IconButton::new(id, icon, label.clone())
+            .size(IconButtonSize::Medium)
+            .quiet()
+            .danger(danger)
+            .into_div()
+            .tooltip_below(label)
+    } else {
+        Button::new(id, label)
+            .icon(icon)
+            .variant(if danger {
+                ButtonVariant::QuietDanger
+            } else {
+                ButtonVariant::Quiet
+            })
+            .into_div()
+    };
+    button.toolbar_button(id, on_click)
 }
 
 /// Outlined button ("Retry", "Up" on the error screen).
@@ -3059,8 +3071,8 @@ fn outline_button(
     label: impl std::fmt::Display,
     on_click: impl Fn(&ClickEvent, &mut Window, &mut App) + 'static,
 ) -> impl IntoElement {
-    crate::controls::text_button(id, label.to_string(), crate::controls::Button::standard())
-        .a11y_lazy(gpui::Role::Button, || label.to_string())
+    crate::components::Button::new(id, label.to_string())
+        .into_div()
         .on_click(on_click)
 }
 
@@ -3226,7 +3238,7 @@ fn segment(
         .items_center()
         .justify_center()
         .cursor_pointer()
-        .map(|d| crate::controls::segment(d, active, theme::text_subtle()))
+        .map(|d| crate::components::segment(d, active, theme::text_subtle()))
         .toolbar_button(id, on_click)
         .child(
             svg()
