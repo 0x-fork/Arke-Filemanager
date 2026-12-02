@@ -146,7 +146,9 @@ impl ContextMenu {
     /// the rows they were on.
     fn insert_rows(&mut self, at: usize, rows: Vec<MenuEntry>) {
         let n = rows.len();
-        self.entries.splice(at..at, rows);
+        let after = self.entries.split_off(at);
+        self.entries.extend(rows);
+        self.entries.extend(after);
         if let Some(open) = self.open.first_mut()
             && *open >= at
         {
