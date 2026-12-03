@@ -29,6 +29,7 @@ use crate::theme::{self, UiFont as _};
 mod dialogs;
 mod drag_watch;
 mod events;
+mod follow_rename;
 mod home_page;
 mod look;
 pub(crate) mod menuprefs;
@@ -63,6 +64,7 @@ mod uninstall_page;
 pub(crate) mod update_page;
 mod welcome;
 pub(crate) mod whats_new_page;
+pub(crate) use follow_rename::follow_rename_everywhere;
 pub(crate) use look::{apply_theme, chosen_accent};
 pub(crate) use report_page::{ReportDraft, ReportNote};
 // Tests read the Settings page's own state.
@@ -301,8 +303,9 @@ enum Startup {
     Done,
     /// Opened without a path: go where "New windows open to" says.
     Default,
-    /// The first window, opened on a folder before the settings were read: with "Last tabs" the
-    /// last session comes back around it.
+    /// The first window, opened on a folder before the settings were read, or a window opened for
+    /// a search: with "Last tabs" the last session comes back around it, otherwise only the pinned
+    /// tabs.
     AroundAsked,
 }
 

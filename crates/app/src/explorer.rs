@@ -36,7 +36,7 @@ mod details;
 mod dnd;
 // The shared drop policy: every place that takes drops asks it (through `dnd.rs`).
 pub(crate) mod drop_policy;
-mod elevate;
+pub(crate) mod elevate;
 mod events;
 mod filters;
 mod fold;
@@ -96,6 +96,7 @@ pub(crate) use preview::{PreviewBody, PreviewData};
 pub(crate) use preview::{Saved, saved_since, take_built_rows_for_test};
 pub(crate) use top_bar::TitleLayout;
 
+pub(crate) use conflicts::Answers;
 #[cfg(test)]
 pub(crate) use conflicts::Choice;
 pub(crate) use ops::commit_problem;
@@ -291,9 +292,6 @@ pub(crate) enum ErrorAction {
     /// Open this archive with the app Windows has for it: Arke can't read how it is compressed
     /// (#341).
     OpenDefault(PathBuf),
-    /// Run this file operation again as administrator: the items of a failed one that were
-    /// refused for lack of permission (#586).
-    Elevate(Box<crate::shell::FileOp>),
 }
 
 #[derive(Clone)]
@@ -779,6 +777,9 @@ pub(crate) struct Explorer {
     /// Scroll to the cursor once it resolves (a folder opened with an item to select, an operation
     /// that names its result), and how.
     scroll_to_cursor: Option<ScrollStrategy>,
+    /// The item a navigation selected (the folder we came from) while folder sizes may still
+    /// re-sort the list under it: each re-sort scrolls it back into view (#161).
+    arrival_focus: Option<Arc<str>>,
     scroll: UniformListScrollHandle,
     list_focus: FocusHandle,
     /// The path bar: its text box, folder menus and autocomplete (`path_bar.rs` keeps it).
@@ -829,6 +830,9 @@ pub(crate) struct Explorer {
     /// Parent window (HWND) for file operation dialogs.
     owner: Option<WindowRef>,
     pub(crate) renaming: Option<ops::Renaming>,
+    /// A rename sent and not finished yet, and whether the item was opened meanwhile
+    /// (`ops.rs`).
+    rename_in_flight: Option<ops::RenameInFlight>,
     /// The context menu: open, made on a right press and waiting for the release, or fading
     /// out (`menu.rs` keeps it).
     pub(crate) context_menu: menu::Menus,
@@ -870,6 +874,9 @@ pub(crate) struct Explorer {
     /// Items a recycle left because they are too big for the Recycle Bin, waiting to be asked
     /// about (the dialog needs a Window; asked during render, once no other dialog is open).
     pub(crate) too_big_ask: Option<(Vec<PathBuf>, ops::OpFollowUp)>,
+    /// A rename or new item refused for lack of permission, waiting to ask in its dialog whether
+    /// to run it as administrator (#586).
+    pub(crate) admin_ask: Option<crate::shell::FileOp>,
     /// Items copies and moves kept back because the destination can't keep some of their
     /// properties, waiting to be asked about, one operation at a time (asked like `too_big_ask`).
     pub(crate) properties_ask: Vec<ops::PropertiesAsk>,
@@ -1131,6 +1138,7 @@ impl Explorer {
             selection: Selection::default(),
             cursor: None,
             scroll_to_cursor: None,
+            arrival_focus: None,
             scroll: UniformListScrollHandle::new(),
             list_focus,
             path_bar: path_bar::PathBar::new(path_input),
@@ -1163,6 +1171,7 @@ impl Explorer {
             media,
             owner: Self::owner_from(window),
             renaming: None,
+            rename_in_flight: None,
             context_menu: menu::Menus::default(),
             archives: menu::Archives::new(),
             awaited: ops::Awaited::new(),
@@ -1181,6 +1190,7 @@ impl Explorer {
             renders: 0,
             confirm_dialog: confirm::ConfirmDialog::new(),
             too_big_ask: None,
+            admin_ask: None,
             properties_ask: Vec::new(),
             folder_sizes: sizes::FolderSizes::default(),
             sel_totals: selection_totals::TotalsCache::default(),

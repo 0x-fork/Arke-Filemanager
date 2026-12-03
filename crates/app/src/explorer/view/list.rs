@@ -9,13 +9,13 @@ use std::rc::Rc;
 use std::sync::Arc;
 use std::time::Instant;
 
-use arke_core::filetype::{FileKind, file_kind};
+use arke_core::filetype::{FileKind, file_kind, maybe_transport_stream};
 use arke_core::format::format_size;
 use arke_core::path::NameError;
 use arke_core::{Entry, NavKind};
 use gpui::{
-    AnyElement, App, ClickEvent, Context, Entity, MouseButton, MouseDownEvent, Pixels, RenderImage,
-    SharedString, Window, div, prelude::*, px, svg, uniform_list,
+    AnyElement, App, ClickEvent, Context, Div, Entity, MouseButton, MouseDownEvent, Pixels,
+    RenderImage, SharedString, Window, div, prelude::*, px, svg, uniform_list,
 };
 
 use super::super::drop_policy::Role;
@@ -392,7 +392,14 @@ impl Explorer {
                             .child(self.tree_lead(
                                 ix,
                                 entry,
-                                listed_visual(shares, entry, image, theme::icon(), theme::icon()),
+                                listed_visual(
+                                    shares,
+                                    entry,
+                                    image,
+                                    theme::icon(),
+                                    theme::icon(),
+                                    self.measured.ui_scale,
+                                ),
                                 cx,
                             ))
                             .child(self.name_column(
@@ -529,6 +536,32 @@ impl Explorer {
         }
     }
 
+    /// The check box in a tile's top-left, when check boxes are on.
+    fn tile_check(&self, ix: usize, is_selected: bool, cx: &mut Context<Self>) -> Option<Div> {
+        self.display.show_checkboxes.then(|| {
+            div()
+                .absolute()
+                .top(theme::s_6())
+                .left(theme::s_6())
+                .child(self.item_checkbox(ix, is_selected, cx))
+        })
+    }
+
+    /// The play mark on a video's frame, so it isn't taken for a photo (#481).
+    fn play_mark(
+        &self,
+        entry: &Entry,
+        image: Option<&RenderImage>,
+        shares: bool,
+        tile: theme::Tile,
+    ) -> Option<AnyElement> {
+        // A `.ts` file has a frame only if it is a recording (D703).
+        let video = file_kind(entry) == FileKind::Video || maybe_transport_stream(entry);
+        image
+            .filter(|_| !shares && video)
+            .and_then(|frame| video_badge(frame, tile.image, tile.icon, self.measured.ui_scale))
+    }
+
     pub(in crate::explorer) fn render_tile_rows(
         &mut self,
         rows: Vec<Range<usize>>,
@@ -568,13 +601,9 @@ impl Explorer {
                             .filter(|(name, _)| *name == entry.name)
                             .map(|(_, rename)| rename.clone());
                         let image = images.get(k).cloned().flatten();
-                        // A video's frame wears a play mark, so it isn't taken for a photo (#481).
-                        let play = image
-                            .as_deref()
-                            .filter(|_| !shares && file_kind(entry) == FileKind::Video)
-                            .and_then(|frame| video_badge(frame, tile.image));
+                        let play = self.play_mark(entry, image.as_deref(), shares, tile);
                         let label = self.tile_label(ix, entry, rename_input, cx);
-                        // Folder compare badge in the tile's top-right
+                        // Folder compare badge (top-right) and check box (top-left)
                         let badge =
                             super::super::compare::compare_badge(self.compare_mark(&entry.name))
                                 .map(|badge| {
@@ -584,14 +613,7 @@ impl Explorer {
                                         .right(theme::s_4())
                                         .child(badge)
                                 });
-                        // Checkbox in the tile's top-left
-                        let check = self.display.show_checkboxes.then(|| {
-                            div()
-                                .absolute()
-                                .top(theme::s_6())
-                                .left(theme::s_6())
-                                .child(self.item_checkbox(ix, is_selected, cx))
-                        });
+                        let check = self.tile_check(ix, is_selected, cx);
                         let drops = (self.drop_dir(ix), self.drop_program(ix));
                         Self::item_shell(ix, is_selected, is_cursor, focused, drops, cx)
                             .a11y_item(ix, is_selected, cursor == Some(ix), || {
@@ -599,8 +621,6 @@ impl Explorer {
                             })
                             .relative()
                             .group(Self::check_group(ix))
-                            .children(check)
-                            .children(badge)
                             .w(tile.w)
                             .h(tile.h)
                             .flex_none()
@@ -614,6 +634,7 @@ impl Explorer {
                             .when(cut.get(k).copied().unwrap_or(false), |d| d.opacity(0.5))
                             .child(
                                 div()
+                                    .debug_selector(move || format!("tile-visual-{ix}"))
                                     .relative()
                                     .size(tile.image)
                                     .flex_none()
@@ -621,11 +642,19 @@ impl Explorer {
                                     .items_center()
                                     .justify_center()
                                     .child(listed_visual(
-                                        shares, entry, image, tile.image, tile.icon,
+                                        shares,
+                                        entry,
+                                        image,
+                                        tile.image,
+                                        tile.icon,
+                                        self.measured.ui_scale,
                                     ))
                                     .children(play),
                             )
                             .child(label)
+                            // Last: GPUI paints in order, so they cover the thumbnail (#746).
+                            .children(check)
+                            .children(badge)
                             .into_any_element()
                     })
                     .collect();
@@ -1010,7 +1039,13 @@ impl Explorer {
             // after the name.
             .child(
                 self.name_block()
-                    .child(entry_visual(entry, None, theme::icon(), theme::icon()))
+                    .child(entry_visual(
+                        entry,
+                        None,
+                        theme::icon(),
+                        theme::icon(),
+                        self.measured.ui_scale,
+                    ))
                     .child(
                         div()
                             .flex_1()
