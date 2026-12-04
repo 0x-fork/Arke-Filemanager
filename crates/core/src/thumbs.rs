@@ -55,6 +55,26 @@ pub enum DecodeError {
         #[source]
         source: image::ImageError,
     },
+    /// The decoded image would take more memory than [`MAX_DECODE_ALLOC`] allows.
+    #[error("the image decodes to {bytes} bytes, over the decode limit")]
+    TooLarge {
+        /// Size of the decoded pixels.
+        bytes: u64,
+    },
+}
+
+impl DecodeError {
+    /// Whether the image is valid as far as known but too big to decode here (so another
+    /// decoder, such as Windows', may still make its thumbnail), as opposed to damaged or unknown.
+    pub fn is_too_large(&self) -> bool {
+        match self {
+            Self::TooLarge { .. } => true,
+            Self::Format { source } | Self::Pixels { source } => {
+                matches!(source, image::ImageError::Limits(_))
+            }
+            Self::Sniff { .. } => false,
+        }
+    }
 }
 
 /// Decoded, downscaled image ready for display.
@@ -123,7 +143,11 @@ pub fn decode_photo(bytes: &[u8], max_side: u32) -> Result<Photo, DecodeError> {
     let mut small = if let Some(image) = scaled {
         fit(image, max_side)
     } else {
-        let big = decoder.total_bytes() > BIG_DECODE;
+        let bytes = decoder.total_bytes();
+        if bytes > MAX_DECODE_ALLOC {
+            return Err(DecodeError::TooLarge { bytes });
+        }
+        let big = bytes > BIG_DECODE;
         let _turn = big.then(|| BIG_DECODES.lock());
         #[cfg(test)]
         let _probe = big.then(probe::enter);
@@ -369,6 +393,41 @@ mod tests {
             }
         });
         assert_eq!(probe::MOST.load(std::sync::atomic::Ordering::SeqCst), 1);
+    }
+
+    /// A PNG that is nothing but a header claiming `w`×`h` RGBA pixels.
+    fn png_claiming(w: u32, h: u32) -> Vec<u8> {
+        fn crc(data: &[u8]) -> u32 {
+            let mut crc = !0u32;
+            for &byte in data {
+                crc ^= u32::from(byte);
+                for _ in 0..8 {
+                    crc = if crc & 1 == 1 { (crc >> 1) ^ 0xEDB8_8320 } else { crc >> 1 };
+                }
+            }
+            !crc
+        }
+        let mut ihdr = b"IHDR".to_vec();
+        ihdr.extend_from_slice(&w.to_be_bytes());
+        ihdr.extend_from_slice(&h.to_be_bytes());
+        ihdr.extend_from_slice(&[8, 6, 0, 0, 0]);
+        let mut out = b"PNG
+
+".to_vec();
+        out.extend_from_slice(&13u32.to_be_bytes());
+        out.extend_from_slice(&ihdr);
+        out.extend_from_slice(&crc(&ihdr).to_be_bytes());
+        out
+    }
+
+    /// A valid image too big to decode is told apart from a damaged one, so the caller can ask
+    /// Windows for its thumbnail instead.
+    #[test]
+    fn an_image_claiming_huge_dimensions_is_too_large_not_damaged() {
+        let err = decode_thumbnail(&png_claiming(40_000, 40_000), 256).unwrap_err();
+        assert!(err.is_too_large(), "{err:?}");
+        let err = decode_thumbnail(b"not an image at all", 256).unwrap_err();
+        assert!(!err.is_too_large(), "{err:?}");
     }
 
     pub(crate) fn png_bytes(w: u32, h: u32) -> Vec<u8> {
