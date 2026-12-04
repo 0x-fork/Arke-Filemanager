@@ -160,6 +160,8 @@ pub(crate) struct SettingsPanel {
     import_input: Entity<TextInput>,
     /// Path input for adding an "Open with" app.
     app_input: Entity<TextInput>,
+    /// The keyboard on the rows of the pinned commands and the "Open with" programs (#836).
+    menu_rows: super::menuprefs::RowKeys,
     /// About › Updates: the download route (`update_route.rs`).
     route_input: Entity<TextInput>,
     /// The external copy and preview programs' command lines (`external.rs`).
@@ -727,6 +729,7 @@ impl SettingsPanel {
             category: 0,
             import_input,
             app_input,
+            menu_rows: super::menuprefs::RowKeys::default(),
             route_input,
             copy_input,
             preview_input,
