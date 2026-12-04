@@ -333,6 +333,8 @@ mod access_tests {
             "reopen_tab win_min win_max win_restore win_close settings",
         ),
         ("side_recycle", "open_tab fav_remove"),
+        // The Recycle Bin page's menu (#844).
+        ("recycle", "restore open_from purge"),
     ];
 
     /// The `access.*` key of each row and the `menu.*`-style key of the label it comes with.
@@ -365,7 +367,8 @@ mod access_tests {
          close_others=sidebar.close_other_tabs close_all=sidebar.close_all_tabs \
          reopen_tab=sidebar.reopen_closed_tab unsplit=sidebar.unsplit \
          close_side=sidebar.close_side win_min=window.minimize win_max=window.maximize \
-         win_restore=window.restore win_close=window.close settings=settings.menu";
+         win_restore=window.restore win_close=window.close settings=settings.menu \
+         restore=recycle.restore open_from=recycle.open_from purge=recycle.purge";
 
     /// The pane row's "⋯" adds to a menu (#474): "Sort by" to the selection's, and in a split
     /// tab synchronized browsing and compare to it or to the folder's.

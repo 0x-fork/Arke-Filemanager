@@ -9445,6 +9445,14 @@ a11y.more_folders:
   es: Niveles ocultos
   pt-BR: Níveis ocultos
   ja: 省略された階層
+a11y.position:
+  en: "%{position} of %{count}"
+  zh-TW: "第 %{position} 個，共 %{count} 個"
+  zh-CN: "第 %{position} 个，共 %{count} 个"
+  de: "%{position} von %{count}"
+  es: "%{position} de %{count}"
+  pt-BR: "%{position} de %{count}"
+  ja: "%{count} 個中 %{position} 番目"
 a11y.clear_filter:
   en: Clear
   zh-TW: 清除
@@ -11588,6 +11596,31 @@ access.settings:
   es: "O"
   pt-BR: "C"
   ja: "S"
+# The Recycle Bin's menu (#844): Delete permanently takes the key a folder's Delete has.
+access.restore:
+  en: "E"
+  zh-TW: "E"
+  zh-CN: "E"
+  de: "W"
+  es: "E"
+  pt-BR: "E"
+  ja: "E"
+access.open_from:
+  en: "O"
+  zh-TW: "O"
+  zh-CN: "O"
+  de: "U"
+  es: "A"
+  pt-BR: "A"
+  ja: "O"
+access.purge:
+  en: "D"
+  zh-TW: "D"
+  zh-CN: "D"
+  de: "L"
+  es: "L"
+  pt-BR: "X"
+  ja: "D"
 conflict.title:
   en: "Some names are already taken"
   zh-TW: "有些名稱已被使用"

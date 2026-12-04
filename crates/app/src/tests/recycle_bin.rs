@@ -927,3 +927,143 @@ fn the_recycle_bin_selects_with_a_marquee(cx: &mut TestAppContext) {
     cx.simulate_click(point(x, top + row * 0.5), none);
     assert_eq!(bin_selected(cx), ["f5.txt"]);
 }
+
+/// #795: Home, End, Page Up and Page Down move the cursor over the bin's items as in the file
+/// list, the item they land on selected and scrolled into view.
+#[gpui::test]
+fn home_end_and_page_keys_move_through_the_bin(cx: &mut TestAppContext) {
+    const TOTAL: usize = 80;
+    let shell = Arc::new(FakeShell::default());
+    *shell.recycled.lock() = (0..TOTAL)
+        .map(|ix| crate::shell::RecycledItem {
+            now: format!(r"C:\$Recycle.Bin\S-1\$R{ix:02}"),
+            name: format!("f{ix:02}.txt"),
+            from: PathBuf::from(r"C:\o"),
+            // Newest first: f00 at the top.
+            deleted: Some(std::time::UNIX_EPOCH + Duration::from_secs(1000 - ix as u64)),
+            size: 1,
+            is_dir: false,
+        })
+        .collect();
+    let (_, cx) = open_bin_page(cx, &shell);
+    wait_screen(cx, "listed", |cx| bin_count(cx) == TOTAL as u64);
+    let last = format!("f{:02}.txt", TOTAL - 1);
+    let row = |name: &str| name[1..3].parse::<usize>().expect("a row's number");
+
+    cx.simulate_keystrokes("down");
+    assert_eq!(bin_selected(cx), ["f00.txt"]);
+    cx.simulate_keystrokes("end");
+    assert_eq!(bin_selected(cx), [last.clone()], "End: the last item");
+    assert!(bin_rows(cx).contains(&last), "in view");
+    cx.simulate_keystrokes("home");
+    assert_eq!(bin_selected(cx), ["f00.txt"], "Home: the first item");
+    assert!(bin_rows(cx).contains(&"f00.txt".to_owned()), "in view");
+
+    cx.simulate_keystrokes("pagedown");
+    let page = bin_selected(cx);
+    let [one] = page.as_slice() else {
+        panic!("Page Down selects one item: {page:?}");
+    };
+    let down = row(one);
+    assert!(down > 1 && down < TOTAL - 1, "a page down: {one}");
+    assert!(bin_rows(cx).contains(one), "in view");
+    cx.simulate_keystrokes("pagedown");
+    let further = bin_selected(cx);
+    assert_eq!(
+        further.iter().map(|n| row(n.as_str())).collect::<Vec<_>>(),
+        [(2 * down).min(TOTAL - 1)],
+        "another page"
+    );
+    cx.simulate_keystrokes("pageup pageup");
+    assert_eq!(bin_selected(cx), ["f00.txt"], "Page Up: back up");
+    assert!(bin_focused(cx));
+}
+
+/// #844: the Recycle Bin answers the keys a folder does. Shift+Delete deletes permanently after
+/// the same confirmation as Delete; in it Left and Right go from button to button, as Tab does,
+/// and Y confirms and N cancels wherever the keyboard is.
+#[gpui::test]
+fn the_bin_confirmation_answers_a_folders_keys(cx: &mut TestAppContext) {
+    let shell = Arc::new(FakeShell::default());
+    let (_, cx) = open_recycle_page(cx, &shell, &["a.txt", "b.txt"]);
+    let (ok, cancel) = (
+        t!("recycle.purge").into_owned(),
+        t!("confirm.cancel").into_owned(),
+    );
+    click_row(cx, "a.txt");
+
+    cx.simulate_keystrokes("shift-delete");
+    assert!(asking(cx), "Shift+Delete asks");
+    assert_eq!(bin_reads(cx), ("Button".to_owned(), ok.clone()));
+    cx.simulate_keystrokes("right");
+    assert_eq!(
+        bin_reads(cx),
+        ("Button".to_owned(), cancel.clone()),
+        "Right goes to Cancel"
+    );
+    cx.simulate_keystrokes("left");
+    assert_eq!(bin_reads(cx), ("Button".to_owned(), ok), "Left goes back");
+    cx.simulate_keystrokes("n");
+    cx.run_until_parked();
+    assert!(!asking(cx), "N cancels");
+    assert!(shell.purged.lock().is_empty());
+    assert!(bin_focused(cx), "back on the items: {:?}", bin_reads(cx));
+
+    cx.simulate_keystrokes("shift-delete");
+    assert!(asking(cx));
+    cx.simulate_keystrokes("right");
+    assert_eq!(bin_reads(cx), ("Button".to_owned(), cancel));
+    cx.simulate_keystrokes("y");
+    wait_screen(cx, "deleted", |cx| bin_rows(cx) == ["b.txt"]);
+    assert_eq!(
+        *shell.purged.lock(),
+        ["a.txt"],
+        "Y confirms, even on Cancel"
+    );
+}
+
+/// #844: the bin's item menu has access keys like a folder's: each row tells its own, and the
+/// key of Delete permanently (a folder's Delete key), with Shift or not, asks as the row does.
+#[gpui::test]
+fn the_bin_menu_has_access_keys(cx: &mut TestAppContext) {
+    let shell = Arc::new(FakeShell::default());
+    let (_, cx) = open_recycle_page(cx, &shell, &["a.txt", "b.txt"]);
+    click_row(cx, "a.txt");
+    let rows = [
+        t!("recycle.restore").into_owned(),
+        t!("recycle.open_from").into_owned(),
+        t!("recycle.purge").into_owned(),
+    ];
+    let purge_key = t!("access.purge").to_lowercase();
+    for keys in [purge_key.clone(), format!("shift-{purge_key}")] {
+        cx.simulate_keystrokes("shift-f10");
+        let told: Vec<String> = {
+            let screen = Screen::read(cx);
+            rows.iter()
+                .map(|row| {
+                    let item = screen
+                        .with_role("MenuItem")
+                        .find(|n| n.label() == row.as_str())
+                        .unwrap_or_else(|| panic!("no {row} in the menu"));
+                    item.json()["aria"]["access_key"]
+                        .as_str()
+                        .unwrap_or_else(|| panic!("{row} tells no access key"))
+                        .to_lowercase()
+                })
+                .collect()
+        };
+        assert_eq!(
+            told,
+            [
+                t!("access.restore").to_lowercase(),
+                t!("access.open_from").to_lowercase(),
+                purge_key.clone(),
+            ]
+        );
+        cx.simulate_keystrokes(&keys);
+        assert!(asking(cx), "{keys} asks as Delete permanently does");
+        answer(cx, false);
+    }
+    assert!(shell.purged.lock().is_empty());
+    assert!(shell.undone.lock().is_empty(), "nothing restored");
+}

@@ -271,6 +271,12 @@ impl Sidebar {
                 &mut pinned_rows,
                 cx,
             );
+            // Shift+Alt with the arrows moves it in the list, as a drag does (#836).
+            self.keys.set_pin(
+                &super::tree::tree_key(true, 0, path),
+                path,
+                PinSlot::List(ix),
+            );
             // The list row itself (not its expanded children) is draggable: reorder or drop onto tiles.
             let row = pinned_rows.remove(row_at);
             pinned_rows.insert(row_at, self.pin_list_row(ix, path, label, row, cx));
@@ -517,6 +523,8 @@ impl Sidebar {
                 open: std::rc::Rc::new(|this, window, cx| this.open_recycle(false, window, cx)),
                 expand: None,
                 menu: Some(std::rc::Rc::new(move |_, _| row_menu.clone())),
+                // It always sits last in the list: Shift+Alt with the arrows doesn't move it.
+                pin: None,
             },
             self.workspace.clone(),
         )

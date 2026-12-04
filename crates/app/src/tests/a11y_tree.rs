@@ -1999,6 +1999,45 @@ fn quick_look_is_read_while_it_is_open(cx: &mut TestAppContext) {
     assert!(back.1.starts_with(&next.1), "{back:?} after {next:?}");
 }
 
+/// What Quick Look's card tells besides its name and description: the status line under it,
+/// read as it changes.
+fn look_said(t: &Value) -> Option<String> {
+    let (role_is, name) = focused(t);
+    assert_eq!(role_is, "Dialog", "Quick Look has the keys");
+    let card = named_as(t, "Dialog", &name);
+    card["children"]
+        .as_array()?
+        .iter()
+        .filter_map(|c| c.as_str())
+        .map(|k| &t["nodes"][k])
+        .find(|n| role(n) == "Status")
+        .map(|n| label(n).to_owned())
+}
+
+/// Quick Look moved to another file with the arrows tells that file's details (type, size) as
+/// well as its name, as when it opened: a screen reader read only the name (#795). Opening it
+/// tells them once, as the card's description.
+#[gpui::test]
+fn quick_look_tells_the_details_of_the_next_file(cx: &mut TestAppContext) {
+    let (_ws, cx) = window(cx);
+    cx.simulate_keystrokes("down space");
+    let t = tree(cx);
+    assert_eq!(look_said(&t), None, "opening: the description says it");
+
+    for _ in 0..2 {
+        cx.simulate_keystrokes("down");
+        let t = tree(cx);
+        let (_, name) = focused(&t);
+        let details = named_as(&t, "Dialog", &name)["aria"]["description"]
+            .as_str()
+            .unwrap_or_default()
+            .to_owned();
+        assert!(!details.is_empty(), "{name} has its details");
+        assert_eq!(look_said(&t), Some(details), "{name}: its details are told");
+    }
+    cx.simulate_keystrokes("escape");
+}
+
 /// The rows of the file list's menu tell their key and their access key, as a Windows menu's
 /// rows do (UI Automation's AcceleratorKey and AccessKey, #795).
 #[gpui::test]
