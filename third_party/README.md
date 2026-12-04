@@ -259,6 +259,11 @@ Zed's Windows platform crate (Apache-2.0), unchanged except for:
   not dispatched to GPUI, as in zed-industries/zed#67410. Upstream dispatched it first: a
   listener that stopped it kept the window from resizing, and since the system's resize loop
   takes the release, the others were left with a press that never ended. (#658)
+- `src/events.rs` `WM_PASTE`, `handle_paste_msg`, `paste_keystroke`: the message is delivered
+  to the app as a Ctrl+V key press (carrying its own Ctrl, not the thread's key state), so the
+  focused element pastes through its Ctrl+V binding: text in a text box, files in the file list.
+  Upstream left it to `DefWindowProc`, which drops it for a window without an edit control, so a
+  clipboard manager that pastes with `WM_PASTE` did nothing. Worth offering upstream.
 - `src/window.rs` `a11y_init`: the accessibility adapter starts out knowing the window is focused
   when it is the active window (`GetActiveWindow`, what `WM_ACTIVATE` reports), not only when it
   is the foreground window. The first `WM_ACTIVATE` comes before the adapter exists, and the
