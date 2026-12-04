@@ -143,6 +143,9 @@ actions!(
         ExtendLast,
         SelectAll,
         ToggleCursor,
+        /// Space: Quick Look (or the external preview program), a command like the others so its
+        /// key can be changed or cleared.
+        SpacePreview,
         Escape,
         OpenSelected,
         OpenInNewTab,
@@ -216,6 +219,7 @@ pub(crate) fn bind_keys(cx: &mut App) {
         KeyBinding::new("shift-end", ExtendLast, list),
         KeyBinding::new("ctrl-a", SelectAll, list),
         KeyBinding::new("ctrl-space", ToggleCursor, list),
+        KeyBinding::new("space", SpacePreview, list),
         KeyBinding::new("escape", Escape, list),
         KeyBinding::new("enter", OpenSelected, list),
         KeyBinding::new("ctrl-enter", OpenInNewTab, list),

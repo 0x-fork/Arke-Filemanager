@@ -1422,6 +1422,7 @@ impl Explorer {
             .on_action(cx.listener(Self::extend_last))
             .on_action(cx.listener(Self::select_all))
             .on_action(cx.listener(Self::toggle_cursor))
+            .on_action(cx.listener(Self::space_preview_action))
             .on_action(cx.listener(Self::escape))
             .on_action(cx.listener(Self::open_selected))
             .on_action(cx.listener(Self::open_in_new_tab))

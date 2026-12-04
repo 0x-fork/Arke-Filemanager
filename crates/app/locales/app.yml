@@ -8795,6 +8795,22 @@ ops.state_queued:
   es: En cola
   pt-BR: Na fila
   ja: 待機中
+ops.state_queued_at:
+  en: "Queued (%{place} of %{total})"
+  zh-TW: "排隊中（第 %{place} / %{total}）"
+  zh-CN: "排队中（第 %{place} / %{total}）"
+  de: "In Warteschlange (%{place} von %{total})"
+  es: "En cola (%{place} de %{total})"
+  pt-BR: "Na fila (%{place} de %{total})"
+  ja: "待機中（%{place} / %{total}）"
+ops.state_queued_paused_at:
+  en: "Queued (%{place} of %{total}), queue paused"
+  zh-TW: "排隊中（第 %{place} / %{total}），佇列已暫停"
+  zh-CN: "排队中（第 %{place} / %{total}），队列已暂停"
+  de: "In Warteschlange (%{place} von %{total}), angehalten"
+  es: "En cola (%{place} de %{total}), cola en pausa"
+  pt-BR: "Na fila (%{place} de %{total}), fila pausada"
+  ja: "待機中（%{place} / %{total}、キューは一時停止中）"
 ops.state_queued_paused:
   en: "Queued, queue paused"
   zh-TW: "排隊中，佇列已暫停"
@@ -10823,6 +10839,14 @@ cmd.toggle_tree:
   es: Expandir carpetas en la lista
   pt-BR: Expandir pastas na lista
   ja: 一覧内でフォルダーを展開
+cmd.quick_look:
+  en: Quick Look
+  zh-TW: 快速預覽
+  zh-CN: 快速预览
+  de: Schnellansicht
+  es: Vista rápida
+  pt-BR: Visualização rápida
+  ja: クイックルック
 cmd.select_all:
   en: Select all
   zh-TW: 全選

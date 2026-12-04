@@ -586,7 +586,12 @@ impl Sidebar {
             let names = &settings.place_names;
             // Stored newest first (for eviction) but listed by name, so rows don't jump around as
             // shares are visited.
-            let mut shares = settings.net_places.clone();
+            let mut shares: Vec<PathBuf> = settings
+                .net_places
+                .iter()
+                .filter(|s| !crate::place_names::listed_among(places, s))
+                .cloned()
+                .collect();
             shares.sort_by_cached_key(|s| s.to_string_lossy().to_lowercase());
             let shares: Vec<(PathBuf, String)> = shares
                 .into_iter()
