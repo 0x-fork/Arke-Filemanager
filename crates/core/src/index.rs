@@ -802,9 +802,16 @@ pub fn roots_label(roots: &[PathBuf]) -> String {
 /// duplicates), not cloud placeholder folders (listing recalls from the cloud), not
 /// hidden+system folders or the recycle bin.
 pub fn descends_into(entry: &Entry) -> bool {
+    lists_into(entry) && !entry.is_cloud_placeholder()
+}
+
+/// Whether a whole-volume listing (the index service reads the NTFS MFT) keeps what is inside
+/// this folder: the same folders as [`descends_into`] plus cloud placeholder folders (OneDrive,
+/// Dropbox). The listing only reads file system metadata, so nothing is fetched from the cloud,
+/// and the placeholders inside are found by name like any other item (#827).
+pub fn lists_into(entry: &Entry) -> bool {
     entry.kind == EntryKind::Dir
         && !is_skipped_dir(&entry.sort_key)
-        && !entry.is_cloud_placeholder()
         && (!entry.is_hidden() || !entry.is_system())
 }
 
