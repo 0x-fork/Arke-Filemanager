@@ -255,6 +255,8 @@ pub enum DesignFile {
     Photoshop,
     /// Illustrator (`.ai`): the thumbnail in its XMP metadata.
     Illustrator,
+    /// EPUB book (`.epub`): its cover image, named in the package file (#748).
+    Epub,
 }
 
 /// Which design file a lowercase extension is, if it is one that carries a thumbnail.
@@ -262,6 +264,7 @@ pub fn design_file(ext: &str) -> Option<DesignFile> {
     match ext {
         "psd" | "psb" => Some(DesignFile::Photoshop),
         "ai" => Some(DesignFile::Illustrator),
+        "epub" => Some(DesignFile::Epub),
         _ => None,
     }
 }
@@ -454,6 +457,7 @@ mod tests {
         assert!(!can_design_thumbnail(&file("logo.eps", 1000)));
         assert_eq!(design_file("psb"), Some(DesignFile::Photoshop));
         assert_eq!(design_file("ai"), Some(DesignFile::Illustrator));
+        assert_eq!(design_file("epub"), Some(DesignFile::Epub));
         assert_eq!(design_file("png"), None);
         for name in ["song.mp3", "logo.ai"] {
             let online_only = Entry::new(name, EntryKind::File, 1000, None, 0x40_0000);

@@ -176,7 +176,7 @@ pub fn decode_photo(bytes: &[u8], max_side: u32) -> Result<Photo, DecodeError> {
 /// writes the metadata among the first objects, and most files are smaller than this anyway.
 pub const DESIGN_HEAD: u64 = 8 * 1024 * 1024;
 
-/// The thumbnail a design file carries (#365), fitted within `max_side`: Photoshop's from its
+/// The thumbnail a design file carries (#365; an EPUB's cover, #748), fitted within `max_side`: Photoshop's from its
 /// image resources (a few small reads at the start, whatever the file's size), Illustrator's from
 /// the XMP in the first [`DESIGN_HEAD`] bytes. `None` when it carries none or it doesn't decode.
 /// Background thread.
@@ -190,6 +190,9 @@ pub fn design_thumbnail(
         crate::filetype::DesignFile::Photoshop => {
             let mut reader = fs.open(path).ok()?;
             crate::design::psd_thumbnail(&mut reader)?
+        }
+        crate::filetype::DesignFile::Epub => {
+            crate::epub::epub_cover(fs.open(path).ok()?)?
         }
         crate::filetype::DesignFile::Illustrator => {
             crate::design::xmp_thumbnail(&fs.read_head(path, DESIGN_HEAD).ok()?)?
