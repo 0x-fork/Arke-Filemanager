@@ -433,6 +433,8 @@ struct FakeShell {
     pipe_missing: std::sync::atomic::AtomicBool,
     /// Files Windows' "Choose another app" dialog was opened for.
     chose_app: Mutex<Vec<PathBuf>>,
+    /// Files the "choose the default app" dialog (Properties "Change...") was opened for.
+    set_default_app_calls: Mutex<Vec<PathBuf>>,
     /// Attribute changes asked for (paths, bits set, bits cleared); they fail while
     /// `fail_attributes` is set.
     attribute_calls: Mutex<Vec<(Vec<PathBuf>, u32, u32)>>,
@@ -1465,6 +1467,16 @@ impl Shell for FakeShell {
         if self.pipe_missing.load(Ordering::Relaxed) {
             return Err(std::io::Error::from(std::io::ErrorKind::NotFound).into());
         }
+        Ok(())
+    }
+
+    fn set_default_app(&self, path: &Path, _owner: Option<WindowRef>) -> Result<(), ShellError> {
+        assert!(
+            !arke_core::fs::is_ui_thread(),
+            "set_default_app called on the UI thread"
+        );
+        self.set_default_app_calls.lock().push(path.to_path_buf());
+        *self.app_name.lock() = Some("Paint".into());
         Ok(())
     }
 

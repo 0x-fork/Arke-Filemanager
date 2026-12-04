@@ -1484,6 +1484,12 @@ impl Shell for RemoteShell {
         }
         self.inner.choose_app(path, owner)
     }
+    fn set_default_app(&self, path: &Path, owner: Option<WindowRef>) -> Result<(), ShellError> {
+        if remote(path).is_some() {
+            return Err(ShellError::NotOnRemote);
+        }
+        self.inner.set_default_app(path, owner)
+    }
     fn open_terminal(&self, dir: &Path) -> Result<(), ShellError> {
         if remote(dir).is_some() {
             return Err(ShellError::NotOnRemote);

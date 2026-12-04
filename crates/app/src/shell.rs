@@ -1243,6 +1243,13 @@ pub(crate) trait Shell: Send + Sync + 'static {
         let _ = (path, owner);
         Err(ShellError::Unsupported)
     }
+    /// Windows' "How do you want to open .xxx files from now on?" chooser, as File Explorer's
+    /// Properties "Change..." shows it: the pick becomes the default app of the file type, and
+    /// nothing is opened. Background thread.
+    fn set_default_app(&self, path: &Path, owner: Option<WindowRef>) -> Result<(), ShellError> {
+        let _ = (path, owner);
+        Err(ShellError::Unsupported)
+    }
     fn open_terminal(&self, dir: &Path) -> Result<(), ShellError> {
         let _ = dir;
         Err(ShellError::Unsupported)
