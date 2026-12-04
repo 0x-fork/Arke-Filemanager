@@ -1308,7 +1308,17 @@ impl Settings {
         });
     }
 
-    /// Takes a share out of the Network list for good: visiting it later does not add it again.
+    /// A share typed in the path bar: no longer removed, so opening it lists it again. Only
+    /// visits by other ways (a link, history) leave a removed share out.
+    pub(crate) fn unforget_share(&mut self, path: &Path) {
+        if let Some(share) = arke_core::net::share_root(path) {
+            self.net_places_removed
+                .retain(|p| !arke_core::path::same(p, &share));
+        }
+    }
+
+    /// Takes a share out of the Network list for good: visiting it later does not add it again,
+    /// unless it is typed in the path bar (`unforget_share`).
     pub(crate) fn forget_share(&mut self, share: &Path) {
         self.net_places.retain(|p| !arke_core::path::same(p, share));
         if !self

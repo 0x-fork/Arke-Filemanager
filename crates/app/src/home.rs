@@ -36,6 +36,7 @@ use crate::assets::Icon;
 use crate::explorer::drop_policy::Role;
 use crate::explorer::scope::Scope;
 use crate::explorer::{DropPlace, TakesDrops as _, kind_icon, spawn_thread};
+use crate::key_reorder::KeyMove;
 use crate::page_filter::{FilterPage, FilterTarget, SearchBox, SearchBoxEvent};
 use crate::press_guard::is_double_click;
 use crate::settings::{SettingsStore, SidebarSection};
@@ -1468,7 +1469,7 @@ impl HomePage {
     /// Shift+Alt with the arrows, Home or End on a favorite card: it moves among the favorites,
     /// saved as a drag saves it (the sidebar's order), with the ring staying on it, and screen
     /// readers are told its new place (#836). Other cards don't move.
-    fn move_card(&mut self, to: crate::key_reorder::KeyMove, cx: &mut Context<Self>) {
+    fn move_card(&mut self, to: KeyMove, cx: &mut Context<Self>) {
         let Some(ix) = self.acting_ix() else {
             return;
         };
@@ -1482,7 +1483,31 @@ impl HomePage {
         let Some(at) = self.favorites.iter().position(|(p, ..)| *p == path) else {
             return;
         };
-        let Some(place) = crate::key_reorder::target(at, count, to) else {
+        let place = match to {
+            // A row up or down: where Up or Down takes the keyboard, when that is a favorite too.
+            KeyMove::Above | KeyMove::Below => {
+                let step = if to == KeyMove::Above {
+                    Step::Up
+                } else {
+                    Step::Down
+                };
+                let shapes: Vec<(Section, Option<Bounds<Pixels>>)> = self
+                    .spots
+                    .borrow()
+                    .iter()
+                    .map(|s| (s.section, s.at.get()))
+                    .collect();
+                let onto = step_to(&shapes, ix, step).and_then(|to| {
+                    match &self.spots.borrow().get(to)?.menu {
+                        Some((MenuOf::Favorite, onto)) => Some(onto.clone()),
+                        _ => None,
+                    }
+                });
+                onto.and_then(|onto| self.favorites.iter().position(|(p, ..)| *p == onto))
+            }
+            _ => crate::key_reorder::target(at, count, to),
+        };
+        let Some(place) = place else {
             return;
         };
         // The cards in between slide over, as in a drag.
@@ -1822,6 +1847,12 @@ impl Render for HomePage {
                 this.move_card(action.into(), cx);
             }))
             .on_action(cx.listener(|this, action: &crate::key_reorder::MoveLater, _, cx| {
+                this.move_card(action.into(), cx);
+            }))
+            .on_action(cx.listener(|this, action: &crate::key_reorder::MoveAbove, _, cx| {
+                this.move_card(action.into(), cx);
+            }))
+            .on_action(cx.listener(|this, action: &crate::key_reorder::MoveBelow, _, cx| {
                 this.move_card(action.into(), cx);
             }))
             .on_action(cx.listener(|this, action: &crate::key_reorder::MoveFirst, _, cx| {

@@ -435,3 +435,43 @@ fn shift_alt_arrows_move_a_favorite_card(cx: &mut TestAppContext) {
     assert_eq!(order(cx), [p(r"C:\music"), p(r"C:\work"), p(r"D:\games")]);
     assert_eq!(cursor(&ws, cx).as_deref(), Some(RECENT_B));
 }
+
+/// #836: in rows of cards, Shift+Alt+Up and Down move a favorite to where Up and Down alone take
+/// the keyboard, a row up or down, not one place.
+#[gpui::test]
+fn shift_alt_up_and_down_move_a_card_a_row(cx: &mut TestAppContext) {
+    let (ws, _shell, cx) = window(cx);
+    let p = |s: &str| PathBuf::from(s);
+    let order = |cx: &mut VisualTestContext| settings(cx).favorites.unwrap_or_default();
+    // Narrow enough that the third card goes to a second row, under the first.
+    let top = |cx: &mut VisualTestContext, card: &str| bounds(cx, card).top();
+    let two_rows = (0..40).map(|n| 1100. - 20. * n as f32).any(|width| {
+        cx.simulate_resize(gpui::size(gpui::px(width), gpui::px(900.)));
+        refresh(cx);
+        let music = top(cx, "home-favorite music");
+        top(cx, "home-favorite work") == music && top(cx, "home-favorite games") > music
+    });
+    assert!(two_rows, "a width with two cards in the first row");
+    key(cx, "home");
+    assert_eq!(cursor(&ws, cx).as_deref(), Some(MUSIC));
+    key(cx, "down");
+    assert_eq!(cursor(&ws, cx).as_deref(), Some(GAMES), "Down goes a row");
+    key(cx, "up");
+    assert_eq!(cursor(&ws, cx).as_deref(), Some(MUSIC));
+
+    key(cx, "alt-shift-down");
+    assert_eq!(order(cx), [p(r"C:\work"), p(r"D:\games"), p(r"C:\music")]);
+    assert_eq!(
+        cursor(&ws, cx).as_deref(),
+        Some(MUSIC),
+        "the ring stays on it"
+    );
+    key(cx, "alt-shift-up");
+    assert_eq!(order(cx), [p(r"C:\music"), p(r"C:\work"), p(r"D:\games")]);
+    key(cx, "alt-shift-up");
+    assert_eq!(
+        order(cx),
+        [p(r"C:\music"), p(r"C:\work"), p(r"D:\games")],
+        "no row above"
+    );
+}

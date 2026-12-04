@@ -286,7 +286,7 @@ Sections that expand and dropdowns open with Enter, or with the screen reader's 
 | Ctrl+F | Filter the Recycle Bin by name or original location; on Home, search this PC |
 | Down, Enter | From the page's search box, into the list (Recycle Bin) |
 | Up, Down, Page Up, Page Down, Home, End | Move through the items (Recycle Bin) |
-| Shift+Alt+arrow keys · Shift+Alt+Home, End | Move the favorite card the keyboard is on one place · to the first or last place (Home) |
+| Shift+Alt+Left, Right · Shift+Alt+Up, Down · Shift+Alt+Home, End | Move the favorite card the keyboard is on one place · a row up or down, where Up or Down goes · to the first or last place (Home) |
 | Ctrl+A | Select all the items shown (Recycle Bin) |
 | Enter | Confirm the highlighted choice |
 | Tab · Shift+Tab | Move between the controls of the Properties window: the name, the actions, the links, the check boxes and the buttons |

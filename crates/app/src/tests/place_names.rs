@@ -290,6 +290,22 @@ fn a_removed_share_stays_removed_when_visited(cx: &mut TestAppContext) {
     assert!(!sidebar_shows(cx, SHARE_ROW));
 }
 
+/// #250: typing a removed share in the path bar is asking for it, so it is listed again.
+#[gpui::test]
+fn a_removed_share_comes_back_when_typed(cx: &mut TestAppContext) {
+    let (ws, cx) = window(cx);
+    change(cx, |st| st.forget_share(Path::new(SHARE)));
+    refresh(cx);
+    assert!(!sidebar_shows(cx, SHARE_ROW));
+    cx.simulate_keystrokes("ctrl-l");
+    cx.simulate_input(SHARE);
+    cx.simulate_keystrokes("enter");
+    let view = ws.update(cx, |ws, _| ws.active_view().clone());
+    wait_until(cx, &view, "the share", loaded(SHARE));
+    refresh(cx);
+    assert!(sidebar_shows(cx, SHARE_ROW));
+}
+
 /// The name is the drive's name everywhere: tab title, window title, breadcrumb root, and the
 /// search scope chip.
 #[gpui::test]
