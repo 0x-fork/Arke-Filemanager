@@ -10839,6 +10839,14 @@ cmd.toggle_tree:
   es: Expandir carpetas en la lista
   pt-BR: Expandir pastas na lista
   ja: 一覧内でフォルダーを展開
+cmd.quick_look:
+  en: Quick Look
+  zh-TW: 快速預覽
+  zh-CN: 快速预览
+  de: Schnellansicht
+  es: Vista rápida
+  pt-BR: Visualização rápida
+  ja: クイックルック
 cmd.select_all:
   en: Select all
   zh-TW: 全選
