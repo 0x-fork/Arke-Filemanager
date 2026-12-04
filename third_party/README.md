@@ -134,6 +134,10 @@ Zed's Windows platform crate (Apache-2.0), unchanged except for:
   default, which does nothing): posts `WM_NCLBUTTONDOWN` with `HTCAPTION` at the cursor after
   `ReleaseCapture`, so the system's move loop takes over as if the title bar had been pressed.
   Arke uses it when the search box is dragged.
+- `src/window.rs` `WindowsWindow::new` with gpui-pre's `WindowParams::maximized`: a focused window
+  that opens as `WindowBounds::Maximized` gets `SW_SHOWMAXIMIZED` in its first placement (the
+  bounds stay its restore bounds). Upstream showed it at those bounds and maximized it with
+  `ShowWindowAsync` a moment later, a visible flash at the restored size. (#244)
 - `src/window.rs` `impl Drop for WindowsWindow`: a window closed from its title bar has already
   been destroyed by Windows when GPUI drops it, so hiding it, revoking its drop target and
   destroying it again each failed and logged an "invalid window handle" error (four per closed
@@ -406,6 +410,9 @@ for (its `CHANGELOG.md` is left out):
 
 Zed's GPUI (Apache-2.0), unchanged except for:
 
+- `src/platform.rs` `WindowParams::maximized`, set in `src/window.rs` `Window::new` when the options say
+  `WindowBounds::Maximized`: tells the platform to show the window maximized from the start (see
+  `WindowsWindow::new` under gpui-pre-windows). Other platforms ignore it. (#244)
 - `src/text_system/line_layout.rs` `LineLayout::split_at` (and a test in `line.rs`): from
   zed-industries/zed#67281, with the right-to-left glyph runs in gpui-pre-windows. It assumed
   glyph byte indices ascend, but a right-to-left run is in visual order, so splitting such a
