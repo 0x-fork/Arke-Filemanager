@@ -412,6 +412,10 @@ fn clearing_the_quick_look_key_stops_space_opening_it(cx: &mut TestAppContext) {
     assert!(open(cx), "Space opens Quick Look by default");
     cx.simulate_keystrokes("space");
     assert!(!open(cx), "and closes it");
+    cx.simulate_keystrokes("shift-space");
+    assert!(open(cx), "Shift+Space opens it too, as before it was a command");
+    cx.simulate_keystrokes("space");
+    assert!(!open(cx));
 
     cx.update(|_, cx| {
         SettingsStore::global(cx).update(cx, |s, cx| {
