@@ -11564,6 +11564,31 @@ access.settings:
   es: "O"
   pt-BR: "C"
   ja: "S"
+# The Recycle Bin's menu (#844): Delete permanently takes the key a folder's Delete has.
+access.restore:
+  en: "E"
+  zh-TW: "E"
+  zh-CN: "E"
+  de: "W"
+  es: "E"
+  pt-BR: "E"
+  ja: "E"
+access.open_from:
+  en: "O"
+  zh-TW: "O"
+  zh-CN: "O"
+  de: "U"
+  es: "A"
+  pt-BR: "A"
+  ja: "O"
+access.purge:
+  en: "D"
+  zh-TW: "D"
+  zh-CN: "D"
+  de: "L"
+  es: "L"
+  pt-BR: "X"
+  ja: "D"
 conflict.title:
   en: "Some names are already taken"
   zh-TW: "有些名稱已被使用"

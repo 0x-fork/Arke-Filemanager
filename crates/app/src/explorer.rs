@@ -102,6 +102,8 @@ pub(crate) use preview::{PreviewBody, PreviewData};
 pub(crate) use preview::{Saved, saved_since, take_built_rows_for_test};
 pub(crate) use top_bar::TitleLayout;
 
+// The confirmation's keys, which the Recycle Bin's confirmation uses too (#844).
+pub(crate) use confirm::{ConfirmButton, ConfirmKeys, confirm_keys};
 pub(crate) use conflicts::Answers;
 #[cfg(test)]
 pub(crate) use conflicts::Choice;
