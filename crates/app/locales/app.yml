@@ -9429,6 +9429,14 @@ a11y.more_folders:
   es: Niveles ocultos
   pt-BR: Níveis ocultos
   ja: 省略された階層
+a11y.position:
+  en: "%{position} of %{count}"
+  zh-TW: "第 %{position} 個，共 %{count} 個"
+  zh-CN: "第 %{position} 个，共 %{count} 个"
+  de: "%{position} von %{count}"
+  es: "%{position} de %{count}"
+  pt-BR: "%{position} de %{count}"
+  ja: "%{count} 個中 %{position} 番目"
 a11y.clear_filter:
   en: Clear
   zh-TW: 清除

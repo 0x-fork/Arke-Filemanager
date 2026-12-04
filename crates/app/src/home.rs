@@ -484,6 +484,9 @@ pub(crate) struct HomePage {
     /// The favorites' order when a card drag started: the drag reorders them live, and Esc puts
     /// them back. Dropped when the drag ends.
     cards_origin: Option<Vec<PathBuf>>,
+    /// Where the favorite card under the ring was just moved with the keyboard, as screen
+    /// readers are told it ("2 of 6", #836), until the ring moves.
+    said: Option<String>,
 }
 
 impl EventEmitter<HomeEvent> for HomePage {}
@@ -638,6 +641,7 @@ impl HomePage {
             _redraw: crate::redraw::follow(crate::redraw::Stores::SETTINGS, cx),
             drop_tab: None,
             cards_origin: None,
+            said: None,
         };
         this.reload(cx);
         this
@@ -1456,6 +1460,39 @@ impl HomePage {
             return;
         };
         self.pick(&spot);
+        self.said = None;
+        self.reveal.set(true);
+        cx.notify();
+    }
+
+    /// Shift+Alt with the arrows, Home or End on a favorite card: it moves among the favorites,
+    /// saved as a drag saves it (the sidebar's order), with the ring staying on it, and screen
+    /// readers are told its new place (#836). Other cards don't move.
+    fn move_card(&mut self, to: crate::key_reorder::KeyMove, cx: &mut Context<Self>) {
+        let Some(ix) = self.acting_ix() else {
+            return;
+        };
+        let Some((spot, path)) = self.spots.borrow().get(ix).and_then(|s| match &s.menu {
+            Some((MenuOf::Favorite, path)) => Some((s.spot.clone(), path.clone())),
+            _ => None,
+        }) else {
+            return;
+        };
+        let count = self.favorites.len();
+        let Some(at) = self.favorites.iter().position(|(p, ..)| *p == path) else {
+            return;
+        };
+        let Some(place) = crate::key_reorder::target(at, count, to) else {
+            return;
+        };
+        // The cards in between slide over, as in a drag.
+        self.cards.moving();
+        let moving = self.favorites.remove(at);
+        self.favorites.insert(place, moving);
+        cx.emit(HomeEvent::MoveFavorite { path, to: place });
+        // The ring stays on the card moved, also when it was on the first card unpicked.
+        self.pick(&spot);
+        self.said = Some(crate::key_reorder::position_text(place, count));
         self.reveal.set(true);
         cx.notify();
     }
@@ -1780,6 +1817,20 @@ impl Render for HomePage {
             .on_action(cx.listener(Self::home_open))
             .on_action(cx.listener(Self::home_menu))
             .on_action(cx.listener(Self::home_rename))
+            // Shift+Alt with the arrows moves a favorite card (#836); where it went is told.
+            .on_action(cx.listener(|this, action: &crate::key_reorder::MoveEarlier, _, cx| {
+                this.move_card(action.into(), cx);
+            }))
+            .on_action(cx.listener(|this, action: &crate::key_reorder::MoveLater, _, cx| {
+                this.move_card(action.into(), cx);
+            }))
+            .on_action(cx.listener(|this, action: &crate::key_reorder::MoveFirst, _, cx| {
+                this.move_card(action.into(), cx);
+            }))
+            .on_action(cx.listener(|this, action: &crate::key_reorder::MoveLast, _, cx| {
+                this.move_card(action.into(), cx);
+            }))
+            .a11y_announce(|| self.said.clone())
             .size_full()
             .overflow_y_scroll()
             .track_scroll(&self.scroll)
