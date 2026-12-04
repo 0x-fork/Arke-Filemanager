@@ -1539,6 +1539,23 @@ impl Shell for WinShell {
         Ok(result?)
     }
 
+    fn set_default_app(&self, path: &Path, owner: Option<WindowRef>) -> Result<(), ShellError> {
+        debug_assert!(
+            !arke_core::fs::is_ui_thread(),
+            "set_default_app must not run on the UI thread"
+        );
+        let owner = owner.map(|h| windows::Win32::Foundation::HWND(h.raw() as *mut _));
+        // SAFETY: initializes STA on this dedicated background thread, as `choose_app` does.
+        let com =
+            unsafe { CoInitializeEx(None, COINIT_APARTMENTTHREADED | COINIT_DISABLE_OLE1DDE) };
+        let result = set_default_app_dialog(path, owner);
+        if com.is_ok() {
+            // SAFETY: pairs with the successful CoInitializeEx above.
+            unsafe { CoUninitialize() };
+        }
+        Ok(result?)
+    }
+
     fn open_terminal(&self, dir: &Path) -> Result<(), ShellError> {
         use std::os::windows::process::CommandExt;
         // Console programs get their own window (debug builds of Arke have a console).
@@ -2536,6 +2553,32 @@ fn open_with_dialog(
         pcszFile: PCWSTR(file.as_ptr()),
         pcszClass: PCWSTR::null(),
         oaifInFlags: OAIF_EXEC,
+    };
+    // SAFETY: info and file are valid for the call; owner is Arke's own window or none.
+    // The dialog is shown by OpenWith.exe, so no third-party extensions load into Arke.
+    match unsafe { SHOpenWithDialog(owner, &raw const info) } {
+        Err(e) if e.code() == windows::Win32::Foundation::ERROR_CANCELLED.to_hresult() => Ok(()),
+        other => other,
+    }
+}
+
+/// `SHOpenWithDialog` as File Explorer's Properties "Change..." calls it (#830): the "from now
+/// on" chooser, registering the pick as the default app of the file's extension. No `OAIF_EXEC`,
+/// so nothing is opened. Blocks until the dialog closes; Cancel is not an error.
+fn set_default_app_dialog(
+    path: &Path,
+    owner: Option<windows::Win32::Foundation::HWND>,
+) -> windows::core::Result<()> {
+    use windows::Win32::UI::Shell::{
+        OAIF_ALLOW_REGISTRATION, OAIF_FORCE_REGISTRATION, OAIF_REGISTER_EXT, OPENASINFO,
+        SHOpenWithDialog,
+    };
+    // Past `MAX_PATH`, by a form short enough (#645).
+    let file = wide(long_path::shell_form(path).as_os_str());
+    let info = OPENASINFO {
+        pcszFile: PCWSTR(file.as_ptr()),
+        pcszClass: PCWSTR::null(),
+        oaifInFlags: OAIF_ALLOW_REGISTRATION | OAIF_REGISTER_EXT | OAIF_FORCE_REGISTRATION,
     };
     // SAFETY: info and file are valid for the call; owner is Arke's own window or none.
     // The dialog is shown by OpenWith.exe, so no third-party extensions load into Arke.
