@@ -49,8 +49,8 @@ pub(crate) use arke_platform::windows::{
     app_id, cloud, devnotify, dragimage, e_hook, eject, elevation, external_pipe, fast_copy,
     fast_recycle, fileops, folder_visit, hotkey, http, icons, jumplist, long_path, menu,
     menu_parts, net, open_together, openinfolder, optical, packaged, pdf, picker, process,
-    program_drop, quick_access, recycle, redirection_guard, registry, shell_drop, takeover, text,
-    tray, viewsite, virtual_drop,
+    program_drop, quick_access, recycle, redirection_guard, registry, shell_drop, shell_notify,
+    takeover, text, tray, viewsite, virtual_drop,
 };
 #[cfg(test)]
 pub(crate) use arke_platform::windows::{long_tempdir, set_file_times};
@@ -1139,8 +1139,11 @@ impl Shell for WinShell {
         let back = items
             .iter()
             .map(|item| {
-                // The original folder may be gone; recreate it, as Explorer's restore does.
-                let _ = std::fs::create_dir_all(&item.from);
+                // The original folder may be gone; recreate it, as Explorer's restore does, and
+                // tell Explorer windows about it.
+                if let Err(error) = shell_notify::make_folders(&item.from) {
+                    log::debug!("restore: {} can't be made: {error}", item.from.display());
+                }
                 crate::shell::PutBack {
                     now: item.now.clone(),
                     parent: item.from.clone(),
@@ -1791,6 +1794,9 @@ impl Shell for WinShell {
         );
         let _com = crate::platform::windows::fileops::Com::init()?;
         let mut made = Vec::new();
+        // The shortcuts made, told to Explorer windows and the desktop when this returns, also
+        // after a failure part way.
+        let mut told = shell_notify::Pending::default();
         for source in sources {
             let path = crate::shell::shortcut_path(source, dest, Path::exists);
             let target = wide(source.as_os_str());
@@ -1810,6 +1816,10 @@ impl Shell for WinShell {
             let file: IPersistFile = link.cast()?;
             // SAFETY: a plain call on a valid object; link_path is NUL-terminated and outlives it.
             unsafe { file.Save(PCWSTR(link_path.as_ptr()), true) }?;
+            told.push(shell_notify::Change::Created {
+                path: path.clone(),
+                is_dir: false,
+            });
             made.push(path);
         }
         Ok(made)
