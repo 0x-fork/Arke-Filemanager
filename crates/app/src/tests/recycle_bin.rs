@@ -864,3 +864,66 @@ fn the_bin_error_message_takes_the_keyboard(cx: &mut TestAppContext) {
     assert_eq!(bin_alerts(cx), Vec::<String>::new());
     assert!(bin_focused(cx), "{:?}", bin_reads(cx));
 }
+
+/// #812: a rectangle dragged from the list's empty space selects the rows it reaches into, Ctrl
+/// keeps the selection from before, and a press on empty space clears it.
+#[gpui::test]
+fn the_recycle_bin_selects_with_a_marquee(cx: &mut TestAppContext) {
+    use gpui::{Modifiers, MouseButton, point, px};
+    let shell = Arc::new(FakeShell::default());
+    *shell.recycled.lock() = (1..=5u64)
+        .map(|n| crate::shell::RecycledItem {
+            now: format!(r"C:\$Recycle.Bin\S-1\$R{n}"),
+            name: format!("f{n}.txt"),
+            from: PathBuf::from(r"C:\o"),
+            deleted: Some(std::time::UNIX_EPOCH + Duration::from_secs(n)),
+            size: n,
+            is_dir: false,
+        })
+        .collect();
+    let (_page, cx) = open_bin_page(cx, &shell);
+    let want = ["f5.txt", "f4.txt", "f3.txt", "f2.txt", "f1.txt"];
+    let deadline = Instant::now() + Duration::from_secs(20);
+    while bin_rows(cx) != want {
+        cx.run_until_parked();
+        assert!(Instant::now() < deadline, "{:?}", bin_rows(cx));
+        std::thread::sleep(Duration::from_millis(5));
+    }
+    let none = Modifiers::none();
+    let list = cx.debug_bounds("recycle-list").expect("the list is drawn");
+    let row = crate::theme::h_row();
+    let top = list.top() + crate::theme::s_4();
+    let x = list.center().x;
+    // From empty space below the five rows up to the middle of the second: rows 2 to 5.
+    let start = point(x, top + row * 7.5);
+    let end = point(x + px(20.), top + row * 1.5);
+    cx.simulate_mouse_down(start, MouseButton::Left, none);
+    cx.simulate_mouse_move(end, Some(MouseButton::Left), none);
+    cx.simulate_mouse_up(end, MouseButton::Left, none);
+    assert_eq!(bin_selected(cx), ["f4.txt", "f3.txt", "f2.txt", "f1.txt"]);
+    // Dragging up to the first row takes all five.
+    let first = point(x, top + row * 0.5);
+    cx.simulate_mouse_down(start, MouseButton::Left, none);
+    cx.simulate_mouse_move(first, Some(MouseButton::Left), none);
+    cx.simulate_mouse_up(first, MouseButton::Left, none);
+    assert_eq!(bin_selected(cx).len(), 5);
+    // A press on empty space clears the selection.
+    cx.simulate_click(start, none);
+    assert!(bin_selected(cx).is_empty());
+    // With Ctrl the selection stays and the rectangle adds to it.
+    let lower = point(x, top + row * 3.5);
+    cx.simulate_mouse_down(start, MouseButton::Left, none);
+    cx.simulate_mouse_move(lower, Some(MouseButton::Left), none);
+    cx.simulate_mouse_up(lower, MouseButton::Left, none);
+    assert_eq!(bin_selected(cx), ["f2.txt", "f1.txt"]);
+    let ctrl = Modifiers::control();
+    let to = point(x, top + row * 2.5);
+    cx.simulate_mouse_down(start, MouseButton::Left, ctrl);
+    assert_eq!(bin_selected(cx).len(), 2, "Ctrl keeps the selection");
+    cx.simulate_mouse_move(to, Some(MouseButton::Left), ctrl);
+    cx.simulate_mouse_up(to, MouseButton::Left, ctrl);
+    assert_eq!(bin_selected(cx).len(), 3, "row 3 added");
+    // A press on a row is a click, not a rectangle.
+    cx.simulate_click(point(x, top + row * 0.5), none);
+    assert_eq!(bin_selected(cx), ["f5.txt"]);
+}
