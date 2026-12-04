@@ -328,6 +328,12 @@ pub(crate) struct PaletteOverlay {
     closing: Option<crate::motion::Leaving<Entity<LocationPalette>>>,
 }
 
+/// The keys an open sidebar, tab or history menu takes while it has the keyboard; any other key
+/// closes it first.
+const MENU_KEYS: &[&str] = &[
+    "up", "down", "home", "end", "left", "right", "enter", "escape",
+];
+
 pub(crate) struct Workspace {
     services: Services,
     tabs: Vec<Tab>,
@@ -339,6 +345,9 @@ pub(crate) struct Workspace {
     /// The window's small menu while open: a place's or heading's in the sidebar, a tab's, or the
     /// back or forward history. Drawn in a window of its own, which finds it here (`popup.rs`).
     menu: Option<sidebar::SidebarMenu>,
+    /// Where the keyboard was when that menu took it, given back once it closes (#795), and the
+    /// menu's own focus, which the keyboard may still be on then.
+    menu_return: Option<(gpui::FocusHandle, gpui::FocusHandle)>,
     /// A tab was just split: the new right pane (its view) slides in from the right as it fades in.
     split_cue: (Option<gpui::EntityId>, crate::motion::Cue),
     /// The window a settings dropdown's list was drawn in last frame, drawn again after this one.
@@ -470,8 +479,19 @@ impl Workspace {
                 cx.stop_propagation();
                 return;
             }
-            // The window may be closing; then there is no menu to close.
+            // The window may be closing; then there is no menu to close. A menu with the keys
+            // keeps its own (#795): the arrows, Enter and Esc walk, run and close it, and a
+            // letter or digit runs the row it is the access key of.
+            let key = event.keystroke.key.as_str();
+            let mut chars = key.chars();
+            let letter =
+                matches!((chars.next(), chars.next()), (Some(c), None) if c.is_alphanumeric());
+            let own_key =
+                (MENU_KEYS.contains(&key) || letter) && !event.keystroke.modifiers.modified();
             let _ = weak.update(cx, |this, cx| {
+                if own_key && this.menu_has_keys(window) {
+                    return;
+                }
                 if this.menu.take().is_some() {
                     cx.notify();
                 }
@@ -515,7 +535,11 @@ impl Workspace {
             cx.notify();
         });
         let redraw = crate::redraw::follow(
-            Stores::SHELF | Stores::WORKSPACES | Stores::PREFS | Stores::UPDATE,
+            Stores::SHELF
+                | Stores::WORKSPACES
+                | Stores::PREFS
+                | Stores::UPDATE
+                | Stores::ADMIN_PROGRAMS,
             cx,
         );
         // Remember window position and size once moving or resizing settles.
@@ -533,6 +557,7 @@ impl Workspace {
             active: 0,
             sidebar,
             menu: None,
+            menu_return: None,
             split_cue: (None, crate::motion::Cue::default()),
             dropdown_window: Rc::default(),
             tab_flash: None,
