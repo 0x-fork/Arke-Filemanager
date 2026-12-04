@@ -163,16 +163,16 @@ fn keyed_row(
         let (rows, key) = (rows.clone(), key.to_owned());
         move |cx: &mut App| move_pinned(&key, to, &rows, cx)
     };
-    let (earlier, later, first, last) = (
+    let (to_earlier, to_later, to_first, to_last) = (
         mover(KeyMove::Earlier),
         mover(KeyMove::Later),
         mover(KeyMove::First),
         mover(KeyMove::Last),
     );
-    row.on_action(move |_: &MoveEarlier, _, cx| earlier(cx))
-        .on_action(move |_: &MoveLater, _, cx| later(cx))
-        .on_action(move |_: &MoveFirst, _, cx| first(cx))
-        .on_action(move |_: &MoveLast, _, cx| last(cx))
+    row.on_action(move |_: &MoveEarlier, _, cx| to_earlier(cx))
+        .on_action(move |_: &MoveLater, _, cx| to_later(cx))
+        .on_action(move |_: &MoveFirst, _, cx| to_first(cx))
+        .on_action(move |_: &MoveLast, _, cx| to_last(cx))
 }
 
 /// Delete on the row `key` of `list`: removes it, and puts the keyboard on the row after it, or

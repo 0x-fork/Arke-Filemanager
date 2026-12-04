@@ -29,6 +29,10 @@ impl PreviewPane {
     /// Quick Look: a large card over the dimmed window. Images and PDFs sit edge to edge on a
     /// stage; the title bar names the item and holds its actions; the bottom bar shows the keys
     /// and where the item is in the list. Arrow keys still move the cursor and the card follows.
+    #[expect(
+        clippy::too_many_lines,
+        reason = "the card's parts in the order they are drawn, with the status line read out"
+    )]
     pub(in crate::explorer) fn render_quick_look(
         &self,
         window: &Window,

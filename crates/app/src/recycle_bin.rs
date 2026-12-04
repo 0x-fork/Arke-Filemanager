@@ -1960,7 +1960,7 @@ impl RecycleBin {
                 MenuRow::new("recycle-menu-purge", t!("recycle.purge").into_owned())
                     .icon(Icon::Trash)
                     .danger(true)
-                    .when_some(text(MenuPick::Purge), |row, label| row.label_element(label))
+                    .when_some(text(MenuPick::Purge), MenuRow::label_element)
                     .highlighted(lit(MenuPick::Purge))
                     .on_click(cx.listener(|this, _: &ClickEvent, _, cx| this.ask_purge_chosen(cx))),
             )

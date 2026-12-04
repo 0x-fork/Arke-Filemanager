@@ -953,7 +953,11 @@ fn home_end_and_page_keys_move_through_the_bin(cx: &mut TestAppContext) {
     cx.simulate_keystrokes("down");
     assert_eq!(bin_selected(cx), ["f00.txt"]);
     cx.simulate_keystrokes("end");
-    assert_eq!(bin_selected(cx), [last.clone()], "End: the last item");
+    assert_eq!(
+        bin_selected(cx),
+        std::slice::from_ref(&last),
+        "End: the last item"
+    );
     assert!(bin_rows(cx).contains(&last), "in view");
     cx.simulate_keystrokes("home");
     assert_eq!(bin_selected(cx), ["f00.txt"], "Home: the first item");
