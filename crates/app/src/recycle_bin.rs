@@ -969,10 +969,9 @@ impl RecycleBin {
         let last = rows - 1;
         let page = self.page_rows();
         let next = match (self.cursor.and_then(|ix| self.row_of(ix)), step) {
-            (_, Step::First) => 0,
             (_, Step::Last) => last,
             // No cursor yet: the first item, as the file list starts.
-            (None, _) => 0,
+            (_, Step::First) | (None, _) => 0,
             (Some(row), Step::Next) => (row + 1).min(last),
             (Some(row), Step::Prev) => row.saturating_sub(1),
             (Some(row), Step::PageDown) => (row + page).min(last),

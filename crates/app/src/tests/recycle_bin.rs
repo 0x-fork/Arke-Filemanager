@@ -907,7 +907,7 @@ fn home_end_and_page_keys_move_through_the_bin(cx: &mut TestAppContext) {
     cx.simulate_keystrokes("pagedown");
     let further = bin_selected(cx);
     assert_eq!(
-        further.iter().map(|n| row(n)).collect::<Vec<_>>(),
+        further.iter().map(|n| row(n.as_str())).collect::<Vec<_>>(),
         [(2 * down).min(TOTAL - 1)],
         "another page"
     );
