@@ -34,6 +34,14 @@ fn names(cx: &mut VisualTestContext) -> Vec<(String, String)> {
 /// A window on `C:\a`, with a mapped drive `Z:` (default name `docs (\\nas)`), a local drive and
 /// the share `\\nas\docs` among the recent network places.
 fn window(cx: &mut TestAppContext) -> (Entity<Workspace>, &mut VisualTestContext) {
+    window_with(cx, Vec::new())
+}
+
+/// [`window`], with `more` among the places the shell lists too.
+fn window_with(
+    cx: &mut TestAppContext,
+    more: Vec<Place>,
+) -> (Entity<Workspace>, &mut VisualTestContext) {
     let fs = FakeFs::new();
     fs.insert_many(r"C:\a", 1);
     fs.insert_dir(DRIVE, Vec::new());
@@ -57,6 +65,7 @@ fn window(cx: &mut TestAppContext) -> (Entity<Workspace>, &mut VisualTestContext
             },
         },
     ]);
+    shell.extra_places.lock().extend(more);
     let (ws, cx) = setup_workspace_with(cx, fs, shell, r"C:\a");
     let view = ws.update(cx, |ws, _| ws.active_view().clone());
     wait_until(cx, &view, "load", |v| {
@@ -249,6 +258,36 @@ fn a_network_place_is_renamed_and_forgotten_with_its_name(cx: &mut TestAppContex
     assert!(sidebar_shows(cx, "Team files"));
     change(cx, |st| st.forget_share(Path::new(SHARE)));
     assert!(names(cx).is_empty());
+}
+
+/// A Windows network location shortcut and a remembered visit to the same share are one place in
+/// the Network list, not two.
+#[gpui::test]
+fn a_share_with_a_network_shortcut_is_listed_once(cx: &mut TestAppContext) {
+    let shortcut = Place {
+        label: "Team files".into(),
+        path: PathBuf::from(r"\\NAS\Docs"),
+        kind: PlaceKind::Drive {
+            remote: true,
+            space: None,
+        },
+    };
+    let (_ws, cx) = window_with(cx, vec![shortcut]);
+    assert!(sidebar_shows(cx, "Team files"), "the shortcut is listed");
+    assert!(
+        !sidebar_shows(cx, SHARE_ROW),
+        "the visited share is the same place and is not listed again"
+    );
+}
+
+/// A share the user removed stays removed when it is opened again.
+#[gpui::test]
+fn a_removed_share_stays_removed_when_visited(cx: &mut TestAppContext) {
+    let (_ws, cx) = window(cx);
+    assert!(sidebar_shows(cx, SHARE_ROW));
+    change(cx, |st| st.forget_share(Path::new(SHARE)));
+    change(cx, |st| st.remember_share(Path::new(r"\\nas\docs\sub")));
+    assert!(!sidebar_shows(cx, SHARE_ROW));
 }
 
 /// The name is the drive's name everywhere: tab title, window title, breadcrumb root, and the
