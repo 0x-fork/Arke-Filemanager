@@ -2355,10 +2355,10 @@ fn the_collapsed_sidebar_opens_while_the_pointer_rests_on_it(cx: &mut TestAppCon
 #[gpui::test]
 fn the_open_collapsed_sidebar_closes_when_the_pointer_leaves_the_window(cx: &mut TestAppContext) {
     let fs = FakeFs::new();
-    fs.insert_many(r"C:", 1);
-    let (ws, cx) = setup_workspace(cx, fs, r"C:");
+    fs.insert_many(r"C:\a", 1);
+    let (ws, cx) = setup_workspace(cx, fs, r"C:\a");
     let view = ws.update(cx, |ws, _| ws.active_view().clone());
-    wait_until(cx, &view, "load", loaded(r"C:"));
+    wait_until(cx, &view, "load", loaded(r"C:\a"));
     change(cx, |st| {
         st.sidebar_collapsed = true;
         st.sidebar_peek = true;

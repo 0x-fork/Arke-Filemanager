@@ -325,7 +325,6 @@ impl Workspace {
         canvas(
             |_, _, _| (),
             move |_, (), window, _| {
-                let this = this.clone();
                 window.on_mouse_event(move |_: &MouseExitEvent, phase, _, cx| {
                     if phase == DispatchPhase::Bubble {
                         let _ = this.update(cx, Self::peek_pointer_left);

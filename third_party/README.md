@@ -268,6 +268,10 @@ Zed's Windows platform crate (Apache-2.0), unchanged except for:
   focused element pastes through its Ctrl+V binding: text in a text box, files in the file list.
   Upstream left it to `DefWindowProc`, which drops it for a window without an edit control, so a
   clipboard manager that pastes with `WM_PASTE` did nothing. Worth offering upstream.
+- `src/events.rs` `handle_mouse_leave_msg`: `WM_MOUSELEAVE` also reaches the app as
+  `PlatformInput::MouseExited` at the last pointer position. Upstream only updated the window's
+  hovered status, and since Windows sends no move once the pointer is out, whatever was resting
+  under the pointer (a hover, a popup opened for it) stayed as it was. (#841)
 - `src/window.rs` `a11y_init`: the accessibility adapter starts out knowing the window is focused
   when it is the active window (`GetActiveWindow`, what `WM_ACTIVATE` reports), not only when it
   is the foreground window. The first `WM_ACTIVATE` comes before the adapter exists, and the

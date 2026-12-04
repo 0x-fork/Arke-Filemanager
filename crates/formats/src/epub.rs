@@ -9,8 +9,8 @@
 
 use std::io::{Read, Seek};
 
-use quick_xml::events::Event;
 use quick_xml::Reader;
+use quick_xml::events::Event;
 
 use crate::design::Embedded;
 use crate::office::{attr, resolve};
@@ -31,7 +31,10 @@ pub fn epub_cover(r: impl Read + Seek) -> Option<Embedded> {
     let opf = read_entry(&mut zip, &package, MAX_XML)?;
     let href = cover_href(&opf)?;
     let dir = package.rsplit_once('/').map_or("", |(dir, _)| dir);
-    let path = resolve(dir, &percent_decode(href.split('#').next().unwrap_or_default()));
+    let path = resolve(
+        dir,
+        &percent_decode(href.split('#').next().unwrap_or_default()),
+    );
     let bytes = read_entry(&mut zip, &path, MAX_COVER)?;
     is_picture(&bytes).then_some(Embedded {
         jpeg: bytes,
@@ -40,7 +43,11 @@ pub fn epub_cover(r: impl Read + Seek) -> Option<Embedded> {
 }
 
 /// The whole entry `name`, or `None` if it is missing or bigger than `max`.
-fn read_entry<R: Read + Seek>(zip: &mut zip::ZipArchive<R>, name: &str, max: u64) -> Option<Vec<u8>> {
+fn read_entry<R: Read + Seek>(
+    zip: &mut zip::ZipArchive<R>,
+    name: &str,
+    max: u64,
+) -> Option<Vec<u8>> {
     let entry = zip.by_name(name).ok()?;
     if entry.size() > max {
         return None;
@@ -201,7 +208,10 @@ mod tests {
         // Named but missing, or not a picture.
         let opf = br#"<package><metadata><meta name="cover" content="c"/></metadata>
 <manifest><item id="c" href="c.jpg" media-type="image/jpeg"/></manifest></package>"#;
-        let missing = book(&[("META-INF/container.xml", CONTAINER), ("OEBPS/content.opf", opf)]);
+        let missing = book(&[
+            ("META-INF/container.xml", CONTAINER),
+            ("OEBPS/content.opf", opf),
+        ]);
         assert_eq!(cover_of(&missing), None);
         let text = book(&[
             ("META-INF/container.xml", CONTAINER),

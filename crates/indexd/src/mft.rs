@@ -1458,7 +1458,10 @@ pub(crate) mod tests {
             (5, dir(5, ".", 0x16)),
             (24, dir(5, "Users", 0x11)),
             (25, dir(24, "Me", 0x10)),
-            (26, reparse_dir(25, "OneDrive", RECALL_ON_DATA_ACCESS, tagged(CLOUD_TAG))),
+            (
+                26,
+                reparse_dir(25, "OneDrive", RECALL_ON_DATA_ACCESS, tagged(CLOUD_TAG)),
+            ),
             (27, online_only(26, "online-only.docx")),
             (28, reparse_dir(25, "Dropbox", RECALL_ON_OPEN, unreadable())),
             (29, dir(28, "Photos", 0x10 | RECALL_ON_DATA_ACCESS)),

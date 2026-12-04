@@ -567,8 +567,14 @@ fn listing_goes_into_cloud_placeholder_folders() {
         paths(&find(&index, "budget", 5, false)),
         [r"C:\OneDrive\budget.xlsx"]
     );
-    let (items, unindexed) =
-        collect_under(&index, Path::new(r"C:\"), &Overlay::default(), false, &cancel).unwrap();
+    let (items, unindexed) = collect_under(
+        &index,
+        Path::new(r"C:\"),
+        &Overlay::default(),
+        false,
+        &cancel,
+    )
+    .unwrap();
     assert_eq!(unindexed, ["Unfilled"]);
     let mut clouds: Vec<String> = items
         .into_iter()

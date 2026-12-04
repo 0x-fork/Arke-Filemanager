@@ -976,7 +976,11 @@ fn the_column_view_selects_with_a_marquee(cx: &mut TestAppContext) {
     );
     let none = Modifiers::none();
     let (list, row) = view.update(cx, |v, _| (v.list_bounds_for_test(), v.row_height()));
-    let parent = cx.debug_bounds("parent-column").expect("the parent column").size.width;
+    let parent = cx
+        .debug_bounds("parent-column")
+        .expect("the parent column")
+        .size
+        .width;
     let top = list.top() + crate::theme::s_4();
     let x = list.left() + parent + px(120.);
     // From empty space below the four rows up to the middle of the second one: rows 2 to 4.

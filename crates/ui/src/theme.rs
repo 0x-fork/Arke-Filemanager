@@ -2259,7 +2259,10 @@ mod tests {
         let style = el.text_style();
         assert_eq!(style.font_family, Some(ui_font()));
         assert_eq!(
-            style.font_features.as_ref().map(gpui::FontFeatures::tag_value_list),
+            style
+                .font_features
+                .as_ref()
+                .map(gpui::FontFeatures::tag_value_list),
             Some(&tnum[..])
         );
         assert!(style.font_fallbacks.is_none());

@@ -29,8 +29,8 @@ use gpui::{
     AnimationExt, AnyElement, App, Bounds, ClickEvent, Context, DispatchPhase, Entity,
     EventEmitter, FocusHandle, Focusable, KeyBinding, MouseButton, MouseDownEvent, MouseMoveEvent,
     MouseUpEvent, Pixels, Point, ScrollStrategy, SharedString, Subscription,
-    UniformListScrollHandle, Window, actions, anchored, canvas, deferred, div, point,
-    prelude::*, px, svg, uniform_list,
+    UniformListScrollHandle, Window, actions, anchored, canvas, deferred, div, point, prelude::*,
+    px, svg, uniform_list,
 };
 use rust_i18n::t;
 
@@ -188,6 +188,10 @@ struct FailureKeys {
     take: bool,
 }
 
+#[expect(
+    clippy::struct_excessive_bools,
+    reason = "independent flags of the page: listing state, a pending row press, the menu's keys"
+)]
 pub(crate) struct RecycleBin {
     shell: Arc<dyn Shell>,
     focus: FocusHandle,
@@ -1571,6 +1575,10 @@ impl RecycleBin {
         }
     }
 
+    #[expect(
+        clippy::too_many_lines,
+        reason = "one row's cells, events and marquee hooks in order"
+    )]
     fn render_rows(
         &mut self,
         range: Range<usize>,

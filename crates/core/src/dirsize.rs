@@ -1038,7 +1038,10 @@ mod tests {
         let listed =
             usage_from_listing(&*journal, &*fs, Path::new(r"C:\w"), 4096, None, &cancel).unwrap();
         assert_eq!(listed, walked);
-        assert_eq!((listed.usage.bytes, listed.usage.folders), (10 + 5000 + 7, 2));
+        assert_eq!(
+            (listed.usage.bytes, listed.usage.folders),
+            (10 + 5000 + 7, 2)
+        );
     }
 
     /// The service lists other people's profile folders without contents (`Default` too): a

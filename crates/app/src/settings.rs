@@ -1310,8 +1310,7 @@ impl Settings {
 
     /// Takes a share out of the Network list for good: visiting it later does not add it again.
     pub(crate) fn forget_share(&mut self, share: &Path) {
-        self.net_places
-            .retain(|p| !arke_core::path::same(p, share));
+        self.net_places.retain(|p| !arke_core::path::same(p, share));
         if !self
             .net_places_removed
             .iter()
@@ -2994,7 +2993,10 @@ mod tests {
         s.forget_share(Path::new(r"\\nas\docs"));
         assert!(s.net_places.is_empty());
         s.remember_share(Path::new(r"\\NAS\Docs\b"));
-        assert!(s.net_places.is_empty(), "visiting it does not bring it back");
+        assert!(
+            s.net_places.is_empty(),
+            "visiting it does not bring it back"
+        );
         s.forget_share(Path::new(r"\\nas\docs\"));
         assert_eq!(
             s.net_places_removed.len(),

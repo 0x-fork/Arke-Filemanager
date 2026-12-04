@@ -92,6 +92,10 @@ impl Drop for Turn<'_> {
 impl Queue {
     /// Waits until this job may start (see [`State::may_start`]). `None` if it was cancelled while
     /// waiting. Background thread.
+    #[expect(
+        clippy::significant_drop_tightening,
+        reason = "the lock is held across the wait loop; every exit drops it before notifying"
+    )]
     pub(crate) fn enter(
         &self,
         keys: Vec<String>,
@@ -335,11 +339,9 @@ mod tests {
         let mut jobs = Vec::new();
         for _ in 0..3 {
             let job = Arc::new(OpProgress::default());
-            let (queue2, job2) = (Arc::clone(&queue), Arc::clone(&job));
+            let (shared, waiter) = (Arc::clone(&queue), Arc::clone(&job));
             handles.push(std::thread::spawn(move || {
-                queue2
-                    .enter(vec!["disk2".into()], true, &job2)
-                    .is_some()
+                shared.enter(vec!["disk2".into()], true, &waiter).is_some()
             }));
             // One at a time, so the arrival order is the order they were made in.
             while !job.queued.load(Ordering::Relaxed) {

@@ -249,7 +249,7 @@ pub fn make_folders(path: &Path) -> std::io::Result<()> {
     let mut top = path;
     while let Some(up) = top
         .parent()
-        .filter(|up| !up.as_os_str().is_empty() && missing(*up))
+        .filter(|up| !up.as_os_str().is_empty() && missing(up))
     {
         top = up;
     }
@@ -480,7 +480,10 @@ mod tests {
         tell_folders([Path::new(r"C:\a"), Path::new(r"c:\A"), Path::new(r"C:\b")]);
         assert_eq!(
             recorded(),
-            [one(Event::UpdateDir, r"C:\a"), one(Event::UpdateDir, r"C:\b")]
+            [
+                one(Event::UpdateDir, r"C:\a"),
+                one(Event::UpdateDir, r"C:\b")
+            ]
         );
     }
 

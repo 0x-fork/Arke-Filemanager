@@ -415,7 +415,10 @@ fn clearing_the_quick_look_key_stops_space_opening_it(cx: &mut TestAppContext) {
 
     cx.update(|_, cx| {
         SettingsStore::global(cx).update(cx, |s, cx| {
-            s.update(|st| crate::commands::clear(&mut st.shortcuts, "quick_look"), cx);
+            s.update(
+                |st| crate::commands::clear(&mut st.shortcuts, "quick_look"),
+                cx,
+            );
         });
     });
     cx.run_until_parked();

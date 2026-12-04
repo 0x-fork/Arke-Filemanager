@@ -191,9 +191,7 @@ pub fn design_thumbnail(
             let mut reader = fs.open(path).ok()?;
             crate::design::psd_thumbnail(&mut reader)?
         }
-        crate::filetype::DesignFile::Epub => {
-            crate::epub::epub_cover(fs.open(path).ok()?)?
-        }
+        crate::filetype::DesignFile::Epub => crate::epub::epub_cover(fs.open(path).ok()?)?,
         crate::filetype::DesignFile::Illustrator => {
             crate::design::xmp_thumbnail(&fs.read_head(path, DESIGN_HEAD).ok()?)?
         }
@@ -405,7 +403,11 @@ mod tests {
             for &byte in data {
                 crc ^= u32::from(byte);
                 for _ in 0..8 {
-                    crc = if crc & 1 == 1 { (crc >> 1) ^ 0xEDB8_8320 } else { crc >> 1 };
+                    crc = if crc & 1 == 1 {
+                        (crc >> 1) ^ 0xEDB8_8320
+                    } else {
+                        crc >> 1
+                    };
                 }
             }
             !crc
@@ -414,9 +416,7 @@ mod tests {
         ihdr.extend_from_slice(&w.to_be_bytes());
         ihdr.extend_from_slice(&h.to_be_bytes());
         ihdr.extend_from_slice(&[8, 6, 0, 0, 0]);
-        let mut out = b"PNG
-
-".to_vec();
+        let mut out = b"\x89PNG\r\n\x1a\n".to_vec();
         out.extend_from_slice(&13u32.to_be_bytes());
         out.extend_from_slice(&ihdr);
         out.extend_from_slice(&crc(&ihdr).to_be_bytes());
