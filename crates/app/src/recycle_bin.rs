@@ -26,10 +26,11 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::{Duration, Instant};
 
 use gpui::{
-    AnimationExt, AnyElement, App, Bounds, ClickEvent, Context, Entity, EventEmitter, FocusHandle,
-    Focusable, KeyBinding, MouseButton, MouseDownEvent, Pixels, Point, ScrollStrategy,
-    SharedString, Subscription, UniformListScrollHandle, Window, actions, anchored, canvas,
-    deferred, div, point, prelude::*, px, svg, uniform_list,
+    AnimationExt, AnyElement, App, Bounds, ClickEvent, Context, DispatchPhase, Entity,
+    EventEmitter, FocusHandle, Focusable, KeyBinding, MouseButton, MouseDownEvent, MouseMoveEvent,
+    MouseUpEvent, Pixels, Point, ScrollStrategy, SharedString, Subscription,
+    UniformListScrollHandle, Window, actions, anchored, canvas, deferred, div, point,
+    prelude::*, px, svg, uniform_list,
 };
 use rust_i18n::t;
 
@@ -206,6 +207,12 @@ pub(crate) struct RecycleBin {
     sort: (Column, bool),
     scroll: UniformListScrollHandle,
     scrollbar_drag: ScrollbarDrag,
+    /// A selection rectangle being dragged from the list's empty space (#812).
+    marquee: Option<Marquee>,
+    /// Where the list was drawn last, for the rectangle.
+    list_bounds: Rc<Cell<Bounds<Pixels>>>,
+    /// A row took the left press that is going to the list next: it starts no rectangle.
+    row_pressed: bool,
     ask: Option<Ask>,
     /// The confirmation's keys: it takes the keyboard when it opens, on its OK button, keeps Tab
     /// inside and gives the keyboard back to the list once it closes (#795).
@@ -245,6 +252,23 @@ pub(crate) struct RecycleBin {
     /// Redraws when the Modified and Size columns' widths, the dates or the size units change.
     _redraw: Vec<Subscription>,
 }
+
+/// A selection rectangle dragged over the list, like the file list's (`explorer/marquee.rs`): Ctrl
+/// adds to the selection, dragging past an edge scrolls. Kept apart from it, which is built on the
+/// file list's own state.
+struct Marquee {
+    /// Where it started, in the list's content (window position minus the scroll)
+    start: Point<Pixels>,
+    /// The pointer now, in window coordinates
+    current: Point<Pixels>,
+    /// The selection before the drag (kept with Ctrl)
+    base: BTreeSet<usize>,
+    /// Past the drag threshold: only then is it drawn and the selection changes
+    dragging: bool,
+}
+
+/// Scroll per move of a rectangle dragged past an edge, as a fraction of the overshoot.
+const EDGE_SCROLL: f32 = 0.5;
 
 /// The restore or permanent delete running now, with its progress. Kept by the operation rather
 /// than the page, so closing and reopening the page while the bin empties can't start emptying the
@@ -379,6 +403,9 @@ impl RecycleBin {
             sort: (Column::Deleted, false),
             scroll: UniformListScrollHandle::new(),
             scrollbar_drag: ScrollbarDrag::default(),
+            marquee: None,
+            list_bounds: Rc::default(),
+            row_pressed: false,
             ask: None,
             ask_keys: AskKeys {
                 scope: cx.focus_handle(),
@@ -876,6 +903,150 @@ impl RecycleBin {
         cx.notify();
     }
 
+    /// A left press on the list: a row took it (and handles it as a click), or it is empty space,
+    /// which clears the selection (unless Ctrl) and starts a rectangle.
+    fn list_pressed(&mut self, event: &MouseDownEvent, cx: &mut Context<Self>) {
+        if std::mem::take(&mut self.row_pressed) || self.ask.is_some() || self.menu.is_some() {
+            return;
+        }
+        if !event.modifiers.control {
+            self.selected.clear();
+            self.cursor = None;
+        }
+        let offset = self.scroll.0.borrow().base_handle.offset();
+        self.marquee = Some(Marquee {
+            start: event.position - offset,
+            current: event.position,
+            base: self.selected.clone(),
+            dragging: false,
+        });
+        self.notice = None;
+        cx.notify();
+    }
+
+    fn marquee_moved(&mut self, position: Point<Pixels>, cx: &mut Context<Self>) {
+        let handle = self.scroll.0.borrow().base_handle.clone();
+        let offset = handle.offset();
+        let view = self.list_bounds.get();
+        let Some(marquee) = self.marquee.as_mut() else {
+            return;
+        };
+        marquee.current = position;
+        let moved = (position - (marquee.start + offset)).map(|v| v.abs());
+        let threshold = cx.drag_threshold();
+        if !marquee.dragging && moved.x < threshold.width && moved.y < threshold.height {
+            return;
+        }
+        marquee.dragging = true;
+        // Dragged past the list's top or bottom: scroll that way.
+        let over = if position.y > view.bottom() {
+            position.y - view.bottom()
+        } else if position.y < view.top() {
+            position.y - view.top()
+        } else {
+            px(0.)
+        };
+        if over != px(0.) {
+            let max = handle.max_offset().y;
+            let y = (offset.y - over * EDGE_SCROLL).min(px(0.)).max(-max);
+            handle.set_offset(point(offset.x, y));
+        }
+        self.apply_marquee();
+        cx.notify();
+    }
+
+    /// The selection: what it was before the drag (with Ctrl) and the rows the rectangle reaches.
+    fn apply_marquee(&mut self) {
+        let Some(marquee) = &self.marquee else {
+            return;
+        };
+        let offset = self.scroll.0.borrow().base_handle.offset();
+        let origin = self.list_bounds.get().origin;
+        // Window positions to the list's content: rows start under its top padding.
+        let a = marquee.start - origin;
+        let b = marquee.current - origin - offset;
+        let (top, bottom) = (a.y.min(b.y) - theme::s_4(), a.y.max(b.y) - theme::s_4());
+        let height = theme::h_row();
+        let mut selected = marquee.base.clone();
+        let mut last = None;
+        if bottom >= px(0.) {
+            let first = (top / height).floor().max(0.) as usize;
+            let end = ((bottom / height).floor() as usize).min(self.row_count().saturating_sub(1));
+            for ix in (first..=end).filter_map(|row| self.item_at(row)) {
+                selected.insert(ix);
+                last = Some(ix);
+            }
+        }
+        self.selected = selected;
+        if last.is_some() {
+            self.cursor = last;
+        }
+    }
+
+    fn marquee_released(&mut self, cx: &mut Context<Self>) {
+        if self.marquee.take().is_some() {
+            cx.notify();
+        }
+    }
+
+    /// Measures the list, listens for the rectangle's moves and release anywhere in the window,
+    /// and draws it.
+    fn render_marquee(&self, cx: &mut Context<Self>) -> Vec<AnyElement> {
+        let bounds = Rc::clone(&self.list_bounds);
+        let active = self.marquee.is_some();
+        let this = cx.entity();
+        let capture = canvas(
+            move |b, _, _| bounds.set(b),
+            move |_, (), window, _| {
+                if !active {
+                    return;
+                }
+                let target = this.clone();
+                window.on_mouse_event(move |e: &MouseMoveEvent, phase, _, cx| {
+                    if phase == DispatchPhase::Bubble {
+                        target.update(cx, |this, cx| {
+                            if e.pressed_button == Some(MouseButton::Left) {
+                                this.marquee_moved(e.position, cx);
+                            } else {
+                                this.marquee_released(cx);
+                            }
+                        });
+                    }
+                });
+                let target = this;
+                window.on_mouse_event(move |_: &MouseUpEvent, phase, _, cx| {
+                    if phase == DispatchPhase::Bubble {
+                        target.update(cx, Self::marquee_released);
+                    }
+                });
+            },
+        )
+        .absolute()
+        .size_full()
+        .into_any_element();
+        let mut out = vec![capture];
+        if let Some(marquee) = self.marquee.as_ref().filter(|m| m.dragging) {
+            let origin = self.list_bounds.get().origin;
+            let offset = self.scroll.0.borrow().base_handle.offset();
+            let start = marquee.start + offset - origin;
+            let end = marquee.current - origin;
+            out.push(
+                div()
+                    .absolute()
+                    .left(start.x.min(end.x))
+                    .top(start.y.min(end.y))
+                    .w((start.x - end.x).abs())
+                    .h((start.y - end.y).abs())
+                    .rounded(theme::r_4())
+                    .bg(theme::signal_wash())
+                    .border_1()
+                    .border_color(theme::signal_line())
+                    .into_any_element(),
+            );
+        }
+        out
+    }
+
     /// Ctrl+A: every item shown.
     fn select_all(&mut self, cx: &mut Context<Self>) {
         self.selected = self.shown_items().collect();
@@ -1065,7 +1236,14 @@ impl Render for RecycleBin {
                 .flex_1()
                 .min_h_0()
                 .debug_selector(|| "recycle-list".to_owned())
+                .on_mouse_down(
+                    MouseButton::Left,
+                    cx.listener(|this, event: &MouseDownEvent, _, cx| {
+                        this.list_pressed(event, cx);
+                    }),
+                )
                 .child(list)
+                .children(self.render_marquee(cx))
                 .child(crate::scrollbar::scrollbar(
                     self.scroll.0.borrow().base_handle.clone(),
                     Rc::clone(&self.scrollbar_drag),
@@ -1480,6 +1658,10 @@ impl RecycleBin {
                             .justify_end()
                             .text_color(theme::text_muted())
                             .child(size),
+                    )
+                    .on_mouse_down(
+                        MouseButton::Left,
+                        cx.listener(|this, _: &MouseDownEvent, _, _| this.row_pressed = true),
                     )
                     .on_click(cx.listener(move |this, event: &ClickEvent, _, cx| {
                         this.click_row(ix, event, cx);
