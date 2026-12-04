@@ -48,13 +48,27 @@ pub fn set_font(name: &str) -> bool {
     true
 }
 
+/// OpenType features of the UI font: tabular figures (`tnum`), so every digit is one width and
+/// names like "202611" and "202622" end at the same place, as in File Explorer. Segoe UI
+/// Variable's default figures are proportional (its "1" is narrower than its "2"); Segoe UI's
+/// and Microsoft YaHei UI's are tabular already, and a font without `tnum` ignores it. Built
+/// once: text styles clone the shared list.
+pub(crate) fn ui_font_features() -> gpui::FontFeatures {
+    static FEATURES: OnceLock<gpui::FontFeatures> = OnceLock::new();
+    FEATURES
+        .get_or_init(|| gpui::FontFeatures(std::sync::Arc::new(vec![("tnum".to_owned(), 1)])))
+        .clone()
+}
+
 /// Sets the UI font on an element; children inherit it. Characters it lacks fall back to
 /// DirectWrite's choice for the UI language (see `win::text_locale`).
 pub trait UiFont: gpui::Styled + Sized {
     /// The UI font for this element and its children.
     #[must_use]
     fn ui_font(mut self) -> Self {
-        self.text_style().font_family = Some(ui_font());
+        let style = self.text_style();
+        style.font_family = Some(ui_font());
+        style.font_features = Some(ui_font_features());
         self
     }
 }
@@ -66,7 +80,7 @@ impl<T: gpui::Styled> UiFont for T {}
 pub fn ui_font_at(weight: FontWeight) -> gpui::Font {
     gpui::Font {
         family: ui_font(),
-        features: gpui::FontFeatures::default(),
+        features: ui_font_features(),
         fallbacks: None,
         weight,
         style: gpui::FontStyle::Normal,
@@ -2234,15 +2248,25 @@ mod tests {
         }
     }
 
-    /// The UI font sets only the family; fallbacks are left to DirectWrite.
+    /// The UI font sets the family and tabular figures, so digits line up in a column (linux.do
+    /// report: "202611" ended short of "202622"); fallbacks are left to DirectWrite, which picks
+    /// the CJK font by the text locale.
     #[test]
-    fn ui_font_sets_the_family_only() {
+    fn ui_font_sets_the_family_and_tabular_figures() {
         use gpui::Styled as _;
+        let tnum = [("tnum".to_owned(), 1)];
         let mut el = gpui::div().ui_font();
         let style = el.text_style();
         assert_eq!(style.font_family, Some(ui_font()));
+        assert_eq!(
+            style.font_features.as_ref().map(gpui::FontFeatures::tag_value_list),
+            Some(&tnum[..])
+        );
         assert!(style.font_fallbacks.is_none());
-        assert!(ui_font_at(FontWeight::NORMAL).fallbacks.is_none());
+        let font = ui_font_at(FontWeight::NORMAL);
+        assert_eq!(font.family, ui_font());
+        assert_eq!(font.features.tag_value_list(), &tnum[..]);
+        assert!(font.fallbacks.is_none());
     }
 
     /// File type glyphs stay visible on their paper, small (tinted) and large, in either theme.
