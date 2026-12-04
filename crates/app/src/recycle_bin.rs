@@ -63,6 +63,14 @@ actions!(
         RecycleReload,
         RecycleUp,
         RecycleDown,
+        /// Home: the first item, as in the file list (#795).
+        RecycleFirst,
+        /// End: the last item.
+        RecycleLast,
+        /// Page Up: a page of rows up.
+        RecyclePageUp,
+        /// Page Down: a page of rows down.
+        RecyclePageDown,
         RecycleConfirm,
         RecycleMenu,
         /// Enter or Space on the error message's Close: closes it.
@@ -91,6 +99,10 @@ pub(crate) fn bind_keys(cx: &mut App) {
         KeyBinding::new("f5", RecycleReload, Some(CONTEXT)),
         KeyBinding::new("up", RecycleUp, Some(CONTEXT)),
         KeyBinding::new("down", RecycleDown, Some(CONTEXT)),
+        KeyBinding::new("home", RecycleFirst, Some(CONTEXT)),
+        KeyBinding::new("end", RecycleLast, Some(CONTEXT)),
+        KeyBinding::new("pageup", RecyclePageUp, Some(CONTEXT)),
+        KeyBinding::new("pagedown", RecyclePageDown, Some(CONTEXT)),
         KeyBinding::new("enter", RecycleConfirm, Some(CONTEXT)),
         // The item's menu from the keyboard, as in the file list (#795).
         KeyBinding::new("shift-f10", RecycleMenu, Some(CONTEXT)),
@@ -119,6 +131,17 @@ enum MenuPick {
     /// Open the original location (one item selected)
     Origin,
     Purge,
+}
+
+/// Where a key moves the cursor in the list.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum Step {
+    Prev,
+    Next,
+    PageUp,
+    PageDown,
+    First,
+    Last,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -931,16 +954,29 @@ impl RecycleBin {
             .collect()
     }
 
-    fn move_cursor(&mut self, down: bool, cx: &mut Context<Self>) {
+    /// How many rows the list shows at once: what Page Up and Page Down move by.
+    fn page_rows(&self) -> usize {
+        let height = self.scroll.0.borrow().base_handle.bounds().size.height;
+        ((height / theme::h_row()).floor() as usize).max(1)
+    }
+
+    /// Moves the cursor (and the selection, as in the file list) by `step`.
+    fn move_cursor(&mut self, step: Step, cx: &mut Context<Self>) {
         let rows = self.row_count();
         if rows == 0 || self.ask.is_some() {
             return;
         }
         let last = rows - 1;
-        let next = match (self.cursor.and_then(|ix| self.row_of(ix)), down) {
+        let page = self.page_rows();
+        let next = match (self.cursor.and_then(|ix| self.row_of(ix)), step) {
+            (_, Step::First) => 0,
+            (_, Step::Last) => last,
+            // No cursor yet: the first item, as the file list starts.
             (None, _) => 0,
-            (Some(row), true) => (row + 1).min(last),
-            (Some(row), false) => row.saturating_sub(1),
+            (Some(row), Step::Next) => (row + 1).min(last),
+            (Some(row), Step::Prev) => row.saturating_sub(1),
+            (Some(row), Step::PageDown) => (row + page).min(last),
+            (Some(row), Step::PageUp) => row.saturating_sub(page),
         };
         let Some(ix) = self.item_at(next) else {
             return;
@@ -1178,8 +1214,24 @@ impl Render for RecycleBin {
             .on_action(cx.listener(|this, _: &RecycleSelectAll, _, cx| this.select_all(cx)))
             .on_action(cx.listener(|this, _: &RecyclePurge, _, cx| this.ask_purge_chosen(cx)))
             .on_action(cx.listener(|this, _: &RecycleReload, _, cx| this.reload(cx)))
-            .on_action(cx.listener(|this, _: &RecycleUp, _, cx| this.move_cursor(false, cx)))
-            .on_action(cx.listener(|this, _: &RecycleDown, _, cx| this.move_cursor(true, cx)))
+            .on_action(cx.listener(|this, _: &RecycleUp, _, cx| {
+                this.move_cursor(Step::Prev, cx);
+            }))
+            .on_action(cx.listener(|this, _: &RecycleDown, _, cx| {
+                this.move_cursor(Step::Next, cx);
+            }))
+            .on_action(cx.listener(|this, _: &RecycleFirst, _, cx| {
+                this.move_cursor(Step::First, cx);
+            }))
+            .on_action(cx.listener(|this, _: &RecycleLast, _, cx| {
+                this.move_cursor(Step::Last, cx);
+            }))
+            .on_action(cx.listener(|this, _: &RecyclePageUp, _, cx| {
+                this.move_cursor(Step::PageUp, cx);
+            }))
+            .on_action(cx.listener(|this, _: &RecyclePageDown, _, cx| {
+                this.move_cursor(Step::PageDown, cx);
+            }))
             .on_action(cx.listener(|this, _: &RecycleConfirm, _, cx| this.confirm(cx)))
             .on_action(cx.listener(|this, _: &RecycleMenu, _, cx| this.menu_from_keys(cx)))
             .relative()

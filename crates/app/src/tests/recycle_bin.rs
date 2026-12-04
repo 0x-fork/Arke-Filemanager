@@ -865,6 +865,57 @@ fn the_bin_error_message_takes_the_keyboard(cx: &mut TestAppContext) {
     assert!(bin_focused(cx), "{:?}", bin_reads(cx));
 }
 
+/// #795: Home, End, Page Up and Page Down move the cursor over the bin's items as in the file
+/// list, the item they land on selected and scrolled into view.
+#[gpui::test]
+fn home_end_and_page_keys_move_through_the_bin(cx: &mut TestAppContext) {
+    const TOTAL: usize = 80;
+    let shell = Arc::new(FakeShell::default());
+    *shell.recycled.lock() = (0..TOTAL)
+        .map(|ix| crate::shell::RecycledItem {
+            now: format!(r"C:\$Recycle.Bin\S-1\$R{ix:02}"),
+            name: format!("f{ix:02}.txt"),
+            from: PathBuf::from(r"C:\o"),
+            // Newest first: f00 at the top.
+            deleted: Some(std::time::UNIX_EPOCH + Duration::from_secs(1000 - ix as u64)),
+            size: 1,
+            is_dir: false,
+        })
+        .collect();
+    let (_, cx) = open_bin_page(cx, &shell);
+    wait_screen(cx, "listed", |cx| bin_count(cx) == TOTAL as u64);
+    let last = format!("f{:02}.txt", TOTAL - 1);
+    let row = |name: &str| name[1..3].parse::<usize>().expect("a row's number");
+
+    cx.simulate_keystrokes("down");
+    assert_eq!(bin_selected(cx), ["f00.txt"]);
+    cx.simulate_keystrokes("end");
+    assert_eq!(bin_selected(cx), [last.clone()], "End: the last item");
+    assert!(bin_rows(cx).contains(&last), "in view");
+    cx.simulate_keystrokes("home");
+    assert_eq!(bin_selected(cx), ["f00.txt"], "Home: the first item");
+    assert!(bin_rows(cx).contains(&"f00.txt".to_owned()), "in view");
+
+    cx.simulate_keystrokes("pagedown");
+    let page = bin_selected(cx);
+    let [one] = page.as_slice() else {
+        panic!("Page Down selects one item: {page:?}");
+    };
+    let down = row(one);
+    assert!(down > 1 && down < TOTAL - 1, "a page down: {one}");
+    assert!(bin_rows(cx).contains(one), "in view");
+    cx.simulate_keystrokes("pagedown");
+    let further = bin_selected(cx);
+    assert_eq!(
+        further.iter().map(|n| row(n)).collect::<Vec<_>>(),
+        [(2 * down).min(TOTAL - 1)],
+        "another page"
+    );
+    cx.simulate_keystrokes("pageup pageup");
+    assert_eq!(bin_selected(cx), ["f00.txt"], "Page Up: back up");
+    assert!(bin_focused(cx));
+}
+
 /// #844: the Recycle Bin answers the keys a folder does. Shift+Delete deletes permanently after
 /// the same confirmation as Delete; in it Left and Right go from button to button, as Tab does,
 /// and Y confirms and N cancels wherever the keyboard is.
