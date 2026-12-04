@@ -43,6 +43,7 @@ pub mod recycle;
 pub mod redirection_guard;
 pub mod registry;
 pub mod shell_drop;
+pub mod shell_notify;
 pub mod takeover;
 pub mod text;
 pub mod tray;
