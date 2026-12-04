@@ -145,6 +145,12 @@ fn png_claiming(w: u32, h: u32) -> Vec<u8> {
     out.extend_from_slice(&13u32.to_be_bytes());
     out.extend_from_slice(&ihdr);
     out.extend_from_slice(&crc(&ihdr).to_be_bytes());
+    // The decoder reads the header up to the first image data, so there must be some.
+    for chunk in [&b"IDAT"[..], &b"IEND"[..]] {
+        out.extend_from_slice(&0u32.to_be_bytes());
+        out.extend_from_slice(chunk);
+        out.extend_from_slice(&crc(chunk).to_be_bytes());
+    }
     out
 }
 
