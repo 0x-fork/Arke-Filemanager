@@ -1,19 +1,19 @@
 //! Settings › Tabs and windows › Tabs, and Sidebar and Home: where the tabs go and what opening
-//! and closing them does, and how the sidebar behaves and which of its sections show. The
-//! sections and the Recycle Bin among the favorites are also changed from the sidebar's own menus
-//! (#323); this is a second place for the same settings. Home follows the sidebar: it hides the
-//! favorites and the network when the sidebar does (#539, #584).
+//! and closing them does, and how the sidebar behaves. Which of its sections show, and in what
+//! order, is arranged in the sidebar itself (`layout.rs`, R-10). The Recycle Bin among the
+//! favorites is also changed from the sidebar's own menus (#308); this is a second place for the
+//! same setting. Home follows the sidebar: it hides the favorites and the network when the
+//! sidebar does (#539, #584).
 
 use std::borrow::Cow;
 
-use gpui::{AnyElement, Context, div, prelude::*};
+use gpui::{AnyElement, Context};
 use rust_i18n::t;
 
-use super::rows::{card, choice, set, switch, wrapping_card};
+use super::rows::{card, choice, switch};
 use super::{Page, SettingsPanel};
 use crate::assets::Icon;
-use crate::settings::{LastTabAction, NewTabAction, SidebarSection, TabLayout};
-use crate::theme;
+use crate::settings::{LastTabAction, NewTabAction, TabLayout};
 
 /// Side or top.
 pub(super) fn tab_layout_options() -> [(TabLayout, Cow<'static, str>); 2] {
@@ -116,68 +116,6 @@ pub(super) fn sidebar_follow(p: &Page<'_>, _: &mut Context<SettingsPanel>) -> An
         switch("sidebar-follow", p.s.sidebar_follow, |st| {
             st.sidebar_follow = !st.sidebar_follow;
         }),
-    )
-}
-
-/// The sections that can be hidden, in the order the menu of the sidebar's empty space lists
-/// them (`sidebar/sections.rs`), each with its name there.
-fn sections_shown() -> [(SidebarSection, Cow<'static, str>); 5] {
-    [
-        (SidebarSection::Home, t!("home.title")),
-        (SidebarSection::Favorites, t!("sidebar.favorites")),
-        (SidebarSection::Shelf, t!("shelf.title")),
-        (SidebarSection::ThisPc, t!("sidebar.this_pc")),
-        (SidebarSection::Network, t!("sidebar.network")),
-    ]
-}
-
-/// The hidden sections in words: "All shown", or the ones shown.
-pub(super) fn sections_words(hidden: &[SidebarSection]) -> Cow<'static, str> {
-    if hidden.is_empty() {
-        return t!("settings.sidebar_sections_all");
-    }
-    Cow::Owned(
-        sections_shown()
-            .into_iter()
-            .filter(|(section, _)| !hidden.contains(section))
-            .map(|(_, name)| name.into_owned())
-            .collect::<Vec<_>>()
-            .join(&*t!("settings.reset_names_separator")),
-    )
-}
-
-/// Element ids of the sections' check boxes (they must be `'static`).
-const SECTION_IDS: [&str; 5] = [
-    "sidebar-section-home",
-    "sidebar-section-favorites",
-    "sidebar-section-shelf",
-    "sidebar-section-this-pc",
-    "sidebar-section-network",
-];
-
-/// "Sections shown": a check box per section the sidebar can hide (#323).
-pub(super) fn sections(p: &Page<'_>, _: &mut Context<SettingsPanel>) -> AnyElement {
-    let boxes = sections_shown()
-        .into_iter()
-        .zip(SECTION_IDS)
-        .map(|((section, name), id)| {
-            crate::components::Checkbox::new(id, name.into_owned(), !p.s.is_hidden(section))
-                .key_stop()
-                .on_toggle(move |shown, _, cx| set(cx, |st| st.set_hidden(section, !shown)))
-        });
-    wrapping_card(
-        "sidebar-sections",
-        Icon::ViewList,
-        t!("settings.sidebar_sections"),
-        None,
-        div()
-            .flex()
-            .flex_wrap()
-            .justify_end()
-            .gap_x(theme::s_16())
-            .gap_y(theme::s_6())
-            .children(boxes)
-            .into_any_element(),
     )
 }
 

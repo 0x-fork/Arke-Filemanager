@@ -12087,22 +12087,6 @@ settings.group_programs:
   es: "Otros programas"
   pt-BR: "Outros programas"
   ja: "他のプログラム"
-settings.sidebar_sections:
-  en: "Sections shown"
-  zh-TW: "顯示的區段"
-  zh-CN: "显示的区域"
-  de: "Angezeigte Bereiche"
-  es: "Secciones mostradas"
-  pt-BR: "Seções exibidas"
-  ja: "表示するセクション"
-settings.sidebar_sections_all:
-  en: "All shown"
-  zh-TW: "全部顯示"
-  zh-CN: "全部显示"
-  de: "Alle angezeigt"
-  es: "Todas visibles"
-  pt-BR: "Todas exibidas"
-  ja: "すべて表示"
 settings.recycle_pinned:
   en: "Recycle Bin in favorites"
   zh-TW: "資源回收筒放在最愛"
