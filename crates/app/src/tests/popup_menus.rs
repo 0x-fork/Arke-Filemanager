@@ -326,9 +326,10 @@ fn a_settings_dropdown_closes_on_a_press_beside_it(cx: &mut TestAppContext) {
     );
 }
 
-/// Opens Settings › Appearance in a short window, scrolls it to the bottom (where Language is) and
-/// opens the Language dropdown. Returns the button and the list as placed, on the screen.
-fn open_language_dropdown_scrolled(
+/// Opens Settings › Tabs and windows in a short window, scrolls it to the bottom (where "New
+/// windows open to" is) and opens that dropdown. Returns the button and the list as placed, on the
+/// screen.
+fn open_start_dropdown_scrolled(
     ws: &Entity<Workspace>,
     cx: &mut VisualTestContext,
 ) -> (ScreenRect, ScreenRect) {
@@ -339,18 +340,21 @@ fn open_language_dropdown_scrolled(
         work: ScreenRect::new(0, 0, 8000, 6000),
         scale,
     }]);
-    cx.simulate_resize(size(px(1200.), px(640.)));
+    cx.simulate_resize(size(px(1200.), px(360.)));
     cx.dispatch_action(crate::workspace::OpenSettings);
     cx.run_until_parked();
+    settings_category(cx, &t!("settings.page_tabs_windows"));
     cx.simulate_event(gpui::ScrollEvent {
-        position: point(px(700.), px(400.)),
+        position: point(px(700.), px(200.)),
         delta: gpui::ScrollDelta::Pixels(point(px(0.), px(-5000.))),
         ..gpui::ScrollEvent::default()
     });
     cx.run_until_parked();
     let scrolled = read_settings(ws, cx, |p, _| p.scroll_for_test()).unwrap().0;
     assert!(scrolled < px(-100.), "the page scrolled: {scrolled:?}");
-    let button = cx.debug_bounds("language").expect("Language drawn");
+    let button = cx
+        .debug_bounds("start")
+        .expect("New windows open to is drawn");
     cx.simulate_click(button.center(), Modifiers::none());
     cx.run_until_parked();
     let control = cx.update(|window, _| crate::popup::rect_to_screen(window, button));
@@ -367,7 +371,7 @@ fn a_settings_dropdown_on_a_scrolled_page_opens_under_its_button(cx: &mut TestAp
     let fs = FakeFs::new();
     fs.insert_dir(r"C:\o", vec![file("a.txt", 1)]);
     let (ws, cx) = setup_workspace(cx, fs, r"C:\o");
-    let (control, placed) = open_language_dropdown_scrolled(&ws, cx);
+    let (control, placed) = open_start_dropdown_scrolled(&ws, cx);
     let gap = cx.update(|window, _| (4. * window.scale_factor()).round() as i32);
     assert_eq!(placed.top, control.bottom + gap, "{control:?} {placed:?}");
     assert_eq!(placed.right, control.right, "{control:?} {placed:?}");
@@ -382,7 +386,7 @@ fn a_dropdown_that_slides_in_rests_where_it_was_placed(cx: &mut TestAppContext) 
     let fs = FakeFs::new();
     fs.insert_dir(r"C:\o", vec![file("a.txt", 1)]);
     let (ws, cx) = setup_workspace(cx, fs, r"C:\o");
-    let (control, placed) = open_language_dropdown_scrolled(&ws, cx);
+    let (control, placed) = open_start_dropdown_scrolled(&ws, cx);
     cx.executor()
         .advance_clock(std::time::Duration::from_secs(1));
     cx.run_until_parked();
@@ -406,18 +410,18 @@ fn a_settings_dropdown_opened_with_the_mouse_shows_no_keyboard_cursor(cx: &mut T
     let fs = FakeFs::new();
     fs.insert_dir(r"C:\o", vec![file("a.txt", 1)]);
     let (ws, cx) = setup_workspace(cx, fs, r"C:\o");
-    let _ = open_language_dropdown_scrolled(&ws, cx);
+    let _ = open_start_dropdown_scrolled(&ws, cx);
     let cursor = |cx: &mut VisualTestContext| {
         read_settings(&ws, cx, |p, _| p.dropdown_cursor_for_test())
             .flatten()
             .expect("open")
     };
-    // The current choice is "Follow system", the first row.
+    // The current choice is Home, the first row.
     assert_eq!(cursor(cx), (0, false), "no keyboard cursor shown");
     let popup = popups(cx)[0];
     let mut popup_cx = VisualTestContext::from_window(popup, &cx.cx);
     let row = popup_cx
-        .debug_bounds("language-2")
+        .debug_bounds("start-2")
         .expect("third row drawn in the list's window");
     popup_cx.simulate_mouse_move(row.center(), None, Modifiers::none());
     popup_cx.run_until_parked();
@@ -548,7 +552,7 @@ fn a_dropdown_across_two_monitors_takes_the_monitor_of_its_aligned_edge(cx: &mut
     let fs = FakeFs::new();
     fs.insert_dir(r"C:\o", vec![file("a.txt", 1)]);
     let (ws, cx) = setup_workspace(cx, fs, r"C:\o");
-    let (control, _) = open_language_dropdown_scrolled(&ws, cx);
+    let (control, _) = open_start_dropdown_scrolled(&ws, cx);
     cx.simulate_keystrokes("escape");
     cx.run_until_parked();
     assert!(popups(cx).is_empty());
@@ -567,7 +571,9 @@ fn a_dropdown_across_two_monitors_takes_the_monitor_of_its_aligned_edge(cx: &mut
             scale,
         },
     ]);
-    let button = cx.debug_bounds("language").expect("Language drawn");
+    let button = cx
+        .debug_bounds("start")
+        .expect("New windows open to is drawn");
     cx.simulate_click(button.center(), Modifiers::none());
     cx.run_until_parked();
     let placed = read_settings(&ws, cx, |p, _| p.dropdown_placed_for_test())

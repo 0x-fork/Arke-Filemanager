@@ -1240,7 +1240,10 @@ fn the_settings_search_is_named(cx: &mut TestAppContext) {
         nodes(&found).any(|n| role(n) == "ListBox" && label(n) == t!("a11y.results")),
         "the hits are a named list"
     );
-    let item = crate::a11y::item_label(&t!("settings.show_hidden"), &[t!("settings.files")]);
+    let item = crate::a11y::item_label(
+        &t!("settings.show_hidden"),
+        &[t!("settings.page_browsing")],
+    );
     assert!(
         nodes(&found).any(|n| role(n) == "ListBoxOption" && label(n) == item),
         "{item:?} is listed"

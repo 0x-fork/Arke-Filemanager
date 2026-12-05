@@ -357,13 +357,9 @@ const STAYS_LOCAL: &[&str] = &[
     // Settings sections and rows built from the components (Card, Switch, Button and the
     // dropdown); `card` and `wrapping_card` are a settings row, not the Card component.
     "workspace/report_page.rs report_card",
-    "workspace/settings_panel/files.rs single_click_card",
-    "workspace/settings_panel/appearance.rs tabs_card",
-    "workspace/settings_panel/files.rs preview_card",
     "workspace/settings_panel/rows.rs card",
     "workspace/settings_panel/rows.rs wrapping_card",
     "workspace/settings_panel/appearance.rs font_card",
-    "workspace/settings_panel/sorting.rs folder_views_card",
     "workspace/settings_panel/search_page.rs search_history_card",
     "workspace/update_page.rs update_card",
     // Columns as toggled chips filled with the accent: no component has that look.
@@ -1009,6 +1005,14 @@ const SHARED_STATE: &[(&str, &str)] = &[
     (
         "workspace/menuprefs.rs ROW_W",
         "a menu row drag in Settings; GPUI refreshes the window on every move of a drag",
+    ),
+    (
+        "workspace/settings_panel/registry.rs DEFAULTS",
+        "Settings::default(), made once; never changes",
+    ),
+    (
+        "workspace/settings_panel/reset.rs MARK",
+        "the Settings row being drawn, set and read within one draw",
     ),
     (
         "workspace/settings_panel/search.rs BUILD",

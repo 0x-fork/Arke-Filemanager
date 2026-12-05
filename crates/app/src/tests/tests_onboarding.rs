@@ -158,7 +158,7 @@ fn the_look_applies_as_it_is_picked(cx: &mut TestAppContext) {
 }
 
 /// Folder handling and the Start menu shortcut are only written by the step's Next, by the
-/// same rules as Settings › Startup.
+/// same rules as Settings › Integration.
 #[gpui::test]
 fn folder_handling_waits_for_next(cx: &mut TestAppContext) {
     let (_ws, cx) = start(cx);
