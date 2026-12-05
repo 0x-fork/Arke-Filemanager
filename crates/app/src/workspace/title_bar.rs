@@ -1,8 +1,7 @@
-//! The window's title row when the tab strip is placed in the title bar (tabs on top), and the
-//! navigation group when it is placed there (`Settings::tab_strip_place`, `Settings::nav_place`).
+//! The window's title row when the tab strip is placed in the title bar (tabs on top,
+//! `Settings::tab_strip_place`).
 //!
-//! Tabs in the title bar, the row reads, left to right: the navigation group (when placed here),
-//! the Workspaces button, the tabs, "All tabs" once they don't fit, "+" right after them, the
+//! Tabs in the title bar, the row reads, left to right: the Workspaces button, the tabs, "All tabs" once they don't fit, "+" right after them, the
 //! empty drag area (never narrower than [`tabstrip::drag_min`]), the operations button and the
 //! window buttons. The tab strip's own row goes away, and the search moves into each pane's path
 //! box (`explorer/top_bar.rs`). The command palette (Ctrl+Shift+P) and moving the tabs to the
@@ -14,13 +13,10 @@
 //! - Every empty part of the row drags the window, and a double click there maximizes it (the
 //!   system's title bar, through the drag areas); right click opens the window menu.
 //!
-//! The navigation group (back, forward, refresh) is the sidebar header's (`workspace/rail.rs`),
-//! drawn here at the row's start when it is placed in the title bar, with the tabs on top or in
-//! the sidebar.
+//! The navigation group (back, forward, refresh) stays in the sidebar's top row or the panes'
+//! bars (`Settings::nav_place`): in the title bar it would take the tabs' room.
 
-use gpui::{
-    AnyElement, App, ClickEvent, Context, MouseButton, MouseDownEvent, Window, div, prelude::*,
-};
+use gpui::{AnyElement, App, ClickEvent, Context, Window, div, prelude::*};
 use rust_i18n::t;
 
 use super::sidebar::SidebarAction;
@@ -29,8 +25,6 @@ use crate::assets::Icon;
 use crate::theme;
 use crate::workspace::TooltipBelowExt as _;
 
-/// A mouse-down listener, boxed so it borrows nothing from the context that made it.
-type MouseListener = Box<dyn Fn(&MouseDownEvent, &mut Window, &mut App) + 'static>;
 impl Workspace {
     /// The tab strip is in the title bar (tabs on top, placed there).
     pub(super) fn tabs_in_title(cx: &App) -> bool {
@@ -53,148 +47,6 @@ impl Workspace {
         }
     }
 
-    /// The navigation group for the title row's start, when it is placed in the title bar: back,
-    /// forward and refresh for the active pane, as the sidebar's header has them (`rail.rs`).
-    pub(super) fn render_title_nav(&self, cx: &mut Context<Self>) -> Option<AnyElement> {
-        use crate::explorer::{GoBack, GoForward, Refresh, ghost_button, ghost_button_signal};
-        if !crate::explorer::nav_in_title_bar(cx) {
-            return None;
-        }
-        let view = self.active_view().clone();
-        let (can_back, can_forward, can_refresh) = view.read(cx).nav_state();
-        // With animations off, a refresh that just landed tints the button instead (#612).
-        let refreshed = view.read(cx).refresh_tinted();
-        // What the window told the sidebar this frame (`Workspace::sidebar_props`).
-        let (closes_page, back_tip, forward_tip) = {
-            let props = &self.sidebar.read(cx).props;
-            // With Settings open, or a page with nothing before it, back closes the page and
-            // shows the folder under it, as the sidebar's back does.
-            let closes_page = props.settings_open
-                || props.whats_new_open
-                || props.welcome_open
-                || ((props.recycle_open || props.home_open) && !can_back);
-            let (back, forward) = props.nav_tips.clone();
-            (closes_page, back, forward)
-        };
-        let back = if closes_page {
-            ghost_button(
-                "title-back",
-                Icon::ArrowLeft,
-                true,
-                t!("nav.back"),
-                cx.listener(|this, _: &ClickEvent, window, cx| {
-                    // The welcome page alone: the tab it was opened from comes back and stays.
-                    if this.welcome_open() {
-                        this.close_welcome(window, cx);
-                        return;
-                    }
-                    this.close_settings(&super::settings_panel::CloseSettings, window, cx);
-                    this.close_recycle(window, cx);
-                    this.close_home(window, cx);
-                    this.close_whats_new(window, cx);
-                }),
-            )
-            .into_any_element()
-        } else {
-            let pane = view.clone();
-            div()
-                .on_mouse_down(MouseButton::Right, Self::title_history_menu(true, cx))
-                .child(crate::spring::back_target(
-                    "title",
-                    crate::spring::Target::Workspace(cx.entity().downgrade()),
-                    can_back,
-                    ghost_button(
-                        "title-back",
-                        Icon::ArrowLeft,
-                        can_back,
-                        back_tip,
-                        move |_: &ClickEvent, window: &mut Window, cx: &mut App| {
-                            pane.update(cx, |e, cx| e.go_back(&GoBack, window, cx));
-                        },
-                    ),
-                    cx,
-                ))
-                .into_any_element()
-        };
-        let pane = view.clone();
-        let forward = div()
-            .on_mouse_down(MouseButton::Right, Self::title_history_menu(false, cx))
-            .child(ghost_button(
-                "title-forward",
-                Icon::ArrowRight,
-                can_forward,
-                forward_tip,
-                move |_: &ClickEvent, window: &mut Window, cx: &mut App| {
-                    pane.update(cx, |e, cx| e.go_forward(&GoForward, window, cx));
-                },
-            ));
-        // Refresh and the pen unless hidden, as in the pane bar and the sidebar.
-        let bar = view.read(cx).display.bar.clone();
-        let refresh = bar.shows(crate::layout::Item::Refresh).then(|| {
-            ghost_button_signal(
-                "title-refresh",
-                Icon::Refresh,
-                refreshed,
-                can_refresh,
-                t!("nav.refresh"),
-                move |_: &ClickEvent, window: &mut Window, cx: &mut App| {
-                    view.update(cx, |e, cx| e.refresh(&Refresh, window, cx));
-                },
-            )
-        });
-        let pen = bar
-            .shows(crate::layout::Item::EditLayout)
-            .then(crate::explorer::edit_layout_button);
-        Some(
-            div()
-                .id("title-nav")
-                .debug_selector(|| "title-nav".to_owned())
-                .flex()
-                .flex_none()
-                .items_center()
-                .gap(theme::s_2())
-                .child(back)
-                .child(forward)
-                .children(refresh)
-                .children(pen)
-                .into_any_element(),
-        )
-    }
-
-    /// The navigation group at the start of the panes' or a page's own title row (the tabs not
-    /// in the title bar, whose row has it then), set off from the sidebar's edge. None unless it
-    /// is placed in the title bar.
-    pub(super) fn title_lead(&self, cx: &mut Context<Self>) -> Option<AnyElement> {
-        if Self::tabs_in_title(cx) {
-            return None;
-        }
-        let nav = self.render_title_nav(cx)?;
-        Some(
-            div()
-                .flex()
-                .flex_none()
-                .items_center()
-                .h_full()
-                .pl(theme::s_8())
-                .child(nav)
-                .into_any_element(),
-        )
-    }
-
-    /// How wide [`Self::title_lead`] is, for the Settings page's title row, which leaves it room
-    /// (the window draws it over the page): back and forward, and refresh and the pen unless
-    /// hidden.
-    pub(super) fn title_lead_width(s: &crate::settings::Settings) -> gpui::Pixels {
-        use crate::layout::Item;
-        let bar = crate::layout::Bar::of(s);
-        let buttons = 2.
-            + [Item::Refresh, Item::EditLayout]
-                .into_iter()
-                .filter(|item| bar.shows(*item))
-                .count() as f32;
-        theme::s_8() + theme::h_ctl() * buttons + theme::s_2() * (buttons - 1.)
-    }
-
     /// The window buttons at the end of a page's own title row; none with the tabs in the title
     /// bar, whose row has them.
     pub(super) fn page_caption(window: &Window, cx: &App) -> Option<AnyElement> {
@@ -202,25 +54,13 @@ impl Workspace {
             .then(|| crate::explorer::caption_buttons(window).into_any_element())
     }
 
-    /// Right press on the title row's back or forward button: the active pane's folders.
-    fn title_history_menu(back: bool, cx: &mut Context<Self>) -> MouseListener {
-        Box::new(cx.listener(move |this, e: &MouseDownEvent, _, cx| {
-            let view = this.active_view().clone();
-            this.open_history_menu(&view, back, e.position, cx);
-        }))
-    }
-
     /// The window's title row with the tab strip in it (see the module docs), over the panes or
     /// the page the active tab shows.
     pub(super) fn render_title_tabs(&self, window: &Window, cx: &mut Context<Self>) -> AnyElement {
         let cells = self.strip.title.clone();
-        let nav = self.render_title_nav(cx);
-        if nav.is_none() {
-            cells.nav.set(gpui::px(0.));
-        }
         let fold = tabstrip::title_fold(
             cells.row.get(),
-            cells.nav.get() + cells.tail.get() + tabstrip::title_chrome(),
+            cells.tail.get() + tabstrip::title_chrome(),
             theme::h_ctl_xs(),
             theme::h_ctl(),
             theme::h_ctl(),
@@ -249,18 +89,6 @@ impl Workspace {
             // Dropping a tab on the row past the tabs moves it to the end, as on the strip.
             .on_drop(cx.listener(Self::drop_tab_at_end))
             .child(drag_area("title-start", cx).flex_none().w(theme::s_8()).h_full())
-            .children(nav.map(|nav| {
-                div()
-                    .relative()
-                    .flex()
-                    .flex_none()
-                    .items_center()
-                    .h_full()
-                    .child(tabstrip::measure_width(&cells.nav))
-                    .child(nav)
-                    .child(drag_area("title-nav-end", cx).w(theme::s_4()).h_full())
-                    .into_any_element()
-            }))
             .when(fold.workspaces, |d| {
                 d.child(Self::workspaces_button(cx.entity().downgrade()))
                     .child(drag_area("title-ws-end", cx).flex_none().w(theme::s_4()).h_full())

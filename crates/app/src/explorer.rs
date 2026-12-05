@@ -101,7 +101,7 @@ pub(crate) use preview::VideoShown;
 pub(crate) use preview::{PreviewBody, PreviewData};
 #[cfg(test)]
 pub(crate) use preview::{Saved, saved_since, take_built_rows_for_test};
-pub(crate) use top_bar::{TitleLayout, nav_in_title_bar, tabs_in_title_bar};
+pub(crate) use top_bar::{TitleLayout, tabs_in_title_bar};
 
 // The confirmation's keys, which the Recycle Bin's confirmation uses too (#844).
 pub(crate) use bar_layout::edit_layout_button;

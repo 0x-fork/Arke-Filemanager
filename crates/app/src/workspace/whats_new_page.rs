@@ -1148,8 +1148,6 @@ impl Workspace {
             .items_center()
             .gap(theme::s_2())
             .pr(theme::s_8())
-            // The navigation group, when it is placed in the title bar.
-            .children(self.title_lead(cx))
             .child(
                 div()
                     .flex()

@@ -11,8 +11,6 @@
 //! - It holds the conditions as tokens before the text, and the scope on its right.
 //! - Every empty part of the row (between controls, above and below them) drags the window; a
 //!   double click there maximizes it.
-//! - With the navigation group placed in the title bar ([`nav_in_title_bar`]), the window hands
-//!   it in as the row's first control.
 //!
 //! With the tab strip in the title bar ([`tabs_in_title_bar`], tabs on top), the window draws the
 //! title row itself (`workspace/title_bar.rs`) and this one isn't drawn: the search moves into
@@ -60,13 +58,6 @@ pub(crate) fn tabs_in_title_bar(cx: &gpui::App) -> bool {
 pub(crate) fn tabs_in_title_bar_of(settings: &crate::settings::Settings) -> bool {
     settings.tab_layout == crate::settings::TabLayout::Horizontal
         && settings.tab_strip_place == crate::settings::TabStripPlace::TitleBar
-}
-
-/// The navigation group (back, forward, refresh, edit layout) is drawn at the left of the title
-/// bar.
-pub(crate) fn nav_in_title_bar(cx: &gpui::App) -> bool {
-    cx.try_global::<crate::settings::GlobalSettings>()
-        .is_some_and(|g| g.0.read(cx).settings.nav_place == crate::settings::NavPlace::TitleBar)
 }
 
 /// Share of the title row the search box takes at rest.
@@ -284,12 +275,10 @@ impl Explorer {
     }
 
     /// The window's title row, drawn by the active pane (see the module docs). With tabs on top
-    /// it is the same; the tab strip goes under it. `nav`: what the window puts at the row's start
-    /// (the navigation group, when it is placed in the title bar).
+    /// it is the same; the tab strip goes under it.
     pub(crate) fn render_title_row(
         &mut self,
         title: &TitleLayout,
-        nav: Option<AnyElement>,
         window: &Window,
         cx: &mut Context<Self>,
     ) -> AnyElement {
@@ -305,7 +294,7 @@ impl Explorer {
             let last = (middle.right() - width).max(middle.left());
             centered.clamp(middle.left(), last) - middle.left()
         });
-        let mut controls: Vec<AnyElement> = nav.into_iter().collect();
+        let mut controls: Vec<AnyElement> = Vec::new();
         controls.push(
             div()
                 .id("title-middle")

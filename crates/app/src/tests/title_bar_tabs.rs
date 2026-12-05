@@ -213,42 +213,6 @@ fn the_default_layouts_keep_the_search_in_the_title_row(cx: &mut TestAppContext)
     }
 }
 
-/// The navigation group at the title bar's start, with the tabs in the sidebar: it leads the
-/// title row, before the search box, and its back button goes back.
-#[gpui::test]
-fn the_navigation_group_leads_the_title_row(cx: &mut TestAppContext) {
-    let (_ws, view, cx) = open(cx, 1500.);
-    place(
-        cx,
-        TabLayout::Vertical,
-        TabStripPlace::OwnRow,
-        NavPlace::TitleBar,
-    );
-    let title = bounds(cx, "title-row");
-    let nav = bounds(cx, "title-nav");
-    assert!(title.contains(&nav.center()));
-    assert!(nav.right() <= bounds(cx, "filter-box").left());
-    view.update(cx, |e, cx| {
-        e.navigate(PathBuf::from(OTHER), NavKind::New, cx);
-    });
-    wait_until(cx, &view, OTHER, loaded(OTHER));
-    settle(cx);
-    let at = bounds(cx, "title-back").center();
-    click(cx, at);
-    wait_until(cx, &view, DEEP, loaded(DEEP));
-
-    // With the tabs in the title bar too: it leads that row, before the Workspaces button.
-    place(
-        cx,
-        TabLayout::Horizontal,
-        TabStripPlace::TitleBar,
-        NavPlace::TitleBar,
-    );
-    let nav = bounds(cx, "title-nav");
-    assert!(bounds(cx, "title-row").contains(&nav.center()));
-    assert!(nav.right() <= bounds(cx, "tab-strip").left());
-}
-
 // ───────────────────────── The search in the path box ─────────────────────────
 
 /// Mockup Ⓑ: Ctrl+F turns the path box into the search box, at the same place and width, with
@@ -435,14 +399,6 @@ fn a_narrow_window_keeps_the_drag_area(cx: &mut TestAppContext) {
         "the tabs shrank first: {tab:?}"
     );
 
-    place(
-        cx,
-        TabLayout::Horizontal,
-        TabStripPlace::TitleBar,
-        NavPlace::TitleBar,
-    );
-    check(cx);
-    assert!(drawn(cx, "title-nav"));
     let workspaces_shown = drawn(cx, "open-workspaces");
     let at = bounds(cx, "all-tabs").center();
     click(cx, at);
@@ -477,16 +433,10 @@ fn a_narrow_window_keeps_the_drag_area(cx: &mut TestAppContext) {
 /// click (a live check); nothing in the app takes the double click there, so no tab opens.
 #[gpui::test]
 fn the_empty_title_bar_is_left_to_the_system(cx: &mut TestAppContext) {
-    let (ws, _view, cx) = open_in_title(cx, 1200., NavPlace::TitleBar);
+    let (ws, _view, cx) = open_in_title(cx, 1200., NavPlace::SidebarTop);
     let drag = bounds(cx, "title-drag");
     let at = drag.center();
-    for control in [
-        "title-nav",
-        "open-workspaces",
-        "tab-strip",
-        "strip-new-tab",
-        "title-end",
-    ] {
+    for control in ["open-workspaces", "tab-strip", "strip-new-tab", "title-end"] {
         if let Some(b) = cx.debug_bounds(control) {
             assert!(!b.contains(&at), "{control} covers the drag area");
         }

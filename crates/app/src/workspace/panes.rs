@@ -157,10 +157,9 @@ impl Workspace {
     /// search is in each pane's path box.
     pub(super) fn render_panes(&self, window: &Window, cx: &mut Context<Self>) -> AnyElement {
         let title_row = (!Self::tabs_in_title(cx)).then(|| {
-            let lead = self.title_lead(cx);
             let view = self.active_view().clone();
             let title = self.title_layout.clone();
-            view.update(cx, |e, cx| e.render_title_row(&title, lead, window, cx))
+            view.update(cx, |e, cx| e.render_title_row(&title, window, cx))
         });
         div()
             .flex()

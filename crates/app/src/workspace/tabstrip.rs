@@ -53,8 +53,6 @@ const EDGE: Pixels = px(0.5);
 pub(super) struct TitleCells {
     /// The whole row.
     pub(super) row: Rc<std::cell::Cell<Pixels>>,
-    /// The navigation group at its start (zero when it isn't placed there).
-    pub(super) nav: Rc<std::cell::Cell<Pixels>>,
     /// The operations button, the window buttons and the space after them.
     pub(super) tail: Rc<std::cell::Cell<Pixels>>,
 }

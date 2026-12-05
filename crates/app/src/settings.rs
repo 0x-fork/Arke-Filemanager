@@ -212,7 +212,9 @@ pub(crate) enum TabLayout {
     Horizontal,
 }
 
-/// Where the navigation group (back, forward, refresh, edit layout) is drawn (#707, #840, #841).
+/// Where the navigation group (back, forward, refresh, edit layout) is drawn (#707). Not in the
+/// title bar: there it would take the tabs' room, and the sidebar's top row is in that band
+/// already.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub(crate) enum NavPlace {
@@ -221,8 +223,6 @@ pub(crate) enum NavPlace {
     SidebarTop,
     /// The start of each pane's bar, before "Up".
     PaneBar,
-    /// The left end of the title bar.
-    TitleBar,
 }
 
 /// Where the tab strip is drawn while the tabs are on top ([`TabLayout::Horizontal`]).
