@@ -320,18 +320,22 @@ fn the_tab_strip_goes_to_the_title_bar_and_back(cx: &mut TestAppContext) {
     assert!(drawn(cx, "tab-strip"));
 }
 
-/// Dragged to the tray, a button or a section is hidden (the window stops drawing it) and shows
-/// there; Back and Forward can't be. Dragged back out to its region, it shows again; Done keeps
-/// what is still hidden.
+/// Dragged to the bin (the tray), a button or a section is hidden (the window stops drawing it)
+/// and shows in the palette's hidden group, which is there only with something hidden; Back
+/// and Forward can't be. Dragged back out to its region, it shows again; Done keeps what is
+/// still hidden.
 #[gpui::test]
 fn the_tray_hides_and_shows_items(cx: &mut TestAppContext) {
     let (_ws, _view, cx) = open(cx);
     edit(cx);
-    assert!(drawn(cx, "layout-tray"));
+    assert!(drawn(cx, "layout-tray") && !drawn(cx, "layout-hidden"));
     drag(cx, "layout-piece-sort", "layout-tray");
     assert_eq!(current(cx).pane_bar_hidden, ["sort"]);
     assert!(!drawn(cx, "sort-options") && !drawn(cx, "layout-piece-sort"));
-    assert!(drawn(cx, "layout-tray-sort"));
+    assert!(
+        bounds(cx, "layout-hidden").contains(&bounds(cx, "layout-tray-sort").center()),
+        "the hidden group lists it"
+    );
     assert!(told(cx, &crate::layout::hidden_text(Item::Sort, true)));
     drag(cx, "layout-piece-network", "layout-tray");
     assert_eq!(current(cx).hidden_sections, [SidebarSection::Network]);
@@ -476,6 +480,10 @@ fn the_dock_pushes_the_content_up_and_the_rest_is_dimmed(cx: &mut TestAppContext
         );
     }
     assert!(drawn(cx, "layout-scrim"), "the file list is dimmed");
+    assert!(
+        drawn(cx, "layout-edge"),
+        "the window says it is being edited"
+    );
     assert!(bounds(cx, "layout-scrim").bottom() <= dock.top() + px(0.5));
     for region in [
         "layout-region-sidebar",

@@ -1524,6 +1524,26 @@ pub fn signal_wash() -> Rgba {
 pub fn signal_line() -> Rgba {
     alpha(signal(), 0.55)
 }
+/// A faint wash of the accent over controls that stay readable through it (the layout
+/// editor's regions): fainter than a selection, so it doesn't read as one.
+pub fn signal_tint() -> Rgba {
+    alpha(signal(), if is_dark() { 0.10 } else { 0.07 })
+}
+/// A wash of the danger color for a place that takes things away (the layout editor's bin);
+/// `strong` while something it takes is over it.
+pub fn danger_wash(strong: bool) -> Rgba {
+    let a = match (strong, is_dark()) {
+        (false, true) => 0.12,
+        (false, false) => 0.07,
+        (true, true) => 0.30,
+        (true, false) => 0.18,
+    };
+    alpha(danger(), a)
+}
+/// The danger color, faded: the dashed edge of a place that takes things away.
+pub fn danger_line() -> Rgba {
+    alpha(danger(), 0.6)
+}
 /// Text selection.
 pub(crate) fn text_selection() -> Rgba {
     alpha(signal(), 0.28)

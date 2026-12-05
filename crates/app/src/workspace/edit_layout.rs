@@ -1,6 +1,6 @@
 //! The layout editor (R-1 D), on the real window: the window stays as it is drawn (the sidebar,
 //! the pane bar, the file list, the title row), and over it every region the user arranges gets
-//! a dashed outline and every item a handle right where the window draws it (`layout/marks.rs`
+//! an accent outline and every item a handle right where the window draws it (`layout/marks.rs`
 //! says where). It is a view on the model in `layout.rs`, not a second one: every move, hide
 //! and show is a change to the settings through the model's functions, saved and drawn at once
 //! by the window itself, and Done keeps them; Cancel or Esc put back the arrangement the editor
@@ -17,21 +17,25 @@
 //!   place at once, the others making room, and an insertion line marks it. The navigation
 //!   group moves as a whole between the sidebar's top row and the pane bar (never the title
 //!   bar); the tab strip, with the tabs on top, between its own row and the title bar.
-//! - What can be arranged reads at a glance: the content the editor doesn't arrange (the file
-//!   list) is dimmed, each region has an accent dashed outline with its name on a label at its
-//!   corner, and each item rises under the pointer (a wash, the accent edge, a card's shadow);
-//!   the one dragged stays lit. Tooltips stay hidden meanwhile.
+//! - What can be arranged reads at a glance: the window has an accent edge, the content the
+//!   editor doesn't arrange (the file list) is faded, each region has a faint accent wash and
+//!   edge with its name on a label at its corner (the places a piece can go are dashed), and
+//!   each item rises under the pointer (a wash, the accent edge, a card's shadow); the one
+//!   dragged stays lit. As the editor opens the regions fade in lit and settle (not with
+//!   animations off). Tooltips stay hidden meanwhile.
 //! - One dock, under the window's content (which it pushes up, so it covers nothing): "Edit
 //!   layout" with a one-line hint (the tip, with the accent and a close button, the first
-//!   time), Cancel and Done; what the pane bar doesn't draw now (folded into "⋯", or a context
-//!   button out of its state: the selection's, the split view's, Paste) as chips like the bar's
-//!   buttons, each with a small badge for its state (its words are read with its name), which
-//!   drag like the rest; and the tray. It wraps at a narrow width and scrolls when short.
+//!   time), Cancel and Done; then a palette of tiles (a large icon over the name) of what the
+//!   pane bar doesn't draw now (folded into "⋯", or a context button out of its state: the
+//!   selection's, the split view's, Paste; a small accent badge says which, its words read with
+//!   its name) and of the hidden items, which drag like the rest; and at its end a red bin,
+//!   the tray. It wraps at a narrow width and scrolls when short.
 //! - Region labels don't overlap: one that would run into an earlier one, or off the window,
 //!   goes to its outline's right corner instead, then to its bottom edge, then inside it. An
 //!   outline running past the window's edge is drawn inside it.
-//! - An item dragged to the tray is hidden (one that can't be, Back, Forward and the tabs, isn't
-//!   taken); one dragged out of it, to its region, shows again.
+//! - An item dragged to the bin is hidden and listed in the palette's hidden group (one that
+//!   can't be, Back, Forward and the tabs, isn't taken: the bin fades under it); one dragged
+//!   from that group to its region shows again.
 //! - From the keyboard (the editor takes every key while open but the system's Alt+F4 and
 //!   Alt+Space): Tab and Shift+Tab walk the items, the tray and the buttons; Shift+Alt with the
 //!   arrows, Home or End moves an item as outside the editor (#836, R-2); Delete hides it into
@@ -570,6 +574,73 @@ fn look(piece: Piece, compact: bool) -> Div {
         })
 }
 
+/// A piece as a tile in the dock's palette: its icon, large, over its name, on a card.
+fn tile(piece: Piece) -> Div {
+    let (icon, also) = match piece {
+        Piece::Nav => (Icon::ArrowLeft, Some(Icon::ArrowRight)),
+        Piece::Strip => (Icon::TabsTop, None),
+        Piece::Item(item) => (item_icon(item), None),
+    };
+    let glyph = |icon: Icon| {
+        svg()
+            .path(icon.path())
+            .flex_none()
+            .size(theme::scaled_px(20.))
+            .text_color(theme::text())
+    };
+    div()
+        .relative()
+        .flex()
+        .flex_col()
+        .flex_none()
+        .items_center()
+        .justify_center()
+        .gap(theme::s_6())
+        .w(theme::scaled_px(88.))
+        .h(theme::scaled_px(62.))
+        .px(theme::s_4())
+        .rounded(theme::r_8())
+        .border_1()
+        .border_color(theme::line())
+        .bg(theme::card())
+        .child(
+            div()
+                .flex()
+                .gap(theme::s_2())
+                .child(glyph(icon))
+                .children(also.map(glyph)),
+        )
+        .child(
+            div()
+                .max_w_full()
+                .truncate()
+                .text_size(theme::fs_11())
+                .text_color(theme::text_muted())
+                .child(piece.name()),
+        )
+}
+
+/// The state a tile's button shows in (`tag`), at its corner: a small accent dot with the
+/// state's icon.
+fn tile_badge(tag: &str) -> Div {
+    div()
+        .absolute()
+        .top(theme::s_4())
+        .right(theme::s_4())
+        .size(theme::s_16())
+        .flex()
+        .items_center()
+        .justify_center()
+        .rounded(theme::R_FULL)
+        .bg(theme::signal_tint())
+        .child(
+            svg()
+                .path(tag_icon(tag).path())
+                .size(theme::scaled_px(10.))
+                .text_color(theme::signal()),
+        )
+}
+
 /// Where a dragged piece would land: a line across the empty place it left, upright where the
 /// pieces sit side by side (`across`).
 fn insertion(across: bool) -> Div {
@@ -618,15 +689,6 @@ fn tag_icon(tag: &str) -> Icon {
         "layout.tag_paste" => Icon::Paste,
         _ => Icon::More,
     }
-}
-
-/// The badge of a context button's state: its icon, small and muted.
-fn badge(tag: &str) -> gpui::Svg {
-    svg()
-        .path(tag_icon(tag).path())
-        .flex_none()
-        .size(theme::icon_sm())
-        .text_color(theme::text_subtle())
 }
 
 /// Which edge of its outline a region's or a place's label sits on.
@@ -753,21 +815,66 @@ fn grabbable(el: Stateful<Div>) -> Stateful<Div> {
     })
 }
 
-/// A row of the dock: its name (`label`) on the left, a fixed width so the rows line up, and
-/// what it holds, wrapping.
-fn dock_row(label: SharedString, body: impl IntoElement) -> Div {
+/// A group of the dock's palette: its name (`label`) over its tiles (`tiles`), which wrap.
+fn palette_group(label: SharedString, tiles: impl IntoElement) -> Div {
     div()
         .flex()
-        .items_start()
-        .gap(theme::s_12())
+        .flex_col()
+        .gap(theme::s_6())
+        .child(theme::type_panel_label(div()).child(label))
+        .child(tiles)
+}
+
+/// The bin at the dock's end, in the danger color: an item dragged to it is hidden (it shows
+/// again from the palette). It lights while an item it takes is over it, and fades for one
+/// it doesn't (Back and Forward, the tabs).
+fn layout_bin(cx: &Context<Workspace>) -> Stateful<Div> {
+    div()
+        .id("layout-tray")
+        .debug_selector(|| "layout-tray".to_owned())
+        .a11y(gpui::Role::Group, t!("layout.tray_empty"))
+        .flex_none()
+        .w(theme::scaled_px(132.))
+        // As tall as a palette group (its name and a row of tiles), however many rows the
+        // palette wraps to.
+        .h(theme::scaled_px(86.))
+        .flex()
+        .flex_col()
+        .items_center()
+        .justify_center()
+        .gap(theme::s_6())
+        .p(theme::s_8())
+        .rounded(theme::r_8())
+        .border_1()
+        .border_dashed()
+        .border_color(theme::danger_line())
+        .bg(theme::danger_wash(false))
         .child(
-            theme::type_panel_label(div())
+            svg()
+                .path(Icon::Trash.path())
                 .flex_none()
-                .w(theme::scaled_px(120.))
-                .pt(theme::s_6())
-                .child(label),
+                .size(theme::scaled_px(24.))
+                .text_color(theme::danger()),
         )
-        .child(div().flex_1().min_w_0().child(body))
+        .child(
+            div()
+                .text_size(theme::fs_11())
+                .text_color(theme::danger())
+                .text_center()
+                .child(t!("layout.bin")),
+        )
+        .drag_over::<DraggedPiece>(|style, dragged, _, _| {
+            if takes(Target::Tray, *dragged) {
+                style
+                    .border_color(theme::danger())
+                    .bg(theme::danger_wash(true))
+            } else {
+                style.opacity(0.4)
+            }
+        })
+        .on_drop(cx.listener(|this, dragged: &DraggedPiece, window, cx| {
+            this.drop_layout_piece(Target::Tray, *dragged, window, cx);
+        }))
 }
 
 /// What `piece` is let go on as, where it is drawn.
@@ -794,9 +901,7 @@ fn target_box(
         .rounded(theme::r_8())
         .drag_over::<DraggedPiece>(move |style, dragged, _, _| {
             if takes(target, *dragged) {
-                style
-                    .border_color(theme::signal_line())
-                    .bg(theme::signal_wash())
+                style.border_color(theme::signal()).bg(theme::signal_wash())
             } else {
                 style
             }
@@ -808,9 +913,38 @@ fn target_box(
         )
 }
 
-/// A dashed outline in the accent on `el`: what the editor arranges, or where it can go.
+/// A dashed outline in the accent on `el`: a place a piece can go to.
 fn dashed<E: Styled>(el: E) -> E {
     el.border_1().border_dashed().border_color(theme::signal())
+}
+
+/// A region's look: a faint accent wash with a solid accent edge, so it reads as arranged
+/// (the places a piece can go are dashed instead).
+fn region<E: Styled>(el: E) -> E {
+    el.border_1()
+        .border_color(theme::signal_line())
+        .bg(theme::signal_tint())
+}
+
+/// How long a region takes to appear as the editor opens.
+const APPEAR: std::time::Duration = std::time::Duration::from_millis(520);
+
+/// A region (`el`, named `id`) as the editor opens: it fades in lit and settles to its faint
+/// wash, so what can be arranged catches the eye once. Drawn as it is with animations off.
+fn appear(el: Stateful<Div>, id: &'static str) -> AnyElement {
+    if !crate::motion::enabled() {
+        return el.into_any_element();
+    }
+    gpui::AnimationExt::with_animation(
+        el,
+        SharedString::from(format!("{id}-appear")),
+        gpui::Animation::new(APPEAR).with_easing(crate::motion::ease_out),
+        |el, t| {
+            el.bg(theme::blend(theme::signal_wash(), theme::signal_tint(), t))
+                .opacity((t * 2.5).min(1.))
+        },
+    )
+    .into_any_element()
 }
 
 /// What the editor's parts are drawn with: where the keyboard is, the drag, the window, and
@@ -989,8 +1123,8 @@ impl Paint {
     }
 
     /// `piece`, which the window doesn't draw now (a button folded into "⋯", a context button
-    /// out of its state, a section the sidebar doesn't show), as a chip in the dock: a pane bar
-    /// button's state is a badge after its name, and its words are read with the name.
+    /// out of its state, a section the sidebar doesn't show), as a tile in the dock's palette: a
+    /// pane bar button's state is a badge at its corner, and its words are read with the name.
     fn unshown(&self, piece: Piece, target: Target, cx: &Context<Workspace>) -> AnyElement {
         let lifted = self.reorder.is_lifted(&piece);
         let tag = match piece {
@@ -1004,9 +1138,8 @@ impl Paint {
             Some(tag) => placed_text(&piece.name(), t!(tag)).into(),
             None => piece.name(),
         };
-        let el = grabbable(self.handle(look(piece, false), piece, false, label, cx))
-            .relative()
-            .when_some(tag, |d, tag| d.child(badge(tag)))
+        let el = grabbable(self.handle(tile(piece), piece, false, label, cx))
+            .when_some(tag, |d, tag| d.child(tile_badge(tag)))
             .when(lifted, |d| {
                 d.bg(theme::signal_wash())
                     .border_color(theme::signal())
@@ -1015,14 +1148,15 @@ impl Paint {
         self.drops(el, piece, target, true, cx)
     }
 
-    /// A hidden item in the tray: dragged out to its region, it shows again.
+    /// A hidden item, as a tile in the palette's hidden group (dashed, with no card under it):
+    /// dragged out to its region, it shows again.
     fn hidden(&self, item: Item, cx: &Context<Workspace>) -> AnyElement {
         let piece = Piece::Item(item);
         let lifted = self.reorder.is_lifted(&piece);
-        let el = grabbable(self.handle(look(piece, false), piece, true, piece.name(), cx))
-            .when(lifted, |d| {
-                d.bg(theme::signal_wash()).border_color(theme::signal())
-            });
+        let base = tile(piece).border_dashed().bg(theme::clear());
+        let el = grabbable(self.handle(base, piece, true, piece.name(), cx)).when(lifted, |d| {
+            d.bg(theme::signal_wash()).border_color(theme::signal())
+        });
         self.drops(el, piece, Target::Tray, false, cx)
     }
 
@@ -1146,11 +1280,9 @@ impl Paint {
             let label: SharedString = label.into();
             // Named at a corner clear of the other names.
             let at = self.tag_at(&label, bounds);
-            Some(
-                dashed(over(target_box(id, label.clone(), target, cx), bounds))
-                    .child(region_tag(id, label, at))
-                    .into_any_element(),
-            )
+            let el = region(over(target_box(id, label.clone(), target, cx), bounds))
+                .child(region_tag(id, label, at));
+            Some(appear(el, id))
         })
         .collect()
     }
@@ -1489,6 +1621,16 @@ impl Workspace {
                 .children(places)
                 .children(outlines)
                 .children(real)
+                // The whole window says it is being edited: an accent edge along its border.
+                .child(
+                    div()
+                        .debug_selector(|| "layout-edge".to_owned())
+                        .absolute()
+                        .inset_0()
+                        .border_2()
+                        .border_color(theme::signal_line())
+                        .when(!window.is_maximized(), |d| d.rounded(theme::r_8())),
+                )
                 .into_any_element(),
         )
     }
@@ -1496,9 +1638,9 @@ impl Workspace {
     /// The dock, while the editor is open: under the window's content, which it pushes up
     /// rather than covers, and drawn over the editor's layer (deferred) so it takes the
     /// pointer. Its head has what the editor is, the hint (the tip the first time, with the
-    /// accent and a close button) and Cancel and Done; under it, as chips like the bar's
-    /// buttons, what the window doesn't draw now and the tray of hidden items. It wraps at a
-    /// narrow width and scrolls in a short window.
+    /// accent and a close button) and Cancel and Done; under it the palette, tiles of what the
+    /// window doesn't draw now and of the hidden items, and the bin at its end that hides what
+    /// is dragged to it. It wraps at a narrow width and scrolls in a short window.
     pub(super) fn render_layout_dock(
         &self,
         window: &Window,
@@ -1506,27 +1648,51 @@ impl Workspace {
     ) -> Option<AnyElement> {
         let editor = self.edit.as_ref()?;
         let (paint, arrangement) = self.layout_paint(window, cx)?;
+        let tiles = |id: &'static str, label: SharedString| {
+            div()
+                .id(id)
+                .debug_selector(move || id.to_owned())
+                .a11y(gpui::Role::Group, label)
+                .flex()
+                .flex_wrap()
+                .gap(theme::s_6())
+        };
         let unshown = paint.unshown_pieces(&arrangement);
-        let unshown =
-            (!unshown.is_empty()).then(|| {
-                dock_row(
-                    t!("layout.unshown").into(),
-                    div()
-                        .id("layout-unshown")
-                        .debug_selector(|| "layout-unshown".to_owned())
-                        .a11y(gpui::Role::Group, t!("layout.unshown"))
-                        .flex()
-                        .flex_wrap()
-                        .gap(theme::s_4())
-                        .children(unshown.iter().map(|piece| {
-                            paint.unshown(*piece, own_target(*piece, &arrangement), cx)
-                        })),
-                )
-            });
-        let hidden = dock_row(
-            t!("layout.tray").into(),
-            Self::layout_tray(&paint, &arrangement, cx),
-        );
+        let unshown = (!unshown.is_empty()).then(|| {
+            let label: SharedString = t!("layout.unshown").into();
+            palette_group(
+                label.clone(),
+                tiles("layout-unshown", label).children(
+                    unshown
+                        .iter()
+                        .map(|piece| paint.unshown(*piece, own_target(*piece, &arrangement), cx)),
+                ),
+            )
+        });
+        let hidden = (!arrangement.tray.is_empty()).then(|| {
+            let label: SharedString = t!("layout.tray").into();
+            palette_group(
+                label.clone(),
+                tiles("layout-hidden", label)
+                    .children(arrangement.tray.iter().map(|item| paint.hidden(*item, cx))),
+            )
+        });
+        // The palette of what can be dragged in, and the bin at its end.
+        let body = div()
+            .flex()
+            .items_start()
+            .gap(theme::s_12())
+            .child(
+                div()
+                    .flex_1()
+                    .min_w_0()
+                    .flex()
+                    .flex_col()
+                    .gap(theme::s_12())
+                    .children(unshown)
+                    .children(hidden),
+            )
+            .child(layout_bin(cx));
         let dock = div()
             .id("layout-dock")
             .debug_selector(|| "layout-dock".to_owned())
@@ -1539,7 +1705,7 @@ impl Workspace {
             .overflow_y_scroll()
             .flex()
             .flex_col()
-            .gap(theme::s_8())
+            .gap(theme::s_12())
             .px(theme::s_16())
             .py(theme::s_12())
             .rounded(theme::r_paper())
@@ -1548,8 +1714,7 @@ impl Workspace {
             .text_size(theme::fs_13())
             .text_color(theme::text())
             .child(Self::layout_head(&paint, editor.tip, cx))
-            .children(unshown)
-            .child(hidden);
+            .child(body);
         Some(gpui::deferred(marks::mark(dock, Mark::Dock)).into_any_element())
     }
 
@@ -1653,33 +1818,6 @@ impl Workspace {
             )
             .child(div().flex_1().min_w_0().child(t!("layout.tip")))
             .child(close)
-    }
-
-    /// The tray: the hidden items of every area, which drag back out of it, and where an item
-    /// dragged to is hidden.
-    fn layout_tray(paint: &Paint, arrangement: &Arrangement, cx: &Context<Self>) -> Stateful<Div> {
-        dashed(target_box(
-            "layout-tray",
-            t!("layout.tray").into(),
-            Target::Tray,
-            cx,
-        ))
-        .flex()
-        .flex_wrap()
-        .items_center()
-        .gap(theme::s_4())
-        .p(theme::s_4())
-        .min_h(theme::h_ctl_sm() + theme::s_8() + theme::s_2())
-        .children(arrangement.tray.iter().map(|item| paint.hidden(*item, cx)))
-        .when(arrangement.tray.is_empty(), |d| {
-            d.child(
-                div()
-                    .px(theme::s_8())
-                    .text_size(theme::fs_12())
-                    .text_color(theme::text_muted())
-                    .child(t!("layout.tray_empty")),
-            )
-        })
     }
 }
 

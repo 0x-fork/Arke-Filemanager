@@ -12803,6 +12803,14 @@ layout.tray_empty:
   es: "Arrastra un elemento aquí para ocultarlo"
   pt-BR: "Arraste um item para cá para ocultá-lo"
   ja: "ここへドラッグすると非表示になります"
+layout.bin:
+  en: "Drop here to hide"
+  zh-TW: "拖到這裡隱藏"
+  zh-CN: "拖到这里隐藏"
+  de: "Zum Ausblenden hier ablegen"
+  es: "Suelta aquí para ocultar"
+  pt-BR: "Solte aqui para ocultar"
+  ja: "ここにドロップして非表示"
 layout.nav_group:
   en: "Navigation buttons"
   zh-TW: "導覽按鈕"
