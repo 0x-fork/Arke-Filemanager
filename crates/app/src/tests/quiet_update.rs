@@ -758,7 +758,12 @@ fn the_settings_switch_checks_right_away(cx: &mut TestAppContext) {
     expand_card(cx, &t!("update.title"));
     press_as(cx, "Switch", &t!("update.auto"));
     assert!(cx.update(|_, cx| SettingsStore::global(cx).read(cx).settings.update_auto));
-    assert_eq!(state(cx), UpdateState::Checking);
+    // The fake's check answers at once on its thread, so it may be over already.
+    let now = state(cx);
+    assert!(
+        matches!(now, UpdateState::Checking | UpdateState::UpToDate),
+        "{now:?}"
+    );
     wait_for_check(&host);
 }
 

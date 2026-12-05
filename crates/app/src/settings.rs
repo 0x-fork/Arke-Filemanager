@@ -116,6 +116,8 @@ mod lenient {
 
     fields!(
         tab_layout,
+        nav_place,
+        tab_strip_place,
         new_tab,
         last_tab,
         density,
@@ -189,6 +191,30 @@ pub(crate) enum TabLayout {
     Vertical,
     /// Tabs on top (browsers, Windows 11 Explorer).
     Horizontal,
+}
+
+/// Where the navigation group (back, forward, refresh, edit layout) is drawn (#707, #840, #841).
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub(crate) enum NavPlace {
+    /// The sidebar's top row, beside the logo.
+    #[default]
+    SidebarTop,
+    /// The start of each pane's bar, before "Up".
+    PaneBar,
+    /// The left end of the title bar.
+    TitleBar,
+}
+
+/// Where the tab strip is drawn while the tabs are on top ([`TabLayout::Horizontal`]).
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub(crate) enum TabStripPlace {
+    /// A row of its own under the title bar.
+    #[default]
+    OwnRow,
+    /// In the title bar; the search moves into the active pane's path box.
+    TitleBar,
 }
 
 /// What Ctrl+T and the New tab buttons do (#90).
@@ -819,6 +845,12 @@ pub(crate) struct Settings {
     pub(crate) recent: Vec<PathBuf>,
     #[serde(deserialize_with = "lenient::tab_layout")]
     pub(crate) tab_layout: TabLayout,
+    /// Where the navigation group is drawn (layout edit mode).
+    #[serde(deserialize_with = "lenient::nav_place")]
+    pub(crate) nav_place: NavPlace,
+    /// Where the tab strip is drawn with the tabs on top (layout edit mode).
+    #[serde(deserialize_with = "lenient::tab_strip_place")]
+    pub(crate) tab_strip_place: TabStripPlace,
     /// Opening a folder in a new tab switches to a tab already showing it instead.
     pub(crate) one_tab_per_folder: bool,
     /// What Ctrl+T does (#90).
@@ -1131,6 +1163,8 @@ impl Default for Settings {
             recycle_pinned: true,
             recent: Vec::new(),
             tab_layout: TabLayout::default(),
+            nav_place: NavPlace::default(),
+            tab_strip_place: TabStripPlace::default(),
             one_tab_per_folder: true,
             new_tab: NewTabAction::default(),
             last_tab: LastTabAction::default(),
