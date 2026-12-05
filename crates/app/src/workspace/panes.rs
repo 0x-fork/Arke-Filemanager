@@ -186,9 +186,9 @@ impl Workspace {
 
     fn render_pane_area(&self, window: &Window, cx: &mut Context<Self>) -> AnyElement {
         let tab = &self.tabs[self.active];
-        // While the layout editor is open a split tab shows its active pane alone
-        // (`edit_layout.rs`): one pane bar is arranged for both.
-        if !tab.is_split() || self.edit.is_some() {
+        // While the layout editor is open a split tab shows both panes, the other one faded
+        // (`edit_layout.rs`): one pane bar is arranged for both, and both draw it.
+        if !tab.is_split() {
             return div()
                 .flex_1()
                 .min_h_0()

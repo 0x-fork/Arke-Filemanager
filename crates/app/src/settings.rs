@@ -962,6 +962,11 @@ pub(crate) struct Settings {
     /// always show.
     #[serde(deserialize_with = "string_list")]
     pub(crate) nav_hidden: Vec<String>,
+    /// Refresh and the pen where they were put apart from Back and Forward, as `key=place`
+    /// (`refresh=pane_bar`, places as [`NavPlace`] names them); one not listed is with Back and
+    /// Forward (`layout::nav_item_place`). Unknown keys and places are skipped.
+    #[serde(deserialize_with = "string_list")]
+    pub(crate) nav_item_places: Vec<String>,
     /// The layout editor has shown, once, the tip on how it works (`workspace/edit_layout.rs`).
     pub(crate) layout_tip_seen: bool,
     #[serde(deserialize_with = "lenient::accent")]
@@ -1248,6 +1253,7 @@ impl Default for Settings {
             pane_bar_order: Vec::new(),
             pane_bar_hidden: Vec::new(),
             nav_hidden: Vec::new(),
+            nav_item_places: Vec::new(),
             layout_tip_seen: false,
             font: String::new(),
             background_image: None,

@@ -273,6 +273,11 @@ impl Render for Explorer {
                 this.activate_on_press(cx);
             }))
             .map(|d| Self::mouse_navigation(d, cx))
+            // The layout editor arranges the active pane's bar; the other side of a split tab
+            // draws the same arrangement, faded (`workspace/edit_layout.rs`).
+            .when(!self.marks_here() && crate::layout::marks::on(), |d| {
+                d.opacity(0.45)
+            })
             .child(
                 // The paper: the single sheet holding the list
                 div()

@@ -207,7 +207,10 @@ impl Sidebar {
         let shelf_hidden = settings.is_hidden(SidebarSection::Shelf);
         let mut items: Vec<AnyElement> = Vec::new();
         let mut pins_end = None;
+        // Where each section's rows start, for the layout editor's slides.
+        let mut starts: Vec<(Item, usize)> = Vec::new();
         for section in sections {
+            starts.push((*section, items.len()));
             let rule = !items.is_empty() || below_tabs;
             match section {
                 Item::Home => {
@@ -285,6 +288,21 @@ impl Sidebar {
                     .enumerate()
                     .map(|(ix, row)| self.favorite_drag.rows.item(PlaceRow::After(ix), row)),
             );
+        }
+        // While the layout editor moves the sections, each row slides with its section.
+        if self.sections_flip.wanted() {
+            let section_of = |ix: usize| {
+                starts
+                    .iter()
+                    .rev()
+                    .find(|(_, start)| *start <= ix)
+                    .map_or((Item::Home, ix), |(section, start)| (*section, ix - start))
+            };
+            items = items
+                .into_iter()
+                .enumerate()
+                .map(|(ix, row)| self.sections_flip.row(section_of(ix), row))
+                .collect();
         }
         items
     }

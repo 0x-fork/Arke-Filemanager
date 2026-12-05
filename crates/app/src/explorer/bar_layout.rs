@@ -36,6 +36,22 @@ pub(crate) fn edit_layout_button() -> impl IntoElement {
 }
 
 impl Explorer {
+    /// Whether this pane notes where it draws what the layout editor arranges: the active side
+    /// of a split tab only, which the editor's handles go over.
+    pub(super) const fn marks_here(&self) -> bool {
+        !self.pane.split || self.pane.active
+    }
+
+    /// `el`, noting where it is drawn as `mark` for the layout editor, from this pane only when
+    /// it is the one the editor arranges ([`Self::marks_here`]).
+    fn mark_here<E: ParentElement + Styled>(&self, el: E, mark: Mark) -> E {
+        if self.marks_here() {
+            marks::mark(el, mark)
+        } else {
+            el
+        }
+    }
+
     /// The pane's first row (`top_bar.rs`), after the navigation group while it was moved here
     /// (#707). The group's buttons are the row's first stops for the keyboard (`toolbar.rs`).
     pub(super) fn render_pane_bar(
@@ -62,7 +78,7 @@ impl Explorer {
             self.render_pane_row(window, cx)
         };
         // The layout editor's place for the navigation group (`layout/marks.rs`).
-        if marks::on() {
+        if marks::on() && self.marks_here() {
             marks::mark(
                 div().flex().flex_col().flex_none().child(bar),
                 Mark::PaneBar,
@@ -73,14 +89,16 @@ impl Explorer {
         }
     }
 
-    /// The navigation group at the start of the pane bar, before Up, while it was moved here
-    /// (#707): Back and Forward for this pane's own history, Refresh and the pen unless hidden.
-    /// Their right click is the history (Back, Forward) or the group's menu, as in the sidebar.
+    /// The navigation group's buttons put at the start of the pane bar, before Up (#707): Back
+    /// and Forward for this pane's own history, Refresh and the pen, each where it was put and
+    /// unless hidden. Their right click is the history (Back, Forward) or the group's menu, as
+    /// in the sidebar.
     fn render_pane_nav(&self, cx: &mut Context<Self>) -> Option<AnyElement> {
         let bar = &self.display.bar;
         if !bar.nav_in_pane() {
             return None;
         }
+        let pair = bar.nav_has(Item::Back);
         let (can_back, can_forward, can_refresh) = self.nav_state();
         let history = |back: bool| {
             cx.listener(move |_, e: &MouseDownEvent, _, cx| {
@@ -91,7 +109,8 @@ impl Explorer {
                 });
             })
         };
-        let back = marks::mark(div(), Mark::Item(Item::Back))
+        let back = self
+            .mark_here(div(), Mark::Item(Item::Back))
             .on_mouse_down(MouseButton::Right, history(true))
             .child(ghost_button(
                 "back",
@@ -102,7 +121,8 @@ impl Explorer {
                     this.go_back(&GoBack, window, cx);
                 }),
             ));
-        let forward = marks::mark(div(), Mark::Item(Item::Forward))
+        let forward = self
+            .mark_here(div(), Mark::Item(Item::Forward))
             .on_mouse_down(MouseButton::Right, history(false))
             .child(ghost_button(
                 "forward",
@@ -113,7 +133,7 @@ impl Explorer {
                     this.go_forward(&GoForward, window, cx);
                 }),
             ));
-        let refresh = bar.shows(Item::Refresh).then(|| {
+        let refresh = bar.nav_has(Item::Refresh).then(|| {
             self.bar_item(
                 Item::Refresh,
                 ghost_button_signal(
@@ -130,7 +150,7 @@ impl Explorer {
             )
         });
         let pen = bar
-            .shows(Item::EditLayout)
+            .nav_has(Item::EditLayout)
             .then(|| self.bar_item(Item::EditLayout, edit_layout_button(), cx));
         Some(
             div()
@@ -139,8 +159,7 @@ impl Explorer {
                 .flex_none()
                 .items_center()
                 .gap(theme::s_2())
-                .child(back)
-                .child(forward)
+                .when(pair, |d| d.child(back).child(forward))
                 .children(refresh)
                 .children(pen)
                 .into_any_element(),
@@ -148,10 +167,6 @@ impl Explorer {
     }
 
     /// `el`, the pane bar's button for `item`, with the right click that opens its menu.
-    #[expect(
-        clippy::unused_self,
-        reason = "called like the pane bar's other parts, on the pane"
-    )]
     pub(super) fn bar_item(
         &self,
         item: Item,
@@ -159,7 +174,7 @@ impl Explorer {
         cx: &Context<Self>,
     ) -> AnyElement {
         // Where the layout editor finds it (`layout/marks.rs`).
-        marks::mark(div(), Mark::Item(item))
+        self.mark_here(div(), Mark::Item(item))
             .flex()
             .flex_none()
             .items_center()

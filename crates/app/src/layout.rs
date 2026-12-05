@@ -14,8 +14,9 @@
 //! selection's, which take turns) and its view tools. Up, the path bar, View options and "⋯" stay
 //! where they are; the pane bar folds into "⋯" by its own fixed ranks, whatever the order
 //! (`explorer/fold.rs`). Both panes of a split tab share one arrangement. The Shelf moves with the
-//! favorites (R-7), and the navigation group (Back, Forward, Refresh and Edit layout) moves as one
-//! (`Settings::nav_place`).
+//! favorites (R-7). Back and Forward move together between the sidebar's top row and the panes'
+//! bars (`Settings::nav_place`); Refresh and the pen go with them unless put apart, each on its
+//! own (`Settings::nav_item_places`, [`set_nav_item_place`]).
 //!
 //! The editing itself is here as plain functions on [`Settings`], so the keyboard (Shift+Alt with
 //! the arrows, #836), the right-click menus and the layout editor (`workspace/edit_layout.rs`)
@@ -468,6 +469,78 @@ pub(crate) fn is_hidden(item: Item, s: &Settings) -> bool {
     }
 }
 
+/// A place's name in `Settings::nav_item_places`.
+const fn place_key(place: NavPlace) -> &'static str {
+    match place {
+        NavPlace::SidebarTop => "sidebar_top",
+        NavPlace::PaneBar => "pane_bar",
+    }
+}
+
+/// Where `item` of the navigation group is drawn: Back and Forward where the group is
+/// (`Settings::nav_place`), Refresh and the pen where they were put apart, or with them.
+pub(crate) fn nav_item_place(item: Item, s: &Settings) -> NavPlace {
+    if matches!(item, Item::Back | Item::Forward) {
+        return s.nav_place;
+    }
+    s.nav_item_places
+        .iter()
+        .filter_map(|entry| entry.split_once('='))
+        .find(|(key, _)| *key == item.key())
+        .and_then(|(_, place)| {
+            [NavPlace::SidebarTop, NavPlace::PaneBar]
+                .into_iter()
+                .find(|p| place_key(*p) == place)
+        })
+        .unwrap_or(s.nav_place)
+}
+
+/// Puts `item` of the navigation group at `place`: Back or Forward take the pair there, and
+/// with it Refresh and the pen that weren't put apart; Refresh or the pen go alone (with the
+/// pair again where it is). Returns whether anything moved.
+pub(crate) fn set_nav_item_place(s: &mut Settings, item: Item, place: NavPlace) -> bool {
+    if nav_item_place(item, s) == place {
+        return false;
+    }
+    if matches!(item, Item::Back | Item::Forward) {
+        // What was put apart stays where it is, and an entry the move made the same as the
+        // pair's place goes: it is with the pair again. The rest follows the pair.
+        let apart: Vec<(Item, NavPlace)> = [Item::Refresh, Item::EditLayout]
+            .into_iter()
+            .filter(|i| nav_item_place(*i, s) != s.nav_place)
+            .map(|i| (i, nav_item_place(i, s)))
+            .collect();
+        s.nav_place = place;
+        s.nav_item_places.clear();
+        for (i, at) in apart {
+            if at != place {
+                s.nav_item_places
+                    .push(format!("{}={}", i.key(), place_key(at)));
+            }
+        }
+        return true;
+    }
+    let prefix = format!("{}=", item.key());
+    s.nav_item_places
+        .retain(|entry| !entry.starts_with(&prefix));
+    if place != s.nav_place {
+        s.nav_item_places
+            .push(format!("{prefix}{}", place_key(place)));
+    }
+    true
+}
+
+/// The navigation group's buttons drawn at `place`, in their order (Back, Forward, Refresh, the
+/// pen), hidden ones left out.
+pub(crate) fn nav_at(place: NavPlace, s: &Settings) -> Vec<Item> {
+    Region::Nav
+        .items()
+        .iter()
+        .copied()
+        .filter(|item| nav_item_place(*item, s) == place && !is_hidden(*item, s))
+        .collect()
+}
+
 /// Takes `item` off (`true`) or puts it back. Items that can't be hidden stay.
 pub(crate) fn set_hidden(s: &mut Settings, item: Item, hidden: bool) {
     if hidden && !item.hideable() {
@@ -562,7 +635,7 @@ pub(crate) fn hidden_items(area: Area, s: &Settings) -> Vec<Item> {
 /// Whether `area` is arranged as built in: nothing moved, nothing hidden.
 pub(crate) fn is_builtin(area: Area, s: &Settings) -> bool {
     match area {
-        Area::Nav => s.nav_hidden.is_empty(),
+        Area::Nav => s.nav_hidden.is_empty() && s.nav_item_places.is_empty(),
         Area::PaneBar => s.pane_bar_order.is_empty() && s.pane_bar_hidden.is_empty(),
         Area::Sidebar => s.sidebar_order.is_empty() && s.hidden_sections.is_empty(),
     }
@@ -572,6 +645,7 @@ pub(crate) fn is_builtin(area: Area, s: &Settings) -> bool {
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub(crate) struct Saved {
     area: Area,
+    /// The order; for the navigation group, where Refresh and the pen were put apart.
     order: Vec<String>,
     hidden: Vec<String>,
     sections: Vec<SidebarSection>,
@@ -581,7 +655,10 @@ impl Saved {
     /// Puts the area back as it was.
     pub(crate) fn restore(&self, s: &mut Settings) {
         match self.area {
-            Area::Nav => s.nav_hidden.clone_from(&self.hidden),
+            Area::Nav => {
+                s.nav_hidden.clone_from(&self.hidden);
+                s.nav_item_places.clone_from(&self.order);
+            }
             Area::PaneBar => {
                 s.pane_bar_order.clone_from(&self.order);
                 s.pane_bar_hidden.clone_from(&self.hidden);
@@ -614,7 +691,7 @@ fn save(s: &Settings, area: Area) -> Saved {
     Saved {
         area,
         order: match area {
-            Area::Nav => Vec::new(),
+            Area::Nav => s.nav_item_places.clone(),
             Area::PaneBar => s.pane_bar_order.clone(),
             Area::Sidebar => s.sidebar_order.clone(),
         },
@@ -684,8 +761,8 @@ pub(crate) struct Bar {
     pub(crate) tools: Vec<Item>,
     /// The pane bar's and the navigation group's items taken off.
     hidden: Vec<Item>,
-    /// Where the navigation group is.
-    pub(crate) nav: NavPlace,
+    /// The navigation group's buttons drawn at the start of each pane's bar ([`nav_at`]).
+    pub(crate) nav: Vec<Item>,
 }
 
 impl Bar {
@@ -698,7 +775,7 @@ impl Bar {
                 .into_iter()
                 .filter(|item| !matches!(item.region(), Region::Sidebar) && is_hidden(*item, s))
                 .collect(),
-            nav: s.nav_place,
+            nav: nav_at(NavPlace::PaneBar, s),
         }
     }
 
@@ -707,9 +784,14 @@ impl Bar {
         !self.hidden.contains(&item)
     }
 
-    /// The navigation group is drawn at the start of each pane's bar.
+    /// Some of the navigation group is drawn at the start of each pane's bar.
     pub(crate) fn nav_in_pane(&self) -> bool {
-        self.nav == NavPlace::PaneBar
+        !self.nav.is_empty()
+    }
+
+    /// `item` of the navigation group is drawn at the start of each pane's bar.
+    pub(crate) fn nav_has(&self, item: Item) -> bool {
+        self.nav.contains(&item)
     }
 }
 
@@ -985,6 +1067,51 @@ mod tests {
         set_hidden(&mut s, Item::Network, false);
         assert!(s.pane_bar_hidden.is_empty());
         assert_eq!(s.hidden_sections, [SidebarSection::Shelf]);
+    }
+
+    /// Refresh and the pen go with Back and Forward until put apart; put apart, each stays where
+    /// it was put when the pair moves, and one put back with the pair follows it again. A reset
+    /// of the group puts them with the pair; old files without the list read as before.
+    #[test]
+    fn refresh_and_the_pen_go_apart_from_the_pair() {
+        let mut s = Settings::default();
+        assert_eq!(
+            nav_at(NavPlace::SidebarTop, &s),
+            [Item::Back, Item::Forward, Item::Refresh, Item::EditLayout]
+        );
+        assert!(set_nav_item_place(&mut s, Item::Refresh, NavPlace::PaneBar));
+        assert_eq!(s.nav_item_places, ["refresh=pane_bar"]);
+        assert_eq!(nav_at(NavPlace::PaneBar, &s), [Item::Refresh]);
+        assert!(!set_nav_item_place(
+            &mut s,
+            Item::Refresh,
+            NavPlace::PaneBar
+        ));
+        // The pair moves: the pen (with it) follows, Refresh (put apart) stays, now with it.
+        assert!(set_nav_item_place(&mut s, Item::Back, NavPlace::PaneBar));
+        assert_eq!(
+            nav_at(NavPlace::PaneBar, &s),
+            [Item::Back, Item::Forward, Item::Refresh, Item::EditLayout]
+        );
+        assert!(s.nav_item_places.is_empty());
+        // The pen put apart in the sidebar; hidden, it is drawn nowhere.
+        set_nav_item_place(&mut s, Item::EditLayout, NavPlace::SidebarTop);
+        assert_eq!(nav_at(NavPlace::SidebarTop, &s), [Item::EditLayout]);
+        assert!(Bar::of(&s).nav_in_pane() && !Bar::of(&s).nav_has(Item::EditLayout));
+        set_hidden(&mut s, Item::EditLayout, true);
+        assert!(nav_at(NavPlace::SidebarTop, &s).is_empty());
+        assert!(!is_builtin(Area::Nav, &s));
+        let saved = reset(&mut s, Area::Nav);
+        assert!(s.nav_item_places.is_empty() && s.nav_hidden.is_empty());
+        assert_eq!(s.nav_place, NavPlace::PaneBar, "where the pair goes stays");
+        saved.restore(&mut s);
+        assert_eq!(s.nav_item_places, ["edit_layout=sidebar_top"]);
+        // Unknown keys and places are skipped.
+        s.nav_item_places = vec![
+            "refresh=title_bar".to_owned(),
+            "someday=pane_bar".to_owned(),
+        ];
+        assert_eq!(nav_item_place(Item::Refresh, &s), NavPlace::PaneBar);
     }
 
     /// "Reset layout" puts every area and both places back as built; what it returns puts the

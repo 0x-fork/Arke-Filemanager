@@ -393,15 +393,20 @@ impl Sidebar {
         };
         let props = &self.props;
         let (back_tip, forward_tip) = props.nav_tips.clone();
-        // The navigation group is here unless it was moved to the panes' bars or the title bar
-        // (#707): then the row keeps the mark, the drag area and the sidebar's button.
+        // The navigation group's buttons put here (#707), each unless hidden: Back and Forward
+        // together, Refresh and the pen with them or on their own. Whatever is in the panes'
+        // bars leaves the row the mark, the drag area and the sidebar's button.
         let (nav_here, refresh_shown, pen_shown) =
             SettingsStore::try_global(cx).map_or((true, true, true), |s| {
-                let s = &s.read(cx).settings;
+                use crate::layout::Item;
+                let here = crate::layout::nav_at(
+                    crate::settings::NavPlace::SidebarTop,
+                    &s.read(cx).settings,
+                );
                 (
-                    s.nav_place == crate::settings::NavPlace::SidebarTop,
-                    !crate::layout::is_hidden(crate::layout::Item::Refresh, s),
-                    !crate::layout::is_hidden(crate::layout::Item::EditLayout, s),
+                    here.contains(&Item::Back),
+                    here.contains(&Item::Refresh),
+                    here.contains(&Item::EditLayout),
                 )
             });
         // Where the layout editor finds the group's buttons and the row (`layout/marks.rs`).
@@ -506,9 +511,9 @@ impl Sidebar {
                                 nav(|e, w, cx| e.go_forward(&GoForward, w, cx)),
                             )),
                     )
-                    .children(refresh)
-                    .children(pen)
                 })
+                .children(refresh)
+                .children(pen)
                 .child(
                     super::drag_area_of("brand", self.workspace.clone())
                         .h_full()

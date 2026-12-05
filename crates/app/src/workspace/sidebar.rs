@@ -401,6 +401,12 @@ pub(crate) struct Sidebar {
     pub(super) places_glide: crate::motion::Glide<PathBuf>,
     /// The highlight of the active tab, in the sidebar's list or on the strip, the same way.
     pub(super) tabs_glide: crate::motion::Glide<u64>,
+    /// While the layout editor is open, the rows of the places' lists slide to their new places
+    /// as its sections change order (`edit_layout.rs`), each known by its section and its place
+    /// in it.
+    pub(super) sections_flip: std::rc::Rc<crate::motion::Flip<(crate::layout::Item, usize)>>,
+    /// Whether [`Self::sections_flip`] notes where the rows are (the editor is open).
+    pub(super) sections_flip_on: std::cell::Cell<bool>,
 }
 
 impl Sidebar {
@@ -456,6 +462,8 @@ impl Sidebar {
             keys: super::sidebar_keys::SidebarKeys::default(),
             places_glide: crate::motion::Glide::default(),
             tabs_glide: crate::motion::Glide::default(),
+            sections_flip: std::rc::Rc::default(),
+            sections_flip_on: std::cell::Cell::new(false),
         }
     }
 
@@ -948,6 +956,18 @@ impl Render for Sidebar {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         crate::redraw::drawing(cx.entity_id());
         self.window_scale.set(window.scale_factor());
+        // The layout editor open: the places' rows note where they are, to slide when the
+        // sections change order.
+        let editing = crate::layout::marks::on();
+        if editing != self.sections_flip_on.get() {
+            if editing {
+                self.sections_flip.start();
+            } else {
+                self.sections_flip.stop();
+            }
+            self.sections_flip_on.set(editing);
+        }
+        self.sections_flip.frame();
         let collapsed = theme::sidebar_collapsed();
         // The column takes its new width at once (see `Workspace::slide_sidebar`): only the full
         // sidebar slides, so the panes are laid out once, at their new size.
