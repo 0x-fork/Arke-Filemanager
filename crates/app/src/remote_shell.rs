@@ -1229,6 +1229,12 @@ impl Shell for RemoteShell {
     fn clipboard_has_files(&self) -> bool {
         self.inner.clipboard_has_files()
     }
+    fn clipboard_has_data(&self) -> bool {
+        self.inner.clipboard_has_data()
+    }
+    fn clipboard_data(&self) -> Result<Option<crate::shell::ClipboardData>, ShellError> {
+        self.inner.clipboard_data()
+    }
     fn is_local_disk(&self, path: &Path) -> bool {
         remote(path).is_none() && self.inner.is_local_disk(path)
     }

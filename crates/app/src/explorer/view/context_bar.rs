@@ -234,7 +234,7 @@ impl Explorer {
     fn folder_buttons(&self) -> (bool, bool) {
         let loaded =
             self.model.is_some() && !lists_shares(self.current_path()) && !self.search.mode;
-        (loaded && self.services.shell.clipboard_has_files(), loaded)
+        (loaded && self.services.shell.clipboard_can_paste(), loaded)
     }
 
     /// The pane bar's actions drawn now, before the user's arrangement leaves any out: the

@@ -640,6 +640,18 @@ pub struct ClipboardFiles {
     pub cut: bool,
 }
 
+/// What the clipboard holds when it has no files: a picture or text, which Arke pastes as a new
+/// file (#675).
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum ClipboardData {
+    /// A PNG file's bytes (the `PNG` format, which keeps a picture's transparency).
+    Png(Vec<u8>),
+    /// A device-independent bitmap (`CF_DIB`): a bitmap header, its colors, then the pixels.
+    Dib(Vec<u8>),
+    /// Text.
+    Text(String),
+}
+
 /// An item in the Recycle Bin.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct RecycledItem {
