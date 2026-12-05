@@ -697,6 +697,23 @@ pub(crate) struct ContextMenu {
     left_filling: Vec<u32>,
     /// Top-level row index of the "Show more options" submenu.
     shell_slot: Option<usize>,
+    /// The Windows menu's items are in the main menu instead of under "More options": its rows
+    /// are kept in `source`, and `entries[shell_slot..][..inline_len]` are copies of them
+    /// (`refresh_inline`).
+    expanded: bool,
+    /// While `expanded`: the Windows menu's rows as read (what "More options" would hold).
+    source: Vec<MenuEntry>,
+    /// While `expanded`: how many rows of `entries`, from `shell_slot`, stand for the items.
+    inline_len: usize,
+    /// While `expanded` and still being read: how many empty rows hold their place.
+    loading_rows: usize,
+    /// While `expanded`: the pinned keys last synced, whose rows are drawn at the top instead.
+    pinned_keys: Vec<String>,
+    /// Expanded for the first time: a strip at the top says the items can be pinned, and the
+    /// first pin flashes.
+    pin_tip: bool,
+    /// The first pin among the items flashes, once (with `pin_tip`).
+    pin_flash: bool,
     /// "More options" ends with the one-time line about its pins; set once it has been shown.
     pin_hint: bool,
     pin_hint_shown: std::cell::Cell<bool>,
@@ -809,6 +826,13 @@ impl ContextMenu {
             send_to: None,
             left_filling: Vec::new(),
             shell_slot: None,
+            expanded: false,
+            source: Vec::new(),
+            inline_len: 0,
+            loading_rows: 1,
+            pinned_keys: Vec::new(),
+            pin_tip: false,
+            pin_flash: false,
             pin_hint: false,
             pin_hint_shown: std::cell::Cell::new(false),
             pinned_rows: 0,
@@ -974,9 +998,7 @@ impl ContextMenu {
     /// whether or not it is open.
     #[cfg(test)]
     pub(crate) fn more_options_labels(&self) -> Vec<String> {
-        let Some(MenuEntry::Submenu { children, .. }) =
-            self.shell_slot.and_then(|ix| self.entries.get(ix))
-        else {
+        let Some(children) = self.shell_children() else {
             return Vec::new();
         };
         children
@@ -993,12 +1015,7 @@ impl ContextMenu {
     /// Test helper: the command of the row labelled `label` under "Show more options".
     #[cfg(test)]
     pub(crate) fn more_options_command(&self, label: &str) -> Option<MenuCommand> {
-        let MenuEntry::Submenu { children, .. } =
-            self.shell_slot.and_then(|ix| self.entries.get(ix))?
-        else {
-            return None;
-        };
-        children.iter().find_map(|e| match e {
+        self.shell_children()?.iter().find_map(|e| match e {
             MenuEntry::Item(i) if &*i.label == label => Some(i.command),
             _ => None,
         })
@@ -1008,12 +1025,7 @@ impl ContextMenu {
     /// it is still left to fill when opened.
     #[cfg(test)]
     pub(crate) fn shell_submenu_for_test(&self, label: &str) -> Option<(Vec<String>, bool)> {
-        let MenuEntry::Submenu { children, .. } =
-            self.shell_slot.and_then(|ix| self.entries.get(ix))?
-        else {
-            return None;
-        };
-        children.iter().find_map(|e| match e {
+        self.shell_children()?.iter().find_map(|e| match e {
             MenuEntry::Submenu {
                 label: l,
                 children,

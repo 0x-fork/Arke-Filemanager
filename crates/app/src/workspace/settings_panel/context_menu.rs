@@ -4,10 +4,27 @@
 
 use gpui::{AnyElement, Context, Entity, Window, div, prelude::*};
 
+use rust_i18n::t;
+
+use super::rows::{card, switch};
 use super::{Page, SettingsPanel};
+use crate::assets::Icon;
 use crate::settings::SettingsStore;
 use crate::text_input::{InputEvent, TextInput};
 use crate::theme;
+
+/// "Show More options in the menu itself": the switch that puts the Windows and other programs'
+/// items in the main menu.
+pub(super) fn expand_more(p: &Page<'_>, _: &mut Context<SettingsPanel>) -> AnyElement {
+    card(
+        Icon::Menu,
+        t!("settings.expand_more_options"),
+        Some(t!("settings.expand_more_options_desc")),
+        switch("expand-more-options", p.s.expand_more_options, |st| {
+            st.expand_more_options = !st.expand_more_options;
+        }),
+    )
+}
 
 /// The whole page: its groups, one under the other as a page's are.
 pub(super) fn draw(p: &Page<'_>, cx: &mut Context<SettingsPanel>) -> AnyElement {

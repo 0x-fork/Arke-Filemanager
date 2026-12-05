@@ -41,6 +41,7 @@ mod dialog_keys;
 mod dividers;
 mod drag_threshold;
 mod elevate;
+mod expanded_more_options;
 mod external_programs;
 mod extract_queue;
 mod favorites;

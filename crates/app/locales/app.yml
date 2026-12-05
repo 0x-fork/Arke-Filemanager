@@ -5186,6 +5186,30 @@ menu.pin_hint:
   es: Fija un comando con su chincheta
   pt-BR: Fixe um comando com o alfinete
   ja: ピンでメイン メニューに固定できます
+menu.pin_tip:
+  en: Pin a command to keep it at the top, ready without waiting
+  zh-TW: 按圖釘，這個指令會排到最上面，而且不用等讀取
+  zh-CN: 点图钉，这个命令会排到最上面，而且不用等待读取
+  de: Mit der Stecknadel steht ein Befehl oben, ohne Wartezeit
+  es: Fija un comando para tenerlo arriba, sin esperar
+  pt-BR: Fixe um comando para deixá-lo no topo, sem esperar
+  ja: ピンで先頭に固定すると、待たずに使えます
+menu.pin_tip_ok:
+  en: Got it
+  zh-TW: 知道了
+  zh-CN: 知道了
+  de: Verstanden
+  es: Entendido
+  pt-BR: Entendi
+  ja: 了解
+menu.reading_others:
+  en: Reading other programs' items…
+  zh-TW: 正在讀取其他程式的項目…
+  zh-CN: 正在读取其他程序的项目…
+  de: Einträge anderer Programme werden gelesen…
+  es: Leyendo elementos de otros programas…
+  pt-BR: Lendo itens de outros programas…
+  ja: 他のプログラムの項目を読み込み中…
 menu.pin_command:
   en: Pin to the main menu
   zh-TW: 釘到主選單
@@ -9822,6 +9846,22 @@ preview.sheets_n_other:
   pt-BR: "%{count} planilhas"
   ja: "%{count} 枚のシート"
 
+settings.expand_more_options:
+  en: Show More options in the menu itself
+  zh-TW: 直接在選單中顯示「更多選項」的項目
+  zh-CN: 直接在菜单中显示“更多选项”的项目
+  de: Weitere Optionen direkt im Menü zeigen
+  es: Mostrar Más opciones en el propio menú
+  pt-BR: Mostrar Mais opções no próprio menu
+  ja: 「その他のオプション」の項目をメニューに直接表示
+settings.expand_more_options_desc:
+  en: Items from Windows and other programs go under a line in the main menu, filled in as they are read
+  zh-TW: Windows 與其他程式加的項目放在主選單分隔線下，讀好再補上
+  zh-CN: Windows 与其他程序添加的项目放在主菜单分隔线下，读取后再补上
+  de: Einträge von Windows und anderen Programmen stehen unter einer Linie im Hauptmenü und kommen nach dem Lesen dazu
+  es: Los elementos de Windows y de otros programas van bajo una línea del menú principal y aparecen al leerse
+  pt-BR: Os itens do Windows e de outros programas ficam sob uma linha no menu principal e entram quando são lidos
+  ja: Windows や他のプログラムの項目を、読み込み後にメイン メニューの区切り線の下へ追加します
 # ─── Start menu (Settings > Startup, first-run card)
 settings.start_menu:
   en: "Show Arke in the Start menu"
