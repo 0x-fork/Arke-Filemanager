@@ -450,6 +450,11 @@ impl Sidebar {
             &self.places_scroll,
             div()
                 .debug_selector(|| "sidebar-places-frame".to_owned())
+                // The layout editor's sidebar region reaches to its rows (`layout/marks.rs`).
+                .map(|d| {
+                    use crate::layout::marks::{Mark, mark};
+                    mark(d, Mark::SidebarPlaces)
+                })
                 // With tabs on top there is nothing below, so the places fill the sidebar.
                 .when(horizontal, gpui::Styled::flex_1)
                 .when(!horizontal, gpui::Styled::flex_initial)

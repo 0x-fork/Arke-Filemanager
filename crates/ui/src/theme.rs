@@ -1365,6 +1365,12 @@ pub fn overlay() -> Rgba {
     }
     p().overlay
 }
+/// Content set aside while something else is edited over it (the layout editor's file list):
+/// faded toward the paper, so it recedes the same in both themes (a dark veil barely shows
+/// on dark paper, and greys light paper as if disabled).
+pub fn fade() -> Rgba {
+    alpha(surface(), 0.62)
+}
 /// Dialog backdrop.
 pub fn veil() -> Rgba {
     alpha(p().veil, 0.32)

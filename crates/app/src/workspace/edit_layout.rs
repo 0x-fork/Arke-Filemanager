@@ -26,8 +26,10 @@
 //!   time), Cancel and Done; what the pane bar doesn't draw now (folded into "⋯", or a context
 //!   button out of its state: the selection's, the split view's, Paste) as chips like the bar's
 //!   buttons, each with a small badge for its state (its words are read with its name), which
-//!   drag like the rest; and the tray. It wraps at a narrow width and scrolls when short. The
-//!   context buttons the bar draws carry the same badge at their corner.
+//!   drag like the rest; and the tray. It wraps at a narrow width and scrolls when short.
+//! - Region labels don't overlap: one that would run into an earlier one, or off the window's
+//!   top, goes to its outline's bottom edge instead, or inside its corner when that is taken
+//!   too. An outline running past the window's edge is drawn inside it.
 //! - An item dragged to the tray is hidden (one that can't be, Back, Forward and the tabs, isn't
 //!   taken); one dragged out of it, to its region, shows again.
 //! - From the keyboard (the editor takes every key while open but the system's Alt+F4 and
@@ -38,6 +40,7 @@
 //!   first time only (`Settings::layout_tip_seen`).
 
 use std::borrow::Cow;
+use std::cell::RefCell;
 use std::collections::HashMap;
 use std::rc::Rc;
 
@@ -626,10 +629,73 @@ fn badge(tag: &str) -> gpui::Svg {
         .text_color(theme::text_subtle())
 }
 
-/// A region's or a place's name, on a small accent label at its outline's corner (below it when
-/// the outline is at the window's top edge, `below`).
-fn region_tag(label: SharedString, below: bool) -> Div {
+/// Where a region's or a place's label sits on its outline.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum TagAt {
+    /// Across the top edge, at its left corner.
+    Top,
+    /// Across the bottom edge, at its left corner.
+    Bottom,
+    /// Inside, at the top left corner: both edges are taken or off the window.
+    InsideTop,
+    /// Inside, at the bottom left corner: the top left corner is taken too.
+    InsideBottom,
+}
+
+/// About how wide a label for `label` is drawn (it isn't laid out yet): CJK characters a full
+/// em, the rest about half, and its padding.
+fn tag_width(label: &str) -> Pixels {
+    let ems: f32 = label
+        .chars()
+        .map(|c| if c.is_ascii() { 0.6 } else { 1.0 })
+        .sum();
+    theme::fs_11() * ems + theme::s_6() * 2.
+}
+
+/// Where the label of an outline at `bounds` goes so it stays in the window (`viewport`) and
+/// clear of the labels placed before it (`taken`, which it joins): its top edge, else its
+/// bottom edge, else inside.
+fn tag_spot(
+    label: &str,
+    bounds: Bounds<Pixels>,
+    viewport: gpui::Size<Pixels>,
+    taken: &mut Vec<Bounds<Pixels>>,
+) -> TagAt {
+    let width = tag_width(label);
+    let left = bounds.left() + theme::s_8();
+    let half = theme::s_8();
+    let at = |top: Pixels| Bounds {
+        origin: point(left, top),
+        size: size(width, theme::s_16()),
+    };
+    let fits = |spot: &Bounds<Pixels>, taken: &[Bounds<Pixels>]| {
+        spot.top() >= px(0.)
+            && spot.bottom() <= viewport.height
+            && !taken.iter().any(|other| other.intersects(spot))
+    };
+    let spots = [
+        (at(bounds.top() - half), TagAt::Top),
+        (at(bounds.bottom() - half), TagAt::Bottom),
+        (at(bounds.top() + theme::s_4()), TagAt::InsideTop),
+        (
+            at(bounds.bottom() - theme::s_4() - theme::s_16()),
+            TagAt::InsideBottom,
+        ),
+    ];
+    let (spot, place) = spots
+        .iter()
+        .find(|(spot, _)| fits(spot, taken))
+        .copied()
+        .unwrap_or(spots[2]);
+    taken.push(spot);
+    place
+}
+
+/// A region's or a place's name, on a small accent label at its outline's corner (`at`); the
+/// outline's `id` with "-tag" names it in tests.
+fn region_tag(id: &'static str, label: SharedString, at: TagAt) -> Div {
     let tag = div()
+        .debug_selector(move || format!("{id}-tag"))
         .absolute()
         .left(theme::s_8())
         .h(theme::s_16())
@@ -643,10 +709,11 @@ fn region_tag(label: SharedString, below: bool) -> Div {
         .font_weight(theme::FW_STRONG)
         .whitespace_nowrap()
         .child(label);
-    if below {
-        tag.bottom(-theme::s_8())
-    } else {
-        tag.top(-theme::s_8())
+    match at {
+        TagAt::Top => tag.top(-theme::s_8()),
+        TagAt::Bottom => tag.bottom(-theme::s_8()),
+        TagAt::InsideTop => tag.top(theme::s_4()),
+        TagAt::InsideBottom => tag.bottom(theme::s_4()),
     }
 }
 
@@ -729,9 +796,29 @@ struct Paint {
     reorder: Rc<Reorder<Piece>>,
     ws: WeakEntity<Workspace>,
     drawn: HashMap<Mark, Bounds<Pixels>>,
+    /// The window's size: outlines and labels stay in it.
+    viewport: gpui::Size<Pixels>,
+    /// Where the labels placed so far this frame are ([`tag_spot`]).
+    tags: RefCell<Vec<Bounds<Pixels>>>,
 }
 
 impl Paint {
+    /// Where the label `label` of an outline at `bounds` goes ([`tag_spot`]).
+    fn tag_at(&self, label: &str, bounds: Bounds<Pixels>) -> TagAt {
+        tag_spot(label, bounds, self.viewport, &mut self.tags.borrow_mut())
+    }
+
+    /// `bounds`, kept a hair inside the window, so a region running past its edge (a tall
+    /// sidebar in a short window) still shows its whole outline.
+    fn in_window(&self, bounds: Bounds<Pixels>) -> Bounds<Pixels> {
+        let window = Bounds {
+            origin: point(px(0.), px(0.)),
+            size: self.viewport,
+        }
+        .inset(px(1.));
+        bounds.intersect(&window)
+    }
+
     /// `el` as stop `stop`: read by screen readers as focused while the keyboard is on it, with
     /// the ring when it came there by the keyboard.
     fn mark(&self, el: Stateful<Div>, stop: Stop) -> Stateful<Div> {
@@ -847,8 +934,8 @@ impl Paint {
     /// `piece` over where the window draws it (`bounds`): the window's own control shows
     /// through. Under the pointer it rises (a wash, the accent edge and a card's shadow), the
     /// keyboard's ring shows where the keys are, and while it is dragged it stays lit with the
-    /// insertion line where it lands. A context button (shown only with a selection, in split
-    /// view, or with something to paste) has its state's badge at its corner.
+    /// insertion line where it lands. A context button the bar draws now shows no state: its
+    /// state holds, and the dock names the states of those it doesn't draw.
     fn real(
         &self,
         piece: Piece,
@@ -858,10 +945,6 @@ impl Paint {
     ) -> AnyElement {
         let lifted = self.reorder.is_lifted(&piece);
         let across = !matches!(piece, Piece::Item(item) if item.region() == Region::Sidebar);
-        let tag = match piece {
-            Piece::Item(item) => context(item),
-            _ => None,
-        };
         let el = over(self.handle(div(), piece, false, piece.name(), cx), bounds)
             .rounded(theme::r_4())
             .border_1()
@@ -870,23 +953,6 @@ impl Paint {
                 s.bg(theme::wash_strong())
                     .border_color(theme::signal_line())
                     .shadow(theme::elev_1())
-            })
-            .when_some(tag, |d, tag| {
-                d.child(
-                    div()
-                        .absolute()
-                        .top(-theme::s_4())
-                        .right(-theme::s_4())
-                        .size(theme::s_16())
-                        .flex()
-                        .items_center()
-                        .justify_center()
-                        .rounded(theme::R_FULL)
-                        .bg(theme::overlay())
-                        .border_1()
-                        .border_color(theme::line_strong())
-                        .child(badge(tag)),
-                )
             })
             .when(lifted, |d| {
                 d.bg(theme::signal_wash())
@@ -956,15 +1022,23 @@ impl Paint {
         };
         if let Some(row) = self.drawn.get(&mark) {
             let label: SharedString = t!(nav_place_name(nav)).into();
+            let width = theme::h_ctl() * 3.;
+            let at = self.tag_at(
+                &label,
+                Bounds {
+                    origin: point(row.left() + lead, row.top() + theme::s_4()),
+                    size: size(width, row.size.height - theme::s_8()),
+                },
+            );
             let slot = dashed(div())
                 .absolute()
                 .left(lead)
                 .top(theme::s_4())
                 .bottom(theme::s_4())
-                .w(theme::h_ctl() * 3.)
+                .w(width)
                 .rounded(theme::r_8())
                 .bg(theme::signal_wash())
-                .child(region_tag(label.clone(), row.top() < theme::s_16()));
+                .child(region_tag(id, label.clone(), at));
             places.push(
                 over(target_box(id, label, Target::Nav(nav), cx), *row)
                     .child(slot)
@@ -984,12 +1058,13 @@ impl Paint {
         {
             let label: SharedString = t!(strip_place_name(place)).into();
             let bounds = row.inset(theme::s_2());
+            let at = self.tag_at(&label, bounds);
             places.push(
                 dashed(over(
                     target_box(id, label.clone(), Target::Strip(place), cx),
                     bounds,
                 ))
-                .child(region_tag(label, bounds.top() < theme::s_16()))
+                .child(region_tag(id, label, at))
                 .into_any_element(),
             );
         }
@@ -1013,7 +1088,12 @@ impl Paint {
                 "layout-region-sidebar",
                 t!("layout.region_sidebar"),
                 Target::Region(Region::Sidebar),
-                self.around(arrangement.sections.iter().map(item)),
+                // Down to the rows under its last heading.
+                self.around(arrangement.sections.iter().map(item))
+                    .map(|headings| match self.drawn.get(&Mark::SidebarPlaces) {
+                        Some(rows) => headings.union(&rows.dilate(theme::s_4())),
+                        None => headings,
+                    }),
             ),
             (
                 "layout-region-actions",
@@ -1036,13 +1116,13 @@ impl Paint {
         ]
         .into_iter()
         .filter_map(|(id, label, target, bounds)| {
-            let bounds = bounds?;
+            let bounds = self.in_window(bounds?);
             let label: SharedString = label.into();
-            // Named at its corner, below it at the window's top edge.
-            let below = bounds.top() < theme::s_16();
+            // Named at a corner clear of the other names.
+            let at = self.tag_at(&label, bounds);
             Some(
                 dashed(over(target_box(id, label.clone(), target, cx), bounds))
-                    .child(region_tag(label, below))
+                    .child(region_tag(id, label, at))
                     .into_any_element(),
             )
         })
@@ -1067,7 +1147,7 @@ impl Paint {
             over(div(), area)
                 .debug_selector(|| "layout-scrim".to_owned())
                 .rounded(theme::r_paper())
-                .bg(theme::veil())
+                .bg(theme::fade())
                 .into_any_element(),
         )
     }
@@ -1343,6 +1423,8 @@ impl Workspace {
             reorder: Rc::clone(&editor.reorder),
             ws: cx.entity().downgrade(),
             drawn: editor.marks.seen(),
+            viewport: window.viewport_size(),
+            tags: RefCell::default(),
         };
         Some((paint, arrangement(cx)))
     }
@@ -1361,8 +1443,9 @@ impl Workspace {
         let (paint, arrangement) = self.layout_paint(window, cx)?;
         let said = editor.said.clone();
         let scrim = paint.scrim();
-        let places = paint.places(&arrangement, cx);
+        // The regions' names first: the places' go where those leave room.
         let outlines = paint.outlines(&arrangement, cx);
+        let places = paint.places(&arrangement, cx);
         let real = paint.pieces(&arrangement, cx);
         Some(
             div()
@@ -1425,7 +1508,8 @@ impl Workspace {
             .mt(theme::paper_gap())
             .mr(theme::paper_gap())
             .mb(theme::paper_gap())
-            .max_h(theme::scaled_px(260.))
+            // A short window keeps most of its height for the content.
+            .max_h(theme::scaled_px(260.).min(window.viewport_size().height * 0.36))
             .overflow_y_scroll()
             .flex()
             .flex_col()
@@ -1449,10 +1533,15 @@ impl Workspace {
         let hint = if tip {
             Self::layout_tip(cx)
         } else {
+            // One line: where the row has no room it moves under the title whole, and cut
+            // short only when the dock is narrower than it.
             div()
                 .id("layout-hint")
                 .debug_selector(|| "layout-hint".to_owned())
                 .text_color(theme::text_muted())
+                .whitespace_nowrap()
+                .overflow_hidden()
+                .text_ellipsis()
                 .child(t!("layout.tip"))
         };
         let cancel = crate::components::Button::new("layout-cancel", t!("confirm.cancel"))

@@ -24,6 +24,9 @@ pub(crate) enum Mark {
     Item(Item),
     /// The sidebar's top row: a place of the navigation group.
     SidebarTop,
+    /// The sidebar's places, under the headings too: the sidebar region reaches past its last
+    /// heading to the rows under it.
+    SidebarPlaces,
     /// The active pane's bar: a place of the navigation group.
     PaneBar,
     /// The tab strip, with the tabs on top.

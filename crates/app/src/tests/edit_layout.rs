@@ -495,3 +495,61 @@ fn the_dock_pushes_the_content_up_and_the_rest_is_dimmed(cx: &mut TestAppContext
         "Done stays reachable"
     );
 }
+
+/// The regions' and places' names never overlap one another and stay in the window, with the
+/// tabs at the side or on top and in a short window; the sidebar's outline reaches its rows
+/// under the last heading and stays in the window.
+#[gpui::test]
+fn the_region_names_stay_apart_and_in_the_window(cx: &mut TestAppContext) {
+    let (_ws, _view, cx) = open(cx);
+    let tags = [
+        "layout-region-nav-tag",
+        "layout-region-sidebar-tag",
+        "layout-region-actions-tag",
+        "layout-region-tools-tag",
+        "layout-region-strip-tag",
+        "layout-place-pane-bar-tag",
+        "layout-place-sidebar-top-tag",
+        "layout-place-title-tag",
+        "layout-place-row-tag",
+    ];
+    let check = |cx: &mut VisualTestContext, case: &str| {
+        let window = cx.update(|window, _| window.viewport_size());
+        let shown: Vec<(&str, Bounds<Pixels>)> = tags
+            .iter()
+            .filter_map(|tag| cx.debug_bounds(tag).map(|at| (*tag, at)))
+            .collect();
+        assert!(shown.len() >= 4, "{case}: the regions are named");
+        for (ix, (name, one)) in shown.iter().enumerate() {
+            assert!(
+                one.top() >= px(-0.5) && one.bottom() <= window.height + px(0.5),
+                "{case}: {name} is in the window: {one:?}"
+            );
+            for (other_name, other) in &shown[ix + 1..] {
+                assert!(
+                    !one.intersects(other),
+                    "{case}: {name} {one:?} overlaps {other_name} {other:?}"
+                );
+            }
+        }
+        let sidebar = bounds(cx, "layout-region-sidebar");
+        assert!(
+            sidebar.bottom() <= window.height,
+            "{case}: the sidebar's outline is in"
+        );
+        let rows = bounds(cx, "sidebar-places-frame");
+        assert!(
+            sidebar.bottom() + px(0.5) >= rows.bottom().min(window.height - px(1.)),
+            "{case}: the sidebar's outline reaches its rows"
+        );
+    };
+    edit(cx);
+    check(cx, "tabs at the side");
+    click(cx, "layout-done");
+    change(cx, |st| st.tab_layout = TabLayout::Horizontal);
+    edit(cx);
+    check(cx, "tabs on top");
+    cx.simulate_resize(size(px(720.), px(480.)));
+    settle(cx);
+    check(cx, "short window");
+}
