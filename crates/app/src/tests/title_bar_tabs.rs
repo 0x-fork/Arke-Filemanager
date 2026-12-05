@@ -157,7 +157,7 @@ fn tabs_in_the_title_bar_share_its_row(cx: &mut TestAppContext) {
     );
     let drag = bounds(cx, "title-drag");
     assert!(drag.left() >= plus.right() - px(0.5), "then the drag area");
-    assert!(drag.size.width >= px(160.) - px(0.5));
+    assert!(drag.size.width >= theme::scaled_px(48.) - px(0.5));
     assert!(
         near(bounds(cx, "title-end").right(), px(1500.), 1.),
         "the window buttons end the row"
@@ -372,10 +372,81 @@ fn each_pane_searches_in_its_own_path_box(cx: &mut TestAppContext) {
     );
 }
 
+/// The pages with a search box of their own draw it, with the tabs in the title bar, where a
+/// folder tab's path box is: the same left edge and width, under the window's title row.
+#[gpui::test]
+fn the_pages_search_where_the_path_box_is(cx: &mut TestAppContext) {
+    let (_ws, _view, cx) = open_in_title(cx, 1500., NavPlace::SidebarTop);
+    let path = bounds(cx, "path-bar");
+    let title = bounds(cx, "title-row");
+    let check = |cx: &mut VisualTestContext, selector: &'static str, page: &str| {
+        settle(cx);
+        let search = bounds(cx, selector);
+        assert!(
+            near(search.left(), path.left(), 2.) && near(search.size.width, path.size.width, 2.),
+            "{page}: the search box is the path box's: {path:?}, {search:?}"
+        );
+        assert!(
+            near(search.size.height, path.size.height, 1.),
+            "{page}: as tall: {path:?}, {search:?}"
+        );
+        assert!(
+            search.top() >= title.bottom() - px(0.5),
+            "{page}: under the title row: {title:?}, {search:?}"
+        );
+    };
+    cx.dispatch_action(crate::workspace::OpenSettings);
+    check(cx, "settings-search", "Settings");
+    close_settings(cx);
+    settle(cx);
+    open_home(cx, false);
+    check(cx, "page-search", "Home");
+    super::recycle_bin::read_bin(cx);
+    open_recycle(cx);
+    check(cx, "page-search", "Recycle Bin");
+}
+
+/// Outside the title bar the pages keep their search box in their own title row.
+#[gpui::test]
+fn the_pages_keep_their_search_in_the_title_row_otherwise(cx: &mut TestAppContext) {
+    let (_ws, _view, cx) = open(cx, 1500.);
+    cx.dispatch_action(crate::workspace::OpenSettings);
+    settle(cx);
+    let search = bounds(cx, "settings-search");
+    assert!(
+        search.top() < theme::h_bar(),
+        "the search box is in the page's title row: {search:?}"
+    );
+}
+
 // ───────────────────────── Narrow windows and the empty title bar ─────────────────────────
 
+/// With room to spare the tabs are drawn at their own width, and the empty drag area is what the
+/// row has left, not a wide gap with the tabs shrunk.
+#[gpui::test]
+fn the_tabs_take_their_width_before_the_drag_area_does(cx: &mut TestAppContext) {
+    let (ws, _view, cx) = open_in_title(cx, 1600., NavPlace::SidebarTop);
+    open_tabs(&ws, cx, 2);
+    assert_eq!(ws.update(cx, |ws, _| ws.tab_views().count()), 3);
+    let full = theme::scaled_px(200.);
+    for selector in ["tab-0", "tab-1", "tab-2"] {
+        let tab = bounds(cx, selector);
+        assert!(
+            near(tab.size.width, full, 1.),
+            "{selector} keeps its full width: {tab:?}"
+        );
+    }
+    let row = bounds(cx, "title-row");
+    let drag = bounds(cx, "title-drag");
+    assert!(
+        drag.size.width < row.size.width * 0.45,
+        "the drag area is what is left, not the bulk of the row: {drag:?} in {row:?}"
+    );
+    assert!(!drawn(cx, "all-tabs"), "everything fits");
+}
+
 /// U-2-4: in a 720 px window the tabs shrink, then "All tabs" lists them; the drag area keeps
-/// its 160 px and the window buttons stay at the end. With the navigation group there too, what
+/// its minimum and the window buttons stay at the end. With the navigation group there too, what
 /// the row can't hold goes into that list.
 #[gpui::test]
 fn a_narrow_window_keeps_the_drag_area(cx: &mut TestAppContext) {
@@ -383,7 +454,7 @@ fn a_narrow_window_keeps_the_drag_area(cx: &mut TestAppContext) {
     open_tabs(&ws, cx, 7);
     let check = |cx: &mut VisualTestContext| {
         assert!(
-            bounds(cx, "title-drag").size.width >= px(160.) - px(0.5),
+            bounds(cx, "title-drag").size.width >= theme::scaled_px(48.) - px(0.5),
             "the drag area keeps its room"
         );
         assert!(near(bounds(cx, "title-end").right(), px(720.), 1.));

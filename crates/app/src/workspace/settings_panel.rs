@@ -996,14 +996,9 @@ impl SettingsPanel {
         Workspace::strip_own_row(cx).then(|| div().h(theme::h_bar()).flex_none())
     }
 
-    /// Settings top bar: title, the search box between drag areas, caption buttons. `caption`: the
-    /// window buttons, unless the tabs are in the title bar, whose row (over this one) has them.
-    fn render_top_bar(
-        &self,
-        search_box: AnyElement,
-        caption: bool,
-        window: &Window,
-    ) -> impl IntoElement + use<> {
+    /// Settings top bar: title, the search box between drag areas, caption buttons. With the tabs
+    /// in the title bar there is none: the search box is the paper's first row.
+    fn render_top_bar(&self, search_box: AnyElement, window: &Window) -> impl IntoElement + use<> {
         div()
             .h(theme::h_bar())
             .flex_none()
@@ -1041,9 +1036,7 @@ impl SettingsPanel {
                     .flex_1()
                     .h_full(),
             )
-            .when(caption, |d| {
-                d.child(crate::explorer::caption_buttons(window))
-            })
+            .child(crate::explorer::caption_buttons(window))
     }
 
     /// The category list on the left of the paper.
@@ -1227,9 +1220,19 @@ impl Render for SettingsPanel {
         crate::redraw::drawing(cx.entity_id());
         self.sync_dropdown_popup(window, cx);
         let s = SettingsStore::global(cx).read(cx).settings.clone();
-        let search_box = search::search_box(&self.search, window, cx);
         let tabs_in_title = Workspace::tabs_in_title(cx);
-        let top_bar = self.render_top_bar(search_box, !tabs_in_title, window);
+        let search_box = search::search_box(&self.search, tabs_in_title, window, cx);
+        // Tabs in the title bar: no title row of the page's own (the window's has the tabs and
+        // the window buttons); the search box is the first row of the paper, where a folder tab's
+        // path box is.
+        let (top_bar, search_row) = if tabs_in_title {
+            (
+                None,
+                Some(crate::explorer::page_search_row(search_box, [], cx)),
+            )
+        } else {
+            (Some(self.render_top_bar(search_box, window)), None)
+        };
         let strip_room = Self::strip_room(cx);
         #[cfg(windows)]
         let uninstall_dialog = self.render_uninstall_dialog(cx);
@@ -1294,7 +1297,7 @@ impl Render for SettingsPanel {
             .h_full()
             .flex()
             .flex_col()
-            .child(top_bar)
+            .children(top_bar)
             .children(strip_room)
             .child(
                 // Same paper surface as the file list.
@@ -1310,9 +1313,12 @@ impl Render for SettingsPanel {
                     .bg(theme::paper())
                     .shadow(theme::elev_2())
                     .overflow_hidden()
+                    .children(search_row)
                     .child(
                         div()
-                            .size_full()
+                            .w_full()
+                            .flex_1()
+                            .min_h_0()
                             .flex()
                             .child(nav)
                             .child(div().flex_1().min_w_0().h_full().child(body)),

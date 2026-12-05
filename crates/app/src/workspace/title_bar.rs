@@ -2,7 +2,8 @@
 //! `Settings::tab_strip_place`).
 //!
 //! Tabs in the title bar, the row reads, left to right: the Workspaces button, the tabs, "All tabs" once they don't fit, "+" right after them, the
-//! empty drag area (never narrower than [`tabstrip::drag_min`]), the operations button and the
+//! empty drag area (what the tabs at their own widths leave, never narrower than
+//! [`tabstrip::drag_min`]), the operations button and the
 //! window buttons. The tab strip's own row goes away, and the search moves into each pane's path
 //! box (`explorer/top_bar.rs`). The command palette (Ctrl+Shift+P) and moving the tabs to the
 //! sidebar are in a tab's menu instead of on the row.
@@ -54,18 +55,61 @@ impl Workspace {
             .then(|| crate::explorer::caption_buttons(window).into_any_element())
     }
 
-    /// The window's title row with the tab strip in it (see the module docs), over the panes or
-    /// the page the active tab shows.
-    pub(super) fn render_title_tabs(&self, window: &Window, cx: &mut Context<Self>) -> AnyElement {
-        let cells = self.strip.title.clone();
-        let fold = tabstrip::title_fold(
+    /// Which of the title row's buttons stay on it, from where the row was laid out last.
+    fn title_fold(&self) -> tabstrip::TitleFold {
+        let cells = &self.strip.title;
+        tabstrip::title_fold(
             cells.row.get(),
             cells.tail.get() + tabstrip::title_chrome(),
             theme::h_ctl_xs(),
             theme::h_ctl(),
             theme::h_ctl(),
             tabstrip::drag_min(),
-        );
+        )
+    }
+
+    /// How wide the tab strip is drawn in the title bar: the tabs at their own widths and no
+    /// more, or what the row leaves them once its other parts and the drag area's minimum have
+    /// theirs, whichever is less. So the tabs take their normal width first and shrink only when
+    /// the row is full, and the drag area is what is left over. `None` before the row was laid
+    /// out (the strip then takes its content's width).
+    pub(super) fn title_strip_width(&self) -> Option<gpui::Pixels> {
+        let cells = &self.strip.title;
+        let row = cells.row.get();
+        if row <= gpui::Pixels::ZERO {
+            return None;
+        }
+        let fold = self.title_fold();
+        let gap = theme::s_4();
+        // The row's other parts, as `title_fold` counts them: the list button is always counted.
+        let mut other =
+            cells.tail.get() + tabstrip::title_chrome() + theme::h_ctl() + tabstrip::drag_min();
+        if fold.workspaces {
+            other += theme::h_ctl_xs();
+        }
+        if fold.new_tab {
+            other += theme::h_ctl();
+        }
+        // The tabs and the gaps between them, with a gap of slack for the strip's own first child.
+        let natural = self
+            .tabs
+            .iter()
+            .map(|tab| {
+                if tab.pinned {
+                    theme::scaled_px(tabstrip::PINNED_TAB_W)
+                } else {
+                    self.unpinned_tab_width()
+                }
+            })
+            .fold(gap, |sum, w| sum + w + gap);
+        Some(natural.min((row - other).max(gpui::Pixels::ZERO)))
+    }
+
+    /// The window's title row with the tab strip in it (see the module docs), over the panes or
+    /// the page the active tab shows.
+    pub(super) fn render_title_tabs(&self, window: &Window, cx: &mut Context<Self>) -> AnyElement {
+        let cells = self.strip.title.clone();
+        let fold = self.title_fold();
         let edges = tabstrip::StripEdges::of(&self.strip.scroll);
         // The list shows the tabs that don't fit, and what the row had no room for.
         let list = edges.overflow || !fold.workspaces || !fold.new_tab;
