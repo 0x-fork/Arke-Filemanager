@@ -5,8 +5,10 @@
 //!
 //! The first version on the page leads with its highlights as cards, one large and up to two
 //! side by side, each with its picture (`media.rs`) when this build has it; the rest of its notes
-//! ("other new features and fixes") are folded under them, their counts in the header. Older
-//! versions are listed as before.
+//! ("other new features and fixes") are folded under them, their counts in the header. Without
+//! highlights its list starts folded too, the counts beside its version. After an update past a
+//! feature release to a fix release, that feature release's cards lead instead, above every
+//! version's whole list. Older versions are listed as before.
 
 use std::collections::BTreeSet;
 
@@ -56,22 +58,36 @@ struct Section {
     release: Release,
     /// This RC or nightly build's own changes, not in a release yet.
     testing: bool,
-    /// Its highlights, drawn as cards: the first version's only.
+    /// Its highlights, drawn as cards: one version's only (see [`Cards`]).
     highlights: Vec<Highlight>,
     /// What its list shows: its notes without the highlights' section, and under the cards
     /// without what they already say.
     blocks: Vec<Block>,
 }
 
+/// Whether a version's highlights are drawn as cards, and where.
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Cards {
+    /// No cards: its highlights are in its list.
+    No,
+    /// It is the first version: its cards, then its other changes, folded.
+    Lead,
+    /// An update went past it to a fix release (0.11 to 0.12.1, past 0.12.0): its cards lead
+    /// the page, and its own list stays whole, under the newer version's.
+    Above,
+}
+
 impl Section {
-    /// `release` as the page shows it; `first` on the page, it leads with its highlights.
-    fn new(release: Release, testing: bool, first: bool) -> Self {
+    /// `release` as the page shows it, with its highlights as `cards`.
+    fn new(release: Release, testing: bool, cards: Cards) -> Self {
         let (highlights, rest) = whats_new::split(&release.blocks);
-        let (highlights, blocks) = if first && !highlights.is_empty() {
-            let others = whats_new::others(&rest, &highlights);
-            (highlights, others)
-        } else {
-            (Vec::new(), rest)
+        let (highlights, blocks) = match cards {
+            Cards::Lead if !highlights.is_empty() => {
+                let others = whats_new::others(&rest, &highlights);
+                (highlights, others)
+            }
+            Cards::Above => (highlights, rest),
+            Cards::Lead | Cards::No => (Vec::new(), rest),
         };
         Self {
             release,
@@ -135,17 +151,42 @@ impl WhatsNewPage {
                 versions.extend(released(all));
             }
         }
+        // The version whose highlights are cards: the first, or after an update the newest
+        // since the last run that has any, so an update past a feature release to a fix
+        // release still shows that release's cards.
+        let featured = match &mode {
+            Mode::Updated { .. } => {
+                whats_new::first_highlighted(versions.iter().map(|(r, _)| r))
+            }
+            Mode::Browse | Mode::Available(_) => versions
+                .first()
+                .filter(|(r, _)| whats_new::highlighted(r))
+                .map(|_| 0),
+        };
         let sections: Vec<Section> = versions
             .into_iter()
             .enumerate()
-            .map(|(ix, (release, testing))| Section::new(release, testing, ix == 0))
+            .map(|(ix, (release, testing))| {
+                let cards = match featured {
+                    Some(0) if ix == 0 => Cards::Lead,
+                    Some(at) if at == ix => Cards::Above,
+                    _ => Cards::No,
+                };
+                Section::new(release, testing, cards)
+            })
             .collect();
-        let players = Self::players(sections.first(), &version, cx);
-        // An update's own notes, or the newest version: open; the rest folded. Under cards, the
-        // other changes are folded too.
+        // The pictures built in are those of the last version with highlights: never an update's
+        // not installed yet.
+        let players = if matches!(mode, Mode::Available(_)) {
+            Vec::new()
+        } else {
+            Self::players(sections.iter().find(|s| !s.highlights.is_empty()), cx)
+        };
+        // An update not installed yet: its notes, open (asked for from its notice). Otherwise
+        // every list starts folded, the newest with how many changes of each kind it has.
         let expanded = sections
             .first()
-            .filter(|s| s.highlights.is_empty())
+            .filter(|s| s.highlights.is_empty() && matches!(mode, Mode::Available(_)))
             .map(|_| 0)
             .into_iter()
             .collect();
@@ -191,7 +232,12 @@ impl WhatsNewPage {
                 if let Some(first) = page.sections.first_mut()
                     && first.release.version == version
                 {
-                    *first = Section::new(localized, first.testing, true);
+                    let cards = if whats_new::highlighted(&localized) {
+                        Cards::Lead
+                    } else {
+                        Cards::No
+                    };
+                    *first = Section::new(localized, first.testing, cards);
                     if !first.highlights.is_empty() {
                         page.expanded.remove(&0);
                     }
@@ -202,17 +248,17 @@ impl WhatsNewPage {
         .detach();
     }
 
-    /// The pictures of `first`'s highlights, when it is this build's version: only its own are
-    /// built in. Nothing is decoded until a card is on screen.
+    /// The pictures of `featured`'s highlights that the build has (the last version with
+    /// highlights up to this one: `cargo xtask version` keeps them until the next). Nothing is
+    /// decoded until a card is on screen.
     fn players(
-        first: Option<&Section>,
-        version: &str,
+        featured: Option<&Section>,
         cx: &mut Context<Self>,
     ) -> Vec<Option<Entity<CardMedia>>> {
-        let Some(first) = first.filter(|s| s.release.version == version) else {
+        let Some(featured) = featured else {
             return Vec::new();
         };
-        first
+        featured
             .highlights
             .iter()
             .enumerate()
@@ -342,20 +388,26 @@ impl WhatsNewPage {
     }
 
     fn section(&self, ix: usize, section: &Section, cx: &mut Context<Self>) -> AnyElement {
-        if !section.highlights.is_empty() {
+        if ix == 0 && !section.highlights.is_empty() {
             return self.featured(ix, section, cx);
         }
         let open = self.expanded.contains(&ix);
         let release = &section.release;
         let tag = self.tag(ix, section);
-        // Read as "0.10.2 · What's new, date, tag": the version alone didn't say what the button
-        // is for (#322).
+        // The newest version says how many changes of each kind it has, as its list starts
+        // folded.
+        let counts = (ix == 0)
+            .then(|| counts_text(&section.blocks))
+            .filter(|c| !c.is_empty());
+        // Read as "0.10.2 · What's new, date, counts, tag": the version alone didn't say what the
+        // button is for (#322).
         let spoken = || {
             let mut name = format!("{} · {}", release.version, t!("whats_new.title"));
             for part in release
                 .date
                 .iter()
                 .map(String::as_str)
+                .chain(counts.as_deref())
                 .chain(tag.as_deref())
             {
                 name.push_str(", ");
@@ -376,6 +428,12 @@ impl WhatsNewPage {
                     .text_color(theme::text_muted())
                     .child(d)
             }))
+            .children(counts.map(|c| {
+                div()
+                    .text_size(theme::fs_12())
+                    .text_color(theme::text_muted())
+                    .child(c)
+            }))
             .children(tag.map(tag_label));
         fold_frame(
             header,
@@ -383,9 +441,8 @@ impl WhatsNewPage {
         )
     }
 
-    /// The first version when it has highlights: its cards, the first large and the next two
-    /// side by side, then its other changes, folded, with how many there are of each kind.
-    fn featured(&self, ix: usize, section: &Section, cx: &mut Context<Self>) -> AnyElement {
+    /// `section`'s highlights as cards: the first large, the next two side by side.
+    fn cards(&self, section: &Section) -> AnyElement {
         let mut cards = section
             .highlights
             .iter()
@@ -400,22 +457,31 @@ impl WhatsNewPage {
             // A second card alone keeps the size it has beside a third.
             small.push(div().flex_1().into_any_element());
         }
+        div()
+            .flex()
+            .flex_col()
+            .gap(theme::s_12())
+            .children(large)
+            .when(!small.is_empty(), |d| {
+                d.child(
+                    div()
+                        .flex()
+                        .items_start()
+                        .gap(theme::s_12())
+                        .children(small),
+                )
+            })
+            .into_any_element()
+    }
+
+    /// The first version when it has highlights: its cards, then its other changes, folded,
+    /// with how many there are of each kind.
+    fn featured(&self, ix: usize, section: &Section, cx: &mut Context<Self>) -> AnyElement {
         let others = (!section.blocks.is_empty()).then(|| {
             let open = self.expanded.contains(&ix);
             let tag = self.tag(ix, section);
             let label = t!("whats_new.others").into_owned();
-            let counts = whats_new::counts(&section.blocks)
-                .into_iter()
-                .map(|(heading, n)| {
-                    t!(
-                        "whats_new.group_count",
-                        heading = heading,
-                        count = arke_core::format::format_count(n)
-                    )
-                    .into_owned()
-                })
-                .collect::<Vec<_>>()
-                .join(" · ");
+            let counts = counts_text(&section.blocks);
             // Read as "Other new features and fixes, Features 6 · Fixes 24, tag".
             let spoken = || {
                 let mut name = label.clone();
@@ -450,19 +516,27 @@ impl WhatsNewPage {
             .flex()
             .flex_col()
             .gap(theme::s_12())
-            .children(large)
-            .when(!small.is_empty(), |d| {
-                d.child(
-                    div()
-                        .flex()
-                        .items_start()
-                        .gap(theme::s_12())
-                        .children(small),
-                )
-            })
+            .child(self.cards(section))
             .children(others)
             .into_any_element()
     }
+}
+
+/// How many items each heading of `blocks` has, as a fold's header shows it ("Features 6 ·
+/// Fixes 24"); empty without any.
+fn counts_text(blocks: &[Block]) -> String {
+    whats_new::counts(blocks)
+        .into_iter()
+        .map(|(heading, n)| {
+            t!(
+                "whats_new.group_count",
+                heading = heading,
+                count = arke_core::format::format_count(n)
+            )
+            .into_owned()
+        })
+        .collect::<Vec<_>>()
+        .join(" · ")
 }
 
 /// The small rounded tag after a version ("In testing", "Available").
@@ -602,8 +676,17 @@ impl WhatsNewPage {
             .guide
             .then(|| super::welcome::whats_new_entry(self.focus.clone(), cx))
             .flatten();
+        // An update past a feature release to a fix release: that release's cards first, then
+        // every version's list (the first version's cards are drawn with it instead).
+        let above = self
+            .sections
+            .iter()
+            .skip(1)
+            .find(|s| !s.highlights.is_empty())
+            .map(|s| self.cards(s));
         guide
             .into_iter()
+            .chain(above)
             .chain(
                 self.sections
                     .iter()
@@ -939,7 +1022,7 @@ impl Workspace {
         }
         // Only now, after an update: reads the changelog.
         let how = whats_new::show_as(
-            whats_new::has_highlights(&version),
+            whats_new::highlights_since(seen.as_deref(), &version),
             previewed.as_deref() == Some(version.as_str()),
         );
         // After this frame, so the restored tabs are in place first.

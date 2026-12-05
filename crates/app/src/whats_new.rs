@@ -6,14 +6,16 @@
 //! the changelogs yet.
 //!
 //! The first time a stable or RC build runs after an update, Arke says so once
-//! (`Settings::whats_new_seen` remembers the version): a version with highlights opens the page,
-//! one without (a fix release) only shows a notice that opens it, and so does a version whose
+//! (`Settings::whats_new_seen` remembers the version): an update that brings highlights (the new
+//! version's, or those of a feature release it went past) opens the page, one without (a fix
+//! release) only shows a notice that opens it, and so does a version whose
 //! page was already read before restarting into it (`Settings::whats_new_previewed`). Not on a
 //! first install, not for nightly builds (they come daily) or dev builds, and not when Settings ›
 //! About turns it off. The page is in `workspace/whats_new_page.rs`.
 //!
 //! A version's highlights are cards at the top of the page, each with a picture: an animated WebP
-//! and its first frame as a PNG, built into the exe for this version only (`build.rs`, [`media`]).
+//! and its first frame as a PNG, built into the exe for the last version that has highlights
+//! (`build.rs`, [`media`]).
 
 use std::borrow::Cow;
 
@@ -253,9 +255,9 @@ pub(crate) enum Startup {
     Notice,
 }
 
-/// How to show an update [`on_startup`] says to show: the page itself for a version with
-/// highlights, unless its page was `previewed` (read from the update's notice before restarting
-/// into it); otherwise a notice that opens it.
+/// How to show an update [`on_startup`] says to show: the page itself when it brings
+/// highlights ([`highlights_since`]), unless its page was `previewed` (read from the update's
+/// notice before restarting into it); otherwise a notice that opens it.
 pub(crate) const fn show_as(highlights: bool, previewed: bool) -> Startup {
     if highlights && !previewed {
         Startup::Show
@@ -264,18 +266,27 @@ pub(crate) const fn show_as(highlights: bool, previewed: bool) -> Startup {
     }
 }
 
-/// Whether `version` (this build's) has highlights: its pending changesets' for an RC or nightly
-/// build, its changelog section's otherwise. Reads the changelog: only after an update.
-pub(crate) fn has_highlights(version: &str) -> bool {
-    this_build("en")
+/// Whether a version since `seen` up to `current` (this build's own changes included) has
+/// highlights: the page that update opens shows them, even when the newest version, a fix
+/// release, has none (0.11 to 0.12.1, past 0.12.0). Reads the changelog: only after an update.
+pub(crate) fn highlights_since(seen: Option<&str>, current: &str) -> bool {
+    let all = releases("en");
+    let span: Vec<Release> = this_build("en")
         .into_iter()
-        .chain(releases("en"))
-        .find(|r| r.version == version)
-        .is_some_and(|r| highlighted(&r))
+        .chain(since(&all, seen, current))
+        .collect();
+    first_highlighted(&span).is_some()
+}
+
+/// Where in `releases` (newest first) the newest one with highlights is.
+pub(crate) fn first_highlighted<'a>(
+    releases: impl IntoIterator<Item = &'a Release>,
+) -> Option<usize> {
+    releases.into_iter().position(highlighted)
 }
 
 /// Whether `release`'s notes have a highlights' section.
-fn highlighted(release: &Release) -> bool {
+pub(crate) fn highlighted(release: &Release) -> bool {
     release
         .blocks
         .iter()
@@ -472,6 +483,10 @@ mod tests {
         let md = "# Changelog\n\n## 0.12.0 (2026-12-10)\n\n### Highlights\n\n- **Cards**: Cards on the page <!-- media: cards -->\n\n### Features\n\n- Cards on the page\n- Another\n\n### Fixes\n\n- A\n- B\n\n## 0.11.2 (2026-12-04)\n\n### Fixes\n\n- C\n";
         let all = notes::parse_changelog(md);
         assert!(highlighted(&all[0]) && !highlighted(&all[1]));
+        assert_eq!(first_highlighted(&all), Some(0));
+        assert_eq!(first_highlighted(&all[1..]), None);
+        // A fix release after the feature release it was updated past: that one's cards.
+        assert_eq!(first_highlighted([&all[1], &all[0]]), Some(1));
         let (highlights, rest) = split(&all[0].blocks);
         assert_eq!(
             highlights,

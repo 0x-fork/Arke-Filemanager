@@ -248,9 +248,14 @@ fn highlight_report(root: &Path, changes: &[Change], bump: Bump) -> (Vec<String>
     (problems, warnings)
 }
 
-/// The released version's pictures in place of the last one's: empties `APP_MEDIA` of pictures,
-/// then moves the highlights' files there from `.changeset/media` (removed once empty).
+/// The released version's pictures in place of the last ones, when it has highlights: empties
+/// `APP_MEDIA` of pictures, then moves the highlights' files there from `.changeset/media`
+/// (removed once empty). A version without highlights keeps the last ones, so an update past a
+/// feature release to a fix release still shows that release's cards with their pictures.
 fn move_media(root: &Path, changes: &[Change]) -> Result<()> {
+    if !changes.iter().any(|c| c.text.highlight.is_some()) {
+        return Ok(());
+    }
     let dest = root.join(APP_MEDIA);
     std::fs::create_dir_all(&dest).with_context(|| format!("creating {}", dest.display()))?;
     let entries =
@@ -638,8 +643,8 @@ fn cmd_version() -> Result<()> {
 }
 
 /// Releases `changes` in `root` as version `next` on `date` (YYYYMMDD): the version in
-/// Cargo.toml, the three changelogs, the highlights' pictures in place of the last version's
-/// ([`move_media`]), and the changesets deleted.
+/// Cargo.toml, the three changelogs, the highlights' pictures in place of the last ones when it
+/// has highlights ([`move_media`]), and the changesets deleted.
 fn write_version(
     root: &Path,
     changes: &[Change],
@@ -1391,14 +1396,48 @@ mod tests {
     }
 
     #[test]
-    fn a_version_without_highlights_clears_the_last_pictures() {
+    fn a_version_without_highlights_keeps_the_last_pictures() {
         let dir = checkout(&[("b.md", FIX)], &[]);
         let root = dir.path();
         let changes = changesets_in(root);
         write_version(root, &changes, "0.11.2", "0.11.3", "20261210").unwrap();
         let en = std::fs::read_to_string(root.join("CHANGELOG.md")).unwrap();
         assert!(!en.contains("Highlights"), "{en}");
-        assert_eq!(std::fs::read_dir(root.join(APP_MEDIA)).unwrap().count(), 0);
+        // An update past the last feature release to this one still shows its cards.
+        let app = root.join(APP_MEDIA);
+        let mut names: Vec<String> = std::fs::read_dir(&app)
+            .unwrap()
+            .map(|e| e.unwrap().file_name().to_string_lossy().into_owned())
+            .collect();
+        names.sort();
+        assert_eq!(names, ["old.png", "old.webp"]);
+        assert!(changesets_in(root).is_empty());
+    }
+
+    /// A feature release, then a fix release: the fix release keeps the feature release's
+    /// pictures; the next feature release replaces them.
+    #[test]
+    fn pictures_stay_until_the_next_version_with_highlights() {
+        let dir = checkout(
+            &[("a.md", CARDS)],
+            &[("cards.webp", 1000), ("cards.png", 100)],
+        );
+        let root = dir.path();
+        write_version(root, &changesets_in(root), "0.11.2", "0.12.0", "20261210").unwrap();
+        std::fs::write(root.join(".changeset").join("b.md"), FIX).unwrap();
+        write_version(root, &changesets_in(root), "0.12.0", "0.12.1", "20261212").unwrap();
+        let app = root.join(APP_MEDIA);
+        let mut names: Vec<String> = std::fs::read_dir(&app)
+            .unwrap()
+            .map(|e| e.unwrap().file_name().to_string_lossy().into_owned())
+            .collect();
+        names.sort();
+        assert_eq!(names, ["cards.png", "cards.webp"], "0.12.0's");
+        let en = std::fs::read_to_string(root.join("CHANGELOG.md")).unwrap();
+        assert!(
+            en.contains("## 0.12.1 (2026-12-12)\n\n### Fixes\n\n- A fix\n\n## 0.12.0 (2026-12-10)\n\n### Highlights"),
+            "{en}"
+        );
     }
 
     #[test]

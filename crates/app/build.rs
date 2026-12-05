@@ -64,8 +64,9 @@ fn pending_changesets(manifest: &std::path::Path, channel: &str) {
     }
 }
 
-/// The highlights' pictures for What's new, built into the exe: the released version's in
-/// `assets/whats_new` (`cargo xtask version` puts them there), and for an RC or nightly build
+/// The highlights' pictures for What's new, built into the exe: the last released version with
+/// highlights' in `assets/whats_new` (`cargo xtask version` puts them there), and for an RC or
+/// nightly build
 /// also its pending highlights' in `.changeset/media`. `OUT_DIR/whats_new_media.rs` lists them as
 /// `(name, animated WebP, first frame PNG)` for `whats_new.rs`.
 fn whats_new_media(manifest: &Path, channel: &str) {

@@ -55,4 +55,6 @@ first frame (shown while animations are off in Windows), each at most 500 KB. `m
 optional. `cargo xtask change minor "..." --highlight 1 --media top-layout` writes the front
 matter; `cargo xtask status` checks the titles, the pictures and that there are at most three,
 and `cargo xtask version` adds a `### Highlights` section to the version in the changelogs and
-moves the pictures into `crates/app/assets/whats_new/` in place of the last version's.
+moves the pictures into `crates/app/assets/whats_new/` in place of the last ones. A version
+without highlights keeps them: someone who updates past the feature release to a fix release
+still gets its cards.

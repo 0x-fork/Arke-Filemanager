@@ -303,13 +303,76 @@ fn a_fix_release_only_shows_a_notice(cx: &mut TestAppContext) {
     assert_eq!(shown_page(cx), Some(t!("whats_new.title").into_owned()));
     assert_eq!(
         page_versions(cx),
-        Some(vec![("0.3.1".to_string(), true)]),
-        "what changed since 0.3.0, open"
+        Some(vec![("0.3.1".to_string(), false)]),
+        "what changed since 0.3.0, folded"
     );
+    assert!(cx.debug_bounds("whats-new-highlight-0").is_none(), "no cards");
+    // How many changes it has is in its header.
+    let fixes = t!("whats_new.group_count", heading = "Fixes", count = "1").into_owned();
+    let header = screen::Screen::read(cx)
+        .with_role("Button")
+        .map(|n| n.label().to_owned())
+        .find(|l| l.starts_with("0.3.1 · "))
+        .expect("0.3.1's header");
+    assert!(header.ends_with(&format!(", {fixes}")), "{header}");
     assert!(cx.debug_bounds("updated-notice").is_none(), "done");
 
     restart_as(&ws, cx, "0.3.1", Some(Channel::Stable), false);
     assert!(cx.debug_bounds("updated-notice").is_none(), "once per version");
+}
+
+/// An update past a feature release to a fix release (0.2.0 to 0.3.1, past 0.3.0) still opens
+/// the page, led by the feature release's cards; every version's list is there, whole.
+#[gpui::test]
+fn an_update_past_a_feature_release_shows_its_cards(cx: &mut TestAppContext) {
+    use_highlights();
+    let fs = FakeFs::new();
+    fs.insert_dir(r"C:\o", vec![file("a.txt", 1)]);
+    let (ws, cx) = setup_workspace(cx, fs, r"C:\o");
+    cx.simulate_resize(gpui::size(gpui::px(1400.), gpui::px(3000.)));
+    change(cx, |s| s.whats_new_seen = Some("0.2.0".into()));
+    restart_as(&ws, cx, "0.3.1", Some(Channel::Stable), false);
+    assert_eq!(shown_page(cx), Some(t!("whats_new.title").into_owned()));
+    assert!(cx.debug_bounds("updated-notice").is_none());
+    let card = cx
+        .debug_bounds("whats-new-highlight-0")
+        .expect("0.3.0's card");
+    let first = cx
+        .debug_bounds("whats-new-section-0")
+        .expect("0.3.1's header");
+    assert!(card.origin.y < first.origin.y, "the card leads the page");
+    assert_eq!(
+        page_versions(cx),
+        Some(vec![
+            ("0.3.1".to_string(), false),
+            ("0.3.0".to_string(), false)
+        ])
+    );
+    screen::connect(cx);
+    assert!(
+        screen::Screen::read(cx)
+            .with_role("Heading")
+            .any(|n| n.label() == "Tabs"),
+        "0.3.0's card"
+    );
+
+    click(cx, "whats-new-section-1");
+    let screen = screen::Screen::read(cx);
+    let notes = screen
+        .nodes()
+        .find(|n| n.element() == "NamedInteger(\"whats-new-notes\", 1)")
+        .expect("0.3.0's list");
+    let lines: Vec<String> = notes
+        .descendants()
+        .into_iter()
+        .filter(|n| n.role() == "Label")
+        .map(|n| n.value().to_owned())
+        .collect();
+    assert_eq!(
+        lines,
+        ["Tabs can be reordered by dragging", "An older fix"],
+        "its whole list, the carded change too"
+    );
 }
 
 /// The notice's × closes it without opening anything.
@@ -483,8 +546,8 @@ fn stays_closed_for_a_new_install_nightly_or_when_off(cx: &mut TestAppContext) {
     assert_eq!(settings(cx).whats_new_seen.as_deref(), Some("0.3.0"));
 }
 
-/// Settings › About: "Show" opens every version, the newest open; the switch turns the
-/// automatic page off.
+/// Settings › About: "Show" opens every version, folded (the newest has no highlights); the
+/// switch turns the automatic page off.
 #[gpui::test]
 fn settings_about_shows_it_and_turns_it_off(cx: &mut TestAppContext) {
     let fs = FakeFs::new();
@@ -514,8 +577,8 @@ fn settings_about_shows_it_and_turns_it_off(cx: &mut TestAppContext) {
     assert_eq!(names.last(), Some(&"0.1.0"));
     assert!(names.len() >= 4, "{names:?}");
     assert!(
-        versions[0].1 && !versions[1].1,
-        "newest open, the rest folded"
+        versions.iter().all(|(_, open)| !open),
+        "all folded, the newest too: {versions:?}"
     );
 }
 
