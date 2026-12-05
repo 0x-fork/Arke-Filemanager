@@ -2300,6 +2300,38 @@ update.restart_after_ops:
   es: Se reinicia al terminar las tareas de archivos
   pt-BR: Reinicia quando as tarefas de arquivos terminarem
   ja: ファイル操作の完了後に再起動します
+update.found_downloading:
+  en: "Found %{version}, downloading in the background %{percent}%"
+  zh-TW: 找到 %{version}，背景下載中 %{percent}%
+  zh-CN: 找到 %{version}，正在后台下载 %{percent}%
+  de: "%{version} gefunden, wird im Hintergrund heruntergeladen: %{percent} %"
+  es: "Se encontró %{version}; descargando en segundo plano: %{percent} %"
+  pt-BR: "%{version} encontrada; baixando em segundo plano: %{percent}%"
+  ja: "%{version} が見つかりました。バックグラウンドでダウンロード中: %{percent}%"
+update.found_downloading_start:
+  en: "Found %{version}, downloading in the background"
+  zh-TW: 找到 %{version}，背景下載中
+  zh-CN: 找到 %{version}，正在后台下载
+  de: "%{version} gefunden, wird im Hintergrund heruntergeladen"
+  es: "Se encontró %{version}; descargando en segundo plano"
+  pt-BR: "%{version} encontrada; baixando em segundo plano"
+  ja: "%{version} が見つかりました。バックグラウンドでダウンロード中"
+update.last_checked:
+  en: "Last checked: %{when}"
+  zh-TW: 上次檢查：%{when}
+  zh-CN: 上次检查：%{when}
+  de: "Zuletzt geprüft: %{when}"
+  es: "Última comprobación: %{when}"
+  pt-BR: "Última verificação: %{when}"
+  ja: "前回の確認: %{when}"
+update.ahead_of_stable:
+  en: "This test version is newer than the stable release; Arke switches to the stable channel when %{version} is released"
+  zh-TW: 這個測試版比正式版新；%{version} 正式版推出時，Arke 會自動換到正式版通道
+  zh-CN: 此测试版比正式版新；%{version} 正式版发布时，Arke 会自动切换到正式版通道
+  de: "Diese Testversion ist neuer als die stabile Version; Arke wechselt zum stabilen Kanal, sobald %{version} erscheint"
+  es: "Esta versión de prueba es más reciente que la estable; Arke cambia al canal estable cuando se publique %{version}"
+  pt-BR: "Esta versão de teste é mais nova que a estável; o Arke muda para o canal estável quando a %{version} for lançada"
+  ja: "このテスト版は安定版より新しいです。%{version} が公開されると、Arke は安定版チャンネルに切り替わります"
 update.failed:
   en: "Couldn't update: %{error}"
   zh-TW: 無法更新：%{error}
