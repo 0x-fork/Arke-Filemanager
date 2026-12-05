@@ -164,6 +164,9 @@ pub(crate) struct SettingsPanel {
     fonts: Rc<Vec<SharedString>>,
     /// Selected category index.
     category: usize,
+    /// Redraws the Search page now and then while it is open, so the index status follows the
+    /// index (`search_page::index_status`). Dropped when another category is shown.
+    index_watch: Option<gpui::Task<()>>,
     /// Settings import path input; the last export/import result is in `backup`.
     import_input: Entity<TextInput>,
     /// Path input for adding an "Open with" app.
@@ -712,6 +715,7 @@ impl SettingsPanel {
             image_input,
             fonts: Rc::default(),
             category: 0,
+            index_watch: None,
             import_input,
             app_input,
             menu_rows: super::menuprefs::RowKeys::default(),
@@ -900,10 +904,42 @@ impl SettingsPanel {
             // Start at the top when switching category.
             self.scroll.set_offset(point(px(0.), px(0.)));
             changed = true;
+            self.watch_index(cx);
         }
         if changed {
             cx.notify();
         }
+    }
+
+    /// While the Search page is shown (and the whole-PC search is on), draws it again every
+    /// [`search_page::INDEX_STATUS_REFRESH`]: the busiest folders change without the index
+    /// announcing it. Nothing runs on any other page, and the task ends with the panel.
+    fn watch_index(&mut self, cx: &mut Context<Self>) {
+        let on_search = PAGES[self.category.min(PAGES.len() - 1)].id == registry::PageId::Search;
+        if !on_search {
+            self.index_watch = None;
+            return;
+        }
+        if self.index_watch.is_some() {
+            return;
+        }
+        self.index_watch = Some(cx.spawn(async move |this, cx| {
+            loop {
+                cx.background_executor()
+                    .timer(search_page::INDEX_STATUS_REFRESH)
+                    .await;
+                let alive = this.update(cx, |this, cx| {
+                    if SettingsStore::global(cx).read(cx).settings.global_search
+                        && this.search.query(cx).is_empty()
+                    {
+                        cx.notify();
+                    }
+                });
+                if alive.is_err() {
+                    return;
+                }
+            }
+        }));
     }
 
     /// Up and Down on the categories (Home and End too): selects that category and shows its

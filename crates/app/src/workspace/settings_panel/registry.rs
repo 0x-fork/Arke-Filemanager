@@ -1046,6 +1046,13 @@ pub(super) static ROWS: &[Row] = &[
     .words(&["ctrl+f"])
     .holds(plain!(search_default, |s| s.search_default.label())),
     Row::new(
+        (P::Search, G::Index, 5),
+        "index-status",
+        "settings.index_status",
+        search_page::index_status,
+    )
+    .words(&["items", "busy", "changes", "folders", "exclude", "hot"]),
+    Row::new(
         (P::Search, G::Index, 10),
         "search-skip-build",
         "settings.skip_build_dirs",

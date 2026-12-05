@@ -4930,6 +4930,110 @@ settings.search_index:
   es: Índice
   pt-BR: Índice
   ja: インデックス
+settings.index_status:
+  en: Index status
+  zh-TW: 索引狀態
+  zh-CN: 索引状态
+  de: Indexstatus
+  es: Estado del índice
+  pt-BR: Status do índice
+  ja: インデックスの状態
+settings.index_status_off:
+  en: This PC search is off, so no index is kept
+  zh-TW: 「搜尋整台電腦」已關閉，沒有建立索引
+  zh-CN: “搜索整台电脑”已关闭，没有建立索引
+  de: Die PC-Suche ist aus, daher wird kein Index geführt
+  es: La búsqueda en el equipo está desactivada, así que no hay índice
+  pt-BR: A pesquisa no computador está desativada, então não há índice
+  ja: PC 全体の検索がオフのため、インデックスは作成されません
+settings.index_status_starting:
+  en: Starting…
+  zh-TW: "啟動中…"
+  zh-CN: "正在启动…"
+  de: Wird gestartet…
+  es: Iniciando…
+  pt-BR: Iniciando…
+  ja: 開始しています…
+settings.index_status_updating:
+  en: Updating
+  zh-TW: 更新中
+  zh-CN: 正在更新
+  de: Wird aktualisiert
+  es: Actualizando
+  pt-BR: Atualizando
+  ja: 更新中
+settings.index_status_counting:
+  en: Counting…
+  zh-TW: "計算中…"
+  zh-CN: "正在计算…"
+  de: Wird gezählt…
+  es: Contando…
+  pt-BR: Contando…
+  ja: 集計中…
+settings.index_status_changed:
+  en: "Last change: %{when}"
+  zh-TW: "最近變更：%{when}"
+  zh-CN: "最近变更：%{when}"
+  de: "Letzte Änderung: %{when}"
+  es: "Último cambio: %{when}"
+  pt-BR: "Última alteração: %{when}"
+  ja: "最終変更: %{when}"
+settings.index_status_items_one:
+  en: 1 item
+  zh-TW: "%{count} 項"
+  zh-CN: "%{count} 项"
+  de: 1 Element
+  es: 1 elemento
+  pt-BR: 1 item
+  ja: "%{count} 個の項目"
+settings.index_status_items_other:
+  en: "%{count} items"
+  zh-TW: "%{count} 項"
+  zh-CN: "%{count} 项"
+  de: "%{count} Elemente"
+  es: "%{count} elementos"
+  pt-BR: "%{count} itens"
+  ja: "%{count} 個の項目"
+settings.index_hot:
+  en: Folders updated most in the last hour
+  zh-TW: 最近一小時更新最多的資料夾
+  zh-CN: 最近一小时更新最多的文件夹
+  de: Am häufigsten geänderte Ordner der letzten Stunde
+  es: Carpetas con más cambios en la última hora
+  pt-BR: Pastas com mais alterações na última hora
+  ja: 過去 1 時間で最も変更が多かったフォルダー
+settings.index_hot_desc:
+  en: "Only folders with more than %{count} changes are listed. Excluding one leaves what is inside it out of the search results; the folder itself can still be found."
+  zh-TW: 只列出變更超過 %{count} 次的資料夾。排除後，裡面的內容不會出現在搜尋結果，資料夾本身仍搜尋得到。
+  zh-CN: 只列出变更超过 %{count} 次的文件夹。排除后，里面的内容不会出现在搜索结果，文件夹本身仍可搜索到。
+  de: "Nur Ordner mit mehr als %{count} Änderungen werden aufgeführt. Ausgeschlossen erscheint ihr Inhalt nicht mehr in den Suchergebnissen; der Ordner selbst bleibt auffindbar."
+  es: "Solo se listan las carpetas con más de %{count} cambios. Al excluir una, su contenido deja de aparecer en los resultados; la carpeta en sí sigue encontrándose."
+  pt-BR: "Só aparecem pastas com mais de %{count} alterações. Ao excluir uma, o conteúdo dela sai dos resultados; a pasta em si continua sendo encontrada."
+  ja: "%{count} 回を超えて変更されたフォルダーだけを表示します。除外すると中身は検索結果に出なくなりますが、フォルダー自体は検索できます。"
+settings.index_hot_changes_one:
+  en: 1 change
+  zh-TW: "%{count} 次變更"
+  zh-CN: "%{count} 次变更"
+  de: 1 Änderung
+  es: 1 cambio
+  pt-BR: 1 alteração
+  ja: "%{count} 回の変更"
+settings.index_hot_changes_other:
+  en: "%{count} changes"
+  zh-TW: "%{count} 次變更"
+  zh-CN: "%{count} 次变更"
+  de: "%{count} Änderungen"
+  es: "%{count} cambios"
+  pt-BR: "%{count} alterações"
+  ja: "%{count} 回の変更"
+settings.index_hot_exclude:
+  en: Exclude from search
+  zh-TW: 從搜尋排除
+  zh-CN: 从搜索中排除
+  de: Aus der Suche ausschließen
+  es: Excluir de la búsqueda
+  pt-BR: Excluir da pesquisa
+  ja: 検索から除外
 settings.search_network_auto:
   en: "Add network drives and recently opened shares automatically"
   zh-TW: "自動加入網路磁碟機與最近開啟的共用資料夾"
