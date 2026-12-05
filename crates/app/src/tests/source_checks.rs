@@ -1484,6 +1484,10 @@ const TEST_HOOKS: &[(&str, &str)] = &[
     ("app/update.rs set_for_test", SETS_UP),
     ("app/update_quiet.rs set_host_for_test", SETS_UP),
     ("app/whats_new.rs set_localized_changelog_for_test", SETS_UP),
+    // A release's changelog with highlights, and their pictures, which the build only has for
+    // a real release.
+    ("app/whats_new.rs set_changelog_for_test", SETS_UP),
+    ("app/whats_new.rs set_media_for_test", SETS_UP),
     ("app/workspace.rs shared_preview_for_test", INSIDE),
     (
         "app/workspace/dialogs.rs archive_password_for_test",

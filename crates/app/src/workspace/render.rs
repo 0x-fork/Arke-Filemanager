@@ -285,6 +285,7 @@ impl Render for Workspace {
             .children(sidebar_menu)
             .children(welcome::welcome_card(window, cx))
             .children(update_page::update_notice(cx))
+            .children(self.render_updated_notice(cx))
             .children(self.dialogs.net())
             .children(self.dialogs.archive_password())
             .children(self.saved.panel())
