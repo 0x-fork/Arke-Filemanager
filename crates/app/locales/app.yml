@@ -2468,22 +2468,14 @@ whats_new.title:
   es: Novedades
   pt-BR: Novidades
   ja: 新機能
-whats_new.desc:
-  en: "What changed in this version and the ones before"
-  zh-TW: "這個版本和之前版本的改動"
-  zh-CN: "此版本和之前版本的改动"
-  de: Was sich in dieser und den vorherigen Versionen geändert hat
-  es: Qué cambió en esta versión y en las anteriores
-  pt-BR: O que mudou nesta versão e nas anteriores
-  ja: このバージョンとそれ以前の変更点
-whats_new.open:
-  en: "Show"
-  zh-TW: "查看"
-  zh-CN: "查看"
-  de: Anzeigen
-  es: Mostrar
-  pt-BR: Exibir
-  ja: 表示
+whats_new.link:
+  en: "What's new in this version"
+  zh-TW: "這版新功能"
+  zh-CN: "此版新功能"
+  de: Neuigkeiten in dieser Version
+  es: Novedades de esta versión
+  pt-BR: Novidades desta versão
+  ja: このバージョンの新機能
 whats_new.auto:
   en: "Show what's new after updating"
   zh-TW: "更新後顯示新功能"
@@ -2493,13 +2485,13 @@ whats_new.auto:
   pt-BR: Mostrar novidades após atualizar
   ja: 更新後に新機能を表示
 whats_new.auto_desc:
-  en: "Opens a tab once, the first time Arke runs after an update"
-  zh-TW: "更新後第一次啟動時開一個分頁，只開一次"
-  zh-CN: "更新后第一次启动时打开一个标签页，只打开一次"
-  de: Öffnet einmalig eine Registerkarte, wenn Arke nach einem Update zum ersten Mal läuft
-  es: Abre una pestaña una sola vez, la primera vez que se ejecuta Arke tras una actualización
-  pt-BR: Abre uma guia uma vez, na primeira execução do Arke após uma atualização
-  ja: 更新後の初回起動時に、タブを一度だけ開きます
+  en: "After an update, opens a tab once if the new version has highlights; other updates only show a notice"
+  zh-TW: "更新後若新版本有亮點，第一次啟動時開一個分頁（只開一次）；其他更新只顯示通知"
+  zh-CN: "更新后若新版本有亮点，第一次启动时打开一个标签页（只打开一次）；其他更新只显示通知"
+  de: Öffnet nach einem Update einmalig eine Registerkarte, wenn die neue Version Highlights hat; andere Updates zeigen nur einen Hinweis
+  es: Tras una actualización abre una pestaña una sola vez si la nueva versión tiene novedades destacadas; las demás actualizaciones solo muestran un aviso
+  pt-BR: Após uma atualização, abre uma guia uma vez se a nova versão tiver destaques; as outras atualizações só mostram um aviso
+  ja: 更新後、新しいバージョンにハイライトがあれば初回起動時にタブを一度だけ開きます。それ以外の更新では通知のみ表示します
 whats_new.updated:
   en: "Arke is now %{version}"
   zh-TW: "Arke 已更新到 %{version}"
@@ -11991,6 +11983,14 @@ settings.group_startup:
   es: "Inicio y segundo plano"
   pt-BR: "Inicialização e segundo plano"
   ja: "起動とバックグラウンド"
+settings.group_advanced:
+  en: "Network and file locations"
+  zh-TW: "網路與檔案位置"
+  zh-CN: "网络与文件位置"
+  de: Netzwerk und Dateipfade
+  es: Red y ubicaciones de archivos
+  pt-BR: Rede e locais de arquivos
+  ja: ネットワークとファイルの場所
 settings.group_data:
   en: "Settings data"
   zh-TW: "設定資料"

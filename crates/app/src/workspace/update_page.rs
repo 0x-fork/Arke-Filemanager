@@ -37,7 +37,7 @@ fn summary(state: &UpdateState) -> String {
 pub(super) fn update_card(
     s: &Settings,
     open: bool,
-    route: (&gpui::Entity<crate::text_input::TextInput>, bool),
+    shell: &dyn crate::shell::Shell,
     ui: &Ui,
     cx: &mut Context<SettingsPanel>,
 ) -> AnyElement {
@@ -64,7 +64,7 @@ pub(super) fn update_card(
             &state,
             crate::update_quiet::hidden(cx),
             crate::update_quiet::host(cx).has_source(),
-            route,
+            shell,
             ui,
             cx.weak_entity(),
         ),
@@ -81,7 +81,7 @@ fn body(
     state: &UpdateState,
     quiet: bool,
     source: bool,
-    route: (&gpui::Entity<crate::text_input::TextInput>, bool),
+    shell: &dyn crate::shell::Shell,
     ui: &Ui,
     panel: gpui::WeakEntity<SettingsPanel>,
 ) -> AnyElement {
@@ -137,8 +137,7 @@ fn body(
             Some(t!("update.channel_desc")),
             channel,
         ))
-        .child(row(t!("update.auto"), Some(t!("update.auto_desc")), auto))
-        .child(route_row(&s.update_route, route));
+        .child(row(t!("update.auto"), Some(t!("update.auto_desc")), auto));
     if no_source {
         return out
             .child(status_line(
@@ -278,13 +277,13 @@ fn body(
     };
     out = out
         .child(line)
-        .children(s.update_checked.map(last_checked_line))
+        .children(s.update_checked.map(|checked| last_checked_line(checked, shell)))
         .children(route_used());
     out.into_any_element()
 }
 
 /// The download route field (`update_route.rs`), with why it can't be used when it can't.
-fn route_row(
+pub(super) fn route_row(
     text: &str,
     (input, focused): (&gpui::Entity<crate::text_input::TextInput>, bool),
 ) -> AnyElement {
@@ -385,7 +384,7 @@ pub(super) fn found_downloading_text(version: &str, got: u64, total: u64) -> Str
 }
 
 /// "Last checked: 5 minutes ago" under the status; a week or more ago, the date.
-fn last_checked_line(checked: u64) -> AnyElement {
+fn last_checked_line(checked: u64, shell: &dyn crate::shell::Shell) -> AnyElement {
     let now = std::time::SystemTime::now()
         .duration_since(std::time::UNIX_EPOCH)
         .map_or(0, |d| d.as_secs());
@@ -395,12 +394,20 @@ fn last_checked_line(checked: u64) -> AnyElement {
         .px(theme::s_12())
         .text_size(theme::fs_12())
         .text_color(theme::text_subtle())
-        .child(last_checked_text(checked, now))
+        .child(last_checked_text(checked, now, |at| {
+            shell.format_time_short(at)
+        }))
         .into_any_element()
 }
 
-/// `checked` and `now` are Unix seconds. Reuses the Home page's relative times.
-pub(super) fn last_checked_text(checked: u64, now: u64) -> String {
+/// `checked` and `now` are Unix seconds. Reuses the Home page's relative times; a date is
+/// written by `date`, which is the shell's short date, the one the file list's Modified column
+/// uses (the UI language's own form).
+pub(super) fn last_checked_text(
+    checked: u64,
+    now: u64,
+    date: impl FnOnce(std::time::SystemTime) -> String,
+) -> String {
     use crate::home::Ago;
     use std::time::{Duration, UNIX_EPOCH};
     let at = |secs: u64| UNIX_EPOCH + Duration::from_secs(secs);
@@ -410,29 +417,9 @@ pub(super) fn last_checked_text(checked: u64, now: u64) -> String {
         Ago::Hours(n) => tn!("home.hours_ago", n).into_owned(),
         Ago::Yesterday => t!("home.yesterday").into_owned(),
         Ago::Days(n) => tn!("home.days_ago", n).into_owned(),
-        Ago::Date => iso_date(checked),
+        Ago::Date => date(at(checked)),
     };
     t!("update.last_checked", when = when).into_owned()
-}
-
-/// `2026-12-05` for Unix seconds (UTC), so a check from long ago reads as a date.
-fn iso_date(unix: u64) -> String {
-    // Days since 1970-01-01 to a calendar date (Howard Hinnant's civil_from_days).
-    let days = i64::try_from(unix / 86_400).unwrap_or(0) + 719_468;
-    let era = days.div_euclid(146_097);
-    let day_of_era = days.rem_euclid(146_097);
-    let year_of_era =
-        (day_of_era - day_of_era / 1460 + day_of_era / 36_524 - day_of_era / 146_096) / 365;
-    let day_of_year = day_of_era - (365 * year_of_era + year_of_era / 4 - year_of_era / 100);
-    let month_index = (5 * day_of_year + 2) / 153;
-    let day = day_of_year - (153 * month_index + 2) / 5 + 1;
-    let month = if month_index < 10 {
-        month_index + 3
-    } else {
-        month_index - 9
-    };
-    let year = year_of_era + era * 400 + i64::from(month <= 2);
-    format!("{year:04}-{month:02}-{day:02}")
 }
 
 fn release_version(state: &UpdateState) -> String {
@@ -819,19 +806,12 @@ mod tests {
     #[test]
     fn last_checked_reads_relative_then_a_date() {
         let now = 1_796_000_000;
-        let said = |ago: u64| last_checked_text(now - ago, now);
+        let said = |ago: u64| last_checked_text(now - ago, now, |_| "12/3".to_owned());
         let line = |when: String| t!("update.last_checked", when = when).into_owned();
         assert_eq!(said(10), line(t!("home.just_now").into_owned()));
         assert_eq!(said(5 * 60), line(tn!("home.minutes_ago", 5).into_owned()));
         assert_eq!(said(3 * 3600), line(tn!("home.hours_ago", 3).into_owned()));
         assert_eq!(said(3 * 86_400), line(tn!("home.days_ago", 3).into_owned()));
-        assert_eq!(said(8 * 86_400), line(iso_date(now - 8 * 86_400)));
-    }
-
-    #[test]
-    fn dates_are_calendar_dates() {
-        assert_eq!(iso_date(0), "1970-01-01");
-        assert_eq!(iso_date(951_782_400), "2000-02-29");
-        assert_eq!(iso_date(1_796_428_800), "2026-12-05");
+        assert_eq!(said(8 * 86_400), line("12/3".to_owned()));
     }
 }

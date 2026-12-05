@@ -155,8 +155,10 @@ on_off_row!(
     "show-checkboxes",
     show_checkboxes
 );
-on_off_line!(
+// A row of its own: as a line under "Show check boxes" it read like an option of them.
+on_off_row!(
     status_chip,
+    Icon::Info,
     t!("settings.status_chip"),
     None,
     "status-chip",

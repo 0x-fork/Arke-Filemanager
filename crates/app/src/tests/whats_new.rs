@@ -595,6 +595,25 @@ fn settings_about_shows_it_and_turns_it_off(cx: &mut TestAppContext) {
     );
 }
 
+/// Settings › About: "What's new in this version" and its switch sit right under the update card.
+#[gpui::test]
+fn about_has_whats_new_under_the_update_card(cx: &mut TestAppContext) {
+    let fs = FakeFs::new();
+    fs.insert_dir(r"C:\o", vec![file("a.txt", 1)]);
+    let (_ws, cx) = setup_workspace(cx, fs, r"C:\o");
+    cx.simulate_resize(gpui::size(gpui::px(1400.), gpui::px(3000.)));
+    cx.dispatch_action(crate::workspace::OpenSettings);
+    cx.run_until_parked();
+    settings_category(cx, &t!("settings.about"));
+    cx.run_until_parked();
+
+    let update = cx.debug_bounds("update").expect("update card");
+    let link = cx.debug_bounds("whats-new-show").expect("link");
+    let auto = cx.debug_bounds("whats-new-auto").expect("switch");
+    assert!(link.origin.y > update.origin.y, "under the update card");
+    assert!(auto.origin.y > link.origin.y, "then its switch");
+}
+
 /// What `update_page::open_url` was asked to open (tests open no browser).
 fn opened_urls(cx: &mut VisualTestContext) -> Vec<String> {
     cx.update(|_, cx| crate::workspace::update_page::opened_urls_for_test(cx))
