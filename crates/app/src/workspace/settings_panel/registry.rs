@@ -14,8 +14,8 @@ use rust_i18n::t;
 
 use super::rows::{group_with, needs};
 use super::{
-    Page, SettingsPanel, about, appearance, context_menu, files, general, reset, search,
-    search_page, shortcuts, sorting, startup, tabs_sidebar,
+    Page, SettingsPanel, about, appearance, arrangement, context_menu, files, general, reset,
+    search, search_page, shortcuts, sorting, startup, tabs_sidebar,
 };
 use crate::assets::Icon;
 use crate::settings::Settings;
@@ -657,6 +657,22 @@ pub(super) static ROWS: &[Row] = &[
         &appearance::density_options(),
         &s.density
     ))),
+    // Where the layout editor and the way back to the built-in arrangement can always be found,
+    // whatever was hidden; the arrangement itself isn't a setting of any row (`layout.rs`).
+    Row::new(
+        (P::Appearance, G::Type, 40),
+        "layout",
+        "settings.layout",
+        arrangement::layout_row,
+    )
+    .sub()
+    .words(&[
+        "edit layout",
+        "reset layout",
+        "hidden items",
+        "arrange",
+        "customize",
+    ]),
     // Browsing.
     Row::new(
         (P::Browsing, G::Shown, 10),

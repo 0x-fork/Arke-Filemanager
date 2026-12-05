@@ -10,7 +10,7 @@ use rust_i18n::t;
 use super::tooltips::note_menu_open;
 use super::{
     CompareFolders, DuplicateTab, OpenPalette, OpenSetupGuide, OpenTerminal, OpenWorkspaces,
-    SelectDifferences, ToggleSyncBrowsing, Workspace, drag_area, sidebar, tabmove, tabstrip,
+    SelectDifferences, ToggleSyncBrowsing, Workspace, sidebar, strip_drag_area, tabmove, tabstrip,
     update_page,
 };
 use crate::a11y::A11yExt as _;
@@ -636,7 +636,8 @@ impl Workspace {
                     this.open_palette(&OpenPalette, window, cx);
                 }))
                 .into_any_element(),
-            drag_area("strip-drag", cx)
+            strip_drag_area(cx)
+                .debug_selector(|| "strip-drag".to_owned())
                 .flex_1()
                 .min_w(theme::s_32())
                 .h_full()

@@ -529,6 +529,8 @@ fn sections_hide_from_their_heading_and_come_back(cx: &mut TestAppContext) {
             t!("layout.reset_sidebar").into_owned(),
             "-".to_owned(),
             t!("sidebar.follow_folder").into_owned(),
+            "-".to_owned(),
+            t!("layout.edit_menu").into_owned(),
         ])
     );
     pick(&ws, cx, &show);
@@ -641,8 +643,10 @@ fn the_recycle_bin_comes_back_from_the_sidebars_menu(cx: &mut TestAppContext) {
     let at = bounds(cx, "tab-list-end").center();
     right_click(cx, at);
     let rows = menu(&ws, cx).expect("a menu");
-    assert_eq!(rows.last(), Some(&add));
-    assert_eq!(rows[rows.len() - 2], "-", "apart from the sections");
+    // Before "Edit layout…", which is last, in a group of its own.
+    assert_eq!(rows[rows.len() - 3], add);
+    assert_eq!(rows[rows.len() - 4], "-", "apart from the sections");
+    assert_eq!(rows.last(), Some(&t!("layout.edit_menu").into_owned()));
     pick(&ws, cx, &add);
     let settings = current(cx);
     assert!(settings.recycle_pinned);

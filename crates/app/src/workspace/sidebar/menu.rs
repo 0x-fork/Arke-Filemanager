@@ -1102,12 +1102,31 @@ impl Workspace {
         window: &Window,
         cx: &mut Context<Self>,
     ) {
+        let items = Self::window_menu_rows(window);
+        self.open_sidebar_menu(position, items, cx);
+    }
+
+    /// Right click on the tab strip's own row after its tabs: the window menu, then "Edit
+    /// layout…", which can't be hidden away from here.
+    pub(crate) fn open_strip_menu(
+        &mut self,
+        position: Point<Pixels>,
+        window: &Window,
+        cx: &mut Context<Self>,
+    ) {
+        let mut items = Self::window_menu_rows(window);
+        items.push(super::super::arrange::edit_row());
+        self.open_sidebar_menu(position, items, cx);
+    }
+
+    /// The rows of the window menu.
+    fn window_menu_rows(window: &Window) -> Vec<(SharedString, SidebarAction)> {
         let size = if window.is_maximized() {
             (t!("window.restore"), SidebarAction::WindowRestore)
         } else {
             (t!("window.maximize"), SidebarAction::WindowMaximize)
         };
-        let items = vec![
+        vec![
             // As in a browser's menu on the tab bar's empty space (#668).
             (
                 t!("sidebar.reopen_closed_tab").to_string().into(),
@@ -1126,8 +1145,7 @@ impl Workspace {
                 t!("settings.menu").to_string().into(),
                 SidebarAction::OpenSettings,
             ),
-        ];
-        self.open_sidebar_menu(position, items, cx);
+        ]
     }
 
     // --- Tabs ---
