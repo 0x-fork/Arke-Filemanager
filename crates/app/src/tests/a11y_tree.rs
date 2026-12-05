@@ -806,6 +806,8 @@ fn settings_controls(tree: &Value) -> std::collections::BTreeSet<String> {
                 label(node),
                 "Minimize" | "Maximize" | "Restore" | "Close window"
             )
+            // A control that can't be used isn't a stop ("Reset all" with nothing to reset).
+            && node["aria"]["disabled"] != Value::Bool(true)
             && !(role(node) == "RadioButton"
                 && node["aria"]["toggled"] != Value::String("True".into()))
         {
@@ -924,9 +926,9 @@ fn settings_at(cx: &mut VisualTestContext, down: usize) {
 #[gpui::test]
 fn settings_work_from_the_keyboard(cx: &mut TestAppContext) {
     let (_ws, cx) = window(cx);
-    settings_at(cx, 1);
+    settings_at(cx, 2);
     let t = tree(cx);
-    assert_eq!(focus_desc(&t).as_deref(), Some("Tab Files and folders"));
+    assert_eq!(focus_desc(&t).as_deref(), Some("Tab Browsing"));
 
     cx.simulate_keystrokes("tab");
     assert_eq!(
@@ -948,72 +950,77 @@ fn settings_work_from_the_keyboard(cx: &mut TestAppContext) {
         on_categories(&tree(cx)),
         "Shift+Tab goes back to the categories"
     );
-    cx.simulate_keystrokes("down tab");
-    assert_eq!(focus_desc(&tree(cx)).as_deref(), Some("ComboBox View"));
-    let before = settings_now(cx).default_view;
+    // File operations, whose first control is a dropdown.
+    cx.simulate_keystrokes("down down down tab");
+    assert_eq!(focus_desc(&tree(cx)).as_deref(), Some(DRAG_COMBO));
+    let before = settings_now(cx).drag_default;
     press(cx, "enter");
     assert_eq!(
-        named(&tree(cx), "View")["aria"]["expanded"],
+        named(&tree(cx), DRAG)["aria"]["expanded"],
         Value::Bool(true),
         "Enter opens the list"
     );
     cx.simulate_keystrokes("down");
     press(cx, "enter");
     assert_ne!(
-        settings_now(cx).default_view,
+        settings_now(cx).drag_default,
         before,
-        "Down and Enter pick the next view"
+        "Down and Enter pick the next choice"
     );
     assert_eq!(
         focus_desc(&tree(cx)).as_deref(),
-        Some("ComboBox View"),
+        Some(DRAG_COMBO),
         "the focus stays"
     );
 }
+
+/// Settings › File operations' first control: what a drag with no key held does.
+const DRAG: &str = "Dragging files with no key held";
+const DRAG_COMBO: &str = "ComboBox Dragging files with no key held";
 
 /// A closed dropdown changes its value with the arrows, Home and End, as a Windows combo box
 /// does, and Alt+Down opens the list (#322).
 #[gpui::test]
 fn arrows_change_a_closed_dropdown(cx: &mut TestAppContext) {
     let (_ws, cx) = window(cx);
-    settings_at(cx, 1);
-    cx.simulate_keystrokes("down tab");
-    assert_eq!(focus_desc(&tree(cx)).as_deref(), Some("ComboBox View"));
-    let combo = |t: &Value| named_as(t, "ComboBox", "View")["aria"]["value"].clone();
-    let first = settings_now(cx).default_view;
+    settings_at(cx, 5);
+    cx.simulate_keystrokes("tab");
+    assert_eq!(focus_desc(&tree(cx)).as_deref(), Some(DRAG_COMBO));
+    let combo = |t: &Value| named_as(t, "ComboBox", DRAG)["aria"]["value"].clone();
+    let first = settings_now(cx).drag_default;
     cx.simulate_keystrokes("end");
-    let last = settings_now(cx).default_view;
-    assert_ne!(last, first, "End picks the last view");
+    let last = settings_now(cx).drag_default;
+    assert_ne!(last, first, "End picks the last choice");
     let t = tree(cx);
     assert_eq!(
-        named_as(&t, "ComboBox", "View")["aria"]["expanded"],
+        named_as(&t, "ComboBox", DRAG)["aria"]["expanded"],
         Value::Bool(false),
         "the list stays closed"
     );
     assert_eq!(
         focus_desc(&t).as_deref(),
-        Some("ComboBox View"),
+        Some(DRAG_COMBO),
         "the focus stays"
     );
     let at_end = combo(&t);
     cx.simulate_keystrokes("down");
     assert_eq!(
-        settings_now(cx).default_view,
+        settings_now(cx).drag_default,
         last,
         "Down stops at the last"
     );
     cx.simulate_keystrokes("up");
     assert_ne!(
-        settings_now(cx).default_view,
+        settings_now(cx).drag_default,
         last,
         "Up picks the one before"
     );
     assert_ne!(combo(&tree(cx)), at_end, "and the value is read as it");
     cx.simulate_keystrokes("home");
-    assert_eq!(settings_now(cx).default_view, first, "Home picks the first");
+    assert_eq!(settings_now(cx).drag_default, first, "Home picks the first");
     cx.simulate_keystrokes("alt-down");
     assert_eq!(
-        named_as(&tree(cx), "ComboBox", "View")["aria"]["expanded"],
+        named_as(&tree(cx), "ComboBox", DRAG)["aria"]["expanded"],
         Value::Bool(true),
         "Alt+Down opens the list"
     );
@@ -1024,7 +1031,7 @@ fn arrows_change_a_closed_dropdown(cx: &mut TestAppContext) {
 #[gpui::test]
 fn arrows_pick_a_theme(cx: &mut TestAppContext) {
     let (_ws, cx) = window(cx);
-    settings_at(cx, 0);
+    settings_at(cx, 1);
     // The Theme section is open from the start: its header, then its tiles.
     cx.simulate_keystrokes("tab tab");
     let first = focus_desc(&tree(cx)).expect("a tile has the focus");
@@ -1053,28 +1060,26 @@ fn arrows_pick_a_theme(cx: &mut TestAppContext) {
 fn tab_brings_the_control_into_view(cx: &mut TestAppContext) {
     let (_ws, cx) = window(cx);
     cx.simulate_resize(gpui::size(gpui::px(1000.), gpui::px(420.)));
-    settings_at(cx, 1);
+    // Browsing, whose last control is far down.
+    settings_at(cx, 2);
     let view = cx.update(|window, _| window.viewport_size());
-    let out = cx.debug_bounds("fast-copy").expect("the switch is drawn");
+    let out = cx.debug_bounds("details-tree").expect("the switch is drawn");
     assert!(
         out.bottom() > view.height,
         "it starts below the view: {out:?}"
     );
+    let last = "Switch Expand folders in the list";
     let mut path = Vec::new();
     while path.len() < 60 {
         cx.simulate_keystrokes("tab");
         let at = focus_desc(&tree(cx)).unwrap_or_default();
         path.push(at.clone());
-        if at == "Switch Fast copy" {
+        if at == last {
             break;
         }
     }
-    assert_eq!(
-        path.last().map(String::as_str),
-        Some("Switch Fast copy"),
-        "{path:?}"
-    );
-    let now = cx.debug_bounds("fast-copy").expect("the switch is drawn");
+    assert_eq!(path.last().map(String::as_str), Some(last), "{path:?}");
+    let now = cx.debug_bounds("details-tree").expect("the switch is drawn");
     assert!(
         now.top() >= gpui::px(0.) && now.bottom() <= view.height,
         "in view: {now:?} in {view:?}"
@@ -1087,7 +1092,10 @@ fn tab_stays_in_the_remove_dialog(cx: &mut TestAppContext) {
     let (_ws, cx) = window(cx);
     cx.dispatch_action(crate::workspace::OpenSettings);
     let t = tree(cx);
-    cx.simulate_a11y_action(node_id(&t, "About"), gpui::AccessibleAction::Click);
+    cx.simulate_a11y_action(
+        node_id(&t, "About and updates"),
+        gpui::AccessibleAction::Click,
+    );
     let t = tree(cx);
     cx.simulate_a11y_action(node_id(&t, "Remove…"), gpui::AccessibleAction::Click);
     let t = tree(cx);
@@ -1136,7 +1144,7 @@ fn tab_stays_in_the_remove_dialog(cx: &mut TestAppContext) {
 fn tab_brings_a_text_field_into_view(cx: &mut TestAppContext) {
     let (_ws, cx) = window(cx);
     cx.simulate_resize(gpui::size(gpui::px(1000.), gpui::px(520.)));
-    settings_at(cx, 0);
+    settings_at(cx, 1);
     let view = cx.update(|window, _| window.viewport_size());
     let out = cx.debug_bounds("accent-code").expect("the field is drawn");
     assert!(
@@ -1240,7 +1248,10 @@ fn the_settings_search_is_named(cx: &mut TestAppContext) {
         nodes(&found).any(|n| role(n) == "ListBox" && label(n) == t!("a11y.results")),
         "the hits are a named list"
     );
-    let item = crate::a11y::item_label(&t!("settings.show_hidden"), &[t!("settings.files")]);
+    let item = crate::a11y::item_label(
+        &t!("settings.show_hidden"),
+        &[t!("settings.page_browsing")],
+    );
     assert!(
         nodes(&found).any(|n| role(n) == "ListBoxOption" && label(n) == item),
         "{item:?} is listed"
@@ -1437,7 +1448,10 @@ fn the_setup_guide_takes_the_focus_and_gives_it_back(cx: &mut TestAppContext) {
     let (_ws, cx) = window(cx);
     cx.dispatch_action(crate::workspace::OpenSettings);
     let t = tree(cx);
-    cx.simulate_a11y_action(node_id(&t, "About"), gpui::AccessibleAction::Click);
+    cx.simulate_a11y_action(
+        node_id(&t, "About and updates"),
+        gpui::AccessibleAction::Click,
+    );
     if !on_categories(&tree(cx)) {
         cx.simulate_keystrokes("f6");
     }
