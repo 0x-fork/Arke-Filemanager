@@ -11,7 +11,7 @@ use super::tooltips::note_menu_open;
 use super::{
     CompareFolders, DuplicateTab, OpenPalette, OpenSetupGuide, OpenTerminal, OpenWorkspaces,
     SelectDifferences, ToggleSyncBrowsing, Workspace, drag_area, sidebar, tabmove, tabstrip,
-    update_page, welcome,
+    update_page,
 };
 use crate::a11y::A11yExt as _;
 use crate::theme::{self, UiFont as _};
@@ -62,9 +62,11 @@ impl Render for Workspace {
         self.home_sync_favorite_images(window, cx);
         self.sync_history_pages(cx);
         self.whats_new_follow_navigation(cx);
+        self.welcome_follow_navigation(cx);
         // Once the pages followed the navigation: what the tab shows now is settled.
         self.keys_follow_content(window, cx);
         Self::whats_new_on_startup(window, cx);
+        Self::welcome_on_startup(window, cx);
         self.save_session_if_changed(window, cx);
         self.refresh_compare(cx);
         let horizontal = Self::horizontal_tabs(cx);
@@ -99,6 +101,8 @@ impl Render for Workspace {
                         Some(page) => page,
                         None => {
                             if let Some(page) = self.render_whats_new_page(window, cx) {
+                                page
+                            } else if let Some(page) = self.render_welcome_page(window, cx) {
                                 page
                             } else {
                                 self.hand_start_clock(start_clock, cx);
@@ -168,7 +172,9 @@ impl Render for Workspace {
             .on_action(cx.listener(|this, _: &OpenWorkspaces, window, cx| {
                 this.open_workspaces(window, cx);
             }))
-            .on_action(|_: &OpenSetupGuide, window, cx| welcome::open_guide(None, window, cx))
+            .on_action(cx.listener(|this, _: &OpenSetupGuide, window, cx| {
+                this.open_welcome(false, None, window, cx);
+            }))
             .on_key_down(cx.listener(Self::on_key_down))
             .on_action(cx.listener(|this, a: &crate::explorer::FocusComputerSearch, window, cx| {
                 this.page_key(window, cx, |e, window, cx| e.focus_computer_search(a, window, cx));
@@ -283,7 +289,7 @@ impl Render for Workspace {
             .children(Self::render_drag_end_watch(cx))
             .children(self.render_tab_drop_watch(cx))
             .children(sidebar_menu)
-            .children(welcome::welcome_card(window, cx))
+            .children(self.render_welcome_tip(cx))
             .children(update_page::update_notice(cx))
             .children(self.render_updated_notice(cx))
             .children(self.dialogs.net())
