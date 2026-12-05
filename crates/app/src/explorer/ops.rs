@@ -1263,6 +1263,15 @@ impl Explorer {
         let Some(dest) = self.current_path().map(PathBuf::from) else {
             return;
         };
+        // No files, but a picture or text: it becomes a new file here (#675). Only format checks
+        // decide it; a server's folder is left out (it can't be filled in).
+        if !self.services.shell.clipboard_has_files()
+            && self.services.shell.clipboard_has_data()
+            && !arke_core::remote::is_remote(&dest)
+        {
+            self.paste_data_as_file(&dest, cx);
+            return;
+        }
         let shell = Arc::clone(&self.services.shell);
         let env = self.job_env(true, cx);
         let tx = self.events_tx.clone();
@@ -1343,6 +1352,76 @@ impl Explorer {
                 verb,
                 result,
                 follow: Box::new(follow),
+            });
+        });
+        cx.notify();
+    }
+
+    /// Paste with a picture or text on the clipboard and no files (#675): makes a `.png` or a
+    /// UTF-8 `.txt` in the folder shown, named after the date and time, and selects it once it
+    /// is there. Made like any new file, so Ctrl+Z removes it. The clipboard is read and the
+    /// picture encoded on a background thread.
+    fn paste_data_as_file(&mut self, dest: &Path, cx: &mut Context<Self>) {
+        let Some(listing) = self.model.as_ref() else {
+            return;
+        };
+        // Only checks listed items, as for a new text document.
+        let existing: HashSet<String> = listing
+            .entries
+            .iter()
+            .map(|e| e.name.to_lowercase())
+            .collect();
+        let parent = listing.path.clone();
+        let word = t!("ops.pasted_name").into_owned();
+        let shell = Arc::clone(&self.services.shell);
+        let env = self.job_env(false, cx);
+        let tx = self.events_tx.clone();
+        let dest = dest.to_path_buf();
+        self.running.start();
+        self.notice.text = None;
+        let verb = "op.new_file";
+        let (job, progress) = self.track_op(verb, None, false, cx);
+        spawn_thread("paste-data", move || {
+            let (name, bytes) = match super::paste_data::pasted_file(&*shell, &word, &existing) {
+                Ok(made) => made,
+                Err(error) => {
+                    let _ = tx.send(AppEvent::OpFinished {
+                        verb,
+                        result: Err(error),
+                        follow: Box::new(OpFollowUp {
+                            dest: Some(dest),
+                            job,
+                            ..OpFollowUp::default()
+                        }),
+                    });
+                    return;
+                }
+            };
+            let op = FileOp::NewFile {
+                parent,
+                name: name.clone(),
+            };
+            let (result, undo, _, _, lossy) = env.run(&op, &progress);
+            // The new file is empty until its bytes are in; if they can't be written, say so
+            // (the empty file stays, and Ctrl+Z still removes it).
+            let result = match result {
+                Ok(OpOutcome::Done) => shell
+                    .fill_new_file(&dest.join(&name), &crate::shell::NewFill::Data(bytes))
+                    .map(|()| OpOutcome::Done),
+                other => other,
+            };
+            let _ = tx.send(AppEvent::OpFinished {
+                verb,
+                result,
+                follow: Box::new(OpFollowUp {
+                    dest: Some(dest),
+                    select: vec![Arc::from(name.as_str())],
+                    undo,
+                    job,
+                    op: Some(Box::new(op)),
+                    lossy,
+                    ..OpFollowUp::default()
+                }),
             });
         });
         cx.notify();

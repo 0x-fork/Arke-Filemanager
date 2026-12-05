@@ -1217,6 +1217,15 @@ impl Shell for WinShell {
         fileops::clipboard_has_files()
     }
 
+    fn clipboard_has_data(&self) -> bool {
+        fileops::clipboard_has_data()
+    }
+
+    fn clipboard_data(&self) -> Result<Option<crate::shell::ClipboardData>, ShellError> {
+        debug_assert!(!arke_core::fs::is_ui_thread());
+        fileops::clipboard_data().map_err(ShellError::from)
+    }
+
     fn is_local_disk(&self, path: &Path) -> bool {
         debug_assert!(!arke_core::fs::is_ui_thread());
         crate::platform::windows::icons::is_local_disk(path)

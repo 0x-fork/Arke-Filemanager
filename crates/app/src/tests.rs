@@ -68,6 +68,7 @@ mod ops_panel;
 mod page_filter;
 mod place_names;
 mod popup_menus;
+mod paste_data;
 mod preview_info;
 mod preview_media;
 mod preview_resave;
@@ -289,6 +290,10 @@ struct FakeShell {
     remote_clipboard: Mutex<Option<(Arc<crate::remote_shell::RemoteItems>, u32)>>,
     /// Virtual files on the clipboard (a Remote Desktop copy), read when there are no files.
     virtual_clipboard: Mutex<Option<FakeClipboardData>>,
+    /// A picture or text on the clipboard, read when there are no files (#675).
+    data_clipboard: Mutex<Option<crate::shell::ClipboardData>>,
+    /// The local time `local_parts` tells (`None`: it can't be told).
+    clock: Mutex<Option<[u16; 6]>>,
     seq: AtomicU32,
     /// Simulates an operation's effect on the file system (e.g. a new folder appears in FakeFs).
     on_op: Mutex<Option<OpHook>>,
@@ -1084,6 +1089,22 @@ impl Shell for FakeShell {
         self.clipboard.lock().is_some()
             || self.remote_clipboard.lock().is_some()
             || self.virtual_clipboard.lock().is_some()
+    }
+
+    fn clipboard_has_data(&self) -> bool {
+        self.data_clipboard.lock().is_some()
+    }
+
+    fn clipboard_data(&self) -> Result<Option<crate::shell::ClipboardData>, ShellError> {
+        assert!(
+            !arke_core::fs::is_ui_thread(),
+            "clipboard opened on the UI thread"
+        );
+        Ok(self.data_clipboard.lock().clone())
+    }
+
+    fn local_parts(&self, _time: SystemTime) -> Option<[u16; 6]> {
+        *self.clock.lock()
     }
 
     fn is_local_disk(&self, path: &Path) -> bool {

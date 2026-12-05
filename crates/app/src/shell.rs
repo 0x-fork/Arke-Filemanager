@@ -28,7 +28,7 @@ pub(crate) use crate::platform::shell_new::{NewFill, NewType, NewTypes};
 #[cfg(test)]
 pub(crate) use crate::platform::types::Holder;
 pub(crate) use crate::platform::types::{
-    Access, ClipboardFiles, CloudScan, DragImage, DragImageRequest, DragOffers, FileDetails,
+    Access, ClipboardData, ClipboardFiles, CloudScan, DragImage, DragImageRequest, DragOffers, FileDetails,
     FileOp, FolderVisit, Found, ItemFailure, Landing, NetConnect, OpOutcome, OpProgress, OsError,
     PdfRender, PickRequest, Placed, PutBack, RecycledItem, Seen, SettledOp, ShellMenu,
     ShellMenuEntry, Undo, VolumeInfo, WindowRef, tidy_separators,
@@ -993,6 +993,19 @@ pub(crate) trait Shell: Send + Sync + 'static {
     fn clipboard_seq(&self) -> u32;
     /// Whether the clipboard has files, virtual ones included (format check only, clipboard not opened). UI thread safe.
     fn clipboard_has_files(&self) -> bool;
+    /// Whether the clipboard has a picture or text, which Paste makes a new file of when there
+    /// are no files (#675). A format check only: the clipboard is not opened or read. UI thread safe.
+    fn clipboard_has_data(&self) -> bool {
+        false
+    }
+    /// Whether Paste has something to paste: files, a picture or text. UI thread safe.
+    fn clipboard_can_paste(&self) -> bool {
+        self.clipboard_has_files() || self.clipboard_has_data()
+    }
+    /// The picture or text on the clipboard (#675); `None` if there is neither. Background thread.
+    fn clipboard_data(&self) -> Result<Option<ClipboardData>, ShellError> {
+        Ok(None)
+    }
 
     /// Whether the path is on a local disk: internal, USB stick, SD card or RAM disk, but not a
     /// network or optical drive (thumbnails, folder sizes and cloud status are local only). Background thread.

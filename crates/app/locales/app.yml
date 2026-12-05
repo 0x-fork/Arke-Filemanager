@@ -6598,6 +6598,14 @@ ops.new_text_file_name:
   es: Nuevo documento de texto
   pt-BR: Novo Documento de Texto
   ja: 新しいテキスト ドキュメント
+ops.pasted_name:
+  en: Pasted
+  zh-TW: 貼上
+  zh-CN: 粘贴
+  de: Eingefügt
+  es: Pegado
+  pt-BR: Colado
+  ja: 貼り付け
 ops.new_shortcut_name:
   en: New Shortcut
   zh-TW: 新增捷徑

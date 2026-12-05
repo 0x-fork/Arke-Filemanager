@@ -543,7 +543,7 @@ impl Explorer {
             let mut entries = vec![
                 Self::new_submenu(new),
                 item_if(
-                    self.services.shell.clipboard_has_files(),
+                    self.services.shell.clipboard_can_paste(),
                     lab("paste", t!("menu.paste")),
                     Some("Ctrl+V"),
                     C::Paste,

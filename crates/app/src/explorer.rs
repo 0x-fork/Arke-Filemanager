@@ -53,6 +53,7 @@ mod navigation;
 mod op_view;
 pub(crate) mod ops;
 mod path_bar;
+mod paste_data;
 mod path_edit;
 mod preview;
 mod refresh_flash;
