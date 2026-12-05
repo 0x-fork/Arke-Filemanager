@@ -57,6 +57,7 @@ mod list_inset;
 mod live_preview_save;
 #[cfg(windows)]
 mod live_recycle;
+mod menu_content;
 mod menu_customize;
 mod menu_parts;
 mod motion;
@@ -317,6 +318,13 @@ struct FakeShell {
     packaged_types: Mutex<Vec<(String, Vec<String>)>>,
     /// Items added at the end of the whole Windows menu.
     extra_menu: Mutex<Vec<crate::shell::ShellMenuEntry>>,
+    /// Class ids blocked for File Explorer (`Shell Extensions\Blocked`, #731).
+    blocked: Mutex<Vec<String>>,
+    /// The file types under "New" (#735), and how many times they were read.
+    new_types: Mutex<crate::shell::NewTypes>,
+    new_types_read: std::sync::atomic::AtomicUsize,
+    /// New files given what their type starts with (path, fill).
+    filled: Mutex<Vec<(PathBuf, crate::shell::NewFill)>>,
     /// While set, reading one source's menu waits for a message on it (a slow source).
     part_gate: Mutex<Option<flume::Receiver<()>>>,
     /// Submenus the whole menu says are still filling ([`crate::shell::ShellMenu::filling`]).
@@ -1231,6 +1239,30 @@ impl Shell for FakeShell {
             .filter(|(_, types)| crate::shell::kind_matches(types, kind))
             .map(|(clsid, _)| clsid.clone())
             .collect()
+    }
+
+    fn blocked_shell_extensions(&self) -> Arc<[String]> {
+        assert!(!arke_core::fs::is_ui_thread());
+        self.blocked.lock().clone().into()
+    }
+
+    fn new_file_types(&self) -> crate::shell::NewTypes {
+        assert!(
+            !arke_core::fs::is_ui_thread(),
+            "New's file types read on the UI thread"
+        );
+        self.new_types_read
+            .fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+        self.new_types.lock().clone()
+    }
+
+    fn fill_new_file(&self, path: &Path, fill: &crate::shell::NewFill) -> Result<(), ShellError> {
+        assert!(
+            !arke_core::fs::is_ui_thread(),
+            "a new file filled on the UI thread"
+        );
+        self.filled.lock().push((path.to_path_buf(), fill.clone()));
+        Ok(())
     }
 
     fn shell_menu_handlers(

@@ -312,6 +312,9 @@ pub(crate) struct OpFollowUp {
     /// of their properties, placed to run again without them ([`lossy_rerun`]): Arke asks about
     /// them instead of reporting them.
     lossy: Option<Box<SettledOp>>,
+    /// A new file of a type from a folder's "New" (#735): what it is given once it is made,
+    /// before it is renamed (a template's or the registry's bytes, or the shortcut wizard).
+    fill: Option<crate::shell::NewFill>,
 }
 
 impl OpFollowUp {
@@ -1480,6 +1483,11 @@ impl Explorer {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
+        // With a context menu open its keys are the menu's: Delete does nothing, as in File
+        // Explorer; the menu's own D and its Delete button still delete (#845).
+        if self.context_menu.open.is_some() {
+            return;
+        }
         self.delete(true, window, cx);
     }
 
@@ -1489,6 +1497,9 @@ impl Explorer {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
+        if self.context_menu.open.is_some() {
+            return;
+        }
         self.delete(false, window, cx);
     }
 
@@ -2206,6 +2217,45 @@ impl Explorer {
         self.create_new(NewItem::TextFile, None, cx);
     }
 
+    /// A file of a type from a folder's "New" (#735): made like the text document in the folder
+    /// shown, as `stem` (numbered when taken there) with `ext` (`.docx`), given what its type
+    /// starts with once it is there (`fill`), then renamed with only the stem selected, unless
+    /// the type says not to (the shortcut, whose wizard names it).
+    pub(crate) fn create_new_of_type(
+        &mut self,
+        stem: &str,
+        ext: &str,
+        fill: crate::shell::NewFill,
+        rename: bool,
+        cx: &mut Context<Self>,
+    ) {
+        let Some(shown) = self.current_path().map(Path::to_path_buf) else {
+            return;
+        };
+        let Some(listing) = self.model.as_ref() else {
+            return;
+        };
+        // Only checks listed items, as for the text document.
+        let existing: HashSet<String> = listing
+            .entries
+            .iter()
+            .map(|e| e.name.to_lowercase())
+            .collect();
+        let name = arke_core::path::unique_file_name(stem, ext.trim_start_matches('.'), |n| {
+            existing.contains(n)
+        });
+        let parent = listing.path.clone();
+        let name_arc: Arc<str> = Arc::from(name.as_str());
+        let follow = OpFollowUp {
+            dest: Some(shown),
+            select: vec![Arc::clone(&name_arc)],
+            rename: rename.then_some((name_arc, false)),
+            fill: (fill != crate::shell::NewFill::Empty).then_some(fill),
+            ..OpFollowUp::default()
+        };
+        self.run_op(FileOp::NewFile { parent, name }, follow, cx);
+    }
+
     /// Starts renaming the new folder once it appears. Checked during render because moving focus
     /// needs a Window.
     pub(super) fn poll_pending_rename(&mut self, window: &mut Window, cx: &mut Context<Self>) {
@@ -2593,6 +2643,13 @@ impl Explorer {
         let (job, progress) = self.track_op(op.verb(), op.subject(), op.listed(), cx);
         spawn_thread("file-op", move || {
             let (result, undo, _, _, lossy) = env.run(&op, &progress);
+            // A new file of a type: given its start before it shows to be renamed (#735).
+            if let (Ok(OpOutcome::Done), Some(fill), FileOp::NewFile { parent, name }) =
+                (&result, &follow.fill, &op)
+                && let Err(e) = env.shell.fill_new_file(&parent.join(name), fill)
+            {
+                log::warn!("new {name}: not filled: {e}");
+            }
             let _ = tx.send(AppEvent::OpFinished {
                 verb: op.verb(),
                 result,

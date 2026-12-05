@@ -21,6 +21,9 @@ pub(crate) use crate::platform::error::{EjectError, NetError, PlatformError};
 // What a drive's disc is (`platform/disc.rs`).
 pub(crate) use crate::platform::disc::DiscMedia;
 
+// The file types under "New" (`platform/shell_new.rs`, #735).
+pub(crate) use crate::platform::shell_new::{NewFill, NewType, NewTypes};
+
 // The data the platform layer works with (`platform/types.rs`).
 #[cfg(test)]
 pub(crate) use crate::platform::types::Holder;
@@ -1132,6 +1135,25 @@ pub(crate) trait Shell: Send + Sync + 'static {
         _handler: &crate::shell::MenuHandler,
         _group: u64,
     ) -> Result<(ShellMenu, std::time::Duration), ShellError> {
+        Err(ShellError::Unsupported)
+    }
+    /// Class ids of the shell extensions and commands blocked for File Explorer
+    /// (`Shell Extensions\Blocked`): left out of "More options" too (#731). Kept a few minutes
+    /// by the platform. Background thread.
+    fn blocked_shell_extensions(&self) -> Arc<[String]> {
+        Vec::new().into()
+    }
+    /// The file types under "New" in a folder's menu (their `ShellNew` registrations, #735) and
+    /// the shortcut. Reads every extension's key in the registry: a background thread, and the
+    /// caller keeps it.
+    fn new_file_types(&self) -> NewTypes {
+        NewTypes::default()
+    }
+    /// Gives the file just made at `path` what its type starts with: a template's or the
+    /// registry's bytes, or the type's command run on it (the shortcut wizard). Background
+    /// thread.
+    fn fill_new_file(&self, path: &Path, fill: &NewFill) -> Result<(), ShellError> {
+        let _ = (path, fill);
         Err(ShellError::Unsupported)
     }
     /// The drag-and-drop handlers of the folder `folder` (`shellex\DragDropHandlers`), whose items

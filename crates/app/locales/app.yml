@@ -4290,6 +4290,22 @@ menu.new_folder:
   es: Nueva carpeta
   pt-BR: Nova pasta
   ja: 新しいフォルダー
+menu.new_sub_folder:
+  en: Folder
+  zh-TW: 資料夾
+  zh-CN: 文件夹
+  de: Ordner
+  es: Carpeta
+  pt-BR: Pasta
+  ja: フォルダー
+menu.new_shortcut:
+  en: Shortcut
+  zh-TW: 捷徑
+  zh-CN: 快捷方式
+  de: Verknüpfung
+  es: Acceso directo
+  pt-BR: Atalho
+  ja: ショートカット
 menu.new_file_in:
   en: "New file…"
   zh-TW: "新增檔案…"
@@ -6398,6 +6414,22 @@ ops.new_text_file_name:
   es: Nuevo documento de texto
   pt-BR: Novo Documento de Texto
   ja: 新しいテキスト ドキュメント
+ops.new_shortcut_name:
+  en: New Shortcut
+  zh-TW: 新增捷徑
+  zh-CN: 新建快捷方式
+  de: Neue Verknüpfung
+  es: Nuevo acceso directo
+  pt-BR: Novo atalho
+  ja: 新しいショートカット
+ops.new_file_of_type:
+  en: New %{kind}
+  zh-TW: 新增 %{kind}
+  zh-CN: 新建 %{kind}
+  de: "%{kind} (neu)"
+  es: Nuevo %{kind}
+  pt-BR: Novo %{kind}
+  ja: 新規 %{kind}
 ops.failed:
   en: "%{op} failed: %{error}"
   zh-TW: "%{op}失敗：%{error}"
@@ -10980,6 +11012,22 @@ access.new_folder:
   es: "T"
   pt-BR: "T"
   ja: "N"
+access.new_sub_folder:
+  en: "F"
+  zh-TW: "F"
+  zh-CN: "F"
+  de: "O"
+  es: "C"
+  pt-BR: "P"
+  ja: "F"
+access.new_shortcut:
+  en: "S"
+  zh-TW: "S"
+  zh-CN: "S"
+  de: "V"
+  es: "A"
+  pt-BR: "A"
+  ja: "S"
 access.new_text:
   en: "T"
   zh-TW: "T"
@@ -11013,21 +11061,21 @@ access.search_folder:
   pt-BR: "Q"
   ja: "S"
 access.fav_add:
-  en: "A"
-  zh-TW: "A"
-  zh-CN: "A"
+  en: "Q"
+  zh-TW: "Q"
+  zh-CN: "Q"
   de: "A"
   es: "F"
   pt-BR: "F"
-  ja: "A"
+  ja: "Q"
 access.fav_remove:
-  en: "A"
-  zh-TW: "A"
-  zh-CN: "A"
+  en: "Q"
+  zh-TW: "Q"
+  zh-CN: "Q"
   de: "A"
   es: "Q"
   pt-BR: "F"
-  ja: "A"
+  ja: "Q"
 access.terminal:
   en: "T"
   zh-TW: "T"
@@ -11037,21 +11085,21 @@ access.terminal:
   pt-BR: "A"
   ja: "T"
 access.extract_to:
-  en: "A"
-  zh-TW: "A"
-  zh-CN: "A"
+  en: "T"
+  zh-TW: "T"
+  zh-CN: "T"
   de: "A"
   es: "E"
   pt-BR: "T"
-  ja: "A"
+  ja: "T"
 access.extract_each:
-  en: "A"
-  zh-TW: "A"
-  zh-CN: "A"
+  en: "T"
+  zh-TW: "T"
+  zh-CN: "T"
   de: "A"
   es: "E"
   pt-BR: "T"
-  ja: "A"
+  ja: "T"
 access.extract_here:
   en: "E"
   zh-TW: "E"
@@ -11069,13 +11117,13 @@ access.set_bg:
   pt-BR: "F"
   ja: "S"
 access.import:
-  en: "A"
-  zh-TW: "A"
-  zh-CN: "A"
+  en: "S"
+  zh-TW: "S"
+  zh-CN: "S"
   de: "A"
   es: "T"
   pt-BR: "T"
-  ja: "A"
+  ja: "S"
 access.compress:
   en: "P"
   zh-TW: "P"
@@ -11109,37 +11157,37 @@ access.link:
   pt-BR: "K"
   ja: "G"
 access.file_location:
-  en: "L"
-  zh-TW: "L"
-  zh-CN: "L"
+  en: "E"
+  zh-TW: "E"
+  zh-CN: "E"
   de: "A"
   es: "U"
   pt-BR: "Q"
-  ja: "L"
+  ja: "E"
 access.choose_app:
-  en: "W"
-  zh-TW: "W"
-  zh-CN: "W"
-  de: "N"
-  es: "N"
-  pt-BR: "A"
-  ja: "W"
-access.shelf:
   en: "H"
   zh-TW: "H"
   zh-CN: "H"
+  de: "N"
+  es: "N"
+  pt-BR: "A"
+  ja: "H"
+access.shelf:
+  en: "L"
+  zh-TW: "L"
+  zh-CN: "L"
   de: "H"
   es: "G"
   pt-BR: "D"
-  ja: "H"
+  ja: "L"
 access.copy_path:
-  en: "Y"
-  zh-TW: "Y"
-  zh-CN: "Y"
+  en: "A"
+  zh-TW: "A"
+  zh-CN: "A"
   de: "P"
   es: "C"
   pt-BR: "C"
-  ja: "Y"
+  ja: "A"
 access.copy_rel:
   en: "V"
   zh-TW: "V"
@@ -11261,13 +11309,13 @@ access.refresh:
   pt-BR: "T"
   ja: "E"
 access.open_explorer:
-  en: "F"
-  zh-TW: "F"
-  zh-CN: "F"
+  en: "X"
+  zh-TW: "X"
+  zh-CN: "X"
   de: "I"
   es: "W"
   pt-BR: "N"
-  ja: "F"
+  ja: "X"
 access.view:
   en: "V"
   zh-TW: "V"

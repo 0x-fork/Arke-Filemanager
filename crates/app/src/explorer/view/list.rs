@@ -1407,6 +1407,7 @@ impl Explorer {
                 accept_drops_into(d, here, cx)
             })
             .on_action(cx.listener(Self::open_context_menu_action))
+            .on_action(cx.listener(Self::open_extended_context_menu_action))
             .on_key_down(cx.listener(Self::on_list_key_down))
             .on_action(cx.listener(Self::select_prev))
             .on_action(cx.listener(Self::select_next))
