@@ -2,7 +2,8 @@
 //! accent bar at its left edge; on hover or with the keyboard on it a "↺" before its control puts
 //! it back, and its menu (right-click, Shift+F10) says what the default is. "Reset this page"
 //! beside the page's title and "Reset all" in General › Settings data ask first, then offer
-//! "Undo". "Reset all" only resets settings: the user's own lists stay (`registry.rs`).
+//! "Undo". "Reset all" only resets settings: the user's own lists stay, and so does what changes
+//! Windows itself (`registry.rs`).
 
 use std::cell::RefCell;
 use std::rc::Rc;

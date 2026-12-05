@@ -364,6 +364,9 @@ pub(super) struct Row {
     /// More words the search finds it by, besides its name and second line.
     pub(super) keywords: &'static [&'static str],
     pub(super) holds: Holds,
+    /// Changes Windows itself (registry, shortcuts, what runs at sign-in): "Reset all" leaves it
+    /// alone, so resetting the look doesn't hand folders back to File Explorer.
+    pub(super) windows: bool,
     /// Shown only while this says so; always without it.
     pub(super) shown: Option<Shown>,
     pub(super) draw: Draw,
@@ -385,9 +388,15 @@ impl Row {
             title,
             keywords: &[],
             holds: Holds::Nothing,
+            windows: false,
             shown: None,
             draw,
         }
+    }
+
+    const fn windows(mut self) -> Self {
+        self.windows = true;
+        self
     }
 
     const fn sub(mut self) -> Self {
@@ -499,6 +508,7 @@ pub(super) static ROWS: &[Row] = &[
         "settings.autostart",
         startup::autostart,
     )
+    .windows()
     .holds(on_off!(autostart)),
     Row::new(
         (P::General, G::Startup, 20),
@@ -515,6 +525,7 @@ pub(super) static ROWS: &[Row] = &[
         startup::keep_running,
     )
     .words(&["background"])
+    .windows()
     .holds(on_off!(keep_running)),
     Row::new(
         (P::General, G::Data, 10),
@@ -1108,6 +1119,7 @@ pub(super) static ROWS: &[Row] = &[
         startup::takeover,
     )
     .words(&["file explorer", "default"])
+    .windows()
     .holds(on_off!(open_folders_in_arke)),
     Row::new(
         (P::Integration, G::WindowsShell, 20),
@@ -1116,6 +1128,7 @@ pub(super) static ROWS: &[Row] = &[
         startup::win_e,
     )
     .sub()
+    .windows()
     .holds(on_off!(win_e_opens_arke)),
     Row::new(
         (P::Integration, G::WindowsShell, 30),
@@ -1125,6 +1138,7 @@ pub(super) static ROWS: &[Row] = &[
     )
     // The installer made its own shortcut; Arke's would only duplicate it.
     .when(|_| !crate::update::installed_by_setup())
+    .windows()
     .holds(on_off!(start_menu)),
     Row::new(
         (P::Integration, G::Programs, 10),
@@ -1212,11 +1226,12 @@ pub(super) fn find(key: &str) -> Option<&'static Row> {
     ROWS.iter().find(|r| r.key == key)
 }
 
-/// The rows whose setting in `s` differs from the default: on `page`, or on every page.
+/// The rows whose setting in `s` differs from the default: on `page`, or on every page but
+/// those that change Windows itself ("Reset all" leaves them, [`Row::windows`]).
 pub(super) fn changed(s: &Settings, page: Option<PageId>) -> Vec<&'static Row> {
     with_defaults(|d| {
         ROWS.iter()
-            .filter(|r| page.is_none_or(|p| r.page == p))
+            .filter(|r| page.map_or(!r.windows, |p| r.page == p))
             .filter(|r| r.value().is_some_and(|v| (v.differs)(s, d)))
             .collect()
     })
@@ -1380,6 +1395,28 @@ mod tests {
         );
         copy_rows(&rows, &mut s, &defaults);
         assert!(changed(&s, None).is_empty());
+    }
+
+    /// "Reset all" leaves what changes Windows (opening folders in Arke, Win+E, the Start menu,
+    /// starting at sign-in, running in the background); "Reset this page" on their page doesn't.
+    #[test]
+    fn reset_all_leaves_windows_integration() {
+        let defaults = Settings::default();
+        let s = Settings {
+            open_folders_in_arke: !defaults.open_folders_in_arke,
+            win_e_opens_arke: !defaults.win_e_opens_arke,
+            start_menu: !defaults.start_menu,
+            autostart: !defaults.autostart,
+            keep_running: !defaults.keep_running,
+            show_hidden: !defaults.show_hidden,
+            ..Settings::default()
+        };
+        let keys = |rows: Vec<&'static Row>| rows.iter().map(|r| r.key).collect::<Vec<_>>();
+        assert_eq!(keys(changed(&s, None)), ["show-hidden"]);
+        assert_eq!(
+            keys(changed(&s, Some(PageId::Integration))),
+            ["takeover", "win-e", "start-menu"]
+        );
     }
 
     /// "Reset all" leaves the user's own data: the favorites, the context menu, the shortcuts,
