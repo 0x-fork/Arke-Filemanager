@@ -477,7 +477,12 @@ impl Explorer {
             .bg(theme::signal_wash())
             .text_size(theme::fs_12())
             .text_color(theme::text())
-            .child(div().flex_1().min_w_0().child(t!("menu.pin_tip").into_owned()))
+            .child(
+                div()
+                    .flex_1()
+                    .min_w_0()
+                    .child(t!("menu.pin_tip").into_owned()),
+            )
             .child(
                 div()
                     .id("menu-pin-tip-ok")

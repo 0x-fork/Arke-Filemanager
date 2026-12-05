@@ -15,8 +15,8 @@ use gpui::{
 use rust_i18n::t;
 
 use super::rows::{
-    OptionFont, Ui, card, choice, choice_with, expander, row, row_over, set, sub_row,
-    sub_row_with, text_button,
+    OptionFont, Ui, card, choice, choice_with, expander, row, row_over, set, sub_row, sub_row_with,
+    text_button,
 };
 use super::tiles::{
     Held, THEME_TILE, mode_tiles, pick, radio_group, swatch, swatch_ring, swatch_size,

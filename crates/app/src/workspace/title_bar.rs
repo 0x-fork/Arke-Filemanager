@@ -29,6 +29,8 @@ use crate::assets::Icon;
 use crate::theme;
 use crate::workspace::TooltipBelowExt as _;
 
+/// A mouse-down listener, boxed so it borrows nothing from the context that made it.
+type MouseListener = Box<dyn Fn(&MouseDownEvent, &mut Window, &mut App) + 'static>;
 impl Workspace {
     /// The tab strip is in the title bar (tabs on top, placed there).
     pub(super) fn tabs_in_title(cx: &App) -> bool {
@@ -182,14 +184,11 @@ impl Workspace {
     }
 
     /// Right press on the title row's back or forward button: the active pane's folders.
-    fn title_history_menu(
-        back: bool,
-        cx: &mut Context<Self>,
-    ) -> impl Fn(&MouseDownEvent, &mut Window, &mut App) + 'static + use<> {
-        cx.listener(move |this, e: &MouseDownEvent, _, cx| {
+    fn title_history_menu(back: bool, cx: &mut Context<Self>) -> MouseListener {
+        Box::new(cx.listener(move |this, e: &MouseDownEvent, _, cx| {
             let view = this.active_view().clone();
             this.open_history_menu(&view, back, e.position, cx);
-        })
+        }))
     }
 
     /// The window's title row with the tab strip in it (see the module docs), over the panes or
@@ -339,11 +338,7 @@ impl Workspace {
             .enumerate()
             .map(|(ix, row)| {
                 // Both sides of a split tab, as its drag card names them.
-                let titles: Vec<&str> = row
-                    .titles
-                    .iter()
-                    .map(gpui::SharedString::as_ref)
-                    .collect();
+                let titles: Vec<&str> = row.titles.iter().map(gpui::SharedString::as_ref).collect();
                 (titles.join(" | ").into(), SidebarAction::SwitchToTab(ix))
             })
             .collect();

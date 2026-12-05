@@ -277,7 +277,10 @@ fn body(
     };
     out = out
         .child(line)
-        .children(s.update_checked.map(|checked| last_checked_line(checked, shell)))
+        .children(
+            s.update_checked
+                .map(|checked| last_checked_line(checked, shell)),
+        )
         .children(route_used());
     out.into_any_element()
 }

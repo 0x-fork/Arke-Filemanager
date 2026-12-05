@@ -40,7 +40,7 @@ pub(in crate::workspace) enum MenuFor {
 const fn menu_glyph(action: &SidebarAction) -> Option<Icon> {
     use SidebarAction as A;
     Some(match action {
-        A::OpenInNewTab(_) | A::OpenRecycleInNewTab => Icon::TabOpen,
+        A::OpenInNewTab(_) | A::OpenRecycleInNewTab | A::SwitchToTab(_) => Icon::TabOpen,
         A::TogglePin(_) | A::SetRecyclePinned(_) | A::TogglePinTab(_) => Icon::Pin,
         A::MoveToList(_) => Icon::ViewList,
         A::MoveToTiles(_) => Icon::ViewGrid,
@@ -67,7 +67,6 @@ const fn menu_glyph(action: &SidebarAction) -> Option<Icon> {
         | A::CloseTab(_)
         | A::CloseSide(_) => Icon::Close,
         A::DuplicateTab(_) => Icon::TabNew,
-        A::SwitchToTab(_) => Icon::TabOpen,
         A::NewTab => Icon::Plus,
         A::OpenWorkspaces => Icon::Workspaces,
         A::OpenCommandPalette => Icon::Bolt,

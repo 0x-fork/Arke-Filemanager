@@ -46,6 +46,10 @@ impl Explorer {
     /// `in_path`: drawn in the pane's path box (tabs in the title bar), which it fills: the scope
     /// chip ("Downloads ▾") starts it and a × ends it that clears the search and brings the path
     /// back; it has no magnifier and doesn't move the window when dragged.
+    #[expect(
+        clippy::too_many_lines,
+        reason = "one box in two places, the title row and the path box"
+    )]
     pub(in crate::explorer) fn render_filter_box(
         &mut self,
         state: layout::SearchBox,

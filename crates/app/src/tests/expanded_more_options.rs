@@ -79,7 +79,11 @@ fn the_items_are_in_the_main_menu(cx: &mut TestAppContext) {
     let send_to = at("Send to ›").expect("a Windows submenu is in the main menu");
     assert!(props < compress && compress < send_to, "{labels:?}");
     // Windows' own Open and Copy are Arke's, as under "More options".
-    assert_eq!(labels.iter().filter(|l| *l == "Copy").count(), 0, "{labels:?}");
+    assert_eq!(
+        labels.iter().filter(|l| *l == "Copy").count(),
+        0,
+        "{labels:?}"
+    );
 }
 
 /// A Windows command in the main menu runs in the Windows menu it was read in, as one under
@@ -135,7 +139,10 @@ fn empty_rows_hold_the_place_while_the_items_load(cx: &mut TestAppContext) {
     let loaded_rows = menu_labels(&view, cx).unwrap_or_default();
     assert!(!loaded_rows.contains(&reading), "{loaded_rows:?}");
     assert_eq!(loaded_rows[..at], above[..], "{loaded_rows:?}");
-    assert!(loaded_rows.contains(&"Send to ›".to_owned()), "{loaded_rows:?}");
+    assert!(
+        loaded_rows.contains(&"Send to ›".to_owned()),
+        "{loaded_rows:?}"
+    );
     // Compress with 7-Zip and Send to: the next menu holds two rows.
     assert_eq!(remembered(cx, "file"), Some(2));
 }

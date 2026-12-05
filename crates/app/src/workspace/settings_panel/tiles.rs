@@ -426,7 +426,11 @@ pub(super) fn swatch_ring(picked: bool, dot: AnyElement) -> gpui::Div {
         .p(px(SWATCH_RING))
         .rounded(theme::R_FULL)
         .border_2()
-        .border_color(if picked { theme::text() } else { theme::clear() })
+        .border_color(if picked {
+            theme::text()
+        } else {
+            theme::clear()
+        })
         .child(dot)
 }
 

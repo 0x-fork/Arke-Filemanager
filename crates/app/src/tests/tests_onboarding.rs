@@ -100,6 +100,10 @@ fn focused(cx: &mut VisualTestContext) -> Option<(String, String)> {
         .map(|n| (n.role().to_owned(), n.label().to_owned()))
 }
 
+#[expect(
+    clippy::unnecessary_wraps,
+    reason = "compared with what the screen reports, which may be nothing"
+)]
 fn button(label: &str) -> Option<(String, String)> {
     Some(("Button".to_owned(), label.to_owned()))
 }
@@ -126,9 +130,17 @@ fn a_first_run_starts_on_the_welcome_page_and_enter_gets_started(cx: &mut TestAp
     let before = chosen(cx);
     first_run(cx);
     assert!(shown(cx));
-    assert_eq!(tab_names(cx), vec![t!("onboarding.welcome").into_owned()], "one tab");
+    assert_eq!(
+        tab_names(cx),
+        vec![t!("onboarding.welcome").into_owned()],
+        "one tab"
+    );
     let get_started = t!("welcome.start");
-    assert_eq!(focused(cx), button(&get_started), "the keyboard starts on Get started");
+    assert_eq!(
+        focused(cx),
+        button(&get_started),
+        "the keyboard starts on Get started"
+    );
     assert_eq!(chosen(cx), before, "nothing changes by opening it");
 
     press(cx, "enter");
@@ -141,7 +153,10 @@ fn a_first_run_starts_on_the_welcome_page_and_enter_gets_started(cx: &mut TestAp
     let mut expected = done(before);
     Source::Explorer.apply(&mut expected);
     assert_eq!(chosen(cx), expected, "File Explorer's preset, nothing else");
-    assert!(cx.debug_bounds("welcome-tip").is_some(), "where to find it again");
+    assert!(
+        cx.debug_bounds("welcome-tip").is_some(),
+        "where to find it again"
+    );
     click(cx, "welcome-tip-close");
     assert!(cx.debug_bounds("welcome-tip").is_none());
 }
@@ -184,12 +199,20 @@ fn the_recommended_values_leave_windows_alone(cx: &mut TestAppContext) {
         .with_role("RadioButton")
         .find(|n| n.label() == t!("onboarding.takeover_off"))
         .expect("the folder handling choices are read");
-    assert_eq!(takeover.toggled(), Some("True"), "File Explorer keeps folders");
+    assert_eq!(
+        takeover.toggled(),
+        Some("True"),
+        "File Explorer keeps folders"
+    );
     click(cx, "welcome-start");
     let s = settings(cx);
     assert!(!s.open_folders_in_arke && !s.win_e_opens_arke);
     assert!(!s.start_menu && !s.autostart);
-    assert_eq!(s.favorites, Some(vec![a, b]), "every pin, ticked from the start");
+    assert_eq!(
+        s.favorites,
+        Some(vec![a, b]),
+        "every pin, ticked from the start"
+    );
 }
 
 /// Esc leaves the page changing nothing: the tab shows its folder, and the page isn't offered
@@ -315,7 +338,10 @@ fn folder_handling_waits_for_get_started(cx: &mut TestAppContext) {
     click(cx, "welcome-start-menu");
     assert_eq!(chosen(cx), before, "nothing until Get started");
     assert!(!before.open_folders_in_arke && !before.win_e_opens_arke);
-    assert!(cx.debug_bounds("welcome-will").is_some(), "what it will change is listed");
+    assert!(
+        cx.debug_bounds("welcome-will").is_some(),
+        "what it will change is listed"
+    );
 
     click(cx, "welcome-start-bottom");
     let s = settings(cx);

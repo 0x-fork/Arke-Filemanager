@@ -388,14 +388,7 @@ mod tests {
     #[test]
     fn the_title_row_keeps_its_drag_area() {
         let fold = |row: f32, nav: f32| {
-            title_fold(
-                px(row),
-                px(132. + nav),
-                px(24.),
-                px(32.),
-                px(32.),
-                px(160.),
-            )
+            title_fold(px(row), px(132. + nav), px(24.), px(32.), px(32.), px(160.))
         };
         let all = TitleFold {
             workspaces: true,

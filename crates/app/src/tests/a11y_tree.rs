@@ -1097,7 +1097,7 @@ fn the_theme_is_a_mode_and_a_dark_style(cx: &mut TestAppContext) {
     );
     assert_eq!(
         named_as(&t, "ComboBox", &style)["aria"]["value"],
-        Value::String(gray.clone()),
+        Value::String(gray),
         "the dark style is dark gray"
     );
 
@@ -1154,10 +1154,7 @@ fn accent_swatches_and_custom(cx: &mut TestAppContext) {
     );
     // The theme's tiles, the dark style, then the swatches.
     cx.simulate_keystrokes("tab tab tab");
-    assert_eq!(
-        focus_desc(&tree(cx)),
-        Some(format!("RadioButton {arke}"))
-    );
+    assert_eq!(focus_desc(&tree(cx)), Some(format!("RadioButton {arke}")));
     cx.simulate_keystrokes("right");
     assert_eq!(
         settings_now(cx).accent,
@@ -1166,10 +1163,7 @@ fn accent_swatches_and_custom(cx: &mut TestAppContext) {
     );
     assert_eq!(
         focus_desc(&tree(cx)),
-        Some(format!(
-            "RadioButton {}",
-            t!("accent.blue")
-        ))
+        Some(format!("RadioButton {}", t!("accent.blue")))
     );
     cx.simulate_keystrokes("tab");
     assert_eq!(focus_desc(&tree(cx)), Some(format!("Button {custom}")));

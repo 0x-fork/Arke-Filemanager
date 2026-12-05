@@ -567,10 +567,11 @@ impl Workspace {
                 .into_any_element(),
         ];
         // The saved workspace this window shows, muted before its button (#269).
-        end.extend(
-            self.workspace_label(cx)
-                .map(|label| label.max_w(crate::theme::scaled_px(160.)).into_any_element()),
-        );
+        end.extend(self.workspace_label(cx).map(|label| {
+            label
+                .max_w(crate::theme::scaled_px(160.))
+                .into_any_element()
+        }));
         end.push(Self::workspaces_button(cx.entity().downgrade()).into_any_element());
         end.push(sidebar::tab_layout_button(true).into_any_element());
         // After the tabs, so it reads their layout of this frame.

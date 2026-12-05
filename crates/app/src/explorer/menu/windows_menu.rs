@@ -159,7 +159,9 @@ impl ContextMenu {
             }
             // No leading line, and no two in a row.
             if matches!(entry, MenuEntry::Separator)
-                && rows.last().is_none_or(|r| matches!(r, MenuEntry::Separator))
+                && rows
+                    .last()
+                    .is_none_or(|r| matches!(r, MenuEntry::Separator))
             {
                 continue;
             }

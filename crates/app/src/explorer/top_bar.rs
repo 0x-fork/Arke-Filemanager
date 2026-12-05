@@ -284,12 +284,12 @@ impl Explorer {
     }
 
     /// The window's title row, drawn by the active pane (see the module docs). With tabs on top
-    /// it is the same; the tab strip goes under it. `lead`: what the window puts at the row's
-    /// start (the navigation group, when it is placed in the title bar).
+    /// it is the same; the tab strip goes under it. `nav`: what the window puts at the row's start
+    /// (the navigation group, when it is placed in the title bar).
     pub(crate) fn render_title_row(
         &mut self,
         title: &TitleLayout,
-        lead: Option<AnyElement>,
+        nav: Option<AnyElement>,
         window: &Window,
         cx: &mut Context<Self>,
     ) -> AnyElement {
@@ -305,7 +305,7 @@ impl Explorer {
             let last = (middle.right() - width).max(middle.left());
             centered.clamp(middle.left(), last) - middle.left()
         });
-        let mut controls: Vec<AnyElement> = lead.into_iter().collect();
+        let mut controls: Vec<AnyElement> = nav.into_iter().collect();
         controls.push(
             div()
                 .id("title-middle")

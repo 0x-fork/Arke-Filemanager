@@ -34,6 +34,7 @@ pub(crate) enum Source {
 }
 
 impl Source {
+    #[cfg(test)]
     pub(crate) const ALL: [Self; 4] = [Self::Explorer, Self::Commander, Self::Opus, Self::Finder];
 
     /// The program names on its tile.
@@ -58,6 +59,7 @@ impl Source {
     }
 
     /// Sets this preset's settings.
+    #[cfg(test)]
     pub(crate) fn apply(self, s: &mut Settings) {
         for item in self.items() {
             item.apply(s);
@@ -65,6 +67,7 @@ impl Source {
     }
 
     /// What applying it would change: the items that differ from `s`.
+    #[cfg(test)]
     pub(crate) fn changes(self, s: &Settings) -> Vec<Item> {
         self.items()
             .iter()
@@ -557,7 +560,11 @@ mod tests {
         let mut s = Settings::default();
         let mut c = Connect::from_settings(&s, true);
         assert_eq!(c.takeover, Takeover::Off, "folders stay with File Explorer");
-        assert_eq!(c.start_menu, Some(false), "nothing outside Arke is proposed");
+        assert_eq!(
+            c.start_menu,
+            Some(false),
+            "nothing outside Arke is proposed"
+        );
         assert!(!c.autostart);
         c.keep_running = false;
         c.takeover = Takeover::FoldersAndWinE;

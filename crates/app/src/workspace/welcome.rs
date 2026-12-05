@@ -214,9 +214,7 @@ impl WelcomePage {
                         Pins::Read(
                             pinned
                                 .into_iter()
-                                .filter(|p| {
-                                    !crate::quick_access::is_favorite(settings, p, &places)
-                                })
+                                .filter(|p| !crate::quick_access::is_favorite(settings, p, &places))
                                 .map(|p| (p, true))
                                 .collect(),
                         )
@@ -335,9 +333,8 @@ impl WelcomePage {
         if let Some(source) = self.source {
             let count = self.preset_changes(s).len();
             if count > 0 {
-                lines.push(
-                    tn!("welcome.will_preset", count, program = source.label()).into_owned(),
-                );
+                lines
+                    .push(tn!("welcome.will_preset", count, program = source.label()).into_owned());
             }
         }
         let connect = self.connect_now(s);
@@ -2141,7 +2138,6 @@ fn side_tabs(c: TileLook) -> gpui::Div {
                 .child(bar(16., c.faint)),
         )
 }
-
 
 #[cfg(test)]
 impl SettingsStore {

@@ -10,6 +10,7 @@ use gpui::{Bounds, Modifiers, MouseButton, Pixels, Point, px, size};
 use super::*;
 use crate::settings::{NavPlace, TabLayout, TabStripPlace};
 use crate::theme;
+use gpui::Focusable as _;
 
 const DEEP: &str = r"C:\top1\projects\clients\acme\reports";
 const OTHER: &str = r"C:\other";
@@ -162,7 +163,10 @@ fn tabs_in_the_title_bar_share_its_row(cx: &mut TestAppContext) {
         "the window buttons end the row"
     );
     assert!(!drawn(cx, "filter-box"), "no search box in the title row");
-    assert!(!drawn(cx, "toggle-tab-layout"), "the layout button is in the tab menu");
+    assert!(
+        !drawn(cx, "toggle-tab-layout"),
+        "the layout button is in the tab menu"
+    );
     assert!(!drawn(cx, "all-tabs"), "one tab fits");
     let row = bounds(cx, "pane-row");
     assert!(
@@ -198,7 +202,10 @@ fn the_default_layouts_keep_the_search_in_the_title_row(cx: &mut TestAppContext)
             "the search box is in the title row"
         );
         assert!(!drawn(cx, "path-search"), "no magnifier in the path box");
-        assert!(!drawn(cx, "title-drag"), "the window's own title row isn't drawn");
+        assert!(
+            !drawn(cx, "title-drag"),
+            "the window's own title row isn't drawn"
+        );
         assert_eq!(drawn(cx, "tab-strip"), strip_row);
         if strip_row {
             assert!(bounds(cx, "tab-strip").top() >= title.bottom() - px(0.5));
@@ -226,7 +233,8 @@ fn the_navigation_group_leads_the_title_row(cx: &mut TestAppContext) {
     });
     wait_until(cx, &view, OTHER, loaded(OTHER));
     settle(cx);
-    click(cx, bounds(cx, "title-back").center());
+    let at = bounds(cx, "title-back").center();
+    click(cx, at);
     wait_until(cx, &view, DEEP, loaded(DEEP));
 
     // With the tabs in the title bar too: it leads that row, before the Workspaces button.
@@ -253,7 +261,10 @@ fn ctrl_f_turns_the_path_box_into_the_search_box(cx: &mut TestAppContext) {
     cx.dispatch_action(FocusFilter);
     settle(cx);
     assert!(searching(cx, &view));
-    assert!(!drawn(cx, "path-bar"), "the path gives the box to the search");
+    assert!(
+        !drawn(cx, "path-bar"),
+        "the path gives the box to the search"
+    );
     let search = bounds(cx, "path-search-box");
     assert!(
         near(search.left(), path.left(), 1.) && near(search.size.width, path.size.width, 1.),
@@ -276,12 +287,14 @@ fn ctrl_f_turns_the_path_box_into_the_search_box(cx: &mut TestAppContext) {
 #[gpui::test]
 fn the_magnifier_and_the_close_button(cx: &mut TestAppContext) {
     let (_ws, view, cx) = open_in_title(cx, 1500., NavPlace::SidebarTop);
-    click(cx, bounds(cx, "path-search").center());
+    let at = bounds(cx, "path-search").center();
+    click(cx, at);
     assert!(searching(cx, &view));
     cx.simulate_input("item");
     settle(cx);
     assert_eq!(view.read_with(cx, |v, _| v.query.clone()), "item");
-    click(cx, bounds(cx, "path-search-close").center());
+    let at = bounds(cx, "path-search-close").center();
+    click(cx, at);
     assert!(view.read_with(cx, |v, _| v.query.is_empty()), "cleared");
     assert!(!searching(cx, &view));
     assert!(drawn(cx, "path-bar"), "the path is back");
@@ -315,7 +328,10 @@ fn a_query_keeps_the_search_box(cx: &mut TestAppContext) {
     settle(cx);
     cx.simulate_keystrokes("escape");
     settle(cx);
-    assert!(view.read_with(cx, |v, _| v.query.is_empty()), "Esc clears it first");
+    assert!(
+        view.read_with(cx, |v, _| v.query.is_empty()),
+        "Esc clears it first"
+    );
     assert!(searching(cx, &view) && drawn(cx, "path-search-box"));
     cx.simulate_keystrokes("escape");
     settle(cx);
@@ -380,7 +396,10 @@ fn each_pane_searches_in_its_own_path_box(cx: &mut TestAppContext) {
     assert!(bounds(cx, "path-bar").contains(&magnifier.center()));
 
     click(cx, magnifier.center());
-    assert!(searching(cx, &left), "the left pane's box searches the left pane");
+    assert!(
+        searching(cx, &left),
+        "the left pane's box searches the left pane"
+    );
     assert!(!drawn(cx, "path-bar"), "both boxes are searches now");
     assert_eq!(
         right.read_with(cx, |v, _| v.query.clone()),
@@ -404,7 +423,10 @@ fn a_narrow_window_keeps_the_drag_area(cx: &mut TestAppContext) {
             "the drag area keeps its room"
         );
         assert!(near(bounds(cx, "title-end").right(), px(720.), 1.));
-        assert!(drawn(cx, "all-tabs"), "the tabs don't all fit: the list shows");
+        assert!(
+            drawn(cx, "all-tabs"),
+            "the tabs don't all fit: the list shows"
+        );
     };
     check(cx);
     let tab = bounds(cx, "tab-0");
@@ -422,7 +444,8 @@ fn a_narrow_window_keeps_the_drag_area(cx: &mut TestAppContext) {
     check(cx);
     assert!(drawn(cx, "title-nav"));
     let workspaces_shown = drawn(cx, "open-workspaces");
-    click(cx, bounds(cx, "all-tabs").center());
+    let at = bounds(cx, "all-tabs").center();
+    click(cx, at);
     let labels = super::side_menus::labels(cx).expect("the list opens");
     assert_eq!(
         labels.iter().filter(|l| l.starts_with("tab")).count(),
@@ -444,7 +467,9 @@ fn a_narrow_window_keeps_the_drag_area(cx: &mut TestAppContext) {
         .clone();
     super::side_menus::pick(cx, &pick);
     settle(cx);
-    let active = ws.update(cx, |ws, cx| ws.active_view().read(cx).tab_title().to_string());
+    let active = ws.update(cx, |ws, cx| {
+        ws.active_view().read(cx).tab_title().to_string()
+    });
     assert!(active.contains("tab3"), "{active}");
 }
 

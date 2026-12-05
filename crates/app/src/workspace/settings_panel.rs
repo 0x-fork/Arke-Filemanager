@@ -1035,7 +1035,9 @@ impl SettingsPanel {
                     .flex_1()
                     .h_full(),
             )
-            .when(caption, |d| d.child(crate::explorer::caption_buttons(window)))
+            .when(caption, |d| {
+                d.child(crate::explorer::caption_buttons(window))
+            })
     }
 
     /// The category list on the left of the paper.

@@ -1017,6 +1017,10 @@ impl Explorer {
             }))
     }
 
+    #[expect(
+        clippy::too_many_lines,
+        reason = "the path bar's parts in order, with its search mode"
+    )]
     fn render_path_bar(
         &mut self,
         compact: bool,
