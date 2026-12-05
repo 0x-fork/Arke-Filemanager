@@ -151,6 +151,19 @@ const SETTLE: Duration = Duration::from_millis(300);
 #[cfg(test)]
 const SETTLE: Duration = Duration::from_millis(10);
 
+/// A changed folder is listed again (to find what left it) at most once per this many times what
+/// listing it took last: a folder of a few files at once, one that takes a second to list (a
+/// million entries a program keeps adding to, #884) about once a minute.
+const RELIST_COST_FACTOR: u32 = 50;
+/// The longest a changed folder waits to be listed again.
+#[cfg(not(test))]
+const RELIST_WAIT_MAX: Duration = Duration::from_secs(60);
+#[cfg(test)]
+const RELIST_WAIT_MAX: Duration = Duration::from_millis(300);
+
+/// Folders whose next listing time is kept before the ones already due are dropped.
+const RELIST_KEPT: usize = 10_000;
+
 /// Hook run at the start of each background thread.
 pub type ThreadInit = Arc<dyn Fn() + Send + Sync>;
 
@@ -311,6 +324,12 @@ struct Shared {
     merges: std::sync::atomic::AtomicU64,
     /// Removal records left after [`Shared::drop_needless_removals`] last looked them over.
     removals_looked_at: AtomicUsize,
+    /// When each folder listed to find what left it may be listed again ([`RELIST_COST_FACTOR`]).
+    relist_after: Mutex<std::collections::HashMap<PathBuf, Instant>>,
+    /// Folders waiting for that, with when they are due.
+    relist_waiting: Mutex<std::collections::HashMap<PathBuf, Instant>>,
+    /// A thread hands the waiting folders back in when due (one for all of them).
+    relist_timer: AtomicBool,
     /// Rebuilds (walks or MFT listings) started so far.
     rebuilds: std::sync::atomic::AtomicU64,
     /// Cache of which folders are Rust projects (their `target` is build output).
@@ -434,6 +453,9 @@ impl IndexService {
             merging: AtomicBool::new(false),
             merges: std::sync::atomic::AtomicU64::new(0),
             removals_looked_at: AtomicUsize::new(0),
+            relist_after: Mutex::new(std::collections::HashMap::new()),
+            relist_waiting: Mutex::new(std::collections::HashMap::new()),
+            relist_timer: AtomicBool::new(false),
             rebuilds: std::sync::atomic::AtomicU64::new(0),
             cargo_targets: Mutex::new(std::collections::HashMap::new()),
             pending: Mutex::new(Vec::new()),
