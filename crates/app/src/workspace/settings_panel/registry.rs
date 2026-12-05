@@ -549,25 +549,19 @@ pub(super) static ROWS: &[Row] = &[
         appearance::theme,
     )
     .words(&["dark mode", "light mode"])
-    .holds(Holds::Value(Value {
-        differs: |s, d| s.theme != d.theme || s.dark_shade != d.dark_shade,
-        copy: |to, from| {
-            to.theme = from.theme;
-            to.dark_shade = from.dark_shade;
-        },
-        words: |s| Cow::Owned(appearance::theme_label(s.theme, s.dark_shade)),
-    })),
+    .holds(plain!(theme, |s| appearance::theme_label(s.theme))),
+    // Which dark theme Dark and System use; a setting of its own, reset on its own.
     Row::new(
         (P::Appearance, G::Colors, 20),
-        "material",
-        "settings.material",
-        appearance::material,
+        "dark-style",
+        "settings.dark_style",
+        appearance::dark_style,
     )
-    .when(|_| theme::mica_available())
-    .words(&["mica", "acrylic"])
-    .holds(plain!(material, |s| label_of(
-        &appearance::material_options(),
-        &s.material
+    .sub()
+    .words(&["dark gray", "black"])
+    .holds(plain!(dark_shade, |s| label_of(
+        &appearance::dark_style_options(),
+        &s.dark_shade
     ))),
     Row::new(
         (P::Appearance, G::Colors, 30),
@@ -575,19 +569,35 @@ pub(super) static ROWS: &[Row] = &[
         "settings.accent",
         appearance::accent,
     )
-    .words(&["color", "colour"])
+    .words(&["color", "colour", "custom"])
     .holds(plain!(accent, |s| Cow::Owned(appearance::accent_label(
         s.accent
     )))),
+    // The window background: the material (Windows 11), and the tint as its line, or the card's
+    // own row where there is no material.
     Row::new(
         (P::Appearance, G::Colors, 40),
+        "material",
+        "settings.material",
+        appearance::material,
+    )
+    .when(appearance::material_shown)
+    .words(&["mica", "acrylic", "material", "transparency"])
+    .holds(plain!(material, |s| label_of(
+        &appearance::material_options(),
+        &s.material
+    ))),
+    Row::new(
+        (P::Appearance, G::Colors, 50),
         "tint",
         "settings.tint",
         appearance::tint,
     )
+    .sub()
+    .words(&["sidebar color"])
     .holds(plain!(tint, |s| Cow::Owned(appearance::tint_label(s.tint)))),
     Row::new(
-        (P::Appearance, G::Colors, 50),
+        (P::Appearance, G::Colors, 60),
         "background",
         "settings.background",
         appearance::background,
@@ -1246,8 +1256,32 @@ pub(super) fn copy_rows(rows: &[&'static Row], to: &mut Settings, from: &Setting
     }
 }
 
+/// A group's rows put in cards, from each row's sub-row mark and what it drew (`None`: not shown
+/// here). A sub-row joins the card of the row before it, unless that row isn't shown: then it
+/// starts a card of its own (the tint, on Windows 10 where there is no material), and the
+/// sub-rows after it join that.
+fn into_cards<T>(rows: impl IntoIterator<Item = (bool, Option<T>)>) -> Vec<Vec<T>> {
+    let mut cards: Vec<Vec<T>> = Vec::new();
+    // Whether the last card is the one a sub-row here belongs to.
+    let mut joins = false;
+    for (sub, drawn) in rows {
+        let Some(drawn) = drawn else {
+            if !sub {
+                joins = false;
+            }
+            continue;
+        };
+        match cards.last_mut() {
+            Some(card) if sub && joins => card.push(drawn),
+            _ => cards.push(vec![drawn]),
+        }
+        joins = true;
+    }
+    cards
+}
+
 /// Draws page `page`: each of its groups with its rows, in their declared order. A row marked as
-/// a sub-row joins the card of the row before it.
+/// a sub-row joins the card of the row before it ([`into_cards`]).
 pub(super) fn draw_page(
     page: PageId,
     p: &Page<'_>,
@@ -1257,16 +1291,11 @@ pub(super) fn draw_page(
     for group in GROUPS.iter().filter(|g| g.page == page) {
         let mut members: Vec<&'static Row> = ROWS.iter().filter(|r| r.group == group.id).collect();
         members.sort_by_key(|r| r.order);
-        let mut cards: Vec<Vec<AnyElement>> = Vec::new();
-        for row in members {
-            let Some(drawn) = draw_row(row, p, cx) else {
-                continue;
-            };
-            match cards.last_mut() {
-                Some(card) if row.sub => card.push(drawn),
-                _ => cards.push(vec![drawn]),
-            }
-        }
+        let cards = into_cards(
+            members
+                .into_iter()
+                .map(|row| (row.sub, draw_row(row, p, cx))),
+        );
         if cards.is_empty() {
             continue;
         }
@@ -1395,6 +1424,55 @@ mod tests {
         );
         copy_rows(&rows, &mut s, &defaults);
         assert!(changed(&s, None).is_empty());
+    }
+
+    /// The theme and the dark style are rows of their own: each is marked and reset on its own,
+    /// and resetting one leaves the other.
+    #[test]
+    fn theme_and_dark_style_reset_apart() {
+        use crate::settings::{DarkShade, ThemeMode};
+        let defaults = Settings::default();
+        let mut s = Settings {
+            theme: ThemeMode::Dark,
+            dark_shade: DarkShade::Gray,
+            ..Settings::default()
+        };
+        let keys = |s: &Settings| {
+            changed(s, Some(PageId::Appearance))
+                .iter()
+                .map(|r| r.key)
+                .collect::<Vec<_>>()
+        };
+        assert_eq!(keys(&s), ["theme", "dark-style"]);
+        let dark_style = find("dark-style").expect("the dark style is a row");
+        copy_rows(&[dark_style], &mut s, &defaults);
+        assert_eq!(s.theme, ThemeMode::Dark, "the theme stays");
+        assert_eq!(s.dark_shade, DarkShade::Black);
+        assert_eq!(keys(&s), ["theme"]);
+    }
+
+    /// A sub-row joins the card of the row before it; when that row isn't shown it starts a card
+    /// of its own, which the sub-rows after it join (the tint on Windows 10, with no material).
+    #[test]
+    fn a_sub_row_of_a_hidden_row_starts_a_card() {
+        assert_eq!(
+            into_cards([(false, Some(1)), (true, Some(2)), (false, Some(3))]),
+            [vec![1, 2], vec![3]]
+        );
+        assert_eq!(
+            into_cards([
+                (false, Some(1)),
+                (false, None),
+                (true, Some(2)),
+                (true, Some(3))
+            ]),
+            [vec![1], vec![2, 3]]
+        );
+        // A sub-row not shown changes nothing for the next one.
+        assert_eq!(
+            into_cards([(false, Some(1)), (true, None), (true, Some(2))]),
+            [vec![1, 2]]
+        );
     }
 
     /// "Reset all" leaves what changes Windows (opening folders in Arke, Win+E, the Start menu,

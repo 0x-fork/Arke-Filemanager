@@ -275,6 +275,29 @@ pub(super) fn row_with(
     search::light(row, lit)
 }
 
+/// A row whose choices are drawn under its title rather than beside it (the theme's tiles, the
+/// accent's swatches): the title row as [`card`] with nothing on its right but its "↺", and
+/// `body` under it, lined up with the title.
+pub(super) fn row_over(
+    icon: Icon,
+    title: impl Into<SharedString>,
+    desc: Option<Cow<'static, str>>,
+    body: AnyElement,
+) -> AnyElement {
+    div()
+        .flex()
+        .flex_col()
+        .child(card(icon, title, desc, div().into_any_element()))
+        .child(
+            div()
+                .pl(theme::s_16() + icon_col() + theme::s_16())
+                .pr(theme::s_16())
+                .pb(theme::s_16())
+                .child(body),
+        )
+        .into_any_element()
+}
+
 /// A row whose control is a set of chips: they wrap to more lines as the row narrows, and the
 /// title keeps a third of the row, instead of the chips staying on one line and squeezing the
 /// title to a letter a line (#313, with a wider fallback font or a narrow window).

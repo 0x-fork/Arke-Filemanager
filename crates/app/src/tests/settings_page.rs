@@ -28,6 +28,10 @@ fn accent_hex_field_applies_complete_codes(cx: &mut TestAppContext) {
     cx.dispatch_action(crate::workspace::OpenSettings);
     cx.run_until_parked();
     settings_category(cx, &t!("settings.appearance"));
+    // A swatch's color: the code is under "Custom", closed until it is opened.
+    assert!(cx.debug_bounds("accent-code").is_none());
+    expand_card(cx, &t!("settings.custom"));
+    assert!(cx.debug_bounds("accent-code").is_some());
     let input = read_settings(&ws, cx, |p, _| p.accent_input_for_test())
         .expect("settings page should have a hex field");
     assert_eq!(input.update(cx, |i, _| i.text().to_string()), "#8E4EC6");
