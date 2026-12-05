@@ -657,10 +657,11 @@ impl ContextMenu {
 }
 
 impl Explorer {
-    /// The packaged apps' commands registered for these items (`desktop5:ItemType` in their
-    /// manifests, the list kept by the platform), each read on its own beside the whole Windows
-    /// menu, which leaves out some of them (#809). Ones blocked for File Explorer are left out
-    /// (#731). Background threads: the menu never waits for them.
+    /// The packaged apps' commands registered for this kind of item itself (`desktop5:ItemType`
+    /// in their manifests, the list kept by the platform), each read on its own beside the whole
+    /// Windows menu, which leaves them out (#809); what it has anyway is dropped once it is in
+    /// (`add_packaged`). Ones blocked for File Explorer are left out (#731). Background threads:
+    /// the menu never waits for them.
     fn request_packaged(
         &self,
         paths: &[PathBuf],
@@ -676,7 +677,9 @@ impl Explorer {
                 return;
             };
             let blocked = shell.blocked_shell_extensions();
-            for clsid in shell.packaged_commands(&kind) {
+            // Only those registered for this kind of item itself: the ones for every file (`*`)
+            // come with the classic menu, and reading them again would only cost time.
+            for clsid in shell.packaged_commands_of_type(&kind) {
                 if is_blocked(&clsid, &blocked) {
                     continue;
                 }

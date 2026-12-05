@@ -10,6 +10,7 @@ use crate::shell::{HandlerKind, MenuHandler, NewFill, NewType, NewTypes, ShellMe
 const TERMINAL: &str = "{9F156763-7844-4DC4-B2B1-901F640F5155}";
 const SCANNER: &str = "{325C7BE3-E00C-4943-ADC1-2387FD06E08E}";
 const COPILOT: &str = "{CB3B0003-8088-4EDE-8769-8B354AB2FF8C}";
+const EVERY_FILE: &str = "{11111111-2222-3333-4444-555555555555}";
 const NEW_EXTENSION: &str = "{D969A300-E7FF-11d0-A93B-00A0C90F2719}";
 
 fn shell_item(id: u32, label: &str, verb: Option<&str>) -> ShellMenuEntry {
@@ -348,8 +349,9 @@ fn delete_does_nothing_while_the_menu_is_open(cx: &mut TestAppContext) {
 
 /// #809, #731: a packaged app's command the classic menu leaves out (a scanner registered for
 /// `.txt`) comes under "More options" once, beside the whole menu, and runs in its own menu; one
-/// the classic menu has (Terminal) isn't doubled; one blocked for File Explorer (Copilot) is
-/// neither read nor shown, from either source.
+/// the classic menu has too (Terminal) isn't doubled; one registered only for every file (`*`),
+/// which the classic menu brings itself, isn't read on its own, so the menu costs no more; one
+/// blocked for File Explorer (Copilot) is neither read nor shown, from either source.
 #[gpui::test]
 fn packaged_commands_come_once_and_blocked_ones_stay_out(cx: &mut TestAppContext) {
     let fs = FakeFs::new();
@@ -363,8 +365,9 @@ fn packaged_commands_come_once_and_blocked_ones_stay_out(cx: &mut TestAppContext
     *shell.blocked.lock() = vec![COPILOT.trim_matches(['{', '}']).to_lowercase()];
     *shell.packaged_types.lock() = vec![
         (SCANNER.into(), vec![".txt".into()]),
-        (TERMINAL.into(), vec!["*".into()]),
-        (COPILOT.into(), vec!["*".into()]),
+        (TERMINAL.into(), vec![".txt".into(), "Directory".into()]),
+        (COPILOT.into(), vec![".txt".into()]),
+        (EVERY_FILE.into(), vec!["*".into()]),
     ];
     shell.extensions.lock().extend([
         (
@@ -378,6 +381,10 @@ fn packaged_commands_come_once_and_blocked_ones_stay_out(cx: &mut TestAppContext
         (
             MenuHandler::command(COPILOT),
             vec![shell_item(1, "Ask Copilot", Some(COPILOT))],
+        ),
+        (
+            MenuHandler::command(EVERY_FILE),
+            vec![shell_item(1, "For every file", Some(EVERY_FILE))],
         ),
     ]);
     let (view, cx) = setup(cx, fs, Arc::clone(&shell), r"C:\p");
@@ -400,6 +407,8 @@ fn packaged_commands_come_once_and_blocked_ones_stay_out(cx: &mut TestAppContext
     assert_eq!(count(&rows, "Open in Terminal"), 1, "{rows:?}");
     assert_eq!(count(&rows, "Ask Copilot"), 0, "{rows:?}");
     assert!(!shell.extensions_read.lock().contains(&COPILOT.to_owned()));
+    assert!(!shell.extensions_read.lock().contains(&EVERY_FILE.to_owned()));
+    assert_eq!(count(&rows, "For every file"), 0, "{rows:?}");
 
     let scan = view
         .update(cx, |v, _| {

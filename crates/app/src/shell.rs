@@ -1137,6 +1137,12 @@ pub(crate) trait Shell: Send + Sync + 'static {
     ) -> Result<(ShellMenu, std::time::Duration), ShellError> {
         Err(ShellError::Unsupported)
     }
+    /// The packaged apps' commands registered for item kind `kind` itself (`.txt`, `Directory`,
+    /// `Drive`, `Directory\Background`), not only for every file (`*`): the classic Windows
+    /// menu brings those already, so only these are read on their own (#809). Background thread.
+    fn packaged_commands_of_type(&self, _kind: &str) -> Vec<String> {
+        Vec::new()
+    }
     /// Class ids of the shell extensions and commands blocked for File Explorer
     /// (`Shell Extensions\Blocked`): left out of "More options" too (#731). Kept a few minutes
     /// by the platform. Background thread.

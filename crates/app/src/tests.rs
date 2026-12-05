@@ -1241,6 +1241,16 @@ impl Shell for FakeShell {
             .collect()
     }
 
+    fn packaged_commands_of_type(&self, kind: &str) -> Vec<String> {
+        assert!(!arke_core::fs::is_ui_thread());
+        self.packaged_types
+            .lock()
+            .iter()
+            .filter(|(_, types)| types.iter().any(|t| t.eq_ignore_ascii_case(kind)))
+            .map(|(clsid, _)| clsid.clone())
+            .collect()
+    }
+
     fn blocked_shell_extensions(&self) -> Arc<[String]> {
         assert!(!arke_core::fs::is_ui_thread());
         self.blocked.lock().clone().into()

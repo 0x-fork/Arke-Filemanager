@@ -1329,6 +1329,9 @@ impl Shell for RemoteShell {
     fn packaged_commands(&self, kind: &str) -> Vec<String> {
         self.inner.packaged_commands(kind)
     }
+    fn packaged_commands_of_type(&self, kind: &str) -> Vec<String> {
+        self.inner.packaged_commands_of_type(kind)
+    }
     fn blocked_shell_extensions(&self) -> Arc<[String]> {
         self.inner.blocked_shell_extensions()
     }

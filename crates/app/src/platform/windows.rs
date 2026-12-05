@@ -1333,6 +1333,15 @@ impl Shell for WinShell {
             .collect()
     }
 
+    fn packaged_commands_of_type(&self, kind: &str) -> Vec<String> {
+        debug_assert!(!arke_core::fs::is_ui_thread());
+        crate::platform::windows::packaged::commands_kept()
+            .iter()
+            .filter(|(_, types)| types.iter().any(|t| t.eq_ignore_ascii_case(kind)))
+            .map(|(clsid, _)| clsid.clone())
+            .collect()
+    }
+
     fn blocked_shell_extensions(&self) -> Arc<[String]> {
         debug_assert!(!arke_core::fs::is_ui_thread());
         crate::platform::windows::menu_parts::blocked_extensions()
