@@ -537,7 +537,7 @@ type SectionsFlip = crate::motion::Flip<(Item, usize)>;
 /// place once the pointer is past the item's middle in the direction it moves, the others
 /// making room (as the favorites' tiles do).
 fn over_slot(
-    target: Item,
+    (target, bounds): (Item, Bounds<Pixels>),
     e: &DragMoveEvent<DraggedPiece>,
     (reorder, rows, scene): (&Reorder<Item>, &SectionsFlip, Scene),
     cx: &mut App,
@@ -547,7 +547,7 @@ fn over_slot(
         || item.region() != target.region()
         || !item.orderable()
         || !target.orderable()
-        || !e.bounds.contains(&e.event.position)
+        || !bounds.contains(&e.event.position)
     {
         return;
     }
@@ -563,9 +563,9 @@ fn over_slot(
         return;
     };
     let (pointer, middle) = if item.region().across() {
-        (e.event.position.x, e.bounds.center().x)
+        (e.event.position.x, bounds.center().x)
     } else {
-        (e.event.position.y, e.bounds.center().y)
+        (e.event.position.y, bounds.center().y)
     };
     if !((to > from && pointer >= middle) || (to < from && pointer <= middle)) {
         return;
@@ -1210,9 +1210,45 @@ impl Paint {
             }),
         )
         .on_drag_move(move |e: &DragMoveEvent<DraggedPiece>, _, cx| {
-            over_slot(item, e, (&reorder, &rows, scene), cx);
+            over_slot((item, e.bounds), e, (&reorder, &rows, scene), cx);
         })
         .into_any_element()
+    }
+
+    /// The sidebar's region takes the place of a section dragged anywhere over another one (its
+    /// heading or its rows, down to the next heading), not only over its heading.
+    fn over_sections(&self, el: Stateful<Div>, arrangement: &Arrangement) -> Stateful<Div> {
+        // Each section from its heading down to the next one's.
+        let mut spans: Vec<(Item, Bounds<Pixels>)> = Vec::new();
+        let headings: Vec<(Item, Bounds<Pixels>)> = arrangement
+            .sections
+            .iter()
+            .filter_map(|item| Some((*item, self.bounds(*item)?)))
+            .collect();
+        // The last one down to the end of the sidebar's rows.
+        let end = self.drawn.get(&Mark::SidebarPlaces).map(Bounds::bottom);
+        for (ix, (item, heading)) in headings.iter().enumerate() {
+            let bottom = headings.get(ix + 1).map_or_else(
+                || end.unwrap_or_else(|| heading.bottom()),
+                |(_, next)| next.top(),
+            );
+            spans.push((
+                *item,
+                Bounds::from_corners(
+                    heading.origin,
+                    point(heading.right(), bottom.max(heading.bottom())),
+                ),
+            ));
+        }
+        let reorder = Rc::clone(&self.reorder);
+        let rows = Rc::clone(&self.rows);
+        let scene = self.scene;
+        el.on_drag_move(move |e: &DragMoveEvent<DraggedPiece>, _, cx| {
+            let at = e.event.position;
+            if let Some(span) = spans.iter().find(|(_, b)| b.contains(&at)) {
+                over_slot(*span, e, (&reorder, &rows, scene), cx);
+            }
+        })
     }
 
     /// `item` over where the window draws it (`bounds`): the window's own control shows
@@ -1395,6 +1431,11 @@ impl Paint {
             let at = self.tag_at(&label, bounds);
             let el = region(over(target_box(id, label.clone(), target, cx), bounds))
                 .child(region_tag(id, label, at));
+            let el = if target == Target::Region(Region::Sidebar) {
+                self.over_sections(el, arrangement)
+            } else {
+                el
+            };
             Some(appear(el, id, true))
         })
         .collect()
