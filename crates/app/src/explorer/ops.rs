@@ -261,11 +261,18 @@ pub(crate) fn commit_problem(text: &str) -> Option<NameError> {
 
 /// What to do after an operation finishes.
 #[derive(Default)]
+#[expect(
+    clippy::struct_excessive_bools,
+    reason = "independent switches for what follows an operation, each read on its own"
+)]
 pub(crate) struct OpFollowUp {
     /// Only apply the actions below if the current folder is still this one.
     dest: Option<PathBuf>,
     /// Names to select (pasted items, the new name after rename).
     select: Vec<Arc<str>>,
+    /// Select them only if the selection still points at them: another item clicked meanwhile
+    /// keeps the selection (a rename, #874).
+    select_if_still: bool,
     /// Start renaming once this item appears (new folder); `true`: a file from "New file…", whose
     /// whole name is selected.
     rename: Option<(Arc<str>, bool)>,
@@ -1837,8 +1844,10 @@ impl Explorer {
         let new_name_arc =
             arke_core::tree::join(arke_core::tree::parent(&renaming.name), &new_name);
         // Point the selection at the new name first so it gets selected when the watcher reports
-        // it.
-        let select = if moving_on {
+        // it. Not when the rename ended because another item was clicked: the selection stays on
+        // that one, as in File Explorer (#874).
+        let clicked_away = !self.selection.contains(&renaming.name);
+        let select = if moving_on || clicked_away {
             Vec::new()
         } else {
             self.selection.select_name(Arc::clone(&new_name_arc));
@@ -1848,6 +1857,7 @@ impl Explorer {
         let follow = OpFollowUp {
             dest: Some(dir.clone()),
             select,
+            select_if_still: true,
             ..OpFollowUp::default()
         };
         let path = dir.join(&*renaming.name);
@@ -2763,7 +2773,9 @@ impl Explorer {
                 self.notice.text = Some(t!("ops.cancelled", op = t!(verb)).into_owned());
             }
             Ok(OpOutcome::Done) if here => {
-                if !follow.select.is_empty() {
+                let moved_on = follow.select_if_still
+                    && !follow.select.iter().all(|n| self.selection.contains(n));
+                if !follow.select.is_empty() && !moved_on {
                     self.selection = Selection::default();
                     self.selection.select_names(follow.select);
                     self.scroll_to_cursor = Some(ScrollStrategy::Nearest);
