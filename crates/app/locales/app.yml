@@ -6260,6 +6260,14 @@ extract.failed:
   es: "No se pudo extraer %{name}: %{error}"
   pt-BR: "Não foi possível extrair %{name}: %{error}"
   ja: "%{name} を展開できませんでした: %{error}"
+extract.windows10_format:
+  en: "Windows 10 doesn't support %{format} files"
+  zh-TW: "Windows 10 不支援 %{format} 格式"
+  zh-CN: "Windows 10 不支持 %{format} 格式"
+  de: "Windows 10 unterstützt keine %{format}-Dateien"
+  es: "Windows 10 no admite archivos %{format}"
+  pt-BR: "O Windows 10 não oferece suporte a arquivos %{format}"
+  ja: "Windows 10 は %{format} ファイルに対応していません"
 extract.cancelled_one:
   en: "Extraction cancelled (1 file extracted)"
   zh-TW: "已取消解壓縮（已解出 %{count} 個檔案）"
