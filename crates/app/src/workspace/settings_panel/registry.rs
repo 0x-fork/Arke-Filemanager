@@ -1091,6 +1091,16 @@ pub(super) static ROWS: &[Row] = &[
     .holds(on_off!(search_history)),
     // Context menu and keyboard shortcuts: the user's own lists.
     Row::new(
+        (P::ContextMenu, G::Menu, 5),
+        "expand-more-options",
+        "settings.expand_more_options",
+        context_menu::expand_more,
+    )
+    .words(&["more options", "show more options", "windows menu", "third party"])
+    // Nothing to show in the menu while "More options" is hidden from it.
+    .when(|p| !p.s.menu_hidden.iter().any(|k| k == "more_options"))
+    .holds(on_off!(expand_more_options)),
+    Row::new(
         (P::ContextMenu, G::Menu, 10),
         "context-menu",
         "settings.context_menu",

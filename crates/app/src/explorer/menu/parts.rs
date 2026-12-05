@@ -389,9 +389,7 @@ impl Explorer {
         cx: &mut Context<Self>,
     ) {
         let settings = &SettingsStore::global(cx).read(cx).settings;
-        let Some(MenuEntry::Submenu { children, .. }) =
-            menu.shell_slot.and_then(|ix| menu.entries.get(ix))
-        else {
+        let Some(children) = menu.shell_children() else {
             return;
         };
         let mut unknown: Vec<(String, Option<String>)> = Vec::new();

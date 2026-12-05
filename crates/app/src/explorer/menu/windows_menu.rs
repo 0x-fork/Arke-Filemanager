@@ -51,9 +51,12 @@ impl ContextMenu {
         let Some((label, targets)) = &self.send_to else {
             return;
         };
-        let Some(MenuEntry::Submenu { children, .. }) =
-            self.shell_slot.and_then(|ix| self.entries.get_mut(ix))
-        else {
+        let Some(children) = shell_rows_mut(
+            self.expanded,
+            self.shell_slot,
+            &mut self.entries,
+            &mut self.source,
+        ) else {
             return;
         };
         for entry in children.iter_mut() {
@@ -71,6 +74,199 @@ impl ContextMenu {
         }
     }
 
+    /// The Windows menu's rows as read: the ones under "More options", or with the items
+    /// expanded into the main menu, the copy kept aside that its rows are drawn from.
+    pub(super) fn shell_children(&self) -> Option<&Vec<MenuEntry>> {
+        let slot = self.shell_slot?;
+        if self.expanded {
+            return Some(&self.source);
+        }
+        match self.entries.get(slot) {
+            Some(MenuEntry::Submenu { children, .. }) => Some(children),
+            _ => None,
+        }
+    }
+
+    /// [`Self::shell_children`], to change.
+    pub(super) fn shell_children_mut(&mut self) -> Option<&mut Vec<MenuEntry>> {
+        shell_rows_mut(
+            self.expanded,
+            self.shell_slot,
+            &mut self.entries,
+            &mut self.source,
+        )
+    }
+
+    /// Puts the Windows menu's items into the main menu in place of the "More options" row: empty
+    /// rows hold their place (`rows` of them, as many as last time) until they are read. Called
+    /// once, as the menu is made, with its request already asked for.
+    pub(super) fn expand(&mut self, rows: usize, tip: bool) {
+        let Some(slot) = self.shell_slot else {
+            return;
+        };
+        self.expanded = true;
+        self.loading_rows = rows.max(1);
+        self.pin_tip = tip;
+        self.pin_flash = tip;
+        // The one row of the submenu stands for the whole block until the block is built.
+        self.entries[slot] = placeholder(String::new());
+        self.inline_len = 1;
+        self.refresh_inline();
+    }
+
+    /// The kind of target, for how many rows its items had last time.
+    pub(super) fn target_kind(&self) -> &'static str {
+        if self.targets.is_empty() {
+            "background"
+        } else if self.targets.iter().all(|(_, is_dir)| *is_dir) {
+            "folder"
+        } else {
+            "file"
+        }
+    }
+
+    /// While expanded: how many rows of the main menu the items take, separators aside.
+    pub(super) fn inline_count(&self) -> usize {
+        let Some(slot) = self.shell_slot else {
+            return 0;
+        };
+        self.entries
+            .iter()
+            .skip(slot)
+            .take(self.inline_len)
+            .filter(|e| !matches!(e, MenuEntry::Separator))
+            .count()
+    }
+
+    /// What the block of the items in the main menu holds now: empty rows while they are read,
+    /// then the rows of `source` without the ones pinned to the top.
+    fn inline_rows(&self) -> Vec<MenuEntry> {
+        if self.shell_request.is_some() {
+            return (0..self.loading_rows)
+                .map(|ix| {
+                    placeholder(if ix == 0 {
+                        t!("menu.reading_others").into_owned()
+                    } else {
+                        String::new()
+                    })
+                })
+                .collect();
+        }
+        let mut rows: Vec<MenuEntry> = Vec::new();
+        for entry in &self.source {
+            if entry_pin(entry).is_some_and(|key| self.pinned_keys.iter().any(|k| k == key)) {
+                continue;
+            }
+            // No leading line, and no two in a row.
+            if matches!(entry, MenuEntry::Separator)
+                && rows.last().is_none_or(|r| matches!(r, MenuEntry::Separator))
+            {
+                continue;
+            }
+            rows.push(entry.clone());
+        }
+        if matches!(rows.last(), Some(MenuEntry::Separator)) {
+            rows.pop();
+        }
+        if rows.is_empty() && !self.source.is_empty() {
+            rows.push(placeholder(t!("menu.no_more_options")));
+        }
+        rows
+    }
+
+    /// While expanded: makes the block of the items in the main menu follow `source` (they came
+    /// in, a submenu filled, a pin changed). Open submenus and the highlight stay on their rows
+    /// (by name), and the rows below move with the block.
+    pub(super) fn refresh_inline(&mut self) {
+        if !self.expanded {
+            return;
+        }
+        let Some(slot) = self.shell_slot else {
+            return;
+        };
+        let mut rows = self.inline_rows();
+        let old_len = self.inline_len;
+        let old_end = (slot + old_len).min(self.entries.len());
+        // Two rows of a menu never share an access key: the items give up the ones Arke's rows
+        // have, as rows added to a menu do (`access::add_rows`).
+        let taken: Vec<char> = self.entries[..slot]
+            .iter()
+            .chain(&self.entries[old_end..])
+            .filter_map(access_key)
+            .collect();
+        for row in &mut rows {
+            if access_key(row).is_some_and(|key| taken.contains(&key)) {
+                match row {
+                    MenuEntry::Item(item) => item.access = None,
+                    MenuEntry::Submenu { access, .. } => *access = None,
+                    MenuEntry::Actions(_) | MenuEntry::Separator => {}
+                }
+            }
+        }
+        let name = |e: &MenuEntry| match e {
+            MenuEntry::Item(i) => i.label.to_string(),
+            MenuEntry::Submenu { label, .. } => label.to_string(),
+            MenuEntry::Actions(_) | MenuEntry::Separator => String::new(),
+        };
+        let before: Vec<String> = self.entries[slot..old_end].iter().map(name).collect();
+        let after: Vec<String> = rows.iter().map(name).collect();
+        let new_len = rows.len();
+        self.entries.splice(slot..old_end, rows);
+        self.inline_len = new_len;
+        // Where a row now is; `None` for one that went away.
+        let shift = |ix: usize| {
+            if ix < slot {
+                Some(ix)
+            } else if ix >= old_end {
+                Some(ix + new_len - (old_end - slot))
+            } else {
+                let key = before.get(ix - slot).filter(|k| !k.is_empty())?;
+                after.iter().position(|k| k == key).map(|at| slot + at)
+            }
+        };
+        if let Some(&first) = self.open.first() {
+            if let Some(first) = shift(first) {
+                self.open[0] = first;
+            } else {
+                self.open.clear();
+                self.highlighted = None;
+            }
+        } else {
+            self.highlighted = self.highlighted.and_then(shift);
+        }
+    }
+
+    /// Where the row named `label` of the items is in the main menu (expanded).
+    pub(super) fn inline_position(&self, label: &str) -> Option<usize> {
+        let slot = self.shell_slot?;
+        self.entries
+            .iter()
+            .enumerate()
+            .skip(slot)
+            .take(self.inline_len)
+            .find_map(|(ix, e)| match e {
+                MenuEntry::Item(i) if &*i.label == label => Some(ix),
+                MenuEntry::Submenu { label: l, .. } if &**l == label => Some(ix),
+                _ => None,
+            })
+    }
+
+    /// The row of the items whose pin flashes the first time: the first one that can be pinned
+    /// and isn't yet.
+    pub(super) fn flash_row(&self, pinned: &[String]) -> Option<usize> {
+        let slot = self.shell_slot?;
+        self.entries
+            .iter()
+            .enumerate()
+            .skip(slot)
+            .take(self.inline_len)
+            .find_map(|(ix, e)| {
+                entry_pin(e)
+                    .filter(|key| !pinned.iter().any(|k| k.as_str() == *key))
+                    .map(|_| ix)
+            })
+    }
+
     pub(super) fn sync_pinned(&mut self, pinned: &[String]) {
         let Some(slot) = self.shell_slot else {
             return;
@@ -78,7 +274,10 @@ impl ContextMenu {
         let start = slot - self.pinned_rows;
         let whole_in = self.shell_session.is_some() && !self.whole_partial;
         let mut found: Vec<MenuEntry> = Vec::new();
-        if let Some(MenuEntry::Submenu { children, .. }) = self.entries.get(slot) {
+        if self.expanded {
+            self.pinned_keys = pinned.to_vec();
+        }
+        if let Some(children) = self.shell_children() {
             // From the whole Windows menu once it's in, until then from the sources read on
             // their own, and for the ones known to be coming, their row ahead of them. A pinned
             // submenu comes whole, its rows filled the same way as under "More options" (#88).
@@ -147,6 +346,7 @@ impl ContextMenu {
         {
             self.highlighted = self.level(1).iter().position(MenuEntry::selectable);
         }
+        self.refresh_inline();
     }
 }
 
@@ -242,7 +442,9 @@ impl Explorer {
         };
         menu.shell_request = None;
         menu.whole_request = Some(request);
-        let hint = !SettingsStore::global(cx).read(cx).settings.pin_hint_seen;
+        // Expanded into the main menu there is no "More options" to end with it: the strip at
+        // the top says it instead.
+        let hint = !menu.expanded && !SettingsStore::global(cx).read(cx).settings.pin_hint_seen;
         let mut filling = Vec::new();
         let children = match result {
             Ok(shell_menu) => {
@@ -274,9 +476,7 @@ impl Explorer {
             }
             Err(e) => vec![error_line(t!("menu.load_failed", error = e))],
         };
-        if let Some(MenuEntry::Submenu { children: c, .. }) =
-            menu.shell_slot.and_then(|ix| menu.entries.get_mut(ix))
-        {
+        if let Some(c) = menu.shell_children_mut() {
             *c = children;
         }
         menu.add_packaged();
@@ -288,6 +488,13 @@ impl Explorer {
             .clone();
         menu.sync_pinned(&pinned);
         let slot = menu.shell_slot;
+        // What the items came to, for the empty rows that hold their place next time.
+        let learned = menu
+            .expanded
+            .then(|| (menu.target_kind(), menu.inline_count()));
+        if let Some((kind, count)) = learned {
+            remember_rows(kind, count, cx);
+        }
         self.run_pending_pin(cx);
         let Some(menu) = self.context_menu.open.as_mut() else {
             return;
@@ -295,7 +502,8 @@ impl Explorer {
         // Keyboard already entered "Show more options" while it held only the disabled "Loading..."
         // row:
         // select the first item.
-        if menu.open.len() == 1
+        if !menu.expanded
+            && menu.open.len() == 1
             && menu.open.first() == slot.as_ref()
             && menu.highlighted.is_none()
             && menu.keyboard
@@ -411,6 +619,50 @@ impl Explorer {
             }
         });
     }
+}
+
+/// The access key of a row, lowercase.
+fn access_key(entry: &MenuEntry) -> Option<char> {
+    match entry {
+        MenuEntry::Item(row) => row.access.map(|a| a.key.to_ascii_lowercase()),
+        MenuEntry::Submenu { access, .. } => access.map(|a| a.key.to_ascii_lowercase()),
+        MenuEntry::Actions(_) | MenuEntry::Separator => None,
+    }
+}
+
+/// The rows of the Windows menu, to change, from the fields of a menu: the submenu at `slot`, or
+/// `source` when expanded.
+pub(super) fn shell_rows_mut<'a>(
+    expanded: bool,
+    slot: Option<usize>,
+    entries: &'a mut [MenuEntry],
+    source: &'a mut Vec<MenuEntry>,
+) -> Option<&'a mut Vec<MenuEntry>> {
+    let slot = slot?;
+    if expanded {
+        return Some(source);
+    }
+    match entries.get_mut(slot) {
+        Some(MenuEntry::Submenu { children, .. }) => Some(children),
+        _ => None,
+    }
+}
+
+/// Remembers how many rows the expanded items had for this kind of target, if that changed.
+fn remember_rows(kind: &'static str, count: usize, cx: &mut Context<Explorer>) {
+    let count = u32::try_from(count).unwrap_or(u32::MAX);
+    let store = SettingsStore::global(cx);
+    if store.read(cx).settings.more_options_rows.get(kind) == Some(&count) {
+        return;
+    }
+    store.update(cx, |store, cx| {
+        store.update(
+            |s| {
+                s.more_options_rows.insert(kind.to_owned(), count);
+            },
+            cx,
+        );
+    });
 }
 
 /// Windows menu items that only File Explorer itself may run: from any other program Windows
@@ -605,13 +857,21 @@ impl ContextMenu {
     /// whole Windows menu is there: the ones it didn't bring (by class id, or a submenu by its
     /// name), after its rows and before the line about pins.
     pub(super) fn add_packaged(&mut self) {
+        self.put_packaged();
+        self.refresh_inline();
+    }
+
+    fn put_packaged(&mut self) {
         if self.packaged.is_empty() || self.whole_request.is_none() {
             return;
         }
         let hint = self.pin_hint;
-        let Some(MenuEntry::Submenu { children, .. }) =
-            self.shell_slot.and_then(|ix| self.entries.get_mut(ix))
-        else {
+        let Some(children) = shell_rows_mut(
+            self.expanded,
+            self.shell_slot,
+            &mut self.entries,
+            &mut self.source,
+        ) else {
             return;
         };
         let mut added: Vec<MenuEntry> = Vec::new();

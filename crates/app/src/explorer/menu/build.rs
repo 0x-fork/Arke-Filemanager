@@ -349,11 +349,29 @@ impl Explorer {
             .entries
             .iter()
             .position(|e| matches!(e, MenuEntry::Submenu { shell: true, .. }));
-        if menu.shell_slot.is_some() && self.services.shell.shell_menu_prefetch() {
+        // The items of "More options" in the main menu, asked for as the menu opens whatever the
+        // prefetch setting says: there is no submenu to open them from. Empty rows hold their
+        // place until they are read.
+        let expand = menu.shell_slot.is_some() && {
+            let settings = &SettingsStore::global(cx).read(cx).settings;
+            settings.expand_more_options
+        };
+        if expand {
+            let settings = &SettingsStore::global(cx).read(cx).settings;
+            let rows = settings
+                .more_options_rows
+                .get(menu.target_kind())
+                .map_or(0, |n| usize::try_from(*n).unwrap_or(0));
+            let tip = !settings.pin_hint_seen;
+            menu.expand(rows, tip);
+        }
+        if menu.shell_slot.is_some() && (expand || self.services.shell.shell_menu_prefetch()) {
             self.request_shell_menu(&mut menu);
             if let Some(request) = menu.shell_request {
                 self.request_menu_parts(&mut menu, request, cx);
             }
+            // Not asked for after all (nothing to ask about): no rows held.
+            menu.refresh_inline();
         }
         menu
     }

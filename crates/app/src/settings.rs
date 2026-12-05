@@ -1084,6 +1084,13 @@ pub(crate) struct Settings {
     pub(crate) menu_pin_seen: std::collections::BTreeMap<String, Vec<String>>,
     /// "More options" has shown, once, the line saying its pins keep a command in the main menu.
     pub(crate) pin_hint_seen: bool,
+    /// The Windows and other programs' items of the context menu are shown in the main menu,
+    /// under a line, instead of inside "More options".
+    pub(crate) expand_more_options: bool,
+    /// How many rows those items had when last read, by kind of target (`file`, `folder`,
+    /// `background`): the main menu keeps that many empty rows for them while they are read, so
+    /// it doesn't jump when they arrive.
+    pub(crate) more_options_rows: std::collections::BTreeMap<String, u32>,
     /// How long reading each drive's whole file table through the index service took (`C:\`
     /// keys), as last measured by Properties: a folder walk that has taken longer than that is
     /// overtaken by a read of the table (`properties.rs`).
@@ -1255,6 +1262,8 @@ impl Default for Settings {
             menu_pin_types: std::collections::BTreeMap::new(),
             menu_pin_seen: std::collections::BTreeMap::new(),
             pin_hint_seen: false,
+            expand_more_options: false,
+            more_options_rows: std::collections::BTreeMap::new(),
             mft_list: std::collections::BTreeMap::new(),
             shortcuts: std::collections::BTreeMap::new(),
             recent_commands: Vec::new(),

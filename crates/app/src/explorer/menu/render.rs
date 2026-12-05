@@ -293,6 +293,17 @@ impl Explorer {
                 });
             });
         }
+        // The strip about pinning, for the items in the main menu: it doesn't come back.
+        let tip = (level == 0 && menu.pin_tip).then(|| {
+            if !menu.pin_hint_shown.replace(true) {
+                cx.defer(|cx| {
+                    SettingsStore::global(cx).update(cx, |s, cx| {
+                        s.update(|st| st.pin_hint_seen = true, cx);
+                    });
+                });
+            }
+            Self::pin_tip_strip(menu, cx)
+        });
         let current = level == menu.open.len();
         let open_here = menu.open.get(level).copied();
         let marks = entries.iter().any(MenuEntry::has_mark);
@@ -350,6 +361,7 @@ impl Explorer {
                 .left_0()
                 .size_full(),
             )
+            .children(tip)
             .children(header)
             // Only rows in here, one child per entry, so `scroll_to_item` takes an entry's index.
             // The measuring canvas stays outside: inside, set off by the padding, it made a level
@@ -448,16 +460,62 @@ impl Explorer {
             .into_any_element()
     }
 
+    /// The strip at the top of a menu with the items expanded, the first time: what the pins do,
+    /// and a button to put it away.
+    fn pin_tip_strip(menu: &ContextMenu, cx: &mut Context<Self>) -> AnyElement {
+        div()
+            .id("menu-pin-tip")
+            .debug_selector(|| "menu-pin-tip".to_owned())
+            .mx(theme::s_4())
+            .mb(theme::s_4())
+            .px(theme::s_8())
+            .py(theme::s_6())
+            .flex()
+            .items_center()
+            .gap(theme::s_8())
+            .rounded(theme::r_8())
+            .bg(theme::signal_wash())
+            .text_size(theme::fs_12())
+            .text_color(theme::text())
+            .child(div().flex_1().min_w_0().child(t!("menu.pin_tip").into_owned()))
+            .child(
+                div()
+                    .id("menu-pin-tip-ok")
+                    .a11y_button(t!("menu.pin_tip_ok"))
+                    .flex_none()
+                    .px(theme::s_6())
+                    .rounded(theme::r_4())
+                    .cursor_pointer()
+                    .text_color(theme::signal())
+                    .hover(|s| s.bg(theme::wash()))
+                    .child(t!("menu.pin_tip_ok").into_owned())
+                    .on_click(crate::popup::listener_in(
+                        menu.owner,
+                        cx,
+                        |this, _: &ClickEvent, _, cx| {
+                            if let Some(menu) = this.context_menu.open.as_mut() {
+                                menu.pin_tip = false;
+                                menu.pin_flash = false;
+                            }
+                            cx.notify();
+                        },
+                    )),
+            )
+            .into_any_element()
+    }
+
     /// Pin on Windows menu rows: always visible (accent) when pinned, otherwise only on row hover.
+    /// `flash`: shown for a moment, once, to say where it is.
     fn pin_button(
         key: usize,
         pin: String,
         pinned: &[String],
         group: SharedString,
+        flash: Option<u64>,
         cx: &mut Context<Self>,
-    ) -> gpui::Stateful<gpui::Div> {
+    ) -> AnyElement {
         let on = pinned.contains(&pin);
-        div()
+        let button = div()
             .id(("menu-pin", key))
             .a11y_button(if on {
                 t!("menu.unpin_command")
@@ -472,7 +530,13 @@ impl Explorer {
             .justify_center()
             .rounded(theme::r_4())
             .cursor_pointer()
-            .when(!on, |d| d.invisible().group_hover(group.clone(), gpui::Styled::visible))
+            .when(!on && flash.is_none(), |d| {
+                d.invisible()
+                    .group_hover(group.clone(), gpui::Styled::visible)
+            })
+            .when(!on && flash.is_some(), |d| {
+                d.group_hover(group.clone(), |s| gpui::Styled::opacity(s, 1.))
+            })
             .hover(|s| s.bg(theme::wash_strong()))
             .tooltip(crate::workspace::tooltip(if on {
                 t!("menu.unpin_command")
@@ -491,7 +555,23 @@ impl Explorer {
                     cx.stop_propagation();
                     this.toggle_shell_pin(&pin, cx);
                 }),
-            )
+            );
+        match flash.filter(|_| !on) {
+            // Lit for a moment, then it fades out to what a pin is the rest of the time.
+            Some(serial) => button
+                .with_animation(
+                    ("menu-pin-flash", usize::try_from(serial).unwrap_or(0)),
+                    gpui::Animation::new(crate::motion::FLASH),
+                    |el, t| {
+                        gpui::Styled::opacity(
+                            el.bg(theme::blend(theme::signal_wash(), theme::clear(), t)),
+                            (1. - t).max(0.),
+                        )
+                    },
+                )
+                .into_any_element(),
+            None => button.into_any_element(),
+        }
     }
 
     #[expect(
@@ -552,7 +632,11 @@ impl Explorer {
             .or_else(|| menu.popups.get(level))
             .is_some_and(|p| p.state.opens_left());
         let group: SharedString = format!("menu-row-{key}").into();
-        let pin_button = pin.map(|pin| Self::pin_button(key, pin, pinned, group.clone(), cx));
+        // The first time the items are expanded, the pin of the first row flashes once.
+        let flash = (level == 0 && menu.pin_flash && menu.flash_row(pinned) == Some(ix))
+            .then_some(menu.serial);
+        let pin_button =
+            pin.map(|pin| Self::pin_button(key, pin, pinned, group.clone(), flash, cx));
         div()
             .id(("menu-item", key))
             .a11y_menu_item(label.clone(), enabled, checked, highlighted)
