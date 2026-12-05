@@ -209,6 +209,9 @@ impl Shared {
             // reported (their records name a parent that's gone), so these are compared with the
             // index once the batch is in.
             let mut dirs: Vec<PathBuf> = Vec::new();
+            // For the index status: changes per folder, once per batch under one lock. Only
+            // what got here counts, so folders the index skips (exclusions) never do.
+            self.count_changes(&paths);
             // What the folders walked just now hold (lowercase names), so they aren't listed again.
             let mut listed: HashMap<PathBuf, HashSet<String>> = HashMap::new();
             for (path, moved_in) in paths {
