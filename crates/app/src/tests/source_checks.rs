@@ -696,6 +696,10 @@ const SHARED_STATE: &[(&str, &str)] = &[
     ("explorer/dnd.rs DRAG_ID", "id counter; never drawn"),
     ("explorer/dnd/hold.rs NEXT", "id counter; never drawn"),
     ("explorer/menu/archive.rs NEXT", "id counter; never drawn"),
+    (
+        "explorer/menu/windows_menu.rs WINDOWS_NEW",
+        "what Windows calls its \"New\", learned once to filter the Windows menu; never drawn",
+    ),
     ("explorer/menu.rs NEXT_MENU", "id counter; never drawn"),
     ("explorer/menu.rs NEXT_REQUEST", "id counter; never drawn"),
     ("explorer/path_bar.rs NEXT", "id counter; never drawn"),
@@ -1098,6 +1102,11 @@ const NOT_DRAWN: &[(&str, &str)] = &[
     (
         "explorer/dnd.rs RightDrag",
         "a drag; GPUI refreshes the window on every move of a drag",
+    ),
+    (
+        "explorer/menu/new_types.rs Known",
+        "the file types under \"New\": copied into a menu as it opens; an open one is updated \
+         by its pane's event, which notifies",
     ),
     (
         "explorer/sizes.rs SizeCache",

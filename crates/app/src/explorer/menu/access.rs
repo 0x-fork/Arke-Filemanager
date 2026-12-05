@@ -287,7 +287,9 @@ mod access_tests {
          props more undo",
         ),
         ("view_sub", "view_details view_icons view_columns"),
-        ("new_bg", "new_folder new_text"),
+        // The folder's "New": Folder, Shortcut and the text document (the other file types
+        // Windows registers come with their own names, without a key).
+        ("new_bg", "new_sub_folder new_shortcut new_text"),
         ("new_in", "new_file_in new_folder_in"),
         ("sort_sub", "asc desc"),
         (
@@ -339,6 +341,7 @@ mod access_tests {
 
     /// The `access.*` key of each row and the `menu.*`-style key of the label it comes with.
     const LABELS: &str = "open=menu.open open_tab=menu.open_in_new_tab new=menu.new new_folder=menu.new_folder \
+         new_sub_folder=menu.new_sub_folder new_shortcut=menu.new_shortcut \
          new_text=menu.new_text_file new_file_in=menu.new_file_in \
          new_folder_in=menu.new_folder_in search_folder=menu.search_in_folder \
          fav_add=sidebar.add_favorite fav_remove=sidebar.remove_favorite \
@@ -427,8 +430,7 @@ mod access_tests {
                     let letter = letter.to_ascii_lowercase();
                     // A row may share its letter with a top-row button: the letter only
                     // highlights the row (`access_hit`). Two rows or two buttons may not.
-                    // ("New folder" is a row in the "New" menu.)
-                    let is_button = |n: &str| BUTTONS.contains(&n) && menu != "new_bg";
+                    let is_button = |n: &str| BUTTONS.contains(&n);
                     let button = is_button(name);
                     if let Some((_, other)) = seen
                         .iter()
@@ -442,6 +444,10 @@ mod access_tests {
         }
     }
 
+    /// Letters taken from File Explorer that its own words have and ours don't: "Pin to Quick
+    /// access" is Q there, and so is our "Add to favorites" (#702), shown as `(Q)` after the text.
+    const AFTER_THE_TEXT: [(&str, &str); 2] = [("en", "fav_add"), ("en", "fav_remove")];
+
     /// A letter that is not in its label would fall back to `(K)` after the text, which is right
     /// but not what our own languages are meant to do: every Western letter is in its word.
     #[test]
@@ -452,6 +458,9 @@ mod access_tests {
                 let Some(letter) = letter(locale, name) else {
                     continue;
                 };
+                if AFTER_THE_TEXT.contains(&(locale, name)) {
+                    continue;
+                }
                 let label = t!(label_key, locale = locale, name = "", dest = "", op = "");
                 let access = access_in(locale, name, &label, None).expect("a letter");
                 assert!(
@@ -459,6 +468,36 @@ mod access_tests {
                         .at
                         .is_some_and(|at| label[at..].starts_with(access.key)),
                     "{locale}: {letter} is not in {label:?} ({name})"
+                );
+            }
+        }
+    }
+
+    /// The letters File Explorer's menu has for the same commands (#702, M-1): Open with H, Copy
+    /// path A, Pin to Quick access Q, New › Folder F and Shortcut S; Arke's own ones made way
+    /// (the shelf L), File Explorer itself is X everywhere, and More options keeps I. Chinese uses
+    /// the same letters, written as `(H)` after the text.
+    #[test]
+    fn the_letters_follow_file_explorer() {
+        let want = [
+            ("choose_app", 'H'),
+            ("shelf", 'L'),
+            ("copy_path", 'A'),
+            ("fav_add", 'Q'),
+            ("fav_remove", 'Q'),
+            ("open_explorer", 'X'),
+            ("reveal", 'X'),
+            ("new", 'W'),
+            ("new_sub_folder", 'F'),
+            ("new_shortcut", 'S'),
+            ("more", 'I'),
+        ];
+        for locale in ["en", "zh-TW", "zh-CN"] {
+            for (name, letter_wanted) in want {
+                assert_eq!(
+                    letter(locale, name),
+                    Some(letter_wanted),
+                    "{locale}: access.{name}"
                 );
             }
         }

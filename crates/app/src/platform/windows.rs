@@ -49,8 +49,8 @@ pub(crate) use arke_platform::windows::{
     app_id, cloud, devnotify, dragimage, e_hook, eject, elevation, external_pipe, fast_copy,
     fast_recycle, fileops, folder_visit, hotkey, http, icons, jumplist, long_path, menu,
     menu_parts, net, open_together, openinfolder, optical, packaged, pdf, picker, process,
-    program_drop, quick_access, recycle, redirection_guard, registry, shell_drop, shell_notify,
-    takeover, text, tray, viewsite, virtual_drop,
+    program_drop, quick_access, recycle, redirection_guard, registry, shell_drop, shell_new,
+    shell_notify, takeover, text, tray, viewsite, virtual_drop,
 };
 #[cfg(test)]
 pub(crate) use arke_platform::windows::{long_tempdir, set_file_times};
@@ -1326,11 +1326,35 @@ impl Shell for WinShell {
 
     fn packaged_commands(&self, kind: &str) -> Vec<String> {
         debug_assert!(!arke_core::fs::is_ui_thread());
-        crate::platform::windows::packaged::commands()
-            .into_iter()
+        crate::platform::windows::packaged::commands_kept()
+            .iter()
             .filter(|(_, types)| crate::shell::kind_matches(types, kind))
-            .map(|(clsid, _)| clsid)
+            .map(|(clsid, _)| clsid.clone())
             .collect()
+    }
+
+    fn packaged_commands_of_type(&self, kind: &str) -> Vec<String> {
+        debug_assert!(!arke_core::fs::is_ui_thread());
+        crate::platform::windows::packaged::commands_kept()
+            .iter()
+            .filter(|(_, types)| types.iter().any(|t| t.eq_ignore_ascii_case(kind)))
+            .map(|(clsid, _)| clsid.clone())
+            .collect()
+    }
+
+    fn blocked_shell_extensions(&self) -> Arc<[String]> {
+        debug_assert!(!arke_core::fs::is_ui_thread());
+        crate::platform::windows::menu_parts::blocked_extensions()
+    }
+
+    fn new_file_types(&self) -> crate::shell::NewTypes {
+        debug_assert!(!arke_core::fs::is_ui_thread());
+        crate::platform::windows::shell_new::types()
+    }
+
+    fn fill_new_file(&self, path: &Path, fill: &crate::shell::NewFill) -> Result<(), ShellError> {
+        debug_assert!(!arke_core::fs::is_ui_thread());
+        crate::platform::windows::shell_new::fill(path, fill).map_err(ShellError::Io)
     }
 
     fn shell_menu_handlers(
