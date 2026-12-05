@@ -514,11 +514,13 @@ impl Sidebar {
             .pb(theme::s_8())
             .gap(theme::s_2())
             // A right click that no row, tab or heading takes (the space below the tabs, between
-            // rows): brings hidden sections back and resets them (#323, R-12).
+            // rows): brings hidden sections back and resets them (#323, R-12), and opens the
+            // layout editor, which can't be hidden away from here.
             .on_mouse_down(
                 MouseButton::Right,
                 self.on_window(|this, e: &MouseDownEvent, _, cx| {
-                    let items = Workspace::sidebar_space_menu(cx);
+                    let mut items = Workspace::sidebar_space_menu(cx);
+                    items.push(crate::workspace::arrange::edit_row());
                     this.open_sidebar_menu(e.position, items, cx);
                 }),
             )

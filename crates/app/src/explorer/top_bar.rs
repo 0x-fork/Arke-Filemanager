@@ -486,7 +486,9 @@ impl Explorer {
             window.request_animation_frame();
         }
         let this = cx.entity().downgrade();
-        div()
+        // A right click no button of the row takes (Up, the room around it) opens the bar's menu
+        // too, so "Edit layout…" is within reach of the whole bar.
+        Self::bar_space(div(), cx)
             .id("pane-row")
             .debug_selector(|| "pane-row".to_owned())
             .a11y(gpui::Role::Toolbar, t!("a11y.toolbar"))
@@ -518,6 +520,8 @@ impl Explorer {
                         path_min()
                     })
                     .h_full()
+                    // The path box keeps its own menus: what it doesn't take stays its own.
+                    .on_mouse_down(MouseButton::Right, |_, _, cx| cx.stop_propagation())
                     .child(path),
             )
             .child(info)

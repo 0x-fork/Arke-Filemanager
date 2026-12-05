@@ -2916,6 +2916,38 @@ settings.list_density:
   es: Densidad de la lista
   pt-BR: Densidade da lista
   ja: 一覧の密度
+settings.layout:
+  en: "Layout"
+  zh-TW: "版面"
+  zh-CN: "布局"
+  de: "Layout"
+  es: "Diseño"
+  pt-BR: "Layout"
+  ja: "レイアウト"
+settings.layout_reset:
+  en: "Reset layout"
+  zh-TW: "重設版面"
+  zh-CN: "重置布局"
+  de: "Layout zurücksetzen"
+  es: "Restablecer diseño"
+  pt-BR: "Redefinir layout"
+  ja: "レイアウトをリセット"
+settings.layout_reset_done:
+  en: "Layout reset"
+  zh-TW: "已重設版面"
+  zh-CN: "已重置布局"
+  de: "Layout zurückgesetzt"
+  es: "Diseño restablecido"
+  pt-BR: "Layout redefinido"
+  ja: "レイアウトをリセットしました"
+settings.layout_show:
+  en: "Show"
+  zh-TW: "顯示"
+  zh-CN: "显示"
+  de: "Anzeigen"
+  es: "Mostrar"
+  pt-BR: "Exibir"
+  ja: "表示"
 settings.tabs:
   en: "Tab position"
   zh-TW: "分頁位置"

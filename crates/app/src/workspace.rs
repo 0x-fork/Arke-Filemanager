@@ -791,6 +791,24 @@ fn drag_area(id: &'static str, cx: &mut Context<Workspace>) -> gpui::Stateful<gp
 
 /// [`drag_area`] of window `ws`, for what draws itself apart from the window (the sidebar).
 fn drag_area_of(id: &'static str, ws: gpui::WeakEntity<Workspace>) -> gpui::Stateful<gpui::Div> {
+    drag_area_opening(id, ws, Workspace::open_window_menu)
+}
+
+/// The tab strip's own row after its tabs: a drag area whose right click is the window menu with
+/// "Edit layout…" at its end, so the editor is reachable from a place that can't be hidden.
+fn strip_drag_area(cx: &mut Context<Workspace>) -> gpui::Stateful<gpui::Div> {
+    drag_area_opening("strip-drag", cx.entity().downgrade(), Workspace::open_strip_menu)
+}
+
+/// What a right click on a drag area opens: the menu at the pointer.
+type OpenMenu = fn(&mut Workspace, gpui::Point<gpui::Pixels>, &Window, &mut Context<Workspace>);
+
+/// A window drag area whose right click opens a menu with `open`.
+fn drag_area_opening(
+    id: &'static str,
+    ws: gpui::WeakEntity<Workspace>,
+    open: OpenMenu,
+) -> gpui::Stateful<gpui::Div> {
     let up = ws.clone();
     div()
         .id(id)
@@ -809,7 +827,7 @@ fn drag_area_of(id: &'static str, ws: gpui::WeakEntity<Workspace>) -> gpui::Stat
             gpui::MouseButton::Right,
             move |e: &gpui::MouseUpEvent, window: &mut Window, cx: &mut App| {
                 let _ = up.update(cx, |this, cx| {
-                    this.open_window_menu(e.position, window, cx);
+                    open(this, e.position, window, cx);
                 });
             },
         )
