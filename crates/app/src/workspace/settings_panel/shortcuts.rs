@@ -54,16 +54,14 @@ impl Page {
 }
 
 /// The page: the search box with "Reset all", then a row per command.
-pub(super) fn draw(p: &super::Page<'_>, cx: &mut Context<SettingsPanel>) -> Option<AnyElement> {
+pub(super) fn draw(p: &super::Page<'_>, cx: &mut Context<SettingsPanel>) -> AnyElement {
     let parts = section(&p.s.shortcuts, &p.panel.shortcuts, p.window, cx);
-    Some(
-        div()
-            .flex()
-            .flex_col()
-            .gap(theme::s_8())
-            .children(parts)
-            .into_any_element(),
-    )
+    div()
+        .flex()
+        .flex_col()
+        .gap(theme::s_8())
+        .children(parts)
+        .into_any_element()
 }
 
 impl SettingsPanel {

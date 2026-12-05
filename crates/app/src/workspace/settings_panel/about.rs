@@ -13,12 +13,12 @@ use crate::assets::Icon;
 use crate::text_input::{InputEvent, TextInput};
 use crate::theme;
 
-pub(super) fn header(_: &Page<'_>, _: &mut Context<SettingsPanel>) -> Option<AnyElement> {
-    Some(about_header())
+pub(super) fn header(_: &Page<'_>, _: &mut Context<SettingsPanel>) -> AnyElement {
+    about_header()
 }
 
-pub(super) fn settings_file(_: &Page<'_>, cx: &mut Context<SettingsPanel>) -> Option<AnyElement> {
-    Some(card(
+pub(super) fn settings_file(_: &Page<'_>, cx: &mut Context<SettingsPanel>) -> AnyElement {
+    card(
         Icon::FileExt,
         t!("settings.settings_file"),
         crate::settings::default_path().map(|p| Cow::Owned(p.display().to_string())),
@@ -31,23 +31,23 @@ pub(super) fn settings_file(_: &Page<'_>, cx: &mut Context<SettingsPanel>) -> Op
                 }
             }),
         ),
-    ))
+    )
 }
 
-pub(super) fn update(p: &Page<'_>, cx: &mut Context<SettingsPanel>) -> Option<AnyElement> {
+pub(super) fn update(p: &Page<'_>, cx: &mut Context<SettingsPanel>) -> AnyElement {
     let page = p.panel;
     let route_focused = page.route_input.focus_handle(cx).is_focused(p.window);
-    Some(super::super::update_page::update_card(
+    super::super::update_page::update_card(
         p.s,
         page.expanded.contains("update"),
         (&page.route_input, route_focused),
         p.ui,
         cx,
-    ))
+    )
 }
 
-pub(super) fn whats_new(_: &Page<'_>, cx: &mut Context<SettingsPanel>) -> Option<AnyElement> {
-    Some(card(
+pub(super) fn whats_new(_: &Page<'_>, cx: &mut Context<SettingsPanel>) -> AnyElement {
+    card(
         Icon::Bolt,
         t!("whats_new.title"),
         Some(t!("whats_new.desc")),
@@ -60,11 +60,11 @@ pub(super) fn whats_new(_: &Page<'_>, cx: &mut Context<SettingsPanel>) -> Option
                 ));
             }),
         ),
-    ))
+    )
 }
 
-pub(super) fn setup_guide(_: &Page<'_>, cx: &mut Context<SettingsPanel>) -> Option<AnyElement> {
-    Some(card(
+pub(super) fn setup_guide(_: &Page<'_>, cx: &mut Context<SettingsPanel>) -> AnyElement {
+    card(
         Icon::Explorer,
         t!("onboarding.settings_title"),
         Some(t!("onboarding.settings_desc")),
@@ -76,41 +76,41 @@ pub(super) fn setup_guide(_: &Page<'_>, cx: &mut Context<SettingsPanel>) -> Opti
                 super::super::welcome::open_guide(window.focused(cx), window, cx);
             }),
         ),
-    ))
+    )
 }
 
-pub(super) fn whats_new_auto(p: &Page<'_>, _: &mut Context<SettingsPanel>) -> Option<AnyElement> {
-    Some(card(
+pub(super) fn whats_new_auto(p: &Page<'_>, _: &mut Context<SettingsPanel>) -> AnyElement {
+    card(
         Icon::Bolt,
         t!("whats_new.auto"),
         Some(t!("whats_new.auto_desc")),
         switch("whats-new-auto", p.s.whats_new_auto, |st| {
             st.whats_new_auto = !st.whats_new_auto;
         }),
-    ))
+    )
 }
 
-pub(super) fn report(p: &Page<'_>, cx: &mut Context<SettingsPanel>) -> Option<AnyElement> {
+pub(super) fn report(p: &Page<'_>, cx: &mut Context<SettingsPanel>) -> AnyElement {
     let page = p.panel;
-    Some(super::super::report_page::report_card(
+    super::super::report_page::report_card(
         page.expanded.contains("report"),
         &page.report_scroll,
         &page.report_scrollbar,
         cx,
-    ))
+    )
 }
 
-/// "Remove Arke from this PC", on Windows; a portable copy has nothing to uninstall: deleting its
-/// folder removes it (#345).
-pub(super) fn uninstall(_: &Page<'_>, cx: &mut Context<SettingsPanel>) -> Option<AnyElement> {
+/// "Remove Arke from this PC", only drawn on Windows and in a copy that isn't portable
+/// (`registry.rs`).
+pub(super) fn uninstall(_: &Page<'_>, cx: &mut Context<SettingsPanel>) -> AnyElement {
     #[cfg(windows)]
     {
-        (!crate::paths::is_portable()).then(|| super::super::uninstall_page::uninstall_card(cx))
+        super::super::uninstall_page::uninstall_card(cx)
     }
     #[cfg(not(windows))]
     {
         let _ = cx;
-        None
+        div().into_any_element()
     }
 }
 

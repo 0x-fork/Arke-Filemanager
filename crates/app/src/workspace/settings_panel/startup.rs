@@ -18,30 +18,30 @@ fn unless_portable(row: AnyElement) -> AnyElement {
     needs(!crate::paths::is_portable(), row)
 }
 
-pub(super) fn autostart(p: &Page<'_>, _: &mut Context<SettingsPanel>) -> Option<AnyElement> {
-    Some(unless_portable(card(
+pub(super) fn autostart(p: &Page<'_>, _: &mut Context<SettingsPanel>) -> AnyElement {
+    unless_portable(card(
         Icon::Bolt,
         t!("settings.autostart"),
         Some(t!("settings.autostart_desc")),
         switch("autostart", p.s.autostart, |st| {
             st.autostart = !st.autostart;
         }),
-    )))
+    ))
 }
 
-pub(super) fn tray_icon(p: &Page<'_>, _: &mut Context<SettingsPanel>) -> Option<AnyElement> {
-    Some(card(
+pub(super) fn tray_icon(p: &Page<'_>, _: &mut Context<SettingsPanel>) -> AnyElement {
+    card(
         Icon::Tray,
         t!("settings.tray"),
         None,
         switch("tray-icon", p.s.tray_icon, |st| {
             st.tray_icon = !st.tray_icon;
         }),
-    ))
+    )
 }
 
-pub(super) fn keep_running(p: &Page<'_>, _: &mut Context<SettingsPanel>) -> Option<AnyElement> {
-    Some(card(
+pub(super) fn keep_running(p: &Page<'_>, _: &mut Context<SettingsPanel>) -> AnyElement {
+    card(
         Icon::Power,
         t!("settings.keep_running"),
         Some(t!("settings.keep_running_desc")),
@@ -52,7 +52,7 @@ pub(super) fn keep_running(p: &Page<'_>, _: &mut Context<SettingsPanel>) -> Opti
                 st.open_folders_in_arke = false;
             }
         }),
-    ))
+    )
 }
 
 /// Where a new window opens.
@@ -65,8 +65,8 @@ pub(super) fn start_options() -> [(StartLocation, Cow<'static, str>); 4] {
     ]
 }
 
-pub(super) fn start_location(p: &Page<'_>, _: &mut Context<SettingsPanel>) -> Option<AnyElement> {
-    Some(card(
+pub(super) fn start_location(p: &Page<'_>, _: &mut Context<SettingsPanel>) -> AnyElement {
+    card(
         Icon::WindowStart,
         t!("settings.start"),
         None,
@@ -77,24 +77,24 @@ pub(super) fn start_location(p: &Page<'_>, _: &mut Context<SettingsPanel>) -> Op
             |st, v| st.start_location = v,
             p.ui,
         ),
-    ))
+    )
 }
 
-pub(super) fn single_window(p: &Page<'_>, _: &mut Context<SettingsPanel>) -> Option<AnyElement> {
-    Some(card(
+pub(super) fn single_window(p: &Page<'_>, _: &mut Context<SettingsPanel>) -> AnyElement {
+    card(
         Icon::Window,
         t!("settings.single_window"),
         Some(t!("settings.single_window_desc")),
         switch("single-window", p.s.single_window, |st| {
             st.single_window = !st.single_window;
         }),
-    ))
+    )
 }
 
 /// "Open folders in Arke". While it is on but programs running as administrator still open File
 /// Explorer (the approval to register Arke for them was declined, or the setting was on before
 /// Arke asked), a line under it says so, with "Fix" to ask again (#451, #629).
-pub(super) fn takeover(p: &Page<'_>, cx: &mut Context<SettingsPanel>) -> Option<AnyElement> {
+pub(super) fn takeover(p: &Page<'_>, cx: &mut Context<SettingsPanel>) -> AnyElement {
     let on = p.s.open_folders_in_arke;
     let row = card(
         Icon::Folder,
@@ -107,7 +107,7 @@ pub(super) fn takeover(p: &Page<'_>, cx: &mut Context<SettingsPanel>) -> Option<
             }
         }),
     );
-    Some(unless_portable(admin_line(row, on, cx)))
+    unless_portable(admin_line(row, on, cx))
 }
 
 /// `row` with the line about programs running as administrator under it, while it applies.
@@ -135,8 +135,8 @@ fn admin_line(row: AnyElement, on: bool, cx: &App) -> AnyElement {
 }
 
 /// Win+E too: a line of "Open folders in Arke", which it turns on.
-pub(super) fn win_e(p: &Page<'_>, _: &mut Context<SettingsPanel>) -> Option<AnyElement> {
-    Some(unless_portable(sub_row_with(
+pub(super) fn win_e(p: &Page<'_>, _: &mut Context<SettingsPanel>) -> AnyElement {
+    unless_portable(sub_row_with(
         t!("settings.win_e"),
         Some(t!("settings.win_e_desc")),
         switch("win-e", p.s.win_e_opens_arke, |st| {
@@ -147,15 +147,12 @@ pub(super) fn win_e(p: &Page<'_>, _: &mut Context<SettingsPanel>) -> Option<AnyE
                 st.keep_running = true;
             }
         }),
-    )))
+    ))
 }
 
-/// The installer made its own Start menu shortcut; Arke's would only duplicate it.
-pub(super) fn start_menu(p: &Page<'_>, _: &mut Context<SettingsPanel>) -> Option<AnyElement> {
-    if crate::update::installed_by_setup() {
-        return None;
-    }
-    Some(unless_portable(card(
+/// The Start menu shortcut; not shown for an installed copy, whose installer made one.
+pub(super) fn start_menu(p: &Page<'_>, _: &mut Context<SettingsPanel>) -> AnyElement {
+    unless_portable(card(
         Icon::WindowStart,
         t!("settings.start_menu"),
         None,
@@ -163,5 +160,5 @@ pub(super) fn start_menu(p: &Page<'_>, _: &mut Context<SettingsPanel>) -> Option
             st.start_menu = !st.start_menu;
             st.start_menu_offered = true;
         }),
-    )))
+    ))
 }

@@ -297,9 +297,12 @@ pub(super) static GROUPS: &[GroupDef] = &[
     GroupDef::boxed(GroupId::AboutRows, PageId::About, None),
 ];
 
-/// What a row draws: `None` when it isn't shown here (Windows 11's material on Windows 10, the
-/// Start menu row of an installed copy).
-pub(super) type Draw = fn(&Page<'_>, &mut Context<SettingsPanel>) -> Option<AnyElement>;
+/// What a row draws.
+pub(super) type Draw = fn(&Page<'_>, &mut Context<SettingsPanel>) -> AnyElement;
+
+/// Whether a row is shown here and now (Windows 11's material, the Start menu row of a copy that
+/// wasn't installed, the portable copy's note).
+pub(super) type Shown = fn(&Page<'_>) -> bool;
 
 /// How a row's setting is compared with its default and put back.
 #[derive(Clone, Copy)]
@@ -341,6 +344,8 @@ pub(super) struct Row {
     /// More words the search finds it by, besides its name and second line.
     pub(super) keywords: &'static [&'static str],
     pub(super) holds: Holds,
+    /// Shown only while this says so; always without it.
+    pub(super) shown: Option<Shown>,
     pub(super) draw: Draw,
 }
 
@@ -360,6 +365,7 @@ impl Row {
             title,
             keywords: &[],
             holds: Holds::Nothing,
+            shown: None,
             draw,
         }
     }
@@ -376,6 +382,11 @@ impl Row {
 
     const fn words(mut self, keywords: &'static [&'static str]) -> Self {
         self.keywords = keywords;
+        self
+    }
+
+    const fn when(mut self, shown: Shown) -> Self {
+        self.shown = Some(shown);
         self
     }
 
@@ -449,7 +460,8 @@ pub(super) static ROWS: &[Row] = &[
         "portable-general",
         "settings.portable",
         general::portable_note,
-    ),
+    )
+    .when(|_| crate::paths::is_portable()),
     Row::new(
         (P::General, G::GeneralTop, 10),
         "language",
@@ -520,6 +532,7 @@ pub(super) static ROWS: &[Row] = &[
         "settings.material",
         appearance::material,
     )
+    .when(|_| theme::mica_available())
     .words(&["mica", "acrylic"])
     .holds(plain!(material, |s| label_of(
         &appearance::material_options(),
@@ -666,6 +679,7 @@ pub(super) static ROWS: &[Row] = &[
         "settings.point_to_select",
         files::point_to_select,
     )
+    .when(|p| p.s.single_click)
     .sub()
     .holds(on_off!(point_to_select)),
     Row::new(
@@ -1066,7 +1080,8 @@ pub(super) static ROWS: &[Row] = &[
         "portable-integration",
         "settings.portable",
         general::portable_note,
-    ),
+    )
+    .when(|_| crate::paths::is_portable()),
     Row::new(
         (P::Integration, G::WindowsShell, 10),
         "takeover",
@@ -1089,6 +1104,8 @@ pub(super) static ROWS: &[Row] = &[
         "settings.start_menu",
         startup::start_menu,
     )
+    // The installer made its own shortcut; Arke's would only duplicate it.
+    .when(|_| !crate::update::installed_by_setup())
     .holds(on_off!(start_menu)),
     Row::new(
         (P::Integration, G::Programs, 10),
@@ -1156,7 +1173,9 @@ pub(super) static ROWS: &[Row] = &[
         "uninstall",
         "uninstall.title",
         about::uninstall,
-    ),
+    )
+    // A portable copy has nothing to uninstall: deleting its folder removes it (#345).
+    .when(|_| cfg!(windows) && !crate::paths::is_portable()),
 ];
 
 thread_local! {
@@ -1240,13 +1259,16 @@ pub(super) fn draw_page(
     out
 }
 
-/// Draws one row: the search notes it with its words, and one holding a setting gets its
-/// "modified" bar, its "↺" and its menu (`reset.rs`).
+/// Draws one row, unless it isn't shown here: the search notes it with its words, and one holding
+/// a setting gets its "modified" bar, its "↺" and its menu (`reset.rs`).
 fn draw_row(
     row: &'static Row,
     p: &Page<'_>,
     cx: &mut Context<SettingsPanel>,
 ) -> Option<AnyElement> {
+    if row.shown.is_some_and(|shown| !shown(p)) {
+        return None;
+    }
     let mark = row
         .value()
         .map(|_| reset::Mark::new(row, row.modified(p.s), p.panel, cx));
@@ -1255,7 +1277,6 @@ fn draw_row(
     let drawn = (row.draw)(p, cx);
     reset::end();
     search::keywords(&[]);
-    let drawn = drawn?;
     Some(match mark {
         Some(mark) => reset::wrap(drawn, &mark, p.panel, cx),
         None => drawn,

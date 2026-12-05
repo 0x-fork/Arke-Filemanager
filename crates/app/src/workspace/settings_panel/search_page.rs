@@ -18,21 +18,21 @@ use crate::assets::Icon;
 use crate::settings::Settings;
 use crate::theme;
 
-pub(super) fn global_search(p: &Page<'_>, _: &mut Context<SettingsPanel>) -> Option<AnyElement> {
-    Some(card(
+pub(super) fn global_search(p: &Page<'_>, _: &mut Context<SettingsPanel>) -> AnyElement {
+    card(
         Icon::Search,
         t!("settings.global_search"),
         Some(t!("settings.global_search_desc")),
         switch("global-search", p.s.global_search, |st| {
             st.global_search = !st.global_search;
         }),
-    ))
+    )
 }
 
 /// Where Ctrl+F searches (#513).
-pub(super) fn search_default(p: &Page<'_>, _: &mut Context<SettingsPanel>) -> Option<AnyElement> {
+pub(super) fn search_default(p: &Page<'_>, _: &mut Context<SettingsPanel>) -> AnyElement {
     use crate::explorer::scope::Scope;
-    Some(sub_row(
+    sub_row(
         t!("settings.search_default"),
         choice(
             "search-default",
@@ -45,23 +45,23 @@ pub(super) fn search_default(p: &Page<'_>, _: &mut Context<SettingsPanel>) -> Op
             |st, v| st.search_default = v,
             p.ui,
         ),
-    ))
+    )
 }
 
-pub(super) fn skip_build(p: &Page<'_>, _: &mut Context<SettingsPanel>) -> Option<AnyElement> {
-    Some(card(
+pub(super) fn skip_build(p: &Page<'_>, _: &mut Context<SettingsPanel>) -> AnyElement {
+    card(
         Icon::Subfolders,
         t!("settings.skip_build_dirs"),
         Some(t!("settings.skip_build_dirs_desc")),
         switch("search-skip-build", p.s.search_skip_build_dirs, |st| {
             st.search_skip_build_dirs = !st.search_skip_build_dirs;
         }),
-    ))
+    )
 }
 
 /// The background service, which a portable copy can't install (#345).
-pub(super) fn service(_: &Page<'_>, cx: &mut Context<SettingsPanel>) -> Option<AnyElement> {
-    Some(needs(
+pub(super) fn service(_: &Page<'_>, cx: &mut Context<SettingsPanel>) -> AnyElement {
+    needs(
         !crate::paths::is_portable(),
         card(
             Icon::Bolt,
@@ -69,55 +69,50 @@ pub(super) fn service(_: &Page<'_>, cx: &mut Context<SettingsPanel>) -> Option<A
             Some(service_desc(cx)),
             service_control(cx),
         ),
-    ))
+    )
 }
 
 /// A switch per local disk, and the folders taken out of the search (from a folder's context
 /// menu), which can be put back.
-pub(super) fn drives(p: &Page<'_>, _: &mut Context<SettingsPanel>) -> Option<AnyElement> {
+pub(super) fn drives(p: &Page<'_>, _: &mut Context<SettingsPanel>) -> AnyElement {
     lines(search_scope_rows(
         p.s,
         crate::platform::sys::fixed_drive_roots(),
     ))
 }
 
-pub(super) fn network_auto(p: &Page<'_>, _: &mut Context<SettingsPanel>) -> Option<AnyElement> {
-    Some(card(
+pub(super) fn network_auto(p: &Page<'_>, _: &mut Context<SettingsPanel>) -> AnyElement {
+    card(
         Icon::NetDrive,
         t!("settings.search_network_auto"),
         None,
         switch("search-net-auto", p.s.search_network_auto, |st| {
             st.search_network_auto = !st.search_network_auto;
         }),
-    ))
+    )
 }
 
 /// Each network location searched or taken out, with its state. Locations are added from the
 /// sidebar's network menu.
-pub(super) fn network_places(p: &Page<'_>, cx: &mut Context<SettingsPanel>) -> Option<AnyElement> {
+pub(super) fn network_places(p: &Page<'_>, cx: &mut Context<SettingsPanel>) -> AnyElement {
     lines(network_search_rows(p.s, cx))
 }
 
-pub(super) fn history(p: &Page<'_>, cx: &mut Context<SettingsPanel>) -> Option<AnyElement> {
-    Some(search_history_card(p.s, cx))
+pub(super) fn history(p: &Page<'_>, cx: &mut Context<SettingsPanel>) -> AnyElement {
+    search_history_card(p.s, cx)
 }
 
-/// Rows of one group drawn as one, with the group's hairlines between them; `None` without rows.
-fn lines(rows: Vec<AnyElement>) -> Option<AnyElement> {
-    if rows.is_empty() {
-        return None;
-    }
-    Some(
-        div()
-            .flex()
-            .flex_col()
-            .children(rows.into_iter().enumerate().map(|(ix, row)| {
-                div()
-                    .when(ix > 0, |d| d.border_t_1().border_color(theme::line()))
-                    .child(row)
-            }))
-            .into_any_element(),
-    )
+/// Rows of one group drawn as one, with the group's hairlines between them.
+fn lines(rows: Vec<AnyElement>) -> AnyElement {
+    div()
+        .flex()
+        .flex_col()
+        .children(rows.into_iter().enumerate().map(|(ix, row)| {
+            div()
+                .when(ix > 0, |d| d.border_t_1().border_color(theme::line()))
+                .child(row)
+        }))
+        .into_any_element()
 }
 
 /// "Rank by what you open": the switch, and a way to forget the history (only while there is

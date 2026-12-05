@@ -18,13 +18,13 @@ use crate::theme;
 /// A row with a switch for one on/off setting.
 macro_rules! on_off_row {
     ($name:ident, $icon:expr, $title:expr, $desc:expr, $id:literal, $field:ident) => {
-        pub(super) fn $name(p: &Page<'_>, _: &mut Context<SettingsPanel>) -> Option<AnyElement> {
-            Some(card(
+        pub(super) fn $name(p: &Page<'_>, _: &mut Context<SettingsPanel>) -> AnyElement {
+            card(
                 $icon,
                 $title,
                 $desc,
                 switch($id, p.s.$field, |st| st.$field = !st.$field),
-            ))
+            )
         }
     };
 }
@@ -32,12 +32,12 @@ macro_rules! on_off_row {
 /// A line of the card above, with a switch for one on/off setting.
 macro_rules! on_off_line {
     ($name:ident, $title:expr, $desc:expr, $id:literal, $field:ident) => {
-        pub(super) fn $name(p: &Page<'_>, _: &mut Context<SettingsPanel>) -> Option<AnyElement> {
-            Some(sub_row_with(
+        pub(super) fn $name(p: &Page<'_>, _: &mut Context<SettingsPanel>) -> AnyElement {
+            sub_row_with(
                 $title,
                 $desc,
                 switch($id, p.s.$field, |st| st.$field = !st.$field),
-            ))
+            )
         }
     };
 }
@@ -90,13 +90,13 @@ on_off_row!(
 );
 
 /// "Show thumbnails"; network locations have a line of their own under it.
-pub(super) fn thumbnails(p: &Page<'_>, cx: &mut Context<SettingsPanel>) -> Option<AnyElement> {
-    Some(card(
+pub(super) fn thumbnails(p: &Page<'_>, cx: &mut Context<SettingsPanel>) -> AnyElement {
+    card(
         Icon::Image,
         t!("settings.show_thumbnails"),
         Some(t!("settings.show_thumbnails_desc")),
         thumbnail_controls(p.s, cx),
-    ))
+    )
 }
 
 /// "Show thumbnails": the switch, with "Clear cache (size)" beside it while the cache holds
@@ -135,19 +135,14 @@ on_off_row!(
     single_click
 );
 
-/// While single clicks open, whether resting the pointer selects (#46).
-pub(super) fn point_to_select(
-    p: &Page<'_>,
-    _: &mut Context<SettingsPanel>,
-) -> Option<AnyElement> {
-    p.s.single_click.then(|| {
-        sub_row(
-            t!("settings.point_to_select"),
-            switch("point-to-select", p.s.point_to_select, |st| {
-                st.point_to_select = !st.point_to_select;
-            }),
-        )
-    })
+/// While single clicks open (`registry.rs`), whether resting the pointer selects (#46).
+pub(super) fn point_to_select(p: &Page<'_>, _: &mut Context<SettingsPanel>) -> AnyElement {
+    sub_row(
+        t!("settings.point_to_select"),
+        switch("point-to-select", p.s.point_to_select, |st| {
+            st.point_to_select = !st.point_to_select;
+        }),
+    )
 }
 
 // What the list shows of the selection: the check boxes, and under them the item count with the
@@ -184,8 +179,8 @@ pub(super) fn nav_scope_options() -> [(NavScope, Cow<'static, str>); 2] {
     ]
 }
 
-pub(super) fn nav_scope(p: &Page<'_>, _: &mut Context<SettingsPanel>) -> Option<AnyElement> {
-    Some(card(
+pub(super) fn nav_scope(p: &Page<'_>, _: &mut Context<SettingsPanel>) -> AnyElement {
+    card(
         Icon::ArrowLeft,
         t!("settings.nav_scope"),
         Some(t!("settings.nav_scope_desc")),
@@ -196,7 +191,7 @@ pub(super) fn nav_scope(p: &Page<'_>, _: &mut Context<SettingsPanel>) -> Option<
             |st, v| st.nav_scope = v,
             p.ui,
         ),
-    ))
+    )
 }
 
 on_off_line!(
@@ -227,8 +222,8 @@ pub(super) fn drag_default_options() -> [(DragDefault, Cow<'static, str>); 2] {
 
 /// The onboarding's Total / Double Commander preset sets this too; here it can be changed back
 /// without redoing the setup.
-pub(super) fn drag_default(p: &Page<'_>, _: &mut Context<SettingsPanel>) -> Option<AnyElement> {
-    Some(card(
+pub(super) fn drag_default(p: &Page<'_>, _: &mut Context<SettingsPanel>) -> AnyElement {
+    card(
         Icon::Copy,
         t!("settings.drag_default"),
         None,
@@ -239,7 +234,7 @@ pub(super) fn drag_default(p: &Page<'_>, _: &mut Context<SettingsPanel>) -> Opti
             |st, v| st.drag_default = v,
             p.ui,
         ),
-    ))
+    )
 }
 
 on_off_row!(
@@ -301,33 +296,27 @@ pub(super) const COPY_PLACEHOLDER: &str = "program.exe {op} {sources} {dest}";
 pub(super) const PREVIEW_PLACEHOLDER: &str = "program.exe {file}";
 
 /// The program Space hands an item to instead of Arke's own Quick Look.
-pub(super) fn external_preview(
-    p: &Page<'_>,
-    cx: &mut Context<SettingsPanel>,
-) -> Option<AnyElement> {
+pub(super) fn external_preview(p: &Page<'_>, cx: &mut Context<SettingsPanel>) -> AnyElement {
     let input = &p.panel.preview_input;
     let focused = input.focus_handle(cx).is_focused(p.window);
-    Some(card(
+    card(
         Icon::Preview,
         t!("settings.external_preview"),
         Some(t!("settings.external_preview_desc")),
         command_field((input, focused)),
-    ))
+    )
 }
 
 /// The program copies and moves go to instead of Arke's engine.
-pub(super) fn external_copy(
-    p: &Page<'_>,
-    cx: &mut Context<SettingsPanel>,
-) -> Option<AnyElement> {
+pub(super) fn external_copy(p: &Page<'_>, cx: &mut Context<SettingsPanel>) -> AnyElement {
     let input = &p.panel.copy_input;
     let focused = input.focus_handle(cx).is_focused(p.window);
-    Some(card(
+    card(
         Icon::Copy,
         t!("settings.external_copy"),
         None,
         command_field((input, focused)),
-    ))
+    )
 }
 
 impl SettingsPanel {

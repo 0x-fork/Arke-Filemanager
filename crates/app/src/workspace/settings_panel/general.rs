@@ -28,8 +28,8 @@ pub(super) fn language_options() -> [(Language, Cow<'static, str>); 8] {
     ]
 }
 
-pub(super) fn language(p: &Page<'_>, _: &mut Context<SettingsPanel>) -> Option<AnyElement> {
-    Some(card(
+pub(super) fn language(p: &Page<'_>, _: &mut Context<SettingsPanel>) -> AnyElement {
+    card(
         Icon::Globe,
         t!("settings.language"),
         None,
@@ -40,25 +40,24 @@ pub(super) fn language(p: &Page<'_>, _: &mut Context<SettingsPanel>) -> Option<A
             |st, v| st.language = v,
             p.ui,
         ),
-    ))
+    )
 }
 
 /// A portable copy writes nothing outside its folder: this says why what would is off (#345).
-pub(super) fn portable_note(_: &Page<'_>, _: &mut Context<SettingsPanel>) -> Option<AnyElement> {
-    crate::paths::is_portable().then(|| {
-        div()
-            .px(theme::s_4())
-            .text_size(theme::fs_12())
-            .text_color(theme::text_subtle())
-            .child(t!("settings.portable").to_string())
-            .into_any_element()
-    })
+/// Only drawn in a portable copy (`registry.rs`).
+pub(super) fn portable_note(_: &Page<'_>, _: &mut Context<SettingsPanel>) -> AnyElement {
+    div()
+        .px(theme::s_4())
+        .text_size(theme::fs_12())
+        .text_color(theme::text_subtle())
+        .child(t!("settings.portable").to_string())
+        .into_any_element()
 }
 
 /// The settings' backup: export to Downloads, import from a file, and how it went.
-pub(super) fn backup(p: &Page<'_>, cx: &mut Context<SettingsPanel>) -> Option<AnyElement> {
+pub(super) fn backup(p: &Page<'_>, cx: &mut Context<SettingsPanel>) -> AnyElement {
     let body = backup::backup_body(p.panel.backup.as_ref(), &p.panel.import_input, p.window, cx);
-    Some(expander(
+    expander(
         "backup",
         Icon::Restore,
         t!("backup.title"),
@@ -67,5 +66,5 @@ pub(super) fn backup(p: &Page<'_>, cx: &mut Context<SettingsPanel>) -> Option<An
         p.panel.expanded.contains("backup"),
         body,
         cx,
-    ))
+    )
 }

@@ -35,10 +35,10 @@ fn held(focus: &FocusHandle, window: &Window) -> Held {
 }
 
 /// Theme: light, dark, dark gray or follow Windows, as tiles.
-pub(super) fn theme(p: &Page<'_>, cx: &mut Context<SettingsPanel>) -> Option<AnyElement> {
+pub(super) fn theme(p: &Page<'_>, cx: &mut Context<SettingsPanel>) -> AnyElement {
     let (s, page) = (p.s, p.panel);
     let focus = &page.radios[0];
-    Some(expander(
+    expander(
         "theme",
         Icon::Theme,
         t!("settings.theme"),
@@ -47,7 +47,7 @@ pub(super) fn theme(p: &Page<'_>, cx: &mut Context<SettingsPanel>) -> Option<Any
         page.expanded.contains("theme"),
         theme_body(s, focus, held(focus, p.window)),
         cx,
-    ))
+    )
 }
 
 /// The materials of the sidebar and the top bar (Windows 11 only).
@@ -60,27 +60,25 @@ pub(super) fn material_options() -> [(Material, Cow<'static, str>); 4] {
     ]
 }
 
-/// The material, on Windows 11 only.
-pub(super) fn material(p: &Page<'_>, _: &mut Context<SettingsPanel>) -> Option<AnyElement> {
-    theme::mica_available().then(|| {
-        card(
-            Icon::Window,
-            t!("settings.material"),
-            Some(t!("settings.material_desc")),
-            choice(
-                "material",
-                &material_options(),
-                p.s.material,
-                |st, v| st.material = v,
-                p.ui,
-            ),
-        )
-    })
+/// The material, on Windows 11 only (`registry.rs`).
+pub(super) fn material(p: &Page<'_>, _: &mut Context<SettingsPanel>) -> AnyElement {
+    card(
+        Icon::Window,
+        t!("settings.material"),
+        Some(t!("settings.material_desc")),
+        choice(
+            "material",
+            &material_options(),
+            p.s.material,
+            |st, v| st.material = v,
+            p.ui,
+        ),
+    )
 }
 
-pub(super) fn accent(p: &Page<'_>, cx: &mut Context<SettingsPanel>) -> Option<AnyElement> {
+pub(super) fn accent(p: &Page<'_>, cx: &mut Context<SettingsPanel>) -> AnyElement {
     let (s, page) = (p.s, p.panel);
-    Some(expander(
+    expander(
         "accent",
         Icon::Accent,
         t!("settings.accent"),
@@ -89,13 +87,13 @@ pub(super) fn accent(p: &Page<'_>, cx: &mut Context<SettingsPanel>) -> Option<An
         page.expanded.contains("accent"),
         accent_body(s, &page.accent_input, &page.radios[1], p.window, cx),
         cx,
-    ))
+    )
 }
 
-pub(super) fn tint(p: &Page<'_>, cx: &mut Context<SettingsPanel>) -> Option<AnyElement> {
+pub(super) fn tint(p: &Page<'_>, cx: &mut Context<SettingsPanel>) -> AnyElement {
     let (s, page) = (p.s, p.panel);
     let focus = &page.radios[2];
-    Some(expander(
+    expander(
         "tint",
         Icon::Theme,
         t!("settings.tint"),
@@ -104,12 +102,12 @@ pub(super) fn tint(p: &Page<'_>, cx: &mut Context<SettingsPanel>) -> Option<AnyE
         page.expanded.contains("tint"),
         tint_body(s, focus, held(focus, p.window)),
         cx,
-    ))
+    )
 }
 
-pub(super) fn background(p: &Page<'_>, cx: &mut Context<SettingsPanel>) -> Option<AnyElement> {
+pub(super) fn background(p: &Page<'_>, cx: &mut Context<SettingsPanel>) -> AnyElement {
     let (s, page) = (p.s, p.panel);
-    Some(expander(
+    expander(
         "background",
         Icon::Image,
         t!("settings.background"),
@@ -118,16 +116,16 @@ pub(super) fn background(p: &Page<'_>, cx: &mut Context<SettingsPanel>) -> Optio
         page.expanded.contains("background"),
         background_body(s, page, p.window, cx),
         cx,
-    ))
+    )
 }
 
-pub(super) fn font(p: &Page<'_>, _: &mut Context<SettingsPanel>) -> Option<AnyElement> {
-    Some(font_card(p.s, &p.panel.fonts, p.ui))
+pub(super) fn font(p: &Page<'_>, _: &mut Context<SettingsPanel>) -> AnyElement {
+    font_card(p.s, &p.panel.fonts, p.ui)
 }
 
 /// The interface's size; the list's density is a line under it (#230).
-pub(super) fn ui_scale(p: &Page<'_>, _: &mut Context<SettingsPanel>) -> Option<AnyElement> {
-    Some(card(
+pub(super) fn ui_scale(p: &Page<'_>, _: &mut Context<SettingsPanel>) -> AnyElement {
+    card(
         Icon::Density,
         t!("settings.ui_scale"),
         None,
@@ -138,7 +136,7 @@ pub(super) fn ui_scale(p: &Page<'_>, _: &mut Context<SettingsPanel>) -> Option<A
             |st, v: u32| st.ui_scale = v,
             p.ui,
         ),
-    ))
+    )
 }
 
 /// How tightly the list's rows are packed.
@@ -150,8 +148,8 @@ pub(super) fn density_options() -> [(Density, Cow<'static, str>); 3] {
     ]
 }
 
-pub(super) fn density(p: &Page<'_>, _: &mut Context<SettingsPanel>) -> Option<AnyElement> {
-    Some(sub_row(
+pub(super) fn density(p: &Page<'_>, _: &mut Context<SettingsPanel>) -> AnyElement {
+    sub_row(
         t!("settings.list_density"),
         choice(
             "density",
@@ -160,7 +158,7 @@ pub(super) fn density(p: &Page<'_>, _: &mut Context<SettingsPanel>) -> Option<An
             |st, v| st.density = v,
             p.ui,
         ),
-    ))
+    )
 }
 
 /// The background image card's thumbnail.

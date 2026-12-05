@@ -24,8 +24,8 @@ pub(super) fn default_view_options() -> [(ViewMode, Cow<'static, str>); 3] {
     ]
 }
 
-pub(super) fn default_view(p: &Page<'_>, _: &mut Context<SettingsPanel>) -> Option<AnyElement> {
-    Some(card(
+pub(super) fn default_view(p: &Page<'_>, _: &mut Context<SettingsPanel>) -> AnyElement {
+    card(
         Icon::ViewList,
         t!("settings.default_view"),
         None,
@@ -36,7 +36,7 @@ pub(super) fn default_view(p: &Page<'_>, _: &mut Context<SettingsPanel>) -> Opti
             |st, v| st.default_view = v,
             p.ui,
         ),
-    ))
+    )
 }
 
 /// The columns a folder can be sorted by.
@@ -51,9 +51,9 @@ pub(super) fn sort_by_options() -> [(SortBy, Cow<'static, str>); 5] {
 }
 
 /// The sort, with its direction and where folders go on lines under it.
-pub(super) fn sort_by(p: &Page<'_>, _: &mut Context<SettingsPanel>) -> Option<AnyElement> {
+pub(super) fn sort_by(p: &Page<'_>, _: &mut Context<SettingsPanel>) -> AnyElement {
     let s = p.s;
-    Some(card(
+    card(
         Icon::Sort,
         t!("settings.sort_by"),
         // With per-folder memory on, the default reaches folders, not tabs
@@ -69,7 +69,7 @@ pub(super) fn sort_by(p: &Page<'_>, _: &mut Context<SettingsPanel>) -> Option<An
             |st, v| st.sort_by = v,
             p.ui,
         ),
-    ))
+    )
 }
 
 /// Up or down (`sort_descending`).
@@ -80,8 +80,8 @@ pub(super) fn direction_options() -> [(bool, Cow<'static, str>); 2] {
     ]
 }
 
-pub(super) fn sort_direction(p: &Page<'_>, _: &mut Context<SettingsPanel>) -> Option<AnyElement> {
-    Some(sub_row(
+pub(super) fn sort_direction(p: &Page<'_>, _: &mut Context<SettingsPanel>) -> AnyElement {
+    sub_row(
         t!("settings.sort_direction"),
         choice(
             "sort-direction",
@@ -90,7 +90,7 @@ pub(super) fn sort_direction(p: &Page<'_>, _: &mut Context<SettingsPanel>) -> Op
             |st, v| st.sort_descending = v,
             p.ui,
         ),
-    ))
+    )
 }
 
 /// The "Folders" dropdown's options (#499): before files (File Explorer), always first, mixed.
@@ -105,8 +105,8 @@ pub(super) fn folder_order_options() -> [(FolderOrder, Cow<'static, str>); 3] {
     ]
 }
 
-pub(super) fn folder_order(p: &Page<'_>, _: &mut Context<SettingsPanel>) -> Option<AnyElement> {
-    Some(sub_row(
+pub(super) fn folder_order(p: &Page<'_>, _: &mut Context<SettingsPanel>) -> AnyElement {
+    sub_row(
         t!("settings.folders"),
         choice(
             "folders",
@@ -115,12 +115,12 @@ pub(super) fn folder_order(p: &Page<'_>, _: &mut Context<SettingsPanel>) -> Opti
             |st, v| st.folders = v,
             p.ui,
         ),
-    ))
+    )
 }
 
 /// "Remember view for each folder": the switch, and next to it a way to forget every folder.
 /// The button only shows while something is remembered, so pressing it visibly does something.
-pub(super) fn folder_views(p: &Page<'_>, cx: &mut Context<SettingsPanel>) -> Option<AnyElement> {
+pub(super) fn folder_views(p: &Page<'_>, cx: &mut Context<SettingsPanel>) -> AnyElement {
     let remembered = crate::folder_views::FolderViewStore::global(cx)
         .read(cx)
         .len();
@@ -140,7 +140,7 @@ pub(super) fn folder_views(p: &Page<'_>, cx: &mut Context<SettingsPanel>) -> Opt
             .child(t!("settings.folder_views_none").to_string())
             .into_any_element()
     };
-    Some(card(
+    card(
         Icon::Folder,
         t!("settings.folder_views"),
         Some(t!("settings.folder_views_desc")),
@@ -153,17 +153,17 @@ pub(super) fn folder_views(p: &Page<'_>, cx: &mut Context<SettingsPanel>) -> Opt
                 st.remember_folder_views = !st.remember_folder_views;
             }))
             .into_any_element(),
-    ))
+    )
 }
 
-pub(super) fn columns(p: &Page<'_>, _: &mut Context<SettingsPanel>) -> Option<AnyElement> {
-    Some(wrapping_card(
+pub(super) fn columns(p: &Page<'_>, _: &mut Context<SettingsPanel>) -> AnyElement {
+    wrapping_card(
         "columns-card",
         Icon::ViewColumns,
         t!("settings.columns"),
         Some(t!("settings.columns_desc")),
         column_toggles(p.s),
-    ))
+    )
 }
 
 /// Short or full dates.
@@ -174,8 +174,8 @@ pub(super) fn dates_options() -> [(bool, Cow<'static, str>); 2] {
     ]
 }
 
-pub(super) fn dates(p: &Page<'_>, _: &mut Context<SettingsPanel>) -> Option<AnyElement> {
-    Some(card(
+pub(super) fn dates(p: &Page<'_>, _: &mut Context<SettingsPanel>) -> AnyElement {
+    card(
         Icon::Info,
         t!("settings.dates"),
         None,
@@ -186,7 +186,7 @@ pub(super) fn dates(p: &Page<'_>, _: &mut Context<SettingsPanel>) -> Option<AnyE
             |st, v| st.full_dates = v,
             p.ui,
         ),
-    ))
+    )
 }
 
 /// 1024 or 1000 bytes to a kilobyte.
@@ -197,8 +197,8 @@ pub(super) fn size_units_options() -> [(bool, Cow<'static, str>); 2] {
     ]
 }
 
-pub(super) fn size_units(p: &Page<'_>, _: &mut Context<SettingsPanel>) -> Option<AnyElement> {
-    Some(card(
+pub(super) fn size_units(p: &Page<'_>, _: &mut Context<SettingsPanel>) -> AnyElement {
+    card(
         Icon::Dimensions,
         t!("settings.size_units"),
         None,
@@ -209,29 +209,29 @@ pub(super) fn size_units(p: &Page<'_>, _: &mut Context<SettingsPanel>) -> Option
             |st, v| st.decimal_sizes = v,
             p.ui,
         ),
-    ))
+    )
 }
 
-pub(super) fn group_rows(p: &Page<'_>, _: &mut Context<SettingsPanel>) -> Option<AnyElement> {
-    Some(card(
+pub(super) fn group_rows(p: &Page<'_>, _: &mut Context<SettingsPanel>) -> AnyElement {
+    card(
         Icon::ViewList,
         t!("settings.group_rows"),
         Some(t!("settings.group_rows_desc")),
         switch("group-rows", p.s.group_rows, |st| {
             st.group_rows = !st.group_rows;
         }),
-    ))
+    )
 }
 
-pub(super) fn details_tree(p: &Page<'_>, _: &mut Context<SettingsPanel>) -> Option<AnyElement> {
-    Some(card(
+pub(super) fn details_tree(p: &Page<'_>, _: &mut Context<SettingsPanel>) -> AnyElement {
+    card(
         Icon::Subfolders,
         t!("settings.details_tree"),
         Some(t!("settings.details_tree_desc")),
         switch("details-tree", p.s.details_tree, |st| {
             st.details_tree = !st.details_tree;
         }),
-    ))
+    )
 }
 
 /// Visible columns: independently toggled chips (accent colored when on). The header's right-click

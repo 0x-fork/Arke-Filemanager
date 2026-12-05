@@ -241,14 +241,14 @@ pub(super) struct ResetNote {
 
 /// General › Settings data › "Reset all to defaults": how many settings differ, and a button
 /// that asks first.
-pub(super) fn reset_all_row(p: &Page<'_>, cx: &mut Context<SettingsPanel>) -> Option<AnyElement> {
+pub(super) fn reset_all_row(p: &Page<'_>, cx: &mut Context<SettingsPanel>) -> AnyElement {
     let count = registry::changed(p.s, None).len();
     let desc = if count == 0 {
         t!("settings.reset_all_none")
     } else {
         tn!("settings.reset_all_changed", count)
     };
-    Some(card(
+    card(
         Icon::Undo,
         t!("settings.reset_all"),
         Some(desc),
@@ -264,7 +264,7 @@ pub(super) fn reset_all_row(p: &Page<'_>, cx: &mut Context<SettingsPanel>) -> Op
             this.ask_reset(Scope::All, window, cx);
         }))
         .into_any_element(),
-    ))
+    )
 }
 
 /// A page's name in the UI language.

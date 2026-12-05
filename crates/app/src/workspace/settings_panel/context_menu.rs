@@ -10,7 +10,7 @@ use crate::text_input::{InputEvent, TextInput};
 use crate::theme;
 
 /// The whole page: its groups, one under the other as a page's are.
-pub(super) fn draw(p: &Page<'_>, cx: &mut Context<SettingsPanel>) -> Option<AnyElement> {
+pub(super) fn draw(p: &Page<'_>, cx: &mut Context<SettingsPanel>) -> AnyElement {
     let sections = super::super::menuprefs::menu_section(
         p.s,
         &p.panel.app_input,
@@ -18,14 +18,12 @@ pub(super) fn draw(p: &Page<'_>, cx: &mut Context<SettingsPanel>) -> Option<AnyE
         p.window,
         cx,
     );
-    Some(
-        div()
-            .flex()
-            .flex_col()
-            .gap(theme::s_8())
-            .children(sections)
-            .into_any_element(),
-    )
+    div()
+        .flex()
+        .flex_col()
+        .gap(theme::s_8())
+        .children(sections)
+        .into_any_element()
 }
 
 impl SettingsPanel {

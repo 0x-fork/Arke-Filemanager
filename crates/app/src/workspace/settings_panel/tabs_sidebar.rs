@@ -23,8 +23,8 @@ pub(super) fn tab_layout_options() -> [(TabLayout, Cow<'static, str>); 2] {
     ]
 }
 
-pub(super) fn tab_layout(p: &Page<'_>, _: &mut Context<SettingsPanel>) -> Option<AnyElement> {
-    Some(card(
+pub(super) fn tab_layout(p: &Page<'_>, _: &mut Context<SettingsPanel>) -> AnyElement {
+    card(
         Icon::TabsSide,
         t!("settings.tabs"),
         None,
@@ -35,21 +35,18 @@ pub(super) fn tab_layout(p: &Page<'_>, _: &mut Context<SettingsPanel>) -> Option
             |st, v| st.tab_layout = v,
             p.ui,
         ),
-    ))
+    )
 }
 
-pub(super) fn one_tab_per_folder(
-    p: &Page<'_>,
-    _: &mut Context<SettingsPanel>,
-) -> Option<AnyElement> {
-    Some(card(
+pub(super) fn one_tab_per_folder(p: &Page<'_>, _: &mut Context<SettingsPanel>) -> AnyElement {
+    card(
         Icon::TabOpen,
         t!("settings.one_tab_per_folder"),
         None,
         switch("one-tab-per-folder", p.s.one_tab_per_folder, |st| {
             st.one_tab_per_folder = !st.one_tab_per_folder;
         }),
-    ))
+    )
 }
 
 /// What Ctrl+T does (#90).
@@ -61,8 +58,8 @@ pub(super) fn new_tab_options() -> [(NewTabAction, Cow<'static, str>); 3] {
     ]
 }
 
-pub(super) fn new_tab(p: &Page<'_>, _: &mut Context<SettingsPanel>) -> Option<AnyElement> {
-    Some(card(
+pub(super) fn new_tab(p: &Page<'_>, _: &mut Context<SettingsPanel>) -> AnyElement {
+    card(
         Icon::TabNew,
         t!("settings.new_tab"),
         None,
@@ -73,7 +70,7 @@ pub(super) fn new_tab(p: &Page<'_>, _: &mut Context<SettingsPanel>) -> Option<An
             |st, v| st.new_tab = v,
             p.ui,
         ),
-    ))
+    )
 }
 
 /// What closing the last tab does (#253, #255).
@@ -84,8 +81,8 @@ pub(super) fn last_tab_options() -> [(LastTabAction, Cow<'static, str>); 2] {
     ]
 }
 
-pub(super) fn last_tab(p: &Page<'_>, _: &mut Context<SettingsPanel>) -> Option<AnyElement> {
-    Some(card(
+pub(super) fn last_tab(p: &Page<'_>, _: &mut Context<SettingsPanel>) -> AnyElement {
+    card(
         Icon::Close,
         t!("settings.last_tab"),
         None,
@@ -96,30 +93,30 @@ pub(super) fn last_tab(p: &Page<'_>, _: &mut Context<SettingsPanel>) -> Option<A
             |st, v| st.last_tab = v,
             p.ui,
         ),
-    ))
+    )
 }
 
 /// Also on the right-click menu of the collapsed sidebar; off by default.
-pub(super) fn sidebar_peek(p: &Page<'_>, _: &mut Context<SettingsPanel>) -> Option<AnyElement> {
-    Some(card(
+pub(super) fn sidebar_peek(p: &Page<'_>, _: &mut Context<SettingsPanel>) -> AnyElement {
+    card(
         Icon::Sidebar,
         t!("settings.sidebar_peek"),
         None,
         switch("sidebar-peek", p.s.sidebar_peek, |st| {
             st.sidebar_peek = !st.sidebar_peek;
         }),
-    ))
+    )
 }
 
-pub(super) fn sidebar_follow(p: &Page<'_>, _: &mut Context<SettingsPanel>) -> Option<AnyElement> {
-    Some(card(
+pub(super) fn sidebar_follow(p: &Page<'_>, _: &mut Context<SettingsPanel>) -> AnyElement {
+    card(
         Icon::Subfolders,
         t!("settings.sidebar_follow"),
         None,
         switch("sidebar-follow", p.s.sidebar_follow, |st| {
             st.sidebar_follow = !st.sidebar_follow;
         }),
-    ))
+    )
 }
 
 /// The sections that can be hidden, in the order the menu of the sidebar's empty space lists
@@ -159,7 +156,7 @@ const SECTION_IDS: [&str; 5] = [
 ];
 
 /// "Sections shown": a check box per section the sidebar can hide (#323).
-pub(super) fn sections(p: &Page<'_>, _: &mut Context<SettingsPanel>) -> Option<AnyElement> {
+pub(super) fn sections(p: &Page<'_>, _: &mut Context<SettingsPanel>) -> AnyElement {
     let boxes = sections_shown()
         .into_iter()
         .zip(SECTION_IDS)
@@ -168,7 +165,7 @@ pub(super) fn sections(p: &Page<'_>, _: &mut Context<SettingsPanel>) -> Option<A
                 .key_stop()
                 .on_toggle(move |shown, _, cx| set(cx, |st| st.set_hidden(section, !shown)))
         });
-    Some(wrapping_card(
+    wrapping_card(
         "sidebar-sections",
         Icon::ViewList,
         t!("settings.sidebar_sections"),
@@ -181,18 +178,18 @@ pub(super) fn sections(p: &Page<'_>, _: &mut Context<SettingsPanel>) -> Option<A
             .gap_y(theme::s_6())
             .children(boxes)
             .into_any_element(),
-    ))
+    )
 }
 
 /// The Recycle Bin at the end of the favorites; its page's pin button and the sidebar's menus
 /// change it too (#308).
-pub(super) fn recycle_pinned(p: &Page<'_>, _: &mut Context<SettingsPanel>) -> Option<AnyElement> {
-    Some(card(
+pub(super) fn recycle_pinned(p: &Page<'_>, _: &mut Context<SettingsPanel>) -> AnyElement {
+    card(
         Icon::Trash,
         t!("settings.recycle_pinned"),
         None,
         switch("recycle-pinned", p.s.recycle_pinned, |st| {
             st.recycle_pinned = !st.recycle_pinned;
         }),
-    ))
+    )
 }
