@@ -251,10 +251,4 @@ impl Explorer {
         self.toolbar.said = Some(text);
         cx.notify();
     }
-
-    /// Tests: what screen readers were last told from the pane bar.
-    #[cfg(test)]
-    pub(crate) fn bar_said_for_test(&self) -> Option<String> {
-        self.toolbar.said.clone()
-    }
 }

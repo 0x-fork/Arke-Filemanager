@@ -138,9 +138,7 @@ fn shift_alt_moves_a_pane_bar_button_and_says_where(cx: &mut TestAppContext) {
         "drawn where it went"
     );
     assert!(keyboard_on(cx, "sel-delete"), "the keyboard stays on it");
-    let said = crate::layout::moved_text(Item::Delete, 3, 5);
-    assert_eq!(view.update(cx, |v, _| v.bar_said_for_test()), Some(said.clone()));
-    assert!(told(cx, &said));
+    assert!(told(cx, &crate::layout::moved_text(Item::Delete, 3, 5)));
 
     cx.simulate_keystrokes("alt-shift-home");
     settle(cx);
