@@ -660,6 +660,20 @@ impl Snapshot {
     }
 }
 
+/// Arranges the whole window as built in: every area, and where the navigation group and the
+/// tab strip go ("Reset layout" in Settings and the layout editor's dock). Returns what it was,
+/// for Undo.
+pub(crate) fn reset_all(s: &mut Settings) -> Snapshot {
+    let before = Snapshot::of(s);
+    Snapshot::of(&Settings::default()).restore(s);
+    before
+}
+
+/// Whether the whole window is arranged as built in.
+pub(crate) fn is_all_builtin(s: &Settings) -> bool {
+    Snapshot::of(s) == Snapshot::of(&Settings::default())
+}
+
 /// The pane bar's arrangement as a pane draws it, worked out when the settings change
 /// (`Explorer::on_settings_changed`), not on every frame.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -971,6 +985,27 @@ mod tests {
         set_hidden(&mut s, Item::Network, false);
         assert!(s.pane_bar_hidden.is_empty());
         assert_eq!(s.hidden_sections, [SidebarSection::Shelf]);
+    }
+
+    /// "Reset layout" puts every area and both places back as built; what it returns puts the
+    /// arrangement back as it was.
+    #[test]
+    fn a_whole_reset_is_undone_whole() {
+        let mut s = Settings {
+            pane_bar_hidden: vec!["cut".to_owned()],
+            hidden_sections: vec![SidebarSection::Network],
+            nav_hidden: vec!["edit_layout".to_owned()],
+            nav_place: NavPlace::PaneBar,
+            tab_strip_place: TabStripPlace::TitleBar,
+            ..Settings::default()
+        };
+        let before = s.clone();
+        assert!(!is_all_builtin(&s));
+        let saved = reset_all(&mut s);
+        assert!(is_all_builtin(&s));
+        assert_eq!(s.nav_place, NavPlace::default());
+        saved.restore(&mut s);
+        assert_eq!(s, before);
     }
 
     /// A reset puts an area back as built and leaves the others; Undo puts it back as it was.
