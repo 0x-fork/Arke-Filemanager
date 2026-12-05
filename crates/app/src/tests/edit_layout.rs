@@ -337,49 +337,43 @@ fn the_tab_strip_goes_to_the_title_bar_and_back(cx: &mut TestAppContext) {
     assert!(drawn(cx, "tab-strip"));
 }
 
-/// Dragged to the bin (the tray), a button or a section is hidden (the window stops drawing it)
-/// and shows in the palette's hidden group, which is there only with something hidden; Back
-/// and Forward can't be. Dragged back out to its region, it shows again; Done keeps what is
-/// still hidden.
+/// Dragged to the bin, a button or a section is hidden: the window stops drawing it, but in
+/// the editor it keeps its place, faded; a click there shows it again. Back, Forward and the
+/// tabs can't be hidden: let go on the bin, they stay and it says why. Done keeps what is still
+/// hidden, and once closed the faded places are gone.
 #[gpui::test]
-fn the_tray_hides_and_shows_items(cx: &mut TestAppContext) {
+fn the_bin_hides_and_a_click_shows(cx: &mut TestAppContext) {
     let (_ws, _view, cx) = open(cx);
     edit(cx);
-    assert!(drawn(cx, "layout-tray") && !drawn(cx, "layout-hidden"));
     drag(cx, "layout-piece-sort", "layout-tray");
     assert_eq!(current(cx).pane_bar_hidden, ["sort"]);
-    assert!(!drawn(cx, "sort-options") && !drawn(cx, "layout-piece-sort"));
-    assert!(
-        bounds(cx, "layout-hidden").contains(&bounds(cx, "layout-tray-sort").center()),
-        "the hidden group lists it"
-    );
+    assert!(drawn(cx, "layout-piece-sort"), "kept in its place");
     assert!(told(cx, &crate::layout::hidden_text(Item::Sort, true)));
     drag(cx, "layout-piece-network", "layout-tray");
     assert_eq!(current(cx).hidden_sections, [SidebarSection::Network]);
     assert!(!drawn(cx, "network-header"));
-    assert!(drawn(cx, "layout-tray-sort") && drawn(cx, "layout-tray-network"));
+    assert!(drawn(cx, "hidden-section-network"), "faded where it was");
+    assert!(over(cx, "layout-piece-network", "hidden-section-network"));
 
-    // Back and Forward are refused; let go on the bin, they stay and it says why.
-    let refused = t!("layout.cant_hide", name = t!("layout.back_forward")).into_owned();
-    let at = hold(cx, "layout-piece-nav", "layout-tray");
+    let refused = t!("layout.cant_hide", name = t!("layout.back")).into_owned();
+    let at = hold(cx, "layout-piece-back", "layout-tray");
     cx.simulate_mouse_up(at, MouseButton::Left, Modifiers::none());
     settle(cx);
-    assert!(current(cx).nav_hidden.is_empty(), "Back and Forward stay");
-    assert!(drawn(cx, "layout-piece-nav"));
+    assert!(current(cx).nav_hidden.is_empty(), "Back stays");
     assert!(told(cx, &refused));
 
-    drag(cx, "layout-tray-sort", "layout-region-tools");
+    click(cx, "layout-piece-sort");
     assert!(current(cx).pane_bar_hidden.is_empty());
-    assert!(drawn(cx, "sort-options") && !drawn(cx, "layout-tray-sort"));
     assert!(told(cx, &crate::layout::hidden_text(Item::Sort, false)));
     click(cx, "layout-done");
     assert_eq!(current(cx).hidden_sections, [SidebarSection::Network]);
+    assert!(!drawn(cx, "hidden-section-network"));
 }
 
-/// From the command palette's entry, without the mouse: Shift+Alt moves Back and Forward to
-/// the real pane bar, Refresh and the pen going along; Tab goes on to Refresh, Delete hides it
-/// into the tray, Enter there puts it back; a screen reader hears each, the keyboard staying
-/// where the item is. Esc puts it all back.
+/// From the command palette's entry, without the mouse: Shift+Alt moves Back among the
+/// buttons beside it and, past the end, on to the pane bar, alone; Tab goes on to Forward,
+/// Delete on Refresh hides it (it stays where it is, faded), Enter shows it again; a screen
+/// reader hears each, the keyboard staying where the item is. Esc puts it all back.
 #[gpui::test]
 fn the_editor_works_from_the_keyboard(cx: &mut TestAppContext) {
     let (_ws, _view, cx) = open(cx);
@@ -390,55 +384,74 @@ fn the_editor_works_from_the_keyboard(cx: &mut TestAppContext) {
     cx.dispatch_action(EditLayout);
     settle(cx);
     assert!(drawn(cx, "layout-editor"));
-    let group = t!("layout.back_forward").into_owned();
+    let back = t!("layout.back").into_owned();
     let refresh = t!("layout.refresh").into_owned();
-    assert_eq!(focused(cx), Some(group.clone()), "on the first item");
+    assert_eq!(focused(cx), Some(back.clone()), "on the first item");
+    let place =
+        |cx: &mut VisualTestContext, item| crate::layout::nav_item_place(item, &current(cx));
 
+    cx.simulate_keystrokes("alt-shift-end");
+    settle(cx);
+    assert_eq!(
+        crate::layout::nav_order(NavPlace::SidebarTop, &current(cx)).last(),
+        Some(&Item::Back)
+    );
     cx.simulate_keystrokes("alt-shift-right");
     settle(cx);
-    assert_eq!(current(cx).nav_place, NavPlace::PaneBar);
+    assert_eq!(place(cx, Item::Back), NavPlace::PaneBar);
+    assert_eq!(place(cx, Item::Forward), NavPlace::SidebarTop, "alone");
     let moved = t!(
         "layout.moved",
-        name = group,
+        name = &back,
         position = t!("layout.place_pane_bar")
     )
     .into_owned();
     assert!(told(cx, &moved));
-    assert_eq!(focused(cx), Some(group), "the keyboard stays on it");
-    assert!(drawn(cx, "pane-nav"), "the real bar has the group");
-    assert!(over(cx, "layout-piece-nav", "back"));
+    assert_eq!(focused(cx), Some(back), "the keyboard stays on it");
+    assert!(drawn(cx, "pane-nav"), "the real bar has it");
+    assert!(over(cx, "layout-piece-back", "back"));
 
-    cx.simulate_keystrokes("tab");
-    settle(cx);
-    assert_eq!(focused(cx), Some(refresh.clone()));
+    tab_to(cx, &refresh);
     cx.simulate_keystrokes("delete");
     settle(cx);
     assert_eq!(current(cx).nav_hidden, ["refresh"]);
     assert!(told(cx, &crate::layout::hidden_text(Item::Refresh, true)));
-    assert_eq!(
-        focused(cx),
-        Some(t!("layout.edit").into_owned()),
-        "on to the next"
-    );
-    assert!(!drawn(cx, "refresh") && drawn(cx, "layout-tray-refresh"));
-
-    tab_to(cx, &refresh);
+    let hidden_refresh = t!(
+        "layout.moved",
+        name = refresh.clone(),
+        position = t!("layout.hidden_tag")
+    )
+    .into_owned();
+    assert_eq!(focused(cx), Some(hidden_refresh), "still on it, hidden");
     cx.simulate_keystrokes("enter");
     settle(cx);
     assert!(current(cx).nav_hidden.is_empty());
     assert!(told(cx, &crate::layout::hidden_text(Item::Refresh, false)));
     assert_eq!(focused(cx), Some(refresh));
-    assert!(over(cx, "layout-piece-refresh", "refresh"));
 
     cx.simulate_keystrokes("escape");
     settle(cx);
     assert!(!drawn(cx, "layout-editor"));
-    assert_eq!(current(cx).nav_place, NavPlace::SidebarTop);
+    assert_eq!(place(cx, Item::Back), NavPlace::SidebarTop);
     assert!(!drawn(cx, "pane-nav"));
 }
 
-/// A split tab shows both panes while the editor is open: it arranges the active one's bar, the
-/// other draws the same arrangement as it changes, and the handles stay on the active side.
+/// The preview shows the editor's bar as the pane draws it in one state: with files selected,
+/// the selection's buttons and not Paste or New folder; back to every button.
+#[gpui::test]
+fn the_preview_shows_the_bar_of_one_state(cx: &mut TestAppContext) {
+    let (_ws, _view, cx) = open(cx);
+    edit(cx);
+    assert!(drawn(cx, "layout-piece-paste") && drawn(cx, "layout-piece-cut"));
+    click(cx, "layout-scene-selected");
+    assert!(drawn(cx, "layout-piece-cut") && !drawn(cx, "layout-piece-paste"));
+    assert!(!drawn(cx, "layout-piece-sync"));
+    click(cx, "layout-scene-all");
+    assert!(drawn(cx, "layout-piece-paste") && drawn(cx, "layout-piece-sync"));
+}
+
+/// A split tab shows both panes while the editor is open: it arranges the active one's bar,
+/// and draws the same bar over the other's, following.
 #[gpui::test]
 fn a_split_tab_shows_both_panes_while_editing(cx: &mut TestAppContext) {
     let (ws, view, cx) = open(cx);
@@ -448,11 +461,11 @@ fn a_split_tab_shows_both_panes_while_editing(cx: &mut TestAppContext) {
     edit(cx);
     assert!(drawn(cx, "pane-gutter"), "both panes");
     let bar = bounds(cx, "layout-pane-bar");
-    // The editor's bar is over the active side only.
+    let other = bounds(cx, "layout-pane-bar-other");
     let gutter = bounds(cx, "pane-gutter").center().x;
     assert!(
-        bar.right() <= gutter || bar.left() >= gutter,
-        "on one side: {bar:?} {gutter:?}"
+        (bar.right() <= gutter) != (other.right() <= gutter),
+        "one on each side: {bar:?} {other:?} {gutter:?}"
     );
     drag(cx, "layout-piece-sort", "layout-tray");
     assert_eq!(current(cx).pane_bar_hidden, ["sort"], "for both");
@@ -502,7 +515,7 @@ fn the_dock_pushes_the_content_up_and_the_rest_is_dimmed(cx: &mut TestAppContext
         bounds(cx, "status-row").bottom() <= dock.top() + px(0.5),
         "the status row is above the dock"
     );
-    for part in ["layout-palette-empty", "layout-tray", "layout-reset"] {
+    for part in ["layout-scene-all", "layout-tray", "layout-reset"] {
         assert!(
             dock.contains(&bounds(cx, part).center()),
             "{part} is in the dock"

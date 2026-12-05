@@ -6,45 +6,44 @@
 //! by the window itself, and Done keeps them; Cancel or Esc put back the arrangement the editor
 //! found ([`Snapshot`]), in one step.
 //!
-//! Opened by the navigation group's pen, "Edit layout…" in the pane bar's menus and the command
-//! palette ([`crate::layout::EditLayout`]). While it is open its layer takes the pointer and the
-//! keys, so the window under it shows but doesn't act; a split tab shows its active pane alone
-//! (both share one pane bar); with the tabs in the title bar, the tab strip's own row is kept
-//! empty as the place it can go back to. Nothing of it is built or noted while it is closed. It
-//! has no width preview: the window is resized as usual.
+//! Opened by the navigation group's pen, "Edit layout…" in the regions' menus, Settings and the
+//! command palette ([`crate::layout::EditLayout`]). While it is open its layer takes the pointer
+//! and the keys, so the window under it shows but doesn't act. Nothing of it is built or noted
+//! while it is closed. It has no width preview: the window is resized as usual.
 //!
-//! - Dragging an item moves it among the others of its region: the window draws it in its new
-//!   place at once, the others making room, and an insertion line marks it. The navigation
-//!   group moves as a whole between the sidebar's top row and the pane bar (never the title
-//!   bar); the tab strip, with the tabs on top, between its own row and the title bar.
 //! - What can be arranged reads at a glance: the window has an accent edge, the content the
-//!   editor doesn't arrange (the file list) is faded, each region has a faint accent wash and
-//!   edge with its name on a label at its corner (the places a piece can go are dashed), and
-//!   each item rises under the pointer (a wash, the accent edge, a card's shadow); the one
-//!   dragged stays lit. As the editor opens the regions fade in lit and settle (not with
-//!   animations off). Tooltips stay hidden meanwhile.
-//! - One dock, under the window's content (which it pushes up, so it covers nothing): "Edit
-//!   layout" with a one-line hint (the tip, with the accent and a close button, the first
-//!   time), Cancel and Done; then a palette of tiles (a large icon over the name) of what the
-//!   pane bar doesn't draw now (folded into "⋯", or a context button out of its state: the
-//!   selection's, the split view's, Paste; a small accent badge says which, its words read with
-//!   its name) and of the hidden items, which drag like the rest; and at its end a red bin,
-//!   the tray. It wraps at a narrow width and scrolls when short.
-//! - Region labels don't overlap: one that would run into an earlier one, or off the window,
-//!   goes to its outline's right corner instead, then to its bottom edge, then inside it. An
-//!   outline running past the window's edge is drawn inside it.
-//! - An item dragged to the bin is hidden and listed in the palette's hidden group (one that
-//!   can't be, Back, Forward and the tabs, isn't taken: the bin fades under it); one dragged
-//!   from that group to its region shows again.
+//!   editor doesn't arrange (the file list) is faded, and each region has a faint accent wash
+//!   and edge with its name on a label at a corner clear of the other names. As the editor
+//!   opens the regions fade in lit and settle (not with animations off). Tooltips stay hidden.
+//! - The pane bar is the editor's own, over the pane's from after Up: a faded stand-in for the
+//!   path box, then every one of its buttons in the order arranged, the actions, a divider, the
+//!   view tools, whether the bar draws them now or not. One the bar draws only in some state
+//!   has that state's badge; "Preview" in the dock shows the bar as it is with nothing
+//!   selected, with a selection, or in split view. A split tab shows both panes: the editor's
+//!   bar is drawn over the other one's too, following.
+//! - The navigation group's four buttons each move on their own: among the buttons beside them,
+//!   and between the sidebar's top row and the start of the panes' bars, where a dashed "Drop
+//!   here" shows while one is dragged and the place holds none.
+//! - Dragging an item lifts it, as the favorites' tiles do: a copy that looks like it (a button,
+//!   or a row of the sidebar) follows the pointer where it was taken, its place stays empty
+//!   with a line where it lands, and the others slide out of the way (the sidebar's rows too).
+//! - Hidden items keep their place, faded with a badge: a click shows one again. Dragged to the
+//!   red bin at the dock's end an item is hidden; one that can't be (Back, Forward, the tabs)
+//!   isn't taken, the bin fading and saying so.
+//! - The dock lies under the window's content (which it pushes up, so it covers nothing):
+//!   "Edit layout" with a one-line hint (the tip, the first time; under the pointer, what the
+//!   item is), Reset all, Cancel and Done; the preview, where the tab strip goes with the tabs on
+//!   top, and the bin. It wraps at a narrow width and scrolls when short.
 //! - From the keyboard (the editor takes every key while open but the system's Alt+F4 and
-//!   Alt+Space): Tab and Shift+Tab walk the items, the tray and the buttons; Shift+Alt with the
-//!   arrows, Home or End moves an item as outside the editor (#836, R-2); Delete hides it into
-//!   the tray, Enter on one in the tray puts it back; Esc cancels. Screen readers hear the item
-//!   the keyboard is on, and what moved, in the words the region menus use. The tip shows the
-//!   first time only (`Settings::layout_tip_seen`).
+//!   Alt+Space): Tab and Shift+Tab walk the items and the dock's choices and buttons; Shift+Alt
+//!   with the arrows, Home or End moves an item as outside the editor (#836, R-2), the
+//!   navigation group's on to the other place past an end; Delete hides it, Enter on a hidden
+//!   one shows it again; Esc cancels. Screen readers hear the item the keyboard is on, and what
+//!   moved, in the words the region menus use. The tip shows the first time only
+//!   (`Settings::layout_tip_seen`).
 
 use std::borrow::Cow;
-use std::cell::RefCell;
+use std::cell::{Cell, RefCell};
 use std::collections::HashMap;
 use std::rc::Rc;
 
@@ -60,57 +59,13 @@ use crate::a11y::A11yExt as _;
 use crate::assets::Icon;
 use crate::key_reorder::KeyMove;
 use crate::layout::marks::{self, Mark, Marks};
-use crate::layout::{self, Area, Item, Region, Snapshot};
+use crate::layout::{self, Item, Region, Snapshot};
 use crate::reorder::Reorder;
 use crate::settings::{NavPlace, Settings, SettingsStore, TabLayout, TabStripPlace};
 use crate::theme::{self, UiFont as _};
 
-/// Something the editor draws that the pointer drags and the keyboard stops at.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
-pub(super) enum Piece {
-    /// One of the items the user arranges.
-    Item(Item),
-    /// Back and Forward, which move together.
-    Nav,
-}
-
-impl Piece {
-    /// Its name, as screen readers and the piece itself say it.
-    fn name(self) -> SharedString {
-        match self {
-            Self::Item(item) => item.name().into(),
-            Self::Nav => t!("layout.back_forward").into(),
-        }
-    }
-
-    /// Its stable key, for the elements' ids.
-    const fn key(self) -> &'static str {
-        match self {
-            Self::Item(item) => item.key(),
-            Self::Nav => "nav",
-        }
-    }
-
-    /// Whether it is of the navigation group: Back and Forward, Refresh, the pen. Each goes
-    /// between the sidebar's top row and the panes' bars.
-    fn in_nav(self) -> bool {
-        match self {
-            Self::Nav => true,
-            Self::Item(item) => item.region() == Region::Nav,
-        }
-    }
-
-    /// The item it moves as in the model: Back for the pair.
-    const fn nav_item(self) -> Item {
-        match self {
-            Self::Item(item) => item,
-            Self::Nav => Item::Back,
-        }
-    }
-}
-
 /// The icon an item's button or section has in the window.
-const fn item_icon(item: Item) -> Icon {
+pub(in crate::workspace) const fn item_icon(item: Item) -> Icon {
     match item {
         Item::Back => Icon::ArrowLeft,
         Item::Forward => Icon::ArrowRight,
@@ -137,13 +92,67 @@ const fn item_icon(item: Item) -> Icon {
     }
 }
 
+/// The pane bar as the editor shows it: every button, or as it is drawn in one state.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+enum Scene {
+    /// Every button, each state's with its badge.
+    #[default]
+    All,
+    /// Nothing selected: the folder's buttons.
+    Plain,
+    /// Files selected: the selection's buttons.
+    Selected,
+    /// Files selected in split view: the selection's and the split view's buttons.
+    Split,
+}
+
+impl Scene {
+    const ALL: [Self; 4] = [Self::All, Self::Plain, Self::Selected, Self::Split];
+
+    /// Whether the pane bar draws `item` in this state.
+    const fn shows(self, item: Item) -> bool {
+        let folder = matches!(item, Item::Paste | Item::NewFolder);
+        let selection = matches!(
+            item,
+            Item::Open | Item::Cut | Item::Copy | Item::Rename | Item::Delete
+        );
+        let split = matches!(item, Item::Peer | Item::Sync | Item::Compare);
+        match self {
+            Self::All => true,
+            Self::Plain => !selection && !split,
+            Self::Selected => !folder && !split,
+            Self::Split => !folder,
+        }
+    }
+
+    /// Its name's locale key.
+    const fn name(self) -> &'static str {
+        match self {
+            Self::All => "layout.scene_all",
+            Self::Plain => "layout.scene_plain",
+            Self::Selected => "layout.scene_selected",
+            Self::Split => "layout.scene_split",
+        }
+    }
+
+    /// Its stable key, for the elements' ids.
+    const fn key(self) -> &'static str {
+        match self {
+            Self::All => "all",
+            Self::Plain => "plain",
+            Self::Selected => "selected",
+            Self::Split => "split",
+        }
+    }
+}
+
 /// Where the keyboard is in the editor.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 enum Stop {
-    /// A piece where it is drawn.
-    Piece(Piece),
-    /// A hidden item, in the tray.
-    Tray(Item),
+    /// An item where it is drawn.
+    Piece(Item),
+    /// A state the pane bar is shown in.
+    Scene(Scene),
     /// A choice of where the tab strip goes, with the tabs on top.
     Strip(TabStripPlace),
     /// "Reset all".
@@ -152,7 +161,7 @@ enum Stop {
     Done,
 }
 
-/// Where a dragged piece is let go.
+/// Where a dragged item is let go.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 enum Target {
     /// On an item drawn in its region.
@@ -161,28 +170,57 @@ enum Target {
     Region(Region),
     /// On a place of the navigation group.
     Nav(NavPlace),
-    /// On the tray of hidden items.
+    /// On the bin.
     Tray,
 }
 
-/// A piece being dragged, and whether it was taken from the tray.
+/// An item being dragged.
 #[derive(Clone, Copy, Debug)]
 struct DraggedPiece {
-    piece: Piece,
-    from_tray: bool,
+    item: Item,
 }
 
-/// What follows the pointer: the piece, lifted.
+/// What follows the pointer: a copy of the item as the window draws it, lifted: a button, or a
+/// row of the sidebar.
 struct PieceGhost {
-    piece: Piece,
+    item: Item,
 }
 
 impl Render for PieceGhost {
     fn render(&mut self, _: &mut Window, _: &mut Context<Self>) -> impl IntoElement {
-        look(self.piece, false)
+        let icon = svg()
+            .path(item_icon(self.item).path())
+            .flex_none()
+            .size(theme::icon())
+            .text_color(theme::text());
+        let lifted = div()
             .bg(theme::overlay())
+            .border_1()
+            .border_color(theme::signal_line())
             .shadow(theme::elev_float())
-            .ui_font()
+            .ui_font();
+        if self.item.region() == Region::Sidebar {
+            lifted
+                .w(theme::sidebar_full_width() - theme::s_16())
+                .h(theme::h_row_side())
+                .px(theme::s_8())
+                .rounded(theme::r_8())
+                .flex()
+                .items_center()
+                .gap(theme::s_8())
+                .text_size(theme::fs_13())
+                .text_color(theme::text())
+                .child(icon)
+                .child(self.item.name())
+        } else {
+            lifted
+                .size(theme::h_ctl())
+                .rounded(theme::r_4())
+                .flex()
+                .items_center()
+                .justify_center()
+                .child(icon)
+        }
     }
 }
 
@@ -190,25 +228,27 @@ impl Render for PieceGhost {
 pub(super) struct Editor {
     /// The arrangement as the editor found it: Cancel and Esc put it back.
     before: Snapshot,
-    /// The editor's keyboard focus: one stop for the whole editor, the piece it is on being the
+    /// The editor's keyboard focus: one stop for the whole editor, the item it is on being the
     /// cursor.
     focus: FocusHandle,
     /// Where the keyboard is.
     cursor: Option<Stop>,
     /// What screen readers were last told.
     said: Option<String>,
-    /// The drag to reorder: the piece taken leaves its place empty and the others slide.
-    reorder: Rc<Reorder<Piece>>,
+    /// The drag to reorder: the item taken leaves its place empty and the others slide.
+    reorder: Rc<Reorder<Item>>,
     /// The arrangement as it was when the drag going on started: Esc during it puts it back.
     drag_origin: Option<Snapshot>,
     /// The tip on how the editor works shows (the first time it opens, until closed).
     tip: bool,
     /// Where the window draws what is arranged (`layout/marks.rs`).
     marks: Rc<Marks>,
-    /// The piece being dragged, while a drag goes on: the places it can go show for it.
-    dragging: std::cell::Cell<Option<DraggedPiece>>,
-    /// The piece under the pointer: the dock's hint line says what it is.
-    hovered: Option<Piece>,
+    /// The item being dragged, while a drag goes on: the places it can go show for it.
+    dragging: Cell<Option<Item>>,
+    /// The item under the pointer: the dock's hint line says what it is.
+    hovered: Option<Item>,
+    /// The state the pane bar is shown in.
+    scene: Scene,
 }
 
 impl Drop for Editor {
@@ -220,86 +260,89 @@ impl Drop for Editor {
 
 /// What the editor draws, worked out from the settings.
 struct Arrangement {
-    /// The navigation group's pieces in the sidebar's top row, in their order.
-    nav_top: Vec<Piece>,
-    /// The navigation group's pieces at the start of the panes' bars.
-    nav_pane: Vec<Piece>,
+    /// The navigation group's buttons in the sidebar's top row, in their order, hidden ones too.
+    nav_top: Vec<Item>,
+    /// The navigation group's buttons at the start of the panes' bars.
+    nav_pane: Vec<Item>,
     /// Where the tab strip is, with the tabs on top.
     strip: Option<TabStripPlace>,
-    /// The sidebar's sections drawn, the Shelf after the favorites.
+    /// The sidebar's sections, hidden ones too, the Shelf after the favorites.
     sections: Vec<Item>,
-    /// The pane bar's actions and view tools, all of them but the hidden ones, whether the bar
-    /// draws them now or not (the editor's bar draws them all).
+    /// The pane bar's actions and view tools in their order, hidden ones too, as `scene` shows
+    /// them.
     actions: Vec<Item>,
     tools: Vec<Item>,
-    /// The hidden items of every area.
-    tray: Vec<Item>,
+    /// What is hidden.
+    hidden: Vec<Item>,
 }
 
-/// The navigation group's pieces at `place`: Back and Forward as one, then Refresh and the pen
-/// where they are, unless hidden.
-fn nav_pieces(place: NavPlace, s: &Settings) -> Vec<Piece> {
-    let mut pieces = Vec::new();
-    for item in layout::nav_at(place, s) {
-        match item {
-            Item::Back => pieces.push(Piece::Nav),
-            Item::Forward => {}
-            other => pieces.push(Piece::Item(other)),
-        }
+/// The items `item` moves among where it is drawn (hidden ones too): the navigation group's
+/// at its place, the pane bar's in `scene`, the sidebar's sections (the tabs only while they
+/// are in the sidebar).
+fn drawn_among(item: Item, s: &Settings, scene: Scene) -> Vec<Item> {
+    let region = item.region();
+    if region == Region::Nav {
+        return layout::nav_order(layout::nav_item_place(item, s), s);
     }
-    pieces
-}
-
-/// The items of `region` drawn, in their order: all but the hidden ones, the tabs only while
-/// they are in the sidebar. What an item moves among.
-fn shown(region: Region, s: &Settings) -> Vec<Item> {
     let vertical = s.tab_layout == TabLayout::Vertical;
     layout::order(region, s)
         .into_iter()
-        .filter(|item| !layout::is_hidden(*item, s) && (*item != Item::Tabs || vertical))
+        .filter(|i| scene.shows(*i) && (*i != Item::Tabs || vertical))
         .collect()
 }
 
 impl Arrangement {
-    fn of(s: &Settings) -> Self {
+    fn of(s: &Settings, scene: Scene) -> Self {
         let horizontal = s.tab_layout == TabLayout::Horizontal;
         let mut sections = Vec::new();
         for item in layout::order(Region::Sidebar, s) {
             if item == Item::Tabs && horizontal {
                 continue;
             }
-            if !layout::is_hidden(item, s) {
-                sections.push(item);
-            }
+            sections.push(item);
             // The Shelf moves with the favorites (R-7).
-            if item == Item::Favorites && !layout::is_hidden(Item::Shelf, s) {
+            if item == Item::Favorites {
                 sections.push(Item::Shelf);
             }
         }
+        let bar = |region| {
+            layout::order(region, s)
+                .into_iter()
+                .filter(|i| scene.shows(*i))
+                .collect()
+        };
         Self {
-            nav_top: nav_pieces(NavPlace::SidebarTop, s),
-            nav_pane: nav_pieces(NavPlace::PaneBar, s),
+            nav_top: layout::nav_order(NavPlace::SidebarTop, s),
+            nav_pane: layout::nav_order(NavPlace::PaneBar, s),
             strip: horizontal.then_some(s.tab_strip_place),
             sections,
-            actions: shown(Region::PaneActions, s),
-            tools: shown(Region::PaneTools, s),
-            tray: [Area::Nav, Area::PaneBar, Area::Sidebar]
+            actions: bar(Region::PaneActions),
+            tools: bar(Region::PaneTools),
+            hidden: Item::ALL
                 .into_iter()
-                .flat_map(|area| layout::hidden_items(area, s))
+                .filter(|i| layout::is_hidden(*i, s))
                 .collect(),
         }
     }
 
+    fn is_hidden(&self, item: Item) -> bool {
+        self.hidden.contains(&item)
+    }
+
     /// Where Tab takes the keyboard, in order: the sidebar's column (its top row, its sections),
-    /// then the pane bar, the tray, where the tab strip goes (tabs on top), Reset, Cancel and
-    /// Done.
+    /// the pane bar, the preview's states, where the tab strip goes (tabs on top), Reset, Cancel
+    /// and Done.
     fn stops(&self) -> Vec<Stop> {
-        let item = |item: &Item| Stop::Piece(Piece::Item(*item));
-        let mut stops: Vec<Stop> = self.nav_top.iter().map(|p| Stop::Piece(*p)).collect();
-        stops.extend(self.sections.iter().map(item));
-        stops.extend(self.nav_pane.iter().map(|p| Stop::Piece(*p)));
-        stops.extend(self.actions.iter().chain(&self.tools).map(item));
-        stops.extend(self.tray.iter().map(|item| Stop::Tray(*item)));
+        let mut stops: Vec<Stop> = self.nav_top.iter().map(|i| Stop::Piece(*i)).collect();
+        stops.extend(self.sections.iter().map(|i| Stop::Piece(*i)));
+        stops.extend(self.nav_pane.iter().map(|i| Stop::Piece(*i)));
+        stops.extend(
+            self.actions
+                .iter()
+                .chain(&self.tools)
+                .map(|i| Stop::Piece(*i)),
+        );
+        stops.extend(Scene::ALL.map(Stop::Scene));
         if self.strip.is_some() {
             stops.extend([
                 Stop::Strip(TabStripPlace::TitleBar),
@@ -310,22 +353,22 @@ impl Arrangement {
         stops
     }
 
-    /// The pieces the window draws itself, which the editor puts its handles over: the
+    /// The items the window draws itself, which the editor puts its handles over: the
     /// navigation group's and the sidebar's sections (the pane bar's are the editor's own).
-    fn window_pieces(&self) -> impl Iterator<Item = Piece> + '_ {
+    fn window_pieces(&self) -> impl Iterator<Item = Item> + '_ {
         self.nav_top
             .iter()
             .chain(&self.nav_pane)
+            .chain(&self.sections)
             .copied()
-            .chain(self.sections.iter().map(|item| Piece::Item(*item)))
     }
 }
 
-/// The arrangement in the settings now.
-fn arrangement(cx: &App) -> Arrangement {
+/// The arrangement in the settings now, the pane bar as `scene` shows it.
+fn arrangement(scene: Scene, cx: &App) -> Arrangement {
     SettingsStore::try_global(cx).map_or_else(
-        || Arrangement::of(&Settings::default()),
-        |store| Arrangement::of(&store.read(cx).settings),
+        || Arrangement::of(&Settings::default(), scene),
+        |store| Arrangement::of(&store.read(cx).settings, scene),
     )
 }
 
@@ -336,8 +379,8 @@ fn change<R>(cx: &mut App, f: impl FnOnce(&mut Settings) -> R) -> Option<R> {
     out
 }
 
-/// What screen readers are told once `name` went to `place`: "Navigation buttons, Pane bar",
-/// in the words of an item moved in its region.
+/// What screen readers are told once `name` went to `place`: "Refresh, Pane bar", in the words
+/// of an item moved in its region.
 fn placed_text(name: &str, place: Cow<'static, str>) -> String {
     t!("layout.moved", name = name, position = place).into_owned()
 }
@@ -358,11 +401,16 @@ const fn strip_place_name(place: TabStripPlace) -> &'static str {
     }
 }
 
-/// `piece` of the navigation group goes to `place` (Back and Forward together, Refresh or the
-/// pen alone); what screen readers are told, or `None` when it is there already.
-fn place_nav(s: &mut Settings, piece: Piece, place: NavPlace) -> Option<String> {
-    layout::set_nav_item_place(s, piece.nav_item(), place)
-        .then(|| placed_text(&piece.name(), t!(nav_place_name(place))))
+/// `item` of the navigation group goes to `place`, before `before` or at its end; what screen
+/// readers are told, or `None` when nothing moved.
+fn place_nav(
+    s: &mut Settings,
+    item: Item,
+    place: NavPlace,
+    before: Option<Item>,
+) -> Option<String> {
+    layout::move_nav(s, item, place, before)
+        .then(|| placed_text(&item.name(), t!(nav_place_name(place))))
 }
 
 /// The tab strip goes to `place`, with the tabs on top; what screen readers are told, or `None`
@@ -378,97 +426,103 @@ fn place_strip(s: &mut Settings, place: TabStripPlace) -> Option<String> {
     ))
 }
 
-/// Shift+Alt with an arrow, Home or End on `piece`: an item moves among the ones drawn in its
-/// region; a piece of the navigation group goes to its other place, Left or Up to the sidebar's
-/// top row. What screen readers are told.
-fn shift(s: &mut Settings, piece: Piece, to: KeyMove) -> Option<String> {
-    let earlier = matches!(to, KeyMove::Earlier | KeyMove::Above | KeyMove::First);
-    if piece.in_nav() {
-        let place = if earlier {
-            NavPlace::SidebarTop
-        } else {
-            NavPlace::PaneBar
-        };
-        return place_nav(s, piece, place);
+/// Shift+Alt with an arrow, Home or End on `item`: it moves among the items drawn beside it; a
+/// button of the navigation group past an end goes on to the other place (the sidebar's top row
+/// is before the panes' bars). What screen readers are told.
+fn shift(s: &mut Settings, item: Item, to: KeyMove, scene: Scene) -> Option<String> {
+    let shown = drawn_among(item, s, scene);
+    if let Some((place, count)) = layout::move_among(s, item, &shown, to) {
+        return Some(layout::moved_text(item, place, count));
     }
-    let Piece::Item(item) = piece else {
+    if item.region() != Region::Nav {
         return None;
-    };
-    let shown = shown(item.region(), s);
-    let (place, count) = layout::move_among(s, item, &shown, to)?;
-    Some(layout::moved_text(item, place, count))
+    }
+    let earlier = matches!(to, KeyMove::Earlier | KeyMove::Above | KeyMove::First);
+    match (layout::nav_item_place(item, s), earlier) {
+        (NavPlace::PaneBar, true) => place_nav(s, item, NavPlace::SidebarTop, None),
+        (NavPlace::SidebarTop, false) => {
+            let first = layout::nav_order(NavPlace::PaneBar, s).first().copied();
+            place_nav(s, item, NavPlace::PaneBar, first)
+        }
+        _ => None,
+    }
 }
 
-/// Whether `piece` can be hidden: not Back and Forward (their right click is the only way to the
+/// Whether `item` can be hidden: not Back and Forward (their right click is the only way to the
 /// history) nor the tabs (what is open).
-fn hideable(piece: Piece) -> bool {
-    matches!(piece, Piece::Item(item) if item.hideable())
+const fn hideable(item: Item) -> bool {
+    item.hideable()
 }
 
-/// What the bin and screen readers say for `piece`, which can't be hidden: "Tabs can't be
+/// What the bin and screen readers say for `item`, which can't be hidden: "Tabs can't be
 /// hidden".
-fn cant_hide_text(piece: Piece) -> String {
-    t!("layout.cant_hide", name = piece.name()).into_owned()
+fn cant_hide_text(item: Item) -> String {
+    t!("layout.cant_hide", name = item.name()).into_owned()
 }
 
-/// Whether `target` is on the pane bar (one of its buttons, or a segment): the navigation group
-/// let go there goes to the pane bar.
+/// The region `target` is in, when it is an item or a region.
+const fn target_region(target: Target) -> Option<Region> {
+    match target {
+        Target::Item(item) => Some(item.region()),
+        Target::Region(region) => Some(region),
+        Target::Nav(_) | Target::Tray => None,
+    }
+}
+
+/// Whether `target` is on the pane bar (one of its buttons, or a segment): a button of the
+/// navigation group let go there goes to the pane bar.
 fn on_pane_bar(target: Target) -> bool {
-    let region = match target {
-        Target::Item(item) => item.region(),
-        Target::Region(region) => region,
-        _ => return false,
-    };
-    matches!(region, Region::PaneActions | Region::PaneTools)
+    matches!(
+        target_region(target),
+        Some(Region::PaneActions | Region::PaneTools)
+    )
 }
 
-/// Whether `target` takes `dragged`: what a drag over it lights up for.
-fn takes(target: Target, dragged: DraggedPiece) -> bool {
-    if dragged.piece.in_nav() && on_pane_bar(target) {
+/// Whether `target` takes `item`: what a drag over it lights up for.
+fn takes(target: Target, item: Item) -> bool {
+    let nav = item.region() == Region::Nav;
+    if nav && on_pane_bar(target) {
         return true;
     }
-    match (dragged.piece, target) {
-        (Piece::Nav, Target::Nav(_)) => true,
-        (Piece::Item(item), Target::Tray) => !dragged.from_tray && item.hideable(),
-        (Piece::Item(item), Target::Nav(_)) => item.region() == Region::Nav,
-        (Piece::Item(item), Target::Region(region)) => dragged.from_tray && item.region() == region,
-        (Piece::Item(item), Target::Item(other)) => item.region() == other.region(),
-        _ => false,
+    match target {
+        Target::Tray => hideable(item),
+        Target::Nav(_) => nav,
+        Target::Region(region) => item.region() == region,
+        Target::Item(other) => item.region() == other.region(),
     }
 }
 
-/// `dragged` is let go on `target`: to the tray it is hidden, out of the tray into its region it
-/// shows again (where it was let go, when that was on an item), a piece of the navigation group
-/// goes to the place it was let go on; an item dragged in its region is where the drag left it.
-/// What screen readers are told, or `None` when nothing changed.
-fn land(s: &mut Settings, target: Target, dragged: DraggedPiece) -> Option<String> {
-    // A piece of the navigation group let go anywhere on the pane bar goes there: its place is
-    // the bar's start.
-    if dragged.piece.in_nav() && !dragged.from_tray && on_pane_bar(target) {
-        return place_nav(s, dragged.piece, NavPlace::PaneBar);
-    }
-    let Piece::Item(item) = dragged.piece else {
-        return match target {
-            Target::Nav(place) => place_nav(s, dragged.piece, place),
-            _ => None,
-        };
-    };
-    if dragged.from_tray {
-        return show_from_tray(s, item, target);
+/// `item` is let go on `target`: to the bin it is hidden, a button of the navigation group goes
+/// to the place it was let go on (before the button it was let go on); an item dragged in its
+/// region is where the drag left it. What screen readers are told, or `None` when nothing
+/// changed.
+fn land(s: &mut Settings, target: Target, item: Item, scene: Scene) -> Option<String> {
+    let nav = item.region() == Region::Nav;
+    if nav && on_pane_bar(target) {
+        return place_nav(s, item, NavPlace::PaneBar, None);
     }
     match target {
         Target::Tray => {
-            if !item.hideable() {
+            if !hideable(item) || layout::is_hidden(item, s) {
                 return None;
             }
             layout::set_hidden(s, item, true);
             Some(layout::hidden_text(item, true))
         }
-        // Refresh and the pen go alone.
-        Target::Nav(place) if item.region() == Region::Nav => place_nav(s, dragged.piece, place),
-        Target::Item(_) | Target::Region(_) if item.orderable() => {
+        Target::Nav(place) if nav => place_nav(s, item, place, None),
+        Target::Item(other)
+            if nav
+                && other.region() == Region::Nav
+                && layout::nav_item_place(other, s) != layout::nav_item_place(item, s) =>
+        {
+            let place = layout::nav_item_place(other, s);
+            place_nav(s, item, place, Some(other))
+        }
+        Target::Item(_) | Target::Region(_)
+            if item.orderable() && target_region(target) == Some(item.region()) =>
+        {
             // Moved as it was dragged: say where it is now.
-            let shown = shown(item.region(), s);
+            let shown = drawn_among(item, s, scene);
             let at = shown.iter().position(|i| *i == item)?;
             Some(layout::moved_text(item, at, shown.len()))
         }
@@ -476,53 +530,20 @@ fn land(s: &mut Settings, target: Target, dragged: DraggedPiece) -> Option<Strin
     }
 }
 
-/// `item`, taken from the tray, is let go on `target`: in its region it shows again, where it was
-/// let go when that was on an item (a button of the navigation group, at the place it was let
-/// go on, the pane bar for anywhere on it). Anywhere else it stays in the tray.
-fn show_from_tray(s: &mut Settings, item: Item, target: Target) -> Option<String> {
-    let nav = item.region() == Region::Nav;
-    let at = match target {
-        Target::Nav(place) if nav => {
-            layout::set_nav_item_place(s, item, place);
-            None
-        }
-        _ if nav && on_pane_bar(target) => {
-            layout::set_nav_item_place(s, item, NavPlace::PaneBar);
-            None
-        }
-        Target::Item(other) if other.region() == item.region() => Some(other),
-        Target::Region(region) if region == item.region() => None,
-        _ => return None,
-    };
-    layout::set_hidden(s, item, false);
-    if let Some(other) = at {
-        let shown = shown(item.region(), s);
-        if let Some(place) = shown.iter().position(|i| *i == other) {
-            layout::move_to(s, item, &shown, place);
-        }
-    }
-    Some(layout::hidden_text(item, false))
-}
-
 /// The sidebar's rows sliding with their sections (`Sidebar::sections_flip`).
 type SectionsFlip = crate::motion::Flip<(Item, usize)>;
 
-/// A piece dragged over the slot of `target`, an item of the same region: it takes the item's
+/// An item dragged over the slot of `target`, an item drawn beside it: it takes the item's
 /// place once the pointer is past the item's middle in the direction it moves, the others
-/// making room (as the context menu's rows do in Settings).
+/// making room (as the favorites' tiles do).
 fn over_slot(
     target: Item,
     e: &DragMoveEvent<DraggedPiece>,
-    reorder: &Reorder<Piece>,
-    rows: &SectionsFlip,
+    (reorder, rows, scene): (&Reorder<Item>, &SectionsFlip, Scene),
     cx: &mut App,
 ) {
-    let dragged = *e.drag(cx);
-    let Piece::Item(item) = dragged.piece else {
-        return;
-    };
-    if dragged.from_tray
-        || item == target
+    let item = e.drag(cx).item;
+    if item == target
         || item.region() != target.region()
         || !item.orderable()
         || !target.orderable()
@@ -533,11 +554,12 @@ fn over_slot(
     let Some(store) = SettingsStore::try_global(cx) else {
         return;
     };
-    let shown = shown(item.region(), &store.read(cx).settings);
+    let shown = drawn_among(item, &store.read(cx).settings, scene);
     let (Some(from), Some(to)) = (
         shown.iter().position(|i| *i == item),
         shown.iter().position(|i| *i == target),
     ) else {
+        // Not beside it (the other place of the navigation group): it goes there on the drop.
         return;
     };
     let (pointer, middle) = if item.region().across() {
@@ -548,7 +570,7 @@ fn over_slot(
     if !((to > from && pointer >= middle) || (to < from && pointer <= middle)) {
         return;
     }
-    // The pieces that move slide from where they are, and the sidebar's rows with their
+    // The items that move slide from where they are, and the sidebar's rows with their
     // sections.
     reorder.moving();
     if item.region() == Region::Sidebar {
@@ -564,116 +586,8 @@ fn over_slot(
     });
 }
 
-/// A piece's icons: Back's and Forward's for the pair, the item's own otherwise.
-const fn piece_icons(piece: Piece) -> (Icon, Option<Icon>) {
-    match piece {
-        Piece::Nav => (Icon::ArrowLeft, Some(Icon::ArrowRight)),
-        Piece::Item(item) => (item_icon(item), None),
-    }
-}
-
-/// How a piece looks: its icon (Back and Forward for the navigation group) and, unless
-/// `compact`, its name, in a small outlined box.
-fn look(piece: Piece, compact: bool) -> Div {
-    let (icon, also) = piece_icons(piece);
-    let glyph = |icon: Icon| {
-        svg()
-            .path(icon.path())
-            .flex_none()
-            .size(theme::icon())
-            .text_color(theme::text_muted())
-    };
-    div()
-        .flex()
-        .flex_none()
-        .items_center()
-        .gap(theme::s_6())
-        .h(theme::h_ctl_sm())
-        .px(theme::s_8())
-        .rounded(theme::r_4())
-        .border_1()
-        .border_color(theme::line_strong())
-        .bg(theme::surface())
-        .text_size(theme::fs_12())
-        .text_color(theme::text())
-        .child(glyph(icon))
-        .children(also.map(glyph))
-        .when(!compact, |d| {
-            d.child(
-                div()
-                    .min_w_0()
-                    .max_w(theme::scaled_px(160.))
-                    .truncate()
-                    .child(piece.name()),
-            )
-        })
-}
-
-/// A piece as a tile in the dock's palette: its icon, large, over its name, on a card.
-fn tile(piece: Piece) -> Div {
-    let (icon, also) = piece_icons(piece);
-    let glyph = |icon: Icon| {
-        svg()
-            .path(icon.path())
-            .flex_none()
-            .size(theme::scaled_px(20.))
-            .text_color(theme::text())
-    };
-    div()
-        .relative()
-        .flex()
-        .flex_col()
-        .flex_none()
-        .items_center()
-        .justify_center()
-        .gap(theme::s_6())
-        .w(theme::scaled_px(88.))
-        .h(theme::scaled_px(62.))
-        .px(theme::s_4())
-        .rounded(theme::r_8())
-        .border_1()
-        .border_color(theme::line())
-        .bg(theme::card())
-        .child(
-            div()
-                .flex()
-                .gap(theme::s_2())
-                .child(glyph(icon))
-                .children(also.map(glyph)),
-        )
-        .child(
-            div()
-                .max_w_full()
-                .truncate()
-                .text_size(theme::fs_11())
-                .text_color(theme::text_muted())
-                .child(piece.name()),
-        )
-}
-
-/// The state a tile's button shows in (`tag`), at its corner: a small accent dot with the
-/// state's icon.
-fn tile_badge(tag: &str) -> Div {
-    div()
-        .absolute()
-        .top(theme::s_4())
-        .right(theme::s_4())
-        .size(theme::s_16())
-        .flex()
-        .items_center()
-        .justify_center()
-        .rounded(theme::R_FULL)
-        .bg(theme::signal_tint())
-        .child(
-            svg()
-                .path(tag_icon(tag).path())
-                .size(theme::scaled_px(10.))
-                .text_color(theme::signal()),
-        )
-}
-
-/// Where a dragged piece would land: a line across the empty place it left, upright where the
-/// pieces sit side by side (`across`).
+/// Where a dragged item would land: a line across the empty place it left, upright where the
+/// items sit side by side (`across`).
 fn insertion(across: bool) -> Div {
     let line = div().flex_none().rounded(theme::R_FULL).bg(theme::signal());
     let line = if across {
@@ -711,15 +625,36 @@ const fn context(item: Item) -> Option<&'static str> {
     })
 }
 
-/// The small icon that says which state a context button shows in (`tag`, from [`context`],
-/// or folded into "⋯"): its words are in the button's name for screen readers.
+/// The small icon that says which state a context button shows in (`tag`, from [`context`]),
+/// or that an item is hidden: its words are in the item's name for screen readers.
 fn tag_icon(tag: &str) -> Icon {
     match tag {
         "layout.tag_selection" => Icon::Check,
         "layout.tag_split" => Icon::Split,
         "layout.tag_paste" => Icon::Paste,
-        _ => Icon::More,
+        _ => Icon::EyeOff,
     }
+}
+
+/// The state a button shows in (`tag`), at its corner: a small accent dot with the state's
+/// icon.
+fn badge(tag: &str) -> Div {
+    div()
+        .absolute()
+        .top(-theme::s_2())
+        .right(-theme::s_2())
+        .size(theme::s_16())
+        .flex()
+        .items_center()
+        .justify_center()
+        .rounded(theme::R_FULL)
+        .bg(theme::signal_tint())
+        .child(
+            svg()
+                .path(tag_icon(tag).path())
+                .size(theme::scaled_px(10.))
+                .text_color(theme::signal()),
+        )
 }
 
 /// Which edge of its outline a region's or a place's label sits on.
@@ -836,24 +771,60 @@ fn region_tag(id: &'static str, label: SharedString, at: TagAt) -> Div {
     }
 }
 
-/// A piece in the dock, which rises under the pointer: a wash, the accent edge and a card's
-/// shadow.
-fn grabbable(el: Stateful<Div>) -> Stateful<Div> {
-    el.hover(|s| {
-        s.bg(theme::wash_strong())
-            .border_color(theme::signal_line())
-            .shadow(theme::elev_1())
-    })
-}
-
-/// A group of the dock's palette: its name (`label`) over its tiles (`tiles`), which wrap.
-fn palette_group(label: SharedString, tiles: impl IntoElement) -> Div {
+/// A group of the dock: its name (`label`) over what it holds.
+fn dock_group(label: SharedString, body: impl IntoElement) -> Div {
     div()
         .flex()
         .flex_col()
         .gap(theme::s_6())
         .child(theme::type_panel_label(div()).child(label))
-        .child(tiles)
+        .child(body)
+}
+
+/// A small choice of the dock, lit when chosen (`here`).
+fn chip(id: SharedString, label: SharedString, here: bool) -> Stateful<Div> {
+    let selector = id.to_string();
+    div()
+        .id(id)
+        .debug_selector(move || selector)
+        .a11y(gpui::Role::RadioButton, label.clone())
+        .aria_toggled(crate::a11y::toggled(here))
+        .h(theme::h_ctl_sm())
+        .px(theme::s_12())
+        .flex()
+        .items_center()
+        .rounded(theme::R_FULL)
+        .border_1()
+        .border_color(if here { theme::signal() } else { theme::line() })
+        .when(here, |d| d.bg(theme::signal_tint()))
+        .cursor_pointer()
+        .hover(|s| s.bg(theme::wash_strong()))
+        .text_size(theme::fs_12())
+        .text_color(if here {
+            theme::text()
+        } else {
+            theme::text_muted()
+        })
+        .child(label)
+}
+
+/// The pane bar's states to show it in, as chips.
+fn scene_choices(paint: &Paint, now: Scene, cx: &Context<Workspace>) -> Div {
+    div()
+        .flex()
+        .flex_wrap()
+        .gap(theme::s_6())
+        .children(Scene::ALL.map(|scene| {
+            let el = chip(
+                format!("layout-scene-{}", scene.key()).into(),
+                t!(scene.name()).into(),
+                scene == now,
+            )
+            .on_click(cx.listener(move |this, _: &ClickEvent, _, cx| {
+                this.set_layout_scene(scene, cx);
+            }));
+            paint.mark(el, Stop::Scene(scene))
+        }))
 }
 
 /// The tab strip's two places as pictures to choose from (tabs on top): in the title bar, or a
@@ -954,21 +925,17 @@ fn strip_choices(paint: &Paint, now: TabStripPlace, cx: &Context<Workspace>) -> 
         .child(choice(TabStripPlace::OwnRow))
 }
 
-/// The bin at the dock's end, in the danger color: an item dragged to it is hidden (it shows
-/// again from the palette). It lights while an item it takes is over it; while one it can't
-/// hide is dragged (Back and Forward, the tabs) it fades and says so.
-fn layout_bin(dragging: Option<DraggedPiece>, cx: &Context<Workspace>) -> Stateful<Div> {
-    let refused = dragging
-        .filter(|d| !d.from_tray && !hideable(d.piece))
-        .map(|d| cant_hide_text(d.piece));
+/// The bin at the dock's end, in the danger color: an item dragged to it is hidden (it stays in
+/// its place, faded). It lights while an item it takes is over it; while one it can't hide is
+/// dragged (Back and Forward, the tabs) it fades and says so.
+fn layout_bin(dragging: Option<Item>, cx: &Context<Workspace>) -> Stateful<Div> {
+    let refused = dragging.filter(|item| !hideable(*item)).map(cant_hide_text);
     div()
         .id("layout-tray")
         .debug_selector(|| "layout-tray".to_owned())
         .a11y(gpui::Role::Group, t!("layout.tray_empty"))
         .flex_none()
         .w(theme::scaled_px(132.))
-        // As tall as a palette group (its name and a row of tiles), however many rows the
-        // palette wraps to.
         .h(theme::scaled_px(86.))
         .flex()
         .flex_col()
@@ -1002,7 +969,7 @@ fn layout_bin(dragging: Option<DraggedPiece>, cx: &Context<Workspace>) -> Statef
         )
         .when(refused.is_some(), |d| d.opacity(0.55))
         .drag_over::<DraggedPiece>(|style, dragged, _, _| {
-            if takes(Target::Tray, *dragged) {
+            if takes(Target::Tray, dragged.item) {
                 style
                     .border_color(theme::danger())
                     .bg(theme::danger_wash(true))
@@ -1011,27 +978,17 @@ fn layout_bin(dragging: Option<DraggedPiece>, cx: &Context<Workspace>) -> Statef
             }
         })
         .on_drop(cx.listener(|this, dragged: &DraggedPiece, window, cx| {
-            this.drop_layout_piece(Target::Tray, *dragged, window, cx);
+            this.drop_layout_piece(Target::Tray, dragged.item, window, cx);
         }))
 }
 
-/// What `piece` is let go on as, where it is drawn.
-fn own_target(piece: Piece, arrangement: &Arrangement) -> Target {
-    if piece.in_nav() {
-        // The navigation group's pieces take the drop as their place.
-        return Target::Nav(if arrangement.nav_top.contains(&piece) {
-            NavPlace::SidebarTop
-        } else {
-            NavPlace::PaneBar
-        });
-    }
-    match piece {
-        Piece::Item(item) => Target::Item(item),
-        Piece::Nav => Target::Nav(NavPlace::SidebarTop),
-    }
+/// What `item` is let go on as, where it is drawn: the navigation group's buttons take another
+/// of theirs as their place (before it), the rest their own slot.
+const fn own_target(item: Item) -> Target {
+    Target::Item(item)
 }
 
-/// A place a dragged piece is let go on (`target`): lit while a piece it takes is dragged over
+/// A place a dragged item is let go on (`target`): lit while an item it takes is dragged over
 /// it, and named for screen readers.
 fn target_box(
     id: &'static str,
@@ -1045,7 +1002,7 @@ fn target_box(
         .a11y(gpui::Role::Group, label)
         .rounded(theme::r_8())
         .drag_over::<DraggedPiece>(move |style, dragged, _, _| {
-            if takes(target, *dragged) {
+            if takes(target, dragged.item) {
                 style.border_color(theme::signal()).bg(theme::signal_wash())
             } else {
                 style
@@ -1053,18 +1010,18 @@ fn target_box(
         })
         .on_drop(
             cx.listener(move |this, dragged: &DraggedPiece, window, cx| {
-                this.drop_layout_piece(target, *dragged, window, cx);
+                this.drop_layout_piece(target, dragged.item, window, cx);
             }),
         )
 }
 
-/// A dashed outline in the accent on `el`: a place a piece can go to.
+/// A dashed outline in the accent on `el`: a place an item can go to.
 fn dashed<E: Styled>(el: E) -> E {
     el.border_1().border_dashed().border_color(theme::signal())
 }
 
 /// A region's look: a faint accent wash with a solid accent edge, so it reads as arranged
-/// (the places a piece can go are dashed instead).
+/// (the places an item can go are dashed instead).
 fn region<E: Styled>(el: E) -> E {
     el.border_1()
         .border_color(theme::signal_line())
@@ -1101,17 +1058,19 @@ struct Paint {
     cursor: Option<Stop>,
     /// The keyboard ring shows on the cursor's stop (the editor has the keys, from the keyboard).
     ring: bool,
-    reorder: Rc<Reorder<Piece>>,
+    reorder: Rc<Reorder<Item>>,
     ws: WeakEntity<Workspace>,
     drawn: HashMap<Mark, Bounds<Pixels>>,
     /// The window's size: outlines and labels stay in it.
     viewport: gpui::Size<Pixels>,
     /// Where the labels placed so far this frame are ([`tag_spot`]).
     tags: RefCell<Vec<Bounds<Pixels>>>,
-    /// The piece being dragged, while a drag goes on.
-    dragging: Option<DraggedPiece>,
+    /// The item being dragged, while a drag goes on.
+    dragging: Option<Item>,
     /// The sidebar's rows, which slide with their sections.
     rows: Rc<SectionsFlip>,
+    /// The state the pane bar is shown in.
+    scene: Scene,
 }
 
 impl Paint {
@@ -1141,47 +1100,49 @@ impl Paint {
             .when(here && self.ring, |d| d.shadow(theme::focus_ring()))
     }
 
-    /// Where the window drew `piece` in the last frame: the navigation group where its Back and
-    /// Forward are.
-    fn bounds(&self, piece: Piece) -> Option<Bounds<Pixels>> {
-        match piece {
-            Piece::Item(item) => self.drawn.get(&Mark::Item(item)).copied(),
-            Piece::Nav => {
-                let back = self.drawn.get(&Mark::Item(Item::Back));
-                let forward = self.drawn.get(&Mark::Item(Item::Forward));
-                match (back, forward) {
-                    (Some(back), Some(forward)) => Some(back.union(forward)),
-                    (one, other) => one.or(other).copied(),
-                }
-            }
-        }
+    /// Where the window drew `item` in the last frame.
+    fn bounds(&self, item: Item) -> Option<Bounds<Pixels>> {
+        self.drawn.get(&Mark::Item(item)).copied()
     }
 
-    /// Where the window drew `pieces` together, a little wider: their region's outline.
-    fn around(&self, pieces: impl IntoIterator<Item = Piece>) -> Option<Bounds<Pixels>> {
-        pieces
+    /// Where the window drew `items` together, a little wider: their region's outline.
+    fn around(&self, items: impl IntoIterator<Item = Item>) -> Option<Bounds<Pixels>> {
+        items
             .into_iter()
-            .filter_map(|piece| self.bounds(piece))
+            .filter_map(|item| self.bounds(item))
             .reduce(|all, one| all.union(&one))
             .map(|all| all.dilate(theme::s_4()))
     }
 
-    /// `piece` drawn as `base`: dragged by the pointer, a stop of the keyboard (in the tray,
-    /// `from_tray`), read by screen readers as `label`.
+    /// What screen readers call `item` here: with the state it shows in on the pane bar, and
+    /// "hidden" for a hidden one.
+    fn label(item: Item, hidden: bool, scene: Scene) -> SharedString {
+        let state = if hidden {
+            Some(t!("layout.hidden_tag"))
+        } else if scene == Scene::All {
+            context(item).map(|tag| t!(tag))
+        } else {
+            None
+        };
+        match state {
+            Some(state) => placed_text(&item.name(), state).into(),
+            None => item.name().into(),
+        }
+    }
+
+    /// `item` drawn as `base`: dragged by the pointer (a copy that looks like it follows), a
+    /// stop of the keyboard, read by screen readers as `label`; under the pointer the dock's
+    /// hint line names it; a click on a hidden one shows it again.
     fn handle(
         &self,
         base: Div,
-        piece: Piece,
-        from_tray: bool,
+        item: Item,
+        hidden: bool,
         label: SharedString,
         cx: &Context<Workspace>,
     ) -> Stateful<Div> {
-        let stop = match (piece, from_tray) {
-            (Piece::Item(item), true) => Stop::Tray(item),
-            _ => Stop::Piece(piece),
-        };
-        let place = if from_tray { "tray" } else { "piece" };
-        let selector = format!("layout-{place}-{}", piece.key());
+        let stop = Stop::Piece(item);
+        let selector = format!("layout-piece-{}", item.key());
         let reorder = Rc::clone(&self.reorder);
         let ws = self.ws.clone();
         let el = base
@@ -1195,169 +1156,158 @@ impl Paint {
                     this.point_layout_cursor(stop, cx);
                 }),
             )
-            // The dock's hint line says what is under the pointer.
+            .when(hidden, |d| {
+                d.on_click(cx.listener(move |this, _: &ClickEvent, _, cx| {
+                    this.show_layout_item(item, cx);
+                }))
+            })
             .on_hover(cx.listener(move |this, over: &bool, _, cx| {
                 if let Some(editor) = this.edit.as_mut() {
                     if *over {
-                        editor.hovered = Some(piece);
-                    } else if editor.hovered == Some(piece) {
+                        editor.hovered = Some(item);
+                    } else if editor.hovered == Some(item) {
                         editor.hovered = None;
                     }
                     cx.notify();
                 }
             }))
             .on_drag(
-                DraggedPiece { piece, from_tray },
+                DraggedPiece { item },
                 move |dragged: &DraggedPiece, grab, _, cx| {
-                    reorder.lift(dragged.piece, grab);
+                    reorder.lift(dragged.item, grab);
                     let origin = SettingsStore::try_global(cx)
                         .map(|store| Snapshot::of(&store.read(cx).settings));
-                    let dragged = *dragged;
+                    let item = dragged.item;
                     let _ = ws.update(cx, |this, cx| {
                         if let Some(editor) = this.edit.as_mut() {
                             editor.drag_origin = origin;
                             editor.cursor = Some(stop);
-                            editor.dragging.set(Some(dragged));
+                            editor.dragging.set(Some(item));
                         }
                         cx.notify();
                     });
-                    let piece = dragged.piece;
-                    cx.new(|_| PieceGhost { piece })
+                    cx.new(|_| PieceGhost { item })
                 },
             );
         self.mark(el, stop)
     }
 
-    /// `el`, a piece, takes the drop as `target`; one in a region (`moves`) takes the place of
-    /// a piece of its region dragged over it.
+    /// `el`, an item, takes the drop as `target` and the place of an item beside it dragged
+    /// over it.
     fn drops(
         &self,
         el: Stateful<Div>,
-        piece: Piece,
+        item: Item,
         target: Target,
-        moves: bool,
         cx: &Context<Workspace>,
     ) -> AnyElement {
-        let el = el.on_drop(
+        let reorder = Rc::clone(&self.reorder);
+        let rows = Rc::clone(&self.rows);
+        let scene = self.scene;
+        el.on_drop(
             cx.listener(move |this, dragged: &DraggedPiece, window, cx| {
-                this.drop_layout_piece(target, *dragged, window, cx);
+                this.drop_layout_piece(target, dragged.item, window, cx);
             }),
-        );
-        match piece {
-            Piece::Item(item) if moves => {
-                let reorder = Rc::clone(&self.reorder);
-                let rows = Rc::clone(&self.rows);
-                el.on_drag_move(move |e: &DragMoveEvent<DraggedPiece>, _, cx| {
-                    over_slot(item, e, &reorder, &rows, cx);
-                })
-                .into_any_element()
-            }
-            _ => el.into_any_element(),
-        }
+        )
+        .on_drag_move(move |e: &DragMoveEvent<DraggedPiece>, _, cx| {
+            over_slot(item, e, (&reorder, &rows, scene), cx);
+        })
+        .into_any_element()
     }
 
-    /// `piece` over where the window draws it (`bounds`): the window's own control shows
+    /// `item` over where the window draws it (`bounds`): the window's own control shows
     /// through. Under the pointer it rises (a wash, the accent edge and a card's shadow), the
-    /// keyboard's ring shows where the keys are, and while it is dragged it stays lit with the
-    /// insertion line where it lands. A context button the bar draws now shows no state: its
-    /// state holds, and the dock names the states of those it doesn't draw.
+    /// keyboard's ring shows where the keys are; a hidden one has a dashed edge and its badge;
+    /// while it is dragged its place stays empty (covering the control) with the line where it
+    /// lands.
     fn real(
         &self,
-        piece: Piece,
+        item: Item,
         bounds: Bounds<Pixels>,
-        target: Target,
+        hidden: bool,
         cx: &Context<Workspace>,
     ) -> AnyElement {
-        let lifted = self.reorder.is_lifted(&piece);
-        let across = !matches!(piece, Piece::Item(item) if item.region() == Region::Sidebar);
-        let el = over(self.handle(div(), piece, false, piece.name(), cx), bounds)
-            .rounded(theme::r_4())
-            .border_1()
-            .border_color(theme::clear())
-            .hover(|s| {
-                s.bg(theme::wash_strong())
-                    .border_color(theme::signal_line())
-                    .shadow(theme::elev_1())
-            })
-            .when(lifted, |d| {
-                d.bg(theme::signal_wash())
-                    .border_color(theme::signal())
-                    .child(insertion(across))
-            });
-        self.drops(el, piece, target, true, cx)
+        let lifted = self.reorder.is_lifted(&item);
+        let across = item.region().across();
+        let el = over(
+            self.handle(
+                div(),
+                item,
+                hidden,
+                Self::label(item, hidden, self.scene),
+                cx,
+            ),
+            bounds,
+        )
+        .rounded(theme::r_4())
+        .border_1()
+        .border_color(theme::clear())
+        .hover(|s| {
+            s.bg(theme::wash_strong())
+                .border_color(theme::signal_line())
+                .shadow(theme::elev_1())
+        })
+        .when(hidden, |d| {
+            d.border_dashed()
+                .border_color(theme::signal_line())
+                .child(badge("hidden"))
+        })
+        .when(lifted, |d| {
+            d.bg(theme::overlay())
+                .border_dashed()
+                .border_color(theme::signal())
+                .child(insertion(across))
+        });
+        self.drops(el, item, own_target(item), cx)
     }
 
     /// A pane bar button on the editor's own bar ([`Self::pane_bar`]): its icon as the bar
-    /// draws it, every button there whether the bar draws it now or not. One the bar draws only
-    /// in some state (a selection, split view, something to paste) is fainter, with that
-    /// state's badge at its corner, and its words are read with its name. It rises under the
-    /// pointer and slides when the order changes under a drag.
-    fn bar_tile(&self, item: Item, cx: &Context<Workspace>) -> AnyElement {
-        let piece = Piece::Item(item);
-        let lifted = self.reorder.is_lifted(&piece);
-        let tag = context(item);
-        // Read with the state it shows in: "Cut, With a selection".
-        let label: SharedString = match tag {
-            Some(tag) => placed_text(&piece.name(), t!(tag)).into(),
-            None => piece.name(),
+    /// draws it. One the bar draws only in some state has that state's badge (with every
+    /// button shown); a hidden one is faded with its badge and shows again on a click. It rises
+    /// under the pointer, and while it is dragged its place stays empty with a line.
+    fn bar_tile(&self, item: Item, hidden: bool, cx: &Context<Workspace>) -> AnyElement {
+        let lifted = self.reorder.is_lifted(&item);
+        let tag = if hidden {
+            Some("hidden")
+        } else if self.scene == Scene::All {
+            context(item)
+        } else {
+            None
         };
-        let base = div()
-            .relative()
-            .flex()
-            .flex_none()
-            .items_center()
-            .justify_center()
-            .size(theme::h_ctl())
-            .rounded(theme::r_4())
-            .border_1()
-            .border_color(theme::clear())
-            .child(
-                svg()
-                    .path(item_icon(item).path())
-                    .size(theme::icon())
-                    .text_color(if tag.is_some() {
-                        theme::text_subtle()
-                    } else {
-                        theme::text()
-                    }),
-            );
+        let base = bar_button(item, hidden, tag.is_some() && !hidden);
         let el = self
-            .handle(base, piece, false, label, cx)
+            .handle(
+                base,
+                item,
+                hidden,
+                Self::label(item, hidden, self.scene),
+                cx,
+            )
             .hover(|s| {
                 s.bg(theme::wash_strong())
                     .border_color(theme::signal_line())
                     .shadow(theme::elev_1())
             })
-            .when_some(tag, |d, tag| {
-                d.child(tile_badge(tag).top(-theme::s_2()).right(-theme::s_2()))
-            })
+            .when_some(tag, |d, tag| d.child(badge(tag)))
             .when(lifted, |d| {
-                d.bg(theme::signal_wash())
+                d.bg(theme::clear())
+                    .border_dashed()
                     .border_color(theme::signal())
                     .child(insertion(true))
             });
-        let el = self.drops(el, piece, Target::Item(item), true, cx);
-        self.reorder.item(piece, el)
+        let el = self.drops(el, item, Target::Item(item), cx);
+        self.reorder.item(item, el)
     }
 
-    /// A hidden item, as a tile in the palette's hidden group (dashed, with no card under it):
-    /// dragged out to its region, it shows again.
-    fn hidden(&self, item: Item, cx: &Context<Workspace>) -> AnyElement {
-        let piece = Piece::Item(item);
-        let lifted = self.reorder.is_lifted(&piece);
-        let base = tile(piece).border_dashed().bg(theme::clear());
-        let el = grabbable(self.handle(base, piece, true, piece.name(), cx)).when(lifted, |d| {
-            d.bg(theme::signal_wash()).border_color(theme::signal())
-        });
-        self.drops(el, piece, Target::Tray, false, cx)
-    }
-
-    /// While a piece of the navigation group is dragged, the places it can go that hold none of
-    /// the group now: a dashed slot at the row's start ("Drop here"), the whole row taking the
-    /// drop and lighting while it is over it. Nothing otherwise, so no empty box asks what it
-    /// is for.
+    /// While a button of the navigation group is dragged, the places it can go that hold none
+    /// of the group now: a dashed slot at the row's start ("Drop here"), the whole row taking
+    /// the drop and lighting while it is over it. Nothing otherwise, so no empty box asks what
+    /// it is for.
     fn places(&self, arrangement: &Arrangement, cx: &Context<Workspace>) -> Vec<AnyElement> {
-        if !self.dragging.is_some_and(|d| d.piece.in_nav()) {
+        if !self
+            .dragging
+            .is_some_and(|item| item.region() == Region::Nav)
+        {
             return Vec::new();
         }
         [
@@ -1378,7 +1328,7 @@ impl Paint {
             ),
         ]
         .into_iter()
-        .filter(|(_, pieces, ..)| pieces.is_empty())
+        .filter(|(_, items, ..)| items.is_empty())
         .filter_map(|(place, _, mark, id, lead)| {
             let row = self.drawn.get(&mark)?;
             let label: SharedString = t!("layout.drop_here").into();
@@ -1409,10 +1359,9 @@ impl Paint {
         .collect()
     }
 
-    /// Each region's dashed outline, around its items where the window draws them: what a piece
-    /// let go between its items lands on.
+    /// Each region's outline, around its items where the window draws them: what an item let
+    /// go between its items lands on.
     fn outlines(&self, arrangement: &Arrangement, cx: &Context<Workspace>) -> Vec<AnyElement> {
-        let item = |item: &Item| Piece::Item(*item);
         [
             (
                 "layout-region-nav",
@@ -1431,7 +1380,7 @@ impl Paint {
                 t!("layout.region_sidebar"),
                 Target::Region(Region::Sidebar),
                 // Down to the rows under its last heading.
-                self.around(arrangement.sections.iter().map(item))
+                self.around(arrangement.sections.iter().copied())
                     .map(|headings| match self.drawn.get(&Mark::SidebarPlaces) {
                         Some(rows) => headings.union(&rows.dilate(theme::s_4())),
                         None => headings,
@@ -1478,43 +1427,35 @@ impl Paint {
     fn pieces(&self, arrangement: &Arrangement, cx: &Context<Workspace>) -> Vec<AnyElement> {
         arrangement
             .window_pieces()
-            .filter_map(|piece| {
-                let bounds = self.bounds(piece)?;
-                let target = own_target(piece, arrangement);
-                Some(self.real(piece, bounds, target, cx))
+            .filter_map(|item| {
+                let bounds = self.bounds(item)?;
+                Some(self.real(item, bounds, arrangement.is_hidden(item), cx))
             })
             .collect()
     }
 
-    /// The editor's own pane bar, over the active pane's (after Up, at its end): every one of
-    /// its buttons in the order arranged, the actions, a divider, the view tools, whether the
-    /// bar draws them now or not, so where each goes is plain and none is left in a list of
-    /// its own. It wraps under the bar when the pane is too narrow for them all. Each segment
-    /// takes a button let go on it from the tray.
-    fn pane_bar(&self, arrangement: &Arrangement, cx: &Context<Workspace>) -> Option<AnyElement> {
-        let bar = self.drawn.get(&Mark::PaneBar)?;
-        let slot = theme::h_ctl() + theme::s_2();
-        let count = arrangement.actions.len() + arrangement.tools.len();
-        #[expect(
-            clippy::cast_precision_loss,
-            reason = "a count of buttons, far below f32's exact range"
-        )]
-        let wanted = slot * count as f32 + theme::s_16() * 2. + theme::s_12();
-        // After the navigation group's buttons put here and Up.
-        let lead = arrangement
-            .nav_pane
-            .iter()
-            .filter_map(|piece| self.bounds(*piece))
-            .map(|b| b.right())
-            .fold(bar.left() + theme::s_8(), Pixels::max)
-            + theme::h_ctl()
-            + theme::s_8();
-        let right = bar.right() - theme::s_8();
-        let left = (right - wanted).max(lead);
-        let area = Bounds {
-            origin: point(left, bar.top() + theme::s_4()),
-            size: size(right - left, theme::h_ctl() + theme::s_8()),
+    /// Where the editor's bar goes over a pane's bar at `bar`: from after Up (`up`, as far into
+    /// the bar as in the active pane's) to the bar's end.
+    fn bar_area(&self, bar: Bounds<Pixels>) -> Bounds<Pixels> {
+        let lead = match (self.drawn.get(&Mark::Up), self.drawn.get(&Mark::PaneBar)) {
+            (Some(up), Some(active)) => up.right() - active.left(),
+            _ => theme::h_ctl() + theme::s_16(),
         };
+        let left = bar.left() + lead + theme::s_4();
+        let right = bar.right() - theme::s_8();
+        Bounds {
+            origin: point(left, bar.top() + theme::s_4()),
+            size: size((right - left).max(px(0.)), theme::h_ctl() + theme::s_8()),
+        }
+    }
+
+    /// The editor's own pane bar over the active pane's, after Up: a faded stand-in for the path
+    /// box, then every one of its buttons in the order arranged (as `scene` shows the bar), the
+    /// actions, a divider, the view tools, hidden ones faded, so where each goes is plain. It
+    /// wraps under the bar when the pane is too narrow. Each segment takes a button let go on
+    /// it.
+    fn pane_bar(&self, arrangement: &Arrangement, cx: &Context<Workspace>) -> Option<AnyElement> {
+        let area = self.bar_area(*self.drawn.get(&Mark::PaneBar)?);
         let label: SharedString = t!("layout.place_pane_bar").into();
         let at = self.tag_at(&label, area);
         let segment = |id: &'static str, region: Region, items: &[Item]| {
@@ -1526,45 +1467,24 @@ impl Paint {
             .into();
             target_box(id, name, Target::Region(region), cx)
                 .flex()
+                .flex_none()
                 .flex_wrap()
                 .items_center()
                 .gap(theme::s_2())
                 .p(theme::s_2())
-                .children(items.iter().map(|item| self.bar_tile(*item, cx)))
+                .children(
+                    items
+                        .iter()
+                        .map(|item| self.bar_tile(*item, arrangement.is_hidden(*item), cx)),
+                )
         };
-        let el = div()
-            .id("layout-pane-bar")
-            .debug_selector(|| "layout-pane-bar".to_owned())
-            .absolute()
-            .left(area.left())
-            .top(area.top())
-            .w(area.size.width)
-            .min_h(area.size.height)
-            .flex()
-            .flex_wrap()
-            .items_center()
-            .justify_end()
-            .gap(theme::s_4())
-            .px(theme::s_8())
-            .py(theme::s_2())
-            .rounded(theme::r_8())
-            // Solid, so the bar under it doesn't show through: the region's wash on the paper.
-            .bg(theme::blend(theme::surface(), theme::signal(), 0.08))
-            .border_1()
-            .border_color(theme::signal_line())
-            .shadow(theme::elev_1())
+        let el = bar_frame("layout-pane-bar", area)
             .child(segment(
                 "layout-region-actions",
                 Region::PaneActions,
                 &arrangement.actions,
             ))
-            .child(
-                div()
-                    .flex_none()
-                    .w(theme::scaled_px(1.))
-                    .h(theme::s_16() + theme::s_4())
-                    .bg(theme::line_strong()),
-            )
+            .child(bar_divider())
             .child(segment(
                 "layout-region-tools",
                 Region::PaneTools,
@@ -1573,6 +1493,119 @@ impl Paint {
             .child(region_tag("layout-region-pane-bar", label, at));
         Some(appear(el, "layout-region-pane-bar", false))
     }
+
+    /// The other pane of a split tab: the same bar drawn over its own, following what is done
+    /// on the active pane's (it takes no pointer of its own).
+    fn other_pane_bar(&self, arrangement: &Arrangement) -> Option<AnyElement> {
+        let area = self.bar_area(*self.drawn.get(&Mark::OtherPaneBar)?);
+        let tiles = |items: &[Item]| {
+            div()
+                .flex()
+                .flex_none()
+                .flex_wrap()
+                .items_center()
+                .gap(theme::s_2())
+                .p(theme::s_2())
+                .children(items.iter().map(|item| {
+                    let hidden = arrangement.is_hidden(*item);
+                    let tag = (!hidden && self.scene == Scene::All)
+                        .then(|| context(*item))
+                        .flatten();
+                    bar_button(*item, hidden, tag.is_some())
+                        .relative()
+                        .when(hidden, |d| d.child(badge("hidden")))
+                        .when_some(tag, |d, tag| d.child(badge(tag)))
+                }))
+        };
+        Some(
+            bar_frame("layout-pane-bar-other", area)
+                .child(tiles(&arrangement.actions))
+                .child(bar_divider())
+                .child(tiles(&arrangement.tools))
+                .into_any_element(),
+        )
+    }
+}
+
+/// A pane bar button as the editor's bar draws it: its icon in a button's box, faded when the
+/// bar shows it only in some state (`state`) and more when hidden.
+fn bar_button(item: Item, hidden: bool, state: bool) -> Div {
+    div()
+        .relative()
+        .flex()
+        .flex_none()
+        .items_center()
+        .justify_center()
+        .size(theme::h_ctl())
+        .rounded(theme::r_4())
+        .border_1()
+        .border_color(theme::clear())
+        .when(hidden, |d| {
+            d.border_dashed().border_color(theme::signal_line())
+        })
+        .child(
+            svg()
+                .path(item_icon(item).path())
+                .size(theme::icon())
+                .text_color(if hidden {
+                    theme::text_disabled()
+                } else if state {
+                    theme::text_subtle()
+                } else {
+                    theme::text()
+                }),
+        )
+}
+
+/// The editor's bar's frame over a pane's bar (`area`): the region's look on solid paper, so
+/// the bar under it doesn't show through, a faded stand-in for the path box first.
+fn bar_frame(id: &'static str, area: Bounds<Pixels>) -> Stateful<Div> {
+    div()
+        .id(id)
+        .debug_selector(move || id.to_owned())
+        .absolute()
+        .left(area.left())
+        .top(area.top())
+        .w(area.size.width)
+        .min_h(area.size.height)
+        .flex()
+        .flex_wrap()
+        .items_center()
+        .gap(theme::s_4())
+        .px(theme::s_6())
+        .py(theme::s_2())
+        .rounded(theme::r_8())
+        .bg(theme::blend(theme::surface(), theme::signal(), 0.08))
+        .border_1()
+        .border_color(theme::signal_line())
+        .shadow(theme::elev_1())
+        .child(
+            div()
+                .flex_1()
+                .min_w(theme::scaled_px(48.))
+                .h(theme::h_ctl())
+                .px(theme::s_8())
+                .flex()
+                .items_center()
+                .rounded(theme::r_8())
+                .border_1()
+                .border_dashed()
+                .border_color(theme::line_strong())
+                .text_size(theme::fs_12())
+                .text_color(theme::text_subtle())
+                .overflow_hidden()
+                .whitespace_nowrap()
+                .child(t!("layout.path_box")),
+        )
+}
+
+/// The line between the editor's bar's actions and its view tools.
+fn bar_divider() -> Div {
+    div()
+        .flex_none()
+        .w(theme::scaled_px(1.))
+        .h(theme::s_16() + theme::s_4())
+        .bg(theme::line_strong())
 }
 
 impl Workspace {
@@ -1589,7 +1622,7 @@ impl Workspace {
             (
                 Snapshot::of(s),
                 !s.layout_tip_seen,
-                Arrangement::of(s).stops().first().copied(),
+                Arrangement::of(s, Scene::All).stops().first().copied(),
             )
         };
         if tip {
@@ -1609,8 +1642,9 @@ impl Workspace {
             drag_origin: None,
             tip,
             marks: marks::start(window.window_handle()),
-            dragging: std::cell::Cell::new(None),
+            dragging: Cell::new(None),
             hovered: None,
+            scene: Scene::All,
         });
         self.redraw_marked(cx);
     }
@@ -1618,7 +1652,7 @@ impl Workspace {
     /// The views that draw what the editor arranges draw again, noting where it is (or no
     /// longer, once the editor closed).
     fn redraw_marked(&self, cx: &mut Context<Self>) {
-        // Both panes of a split tab: the other one fades while the editor is open.
+        // Both panes of a split tab: the other one draws the editor's bar too.
         for pane in &self.tabs[self.active].panes {
             pane.view.update(cx, |_, cx| cx.notify());
         }
@@ -1697,7 +1731,7 @@ impl Workspace {
         true
     }
 
-    /// The pointer pressed on a piece: the keyboard goes there too.
+    /// The pointer pressed on an item: the keyboard goes there too.
     fn point_layout_cursor(&mut self, stop: Stop, cx: &mut Context<Self>) {
         if let Some(editor) = self.edit.as_mut() {
             editor.cursor = Some(stop);
@@ -1705,9 +1739,24 @@ impl Workspace {
         }
     }
 
+    /// The state the editor's pane bar is shown in.
+    fn layout_scene(&self) -> Scene {
+        self.edit.as_ref().map_or(Scene::All, |e| e.scene)
+    }
+
+    /// Shows the pane bar in `scene`.
+    fn set_layout_scene(&mut self, scene: Scene, cx: &mut Context<Self>) {
+        if let Some(editor) = self.edit.as_mut() {
+            editor.scene = scene;
+            editor.cursor = Some(Stop::Scene(scene));
+            editor.reorder.moving();
+        }
+        cx.notify();
+    }
+
     /// Tab (or Shift+Tab, `back`): the next stop, round from the last to the first.
     fn step_layout_cursor(&mut self, back: bool, cx: &mut Context<Self>) {
-        let stops = arrangement(cx).stops();
+        let stops = arrangement(self.layout_scene(), cx).stops();
         let Some(editor) = self.edit.as_mut() else {
             return;
         };
@@ -1725,100 +1774,95 @@ impl Workspace {
         cx.notify();
     }
 
-    /// Shift+Alt with an arrow, Home or End: the piece the keyboard is on moves, the keyboard
+    /// Shift+Alt with an arrow, Home or End: the item the keyboard is on moves, the keyboard
     /// staying on it.
     fn shift_layout_cursor(&mut self, to: KeyMove, cx: &mut Context<Self>) {
-        let Some(Stop::Piece(piece)) = self.edit.as_ref().and_then(|e| e.cursor) else {
+        let Some(Stop::Piece(item)) = self.edit.as_ref().and_then(|e| e.cursor) else {
             return;
         };
         // What moves slides there, as under a drag.
         if let Some(editor) = self.edit.as_ref() {
             editor.reorder.moving();
         }
-        if matches!(piece, Piece::Item(item) if item.region() == Region::Sidebar) {
+        if item.region() == Region::Sidebar {
             self.sidebar.read(cx).sections_flip.moved();
         }
-        let said = change(cx, |s| shift(s, piece, to)).flatten();
+        let scene = self.layout_scene();
+        let said = change(cx, |s| shift(s, item, to, scene)).flatten();
         self.layout_said(said, cx);
     }
 
-    /// Delete: the item the keyboard is on goes to the tray (if it can be hidden), the keyboard
-    /// on to what came after it.
+    /// Delete: the item the keyboard is on is hidden (if it can be), staying where it is,
+    /// faded.
     fn hide_layout_cursor(&mut self, cx: &mut Context<Self>) {
-        let Some(Stop::Piece(piece)) = self.edit.as_ref().and_then(|e| e.cursor) else {
+        let Some(Stop::Piece(item)) = self.edit.as_ref().and_then(|e| e.cursor) else {
             return;
         };
-        let item = match piece {
-            Piece::Item(item) if item.hideable() => item,
-            _ => {
-                self.layout_said(Some(cant_hide_text(piece)), cx);
-                return;
-            }
-        };
-        let at = arrangement(cx)
-            .stops()
-            .iter()
-            .position(|s| *s == Stop::Piece(Piece::Item(item)));
-        change(cx, |s| layout::set_hidden(s, item, true));
-        let after = arrangement(cx).stops();
-        let last = after.len().saturating_sub(1);
-        if let Some(editor) = self.edit.as_mut() {
-            editor.cursor = at.and_then(|at| after.get(at.min(last)).copied());
+        if !hideable(item) {
+            self.layout_said(Some(cant_hide_text(item)), cx);
+            return;
         }
-        self.layout_said(Some(layout::hidden_text(item, true)), cx);
+        let said = change(cx, |s| {
+            (!layout::is_hidden(item, s)).then(|| {
+                layout::set_hidden(s, item, true);
+                layout::hidden_text(item, true)
+            })
+        })
+        .flatten();
+        self.layout_said(said, cx);
     }
 
-    /// Enter or Space: an item in the tray shows again (the keyboard going with it to its
-    /// region), a place of the tab strip takes it, Reset puts the whole arrangement back as
-    /// built, Cancel and Done close the editor.
+    /// A hidden item shows again (a click, or Enter on it).
+    fn show_layout_item(&mut self, item: Item, cx: &mut Context<Self>) {
+        let said = change(cx, |s| {
+            layout::is_hidden(item, s).then(|| {
+                layout::set_hidden(s, item, false);
+                layout::hidden_text(item, false)
+            })
+        })
+        .flatten();
+        if let Some(editor) = self.edit.as_mut() {
+            editor.cursor = Some(Stop::Piece(item));
+        }
+        self.layout_said(said, cx);
+    }
+
+    /// Enter or Space: a hidden item shows again, a state of the preview or a place of the tab
+    /// strip is chosen, Reset puts the whole arrangement back as built, Cancel and Done close
+    /// the editor.
     fn press_layout_cursor(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         match self.edit.as_ref().and_then(|e| e.cursor) {
+            Some(Stop::Piece(item)) => self.show_layout_item(item, cx),
+            Some(Stop::Scene(scene)) => self.set_layout_scene(scene, cx),
             Some(Stop::Strip(place)) => {
                 let said = change(cx, |s| place_strip(s, place)).flatten();
                 self.layout_said(said, cx);
             }
             Some(Stop::Reset) => self.reset_layout_all(cx),
-            Some(Stop::Tray(item)) => {
-                change(cx, |s| layout::set_hidden(s, item, false));
-                if let Some(editor) = self.edit.as_mut() {
-                    editor.cursor = Some(Stop::Piece(Piece::Item(item)));
-                }
-                self.layout_said(Some(layout::hidden_text(item, false)), cx);
-            }
             Some(Stop::Cancel) => self.end_layout_edit(false, window, cx),
             Some(Stop::Done) => self.end_layout_edit(true, window, cx),
-            _ => {}
+            None => {}
         }
     }
 
-    /// `target` took the dragged piece (see [`land`]); the keyboard goes to the piece where it
-    /// is now.
+    /// `target` took the dragged item (see [`land`]); the keyboard goes to it.
     fn drop_layout_piece(
         &mut self,
         target: Target,
-        dragged: DraggedPiece,
+        item: Item,
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
         if let Some(editor) = self.edit.as_mut() {
-            editor
-                .reorder
-                .settle(dragged.piece, window.mouse_position(), 1.);
+            editor.reorder.settle(item, window.mouse_position(), 1.);
             editor.drag_origin = None;
+            editor.cursor = Some(Stop::Piece(item));
         }
-        let said = change(cx, |s| land(s, target, dragged)).flatten();
-        if said.is_some()
-            && let Some(editor) = self.edit.as_mut()
-        {
-            editor.cursor = Some(match (dragged.piece, target) {
-                (Piece::Item(item), Target::Tray) => Stop::Tray(item),
-                (piece, _) => Stop::Piece(piece),
-            });
-        }
+        let scene = self.layout_scene();
+        let said = change(cx, |s| land(s, target, item, scene)).flatten();
         // Let go on the bin, what can't be hidden says why.
         let said = said.or_else(|| {
-            (target == Target::Tray && !dragged.from_tray && !takes(target, dragged))
-                .then(|| cant_hide_text(dragged.piece))
+            (target == Target::Tray && !takes(target, item)).then(|| cant_hide_text(item))
         });
         self.layout_said(said, cx);
     }
@@ -1876,15 +1920,17 @@ impl Workspace {
             tags: RefCell::default(),
             dragging: editor.dragging.get(),
             rows: Rc::clone(&self.sidebar.read(cx).sections_flip),
+            scene: editor.scene,
         };
-        Some((paint, arrangement(cx)))
+        Some((paint, arrangement(editor.scene, cx)))
     }
 
     /// The editor, while it is open, as a layer over the window drawn as it is (the window's own
     /// controls take no pointer and no keys meanwhile): the content it doesn't arrange dimmed,
-    /// the places the navigation group and the tab strip can go to, each region's accent
-    /// outline with its name, and a handle over each item where the window draws it. The dock
-    /// is drawn apart, under the content ([`Self::render_layout_dock`]).
+    /// each region's accent outline with its name, a handle over each item where the window
+    /// draws it, the editor's own pane bar, and while a button of the navigation group is
+    /// dragged, the places it can go. The dock is drawn apart, under the content
+    /// ([`Self::render_layout_dock`]).
     pub(super) fn render_layout_editor(
         &self,
         window: &Window,
@@ -1897,6 +1943,7 @@ impl Workspace {
         // The regions' names first: the places' go where those leave room.
         let outlines = paint.outlines(&arrangement, cx);
         let bar = paint.pane_bar(&arrangement, cx);
+        let other = paint.other_pane_bar(&arrangement);
         let places = paint.places(&arrangement, cx);
         let real = paint.pieces(&arrangement, cx);
         Some(
@@ -1914,8 +1961,9 @@ impl Workspace {
                 .children(scrim)
                 .children(outlines)
                 .children(real)
+                .children(other)
                 .children(bar)
-                // While a piece of the navigation group is dragged, over everything.
+                // While a button of the navigation group is dragged, over everything.
                 .children(places)
                 // The whole window says it is being edited: an accent edge along its border.
                 .child(
@@ -1934,9 +1982,9 @@ impl Workspace {
     /// The dock, while the editor is open: under the window's content, which it pushes up
     /// rather than covers, and drawn over the editor's layer (deferred) so it takes the
     /// pointer. Its head has what the editor is, the hint (the tip the first time, with the
-    /// accent and a close button) and Cancel and Done; under it the palette, tiles of what the
-    /// window doesn't draw now and of the hidden items, and the bin at its end that hides what
-    /// is dragged to it. It wraps at a narrow width and scrolls in a short window.
+    /// accent and a close button; under the pointer, what the item is), Reset all, Cancel and
+    /// Done; under it the preview of the pane bar's states, where the tab strip goes (tabs on
+    /// top), and the bin at the end. It wraps at a narrow width and scrolls in a short window.
     pub(super) fn render_layout_dock(
         &self,
         window: &Window,
@@ -1944,40 +1992,18 @@ impl Workspace {
     ) -> Option<AnyElement> {
         let editor = self.edit.as_ref()?;
         let (paint, arrangement) = self.layout_paint(window, cx)?;
-        let tiles = |id: &'static str, label: SharedString| {
-            div()
-                .id(id)
-                .debug_selector(move || id.to_owned())
-                .a11y(gpui::Role::Group, label)
-                .flex()
-                .flex_wrap()
-                .gap(theme::s_6())
-        };
         let builtin = SettingsStore::try_global(cx)
             .is_none_or(|store| layout::is_all_builtin(&store.read(cx).settings));
+        let preview = dock_group(
+            t!("layout.scene").into(),
+            scene_choices(&paint, editor.scene, cx),
+        );
         let strip = arrangement.strip.map(|now| {
-            palette_group(
+            dock_group(
                 t!("layout.strip_place").into(),
                 strip_choices(&paint, now, cx),
             )
         });
-        let hidden = (!arrangement.tray.is_empty()).then(|| {
-            let label: SharedString = t!("layout.tray").into();
-            palette_group(
-                label.clone(),
-                tiles("layout-hidden", label)
-                    .children(arrangement.tray.iter().map(|item| paint.hidden(*item, cx))),
-            )
-        });
-        // Where hidden items go, said while there are none.
-        let empty = hidden.is_none().then(|| {
-            div()
-                .debug_selector(|| "layout-palette-empty".to_owned())
-                .pt(theme::s_6())
-                .text_color(theme::text_muted())
-                .child(t!("layout.palette_empty"))
-        });
-        // Where the tab strip goes, the hidden items, and the bin at the end.
         let body = div()
             .flex()
             .items_start()
@@ -1987,11 +2013,10 @@ impl Workspace {
                     .flex_1()
                     .min_w_0()
                     .flex()
-                    .flex_col()
-                    .gap(theme::s_12())
-                    .children(strip)
-                    .children(hidden)
-                    .children(empty),
+                    .flex_wrap()
+                    .gap(theme::s_16())
+                    .child(preview)
+                    .children(strip),
             )
             .child(layout_bin(paint.dragging, cx));
         let dock = div()
@@ -2017,7 +2042,7 @@ impl Workspace {
             .child(Self::layout_head(
                 &paint,
                 editor.tip,
-                editor.hovered,
+                editor.hovered.map(|item| (item, arrangement.is_hidden(item))),
                 builtin,
                 cx,
             ))
@@ -2025,24 +2050,26 @@ impl Workspace {
         Some(gpui::deferred(marks::mark(dock, Mark::Dock)).into_any_element())
     }
 
-    /// The dock's head: the pen and "Edit layout", the hint (the tip the first time, `tip`), and
-    /// Cancel and Done on the right; it wraps when narrow.
+    /// The dock's head: the pen and "Edit layout", the hint (the tip the first time, `tip`; the
+    /// item under the pointer, `hovered`, with the state it shows in, or that it is hidden),
+    /// Reset all (while something isn't as built), Cancel and Done on the right; it wraps when
+    /// narrow.
     fn layout_head(
         paint: &Paint,
         tip: bool,
-        hovered: Option<Piece>,
+        hovered: Option<(Item, bool)>,
         builtin: bool,
         cx: &Context<Self>,
     ) -> Div {
-        // Under the pointer, a piece is named, with the state it shows in on the pane bar.
-        let about = hovered.map(|piece| {
-            let state = match piece {
-                Piece::Item(item) => context(item).map(|tag| t!(tag)),
-                Piece::Nav => None,
+        let about = hovered.map(|(item, hidden)| {
+            let state = if hidden {
+                Some(t!("layout.hidden_tag"))
+            } else {
+                context(item).map(|tag| t!(tag))
             };
             match state {
-                Some(state) => format!("{} · {state}", piece.name()),
-                None => piece.name().to_string(),
+                Some(state) => format!("{} · {state}", item.name()),
+                None => item.name().into_owned(),
             }
         });
         let hint = if tip {
@@ -2145,8 +2172,9 @@ impl Workspace {
             .pl(theme::s_8())
             .pr(theme::s_2())
             .py(theme::s_2())
-            .rounded(theme::r_4())
-            .bg(theme::signal_wash())
+            .rounded(theme::r_8())
+            .bg(theme::signal_tint())
+            .text_color(theme::text())
             .child(
                 svg()
                     .path(Icon::Info.path())
@@ -2163,91 +2191,52 @@ impl Workspace {
 mod tests {
     use super::*;
 
-    fn dragged(piece: Piece, from_tray: bool) -> DraggedPiece {
-        DraggedPiece { piece, from_tray }
-    }
-
-    /// Let go on the tray an item is hidden, unless it can't be; out of the tray onto its region
-    /// it shows again, onto another region nothing happens; the navigation group and the tab
-    /// strip go to the place they are let go on.
+    /// Let go on the bin an item is hidden, unless it can't be or is already; a button of the
+    /// navigation group goes to the place it is let go on, before the button it is let go on.
     #[test]
-    fn pieces_land_where_the_model_allows() {
+    fn items_land_where_the_model_allows() {
         let mut s = Settings::default();
-        let cut = Piece::Item(Item::Cut);
+        let all = Scene::All;
         assert_eq!(
-            land(&mut s, Target::Tray, dragged(cut, false)),
+            land(&mut s, Target::Tray, Item::Cut, all),
             Some(layout::hidden_text(Item::Cut, true))
         );
         assert_eq!(s.pane_bar_hidden, ["cut"]);
-        let back = Piece::Item(Item::Back);
-        assert_eq!(land(&mut s, Target::Tray, dragged(back, false)), None);
-        assert_eq!(land(&mut s, Target::Tray, dragged(Piece::Nav, false)), None);
+        assert_eq!(land(&mut s, Target::Tray, Item::Cut, all), None, "already");
+        assert_eq!(land(&mut s, Target::Tray, Item::Back, all), None);
+        assert_eq!(land(&mut s, Target::Tray, Item::Tabs, all), None);
         assert!(s.nav_hidden.is_empty());
-        // Into another region: it stays in the tray.
+        // Refresh goes alone; let go anywhere on the pane bar, it goes there.
+        assert!(land(&mut s, Target::Item(Item::Sort), Item::Refresh, all).is_some());
+        assert_eq!(layout::nav_order(NavPlace::PaneBar, &s), [Item::Refresh]);
+        // Back let go on Refresh, at the other place: before it.
+        assert!(land(&mut s, Target::Item(Item::Refresh), Item::Back, all).is_some());
         assert_eq!(
-            land(
-                &mut s,
-                Target::Region(Region::PaneTools),
-                dragged(cut, true)
-            ),
-            None
+            layout::nav_order(NavPlace::PaneBar, &s),
+            [Item::Back, Item::Refresh]
         );
-        assert_eq!(s.pane_bar_hidden, ["cut"]);
-        // Onto Open: shown, where Open was.
         assert_eq!(
-            land(&mut s, Target::Item(Item::Open), dragged(cut, true)),
-            Some(layout::hidden_text(Item::Cut, false))
+            layout::nav_order(NavPlace::SidebarTop, &s),
+            [Item::Forward, Item::EditLayout]
         );
-        assert!(s.pane_bar_hidden.is_empty());
-        let actions = shown(Region::PaneActions, &s);
-        assert!(
-            actions.iter().position(|i| *i == Item::Cut)
-                < actions.iter().position(|i| *i == Item::Open),
-            "{actions:?}"
-        );
-        // Back and Forward go together; Refresh goes alone.
+        // On a place, at its end.
         assert!(
             land(
                 &mut s,
                 Target::Nav(NavPlace::PaneBar),
-                dragged(Piece::Nav, false)
+                Item::EditLayout,
+                all
             )
             .is_some()
         );
-        assert_eq!(s.nav_place, NavPlace::PaneBar);
-        let refresh = Piece::Item(Item::Refresh);
-        assert!(
-            land(
-                &mut s,
-                Target::Nav(NavPlace::SidebarTop),
-                dragged(refresh, false)
-            )
-            .is_some()
-        );
-        assert_eq!(s.nav_place, NavPlace::PaneBar, "the pair stays");
         assert_eq!(
-            layout::nav_item_place(Item::Refresh, &s),
-            NavPlace::SidebarTop
+            layout::nav_order(NavPlace::PaneBar, &s),
+            [Item::Back, Item::Refresh, Item::EditLayout]
         );
-        // Let go anywhere on the pane bar (over one of its buttons), it goes there.
-        assert!(land(&mut s, Target::Item(Item::Sort), dragged(refresh, false)).is_some());
-        assert_eq!(layout::nav_item_place(Item::Refresh, &s), NavPlace::PaneBar);
         assert_eq!(
-            land(&mut s, Target::Item(Item::Home), dragged(Piece::Nav, false)),
+            land(&mut s, Target::Item(Item::Home), Item::Refresh, all),
             None
         );
-        // The pen, hidden, comes back to the place it is let go on.
-        layout::set_hidden(&mut s, Item::EditLayout, true);
-        let pen = Piece::Item(Item::EditLayout);
-        assert!(
-            land(
-                &mut s,
-                Target::Nav(NavPlace::SidebarTop),
-                dragged(pen, true)
-            )
-            .is_some()
-        );
-        assert_eq!(layout::nav_at(NavPlace::SidebarTop, &s), [Item::EditLayout]);
     }
 
     /// The tab strip's place is chosen, only with the tabs on top; the bin refuses what can't
@@ -2260,75 +2249,86 @@ mod tests {
         assert!(place_strip(&mut s, TabStripPlace::TitleBar).is_some());
         assert_eq!(s.tab_strip_place, TabStripPlace::TitleBar);
         assert_eq!(place_strip(&mut s, TabStripPlace::TitleBar), None);
-        for piece in [Piece::Nav, Piece::Item(Item::Tabs), Piece::Item(Item::Back)] {
-            assert!(!takes(Target::Tray, dragged(piece, false)), "{piece:?}");
-            assert!(!hideable(piece));
+        for item in [Item::Back, Item::Forward, Item::Tabs] {
+            assert!(!takes(Target::Tray, item), "{item:?}");
         }
-        assert!(takes(
-            Target::Tray,
-            dragged(Piece::Item(Item::EditLayout), false)
-        ));
+        assert!(takes(Target::Tray, Item::EditLayout));
     }
 
-    /// Shift+Alt moves an item among its region's, and a piece of the navigation group between
-    /// its places, Left or Up to the sidebar's top row.
+    /// Shift+Alt moves an item among the ones beside it; a button of the navigation group past
+    /// an end goes on to the other place.
     #[test]
     fn shift_alt_moves_items_and_places() {
         let mut s = Settings::default();
+        let all = Scene::All;
         assert_eq!(
-            shift(&mut s, Piece::Item(Item::Cut), KeyMove::Earlier),
+            shift(&mut s, Item::Cut, KeyMove::Earlier, all),
             Some(layout::moved_text(Item::Cut, 3, 8))
         );
+        assert_eq!(shift(&mut s, Item::Paste, KeyMove::Earlier, all), None);
+        // Forward before Back in the sidebar's top row.
+        assert!(shift(&mut s, Item::Forward, KeyMove::Earlier, all).is_some());
         assert_eq!(
-            shift(&mut s, Piece::Item(Item::Paste), KeyMove::Earlier),
-            None
+            layout::nav_order(NavPlace::SidebarTop, &s)[..2],
+            [Item::Forward, Item::Back]
         );
-        assert!(shift(&mut s, Piece::Item(Item::Refresh), KeyMove::Later).is_some());
-        assert_eq!(s.nav_place, NavPlace::SidebarTop, "the pair stays");
-        assert_eq!(layout::nav_at(NavPlace::PaneBar, &s), [Item::Refresh]);
-        assert!(shift(&mut s, Piece::Nav, KeyMove::Last).is_some());
-        assert_eq!(s.nav_place, NavPlace::PaneBar);
-        assert_eq!(
-            shift(&mut s, Piece::Nav, KeyMove::Last),
-            None,
-            "already there"
-        );
+        // The pen, last there, on to the panes' bars.
+        assert!(shift(&mut s, Item::EditLayout, KeyMove::Later, all).is_some());
+        assert_eq!(layout::nav_order(NavPlace::PaneBar, &s), [Item::EditLayout]);
+        assert!(shift(&mut s, Item::EditLayout, KeyMove::Earlier, all).is_some());
+        assert!(layout::nav_order(NavPlace::PaneBar, &s).is_empty());
     }
 
-    /// Tab walks the sidebar's column first (where the navigation group's pieces are drawn
-    /// decides where they come), the pane bar, the tray, the tab strip's places with the tabs on
-    /// top, and the buttons.
+    /// The preview shows the pane bar's buttons of one state only, in their order.
+    #[test]
+    fn a_scene_shows_the_bar_of_its_state() {
+        let s = Settings::default();
+        let plain = Arrangement::of(&s, Scene::Plain);
+        assert_eq!(plain.actions, [Item::Paste, Item::NewFolder]);
+        let selected = Arrangement::of(&s, Scene::Selected);
+        assert_eq!(
+            selected.actions,
+            [
+                Item::Open,
+                Item::Cut,
+                Item::Copy,
+                Item::Rename,
+                Item::Delete
+            ]
+        );
+        assert!(!selected.tools.contains(&Item::Sync));
+        let split = Arrangement::of(&s, Scene::Split);
+        assert!(split.actions.contains(&Item::Peer) && split.tools.contains(&Item::Compare));
+        assert_eq!(Arrangement::of(&s, Scene::All).actions.len(), 8);
+    }
+
+    /// Tab walks the sidebar's column first (its top row, its sections), the pane bar, the
+    /// preview's states, the tab strip's places with the tabs on top, and the buttons; hidden
+    /// items keep their place among them.
     #[test]
     fn the_keyboard_walks_the_window_in_reading_order() {
         let mut s = Settings::default();
         layout::set_hidden(&mut s, Item::Network, true);
-        let stops = Arrangement::of(&s).stops();
-        assert_eq!(stops[0], Stop::Piece(Piece::Nav));
-        assert_eq!(stops[3], Stop::Piece(Piece::Item(Item::Home)));
-        assert!(stops.contains(&Stop::Piece(Piece::Item(Item::Shelf))));
+        let stops = Arrangement::of(&s, Scene::All).stops();
+        assert_eq!(stops[0], Stop::Piece(Item::Back));
+        assert_eq!(stops[4], Stop::Piece(Item::Home));
+        assert!(stops.contains(&Stop::Piece(Item::Shelf)));
+        assert!(stops.contains(&Stop::Piece(Item::Network)), "in its place");
         assert!(!stops.contains(&Stop::Strip(TabStripPlace::TitleBar)));
-        assert!(!stops.contains(&Stop::Piece(Piece::Item(Item::Network))));
         assert_eq!(
-            stops[stops.len() - 4..],
-            [
-                Stop::Tray(Item::Network),
-                Stop::Reset,
-                Stop::Cancel,
-                Stop::Done
-            ]
+            stops[stops.len() - 3..],
+            [Stop::Reset, Stop::Cancel, Stop::Done]
         );
-        layout::set_nav_item_place(&mut s, Item::Back, NavPlace::PaneBar);
+        layout::put_nav_at(&mut s, NavPlace::PaneBar);
         s.tab_layout = TabLayout::Horizontal;
-        let stops = Arrangement::of(&s).stops();
-        assert_eq!(stops[0], Stop::Piece(Piece::Item(Item::Home)));
-        assert!(!stops.contains(&Stop::Piece(Piece::Item(Item::Tabs))));
-        let nav = stops.iter().position(|s| *s == Stop::Piece(Piece::Nav));
-        let paste = stops
-            .iter()
-            .position(|s| *s == Stop::Piece(Piece::Item(Item::Paste)));
+        let stops = Arrangement::of(&s, Scene::All).stops();
+        assert_eq!(stops[0], Stop::Piece(Item::Home));
+        assert!(!stops.contains(&Stop::Piece(Item::Tabs)));
+        let back = stops.iter().position(|s| *s == Stop::Piece(Item::Back));
+        let paste = stops.iter().position(|s| *s == Stop::Piece(Item::Paste));
         let strip = stops
             .iter()
             .position(|s| *s == Stop::Strip(TabStripPlace::TitleBar));
-        assert!(nav < paste && paste < strip, "{stops:?}");
+        assert!(back < paste && paste < strip, "{stops:?}");
     }
 }

@@ -169,11 +169,11 @@ impl SectionRuns {
         if sticky_home {
             above.retain(|i| *i != Item::Home);
         }
-        let below_drawn = below.iter().any(shown);
-        // With every section hidden the list isn't drawn (no empty room above the tabs), but
-        // while the layout editor is open it keeps its place, where a section dragged back from
-        // the tray lands.
-        let above_drawn = above.iter().any(shown) || (!below_drawn && crate::layout::marks::on());
+        // With every section hidden the lists aren't drawn (no empty room above the tabs); while
+        // the layout editor is open the hidden sections are drawn too, faded, where they are.
+        let editing = crate::layout::marks::on();
+        let below_drawn = below.iter().any(shown) || (editing && !below.is_empty());
+        let above_drawn = above.iter().any(shown) || (editing && !above.is_empty());
         Self {
             sticky_home,
             above,
@@ -182,6 +182,37 @@ impl SectionRuns {
             below_drawn,
         }
     }
+}
+
+/// A hidden section's place while the layout editor is open: its icon and name, faded, where
+/// the editor puts its handle (`layout/marks.rs`), which shows it again.
+fn hidden_section_row(item: Item) -> AnyElement {
+    use crate::layout::marks::{Mark, mark};
+    let key = item.key();
+    mark(div(), Mark::Item(item))
+        .debug_selector(move || format!("hidden-section-{key}"))
+        .flex_none()
+        .h(theme::h_row_side())
+        .mx(theme::s_8())
+        .px(theme::s_8())
+        .flex()
+        .items_center()
+        .gap(theme::s_8())
+        .opacity(0.4)
+        .child(
+            gpui::svg()
+                .path(super::super::edit_layout::item_icon(item).path())
+                .flex_none()
+                .size(theme::icon())
+                .text_color(theme::text_muted()),
+        )
+        .child(
+            div()
+                .text_size(theme::fs_13())
+                .text_color(theme::text_muted())
+                .child(item.name()),
+        )
+        .into_any_element()
 }
 
 impl Sidebar {
@@ -195,6 +226,10 @@ impl Sidebar {
     /// rule above it when something is drawn above it: a row of this list, the tabs above the
     /// list (`below_tabs`), or, for Favorites, the Home row standing above the list
     /// (`home_above`), as before sections could move.
+    #[expect(
+        clippy::too_many_lines,
+        reason = "each section in turn, with its rules, its rows and its faded place when hidden"
+    )]
     fn place_rows(
         &self,
         sections: &[Item],
@@ -209,6 +244,9 @@ impl Sidebar {
         let network_collapsed = settings.is_collapsed(SidebarSection::Network);
         let network_hidden = settings.is_hidden(SidebarSection::Network);
         let shelf_hidden = settings.is_hidden(SidebarSection::Shelf);
+        let favorites_hidden = settings.is_hidden(SidebarSection::Favorites);
+        // While the layout editor is open, a hidden section keeps its place, faded.
+        let editing = crate::layout::marks::on();
         let mut items: Vec<AnyElement> = Vec::new();
         let mut pins_end = None;
         // Where each section's rows start, for the layout editor's slides.
@@ -223,9 +261,17 @@ impl Sidebar {
                             items.push(section_rule("open-home"));
                         }
                         items.push(row.into_any_element());
+                    } else if editing {
+                        items.push(hidden_section_row(Item::Home));
                     }
                 }
                 Item::Favorites => {
+                    if favorites_hidden && editing {
+                        items.push(hidden_section_row(Item::Favorites));
+                        if shelf_hidden {
+                            items.push(hidden_section_row(Item::Shelf));
+                        }
+                    }
                     let offset = items.len();
                     let (pins, start) = self.render_pins(current, rule || home_above, offset, cx);
                     items.extend(pins);
@@ -237,6 +283,8 @@ impl Sidebar {
                             items.extend(shelf_rows.into_iter().enumerate().map(|(ix, row)| {
                                 self.favorite_drag.rows.item(PlaceRow::Shelf(ix), row)
                             }));
+                        } else if editing && !favorites_hidden {
+                            items.push(hidden_section_row(Item::Shelf));
                         }
                         self.drop_in(SidebarSection::Favorites, &mut items, offset + start);
                     }
@@ -245,6 +293,9 @@ impl Sidebar {
                 Item::ThisPc => {
                     // Hidden (#323): no row of the current folder to scroll to.
                     if this_pc_hidden {
+                        if editing {
+                            items.push(hidden_section_row(Item::ThisPc));
+                        }
                         continue;
                     }
                     if rule {
@@ -276,6 +327,8 @@ impl Sidebar {
                             &mut items,
                             cx,
                         );
+                    } else if editing {
+                        items.push(hidden_section_row(Item::Network));
                     }
                 }
                 _ => {}

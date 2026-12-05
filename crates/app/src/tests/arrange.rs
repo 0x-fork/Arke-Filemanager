@@ -308,9 +308,9 @@ fn a_region_resets_at_once_with_undo(cx: &mut TestAppContext) {
     assert!(!drawn(cx, "network-header"));
 }
 
-/// #707, R-6: the navigation group moves to the start of each pane's bar, before Up, from Back's
-/// menu, and back from the same menu there. In the pane bar, Back goes back in its own pane and is
-/// the row's first stop for the keyboard; the sidebar's top row keeps only the mark and its button.
+/// #707, R-6: a button of the navigation group moves to the start of each pane's bar, before Up,
+/// from its own menu (Back's history), alone, and back from the same menu there. In the pane
+/// bar, Back goes back in its own pane and is the row's first stop for the keyboard.
 #[gpui::test]
 fn the_navigation_group_goes_to_the_pane_bar_and_back(cx: &mut TestAppContext) {
     let (_ws, view, cx) = open(cx);
@@ -325,12 +325,15 @@ fn the_navigation_group_goes_to_the_pane_bar_and_back(cx: &mut TestAppContext) {
 
     side_menus::right_click(cx, "back");
     pick(cx, &t!("layout.to_pane_bar"));
-    assert_eq!(current(cx).nav_place, NavPlace::PaneBar);
+    let place =
+        |cx: &mut VisualTestContext, item| crate::layout::nav_item_place(item, &current(cx));
+    assert_eq!(place(cx, Item::Back), NavPlace::PaneBar);
+    assert_eq!(place(cx, Item::Forward), NavPlace::SidebarTop, "alone");
     assert!(drawn(cx, "pane-nav"));
     let back = bounds(cx, "back");
     assert!(back.left() > sidebar_edge, "in the pane");
     assert!(back.right() <= bounds(cx, "up").left(), "before Up");
-    assert!(drawn(cx, "refresh") && drawn(cx, "edit-layout"));
+    assert!(bounds(cx, "forward").right() <= sidebar_edge);
 
     // The keyboard meets it first in the row.
     view.update_in(cx, Explorer::focus_toolbar);
@@ -350,9 +353,9 @@ fn the_navigation_group_goes_to_the_pane_bar_and_back(cx: &mut TestAppContext) {
     assert_eq!(current(cx).nav_hidden, ["refresh"]);
     assert!(!drawn(cx, "refresh") && drawn(cx, "back"));
 
-    side_menus::right_click(cx, "forward");
+    side_menus::right_click(cx, "back");
     pick(cx, &t!("layout.to_sidebar"));
-    assert_eq!(current(cx).nav_place, NavPlace::SidebarTop);
+    assert_eq!(place(cx, Item::Back), NavPlace::SidebarTop);
     assert!(!drawn(cx, "pane-nav"));
     assert!(
         bounds(cx, "back").right() <= sidebar_edge,

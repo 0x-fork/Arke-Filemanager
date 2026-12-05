@@ -48,7 +48,7 @@ fn place(cx: &mut VisualTestContext, layout: TabLayout, strip: TabStripPlace, na
                 |st| {
                     st.tab_layout = layout;
                     st.tab_strip_place = strip;
-                    st.nav_place = nav;
+                    crate::layout::put_nav_at(st, nav);
                 },
                 cx,
             );

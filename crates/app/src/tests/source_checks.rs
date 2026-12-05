@@ -272,6 +272,12 @@ fn code_stays_in_its_layer() {
 
 /// The controls that stay local ("file function"), each with why it isn't a component.
 const STAYS_LOCAL: &[&str] = &[
+    // The layout editor's choices of the pane bar's states: one stop of its own keyboard walk
+    // each (the editor takes every key), lit by its cursor, not focusable controls.
+    "workspace/edit_layout.rs chip",
+    // A pane bar button as the layout editor draws it, a picture to drag (its handle is the
+    // editor's), never pressed.
+    "workspace/edit_layout.rs bar_button",
     // A row of the network dialog's chips read as one radio group, one Tab stop whose arrows
     // pick (#795): the chips are the dialog's own, and the settings' radio group draws tiles.
     "net_dialog.rs chip_group",

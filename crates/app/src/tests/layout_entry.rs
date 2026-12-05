@@ -74,7 +74,7 @@ fn open_appearance(cx: &mut VisualTestContext) {
 /// Refresh and the Network section hidden.
 fn change_everywhere(cx: &mut VisualTestContext) {
     change(cx, |st| {
-        st.nav_place = NavPlace::PaneBar;
+        crate::layout::put_nav_at(st, NavPlace::PaneBar);
         st.nav_hidden = vec!["refresh".to_owned()];
         st.pane_bar_hidden = vec!["cut".to_owned()];
         st.hidden_sections = vec![SidebarSection::Network];
@@ -124,7 +124,10 @@ fn reset_layout_resets_everything_and_undo_restores(cx: &mut TestAppContext) {
     click(cx, "settings-layout-undo");
     assert_eq!(Snapshot::of(&current(cx)), before, "Undo brings it back");
     assert!(!drawn(cx, "settings-layout-undo"));
-    assert_eq!(current(cx).nav_place, NavPlace::PaneBar);
+    assert_eq!(
+        crate::layout::nav_item_place(crate::layout::Item::Back, &current(cx)),
+        NavPlace::PaneBar
+    );
 }
 
 /// What is hidden is listed under the row, each item with its Show button, and nothing is listed

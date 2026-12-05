@@ -245,7 +245,12 @@ impl Workspace {
         );
         // Under the folders, where else the navigation group can go (R-6, #707): the menu opens
         // for that even with nothing to list.
-        items.extend(super::arrange::nav_rows(cx));
+        let item = if back {
+            crate::layout::Item::Back
+        } else {
+            crate::layout::Item::Forward
+        };
+        items.extend(super::arrange::nav_rows(item, cx));
         if items.is_empty() {
             self.menu = None;
             cx.notify();

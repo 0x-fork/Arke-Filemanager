@@ -135,7 +135,6 @@ mod lenient {
 
     fields!(
         tab_layout,
-        nav_place,
         tab_strip_place,
         new_tab,
         last_tab,
@@ -867,9 +866,6 @@ pub(crate) struct Settings {
     pub(crate) recent: Vec<PathBuf>,
     #[serde(deserialize_with = "lenient::tab_layout")]
     pub(crate) tab_layout: TabLayout,
-    /// Where the navigation group is drawn (layout edit mode).
-    #[serde(deserialize_with = "lenient::nav_place")]
-    pub(crate) nav_place: NavPlace,
     /// Where the tab strip is drawn with the tabs on top (layout edit mode).
     #[serde(deserialize_with = "lenient::tab_strip_place")]
     pub(crate) tab_strip_place: TabStripPlace,
@@ -962,11 +958,15 @@ pub(crate) struct Settings {
     /// always show.
     #[serde(deserialize_with = "string_list")]
     pub(crate) nav_hidden: Vec<String>,
-    /// Refresh and the pen where they were put apart from Back and Forward, as `key=place`
-    /// (`refresh=pane_bar`, places as [`NavPlace`] names them); one not listed is with Back and
-    /// Forward (`layout::nav_item_place`). Unknown keys and places are skipped.
+    /// The navigation group's buttons in the sidebar's top row, in their order (`layout.rs`
+    /// keys: `back`, `forward`, `refresh`, `edit_layout`); one in neither list goes here after
+    /// the one before it in the built-in order. Both lists empty: all four here, as built
+    /// (`layout::nav_order`).
     #[serde(deserialize_with = "string_list")]
-    pub(crate) nav_item_places: Vec<String>,
+    pub(crate) nav_sidebar_top: Vec<String>,
+    /// The navigation group's buttons at the start of each pane's bar, in their order.
+    #[serde(deserialize_with = "string_list")]
+    pub(crate) nav_pane_bar: Vec<String>,
     /// The layout editor has shown, once, the tip on how it works (`workspace/edit_layout.rs`).
     pub(crate) layout_tip_seen: bool,
     #[serde(deserialize_with = "lenient::accent")]
@@ -1216,7 +1216,6 @@ impl Default for Settings {
             recycle_pinned: true,
             recent: Vec::new(),
             tab_layout: TabLayout::default(),
-            nav_place: NavPlace::default(),
             tab_strip_place: TabStripPlace::default(),
             one_tab_per_folder: true,
             new_tab: NewTabAction::default(),
@@ -1253,7 +1252,8 @@ impl Default for Settings {
             pane_bar_order: Vec::new(),
             pane_bar_hidden: Vec::new(),
             nav_hidden: Vec::new(),
-            nav_item_places: Vec::new(),
+            nav_sidebar_top: Vec::new(),
+            nav_pane_bar: Vec::new(),
             layout_tip_seen: false,
             font: String::new(),
             background_image: None,

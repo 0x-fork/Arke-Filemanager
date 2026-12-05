@@ -52,6 +52,11 @@ impl Explorer {
         }
     }
 
+    /// `el`, Up's wrapper, noting where it is for the layout editor (the active pane's only).
+    pub(super) fn mark_up(&self, el: gpui::Div) -> gpui::Div {
+        self.mark_here(el, Mark::Up)
+    }
+
     /// The pane's first row (`top_bar.rs`), after the navigation group while it was moved here
     /// (#707). The group's buttons are the row's first stops for the keyboard (`toolbar.rs`).
     pub(super) fn render_pane_bar(
@@ -59,7 +64,7 @@ impl Explorer {
         window: &Window,
         cx: &mut Context<Self>,
     ) -> AnyElement {
-        let bar = if self.display.bar.nav_in_pane() {
+        let bar = if self.display.bar.nav_in_pane(marks::on()) {
             let held = self.toolbar.focus.is_focused(window);
             self.toolbar
                 .begin_lead(held, held && window.last_input_was_keyboard());
@@ -77,28 +82,30 @@ impl Explorer {
         } else {
             self.render_pane_row(window, cx)
         };
-        // The layout editor's place for the navigation group (`layout/marks.rs`).
-        if marks::on() && self.marks_here() {
-            marks::mark(
-                div().flex().flex_col().flex_none().child(bar),
-                Mark::PaneBar,
-            )
-            .into_any_element()
+        // The layout editor's place for the navigation group, and where it draws its own bar
+        // (the other side of a split tab too, `layout/marks.rs`).
+        if marks::on() {
+            let mark = if self.marks_here() {
+                Mark::PaneBar
+            } else {
+                Mark::OtherPaneBar
+            };
+            marks::mark(div().flex().flex_col().flex_none().child(bar), mark).into_any_element()
         } else {
             bar
         }
     }
 
-    /// The navigation group's buttons put at the start of the pane bar, before Up (#707): Back
-    /// and Forward for this pane's own history, Refresh and the pen, each where it was put and
-    /// unless hidden. Their right click is the history (Back, Forward) or the group's menu, as
-    /// in the sidebar.
+    /// The navigation group's buttons put at the start of the pane bar, before Up (#707), in
+    /// their order: Back and Forward for this pane's own history, Refresh and the pen, each
+    /// unless hidden (while the layout editor is open the hidden ones too, faded). Their right
+    /// click is the history (Back, Forward) or the group's menu, as in the sidebar.
     fn render_pane_nav(&self, cx: &mut Context<Self>) -> Option<AnyElement> {
-        let bar = &self.display.bar;
-        if !bar.nav_in_pane() {
+        let editing = marks::on();
+        let drawn = self.display.bar.nav_drawn(editing);
+        if drawn.is_empty() {
             return None;
         }
-        let pair = bar.nav_has(Item::Back);
         let (can_back, can_forward, can_refresh) = self.nav_state();
         let history = |back: bool| {
             cx.listener(move |_, e: &MouseDownEvent, _, cx| {
@@ -109,49 +116,59 @@ impl Explorer {
                 });
             })
         };
-        let back = self
-            .mark_here(div(), Mark::Item(Item::Back))
-            .on_mouse_down(MouseButton::Right, history(true))
-            .child(ghost_button(
-                "back",
-                Icon::ArrowLeft,
-                can_back,
-                t!("nav.back"),
-                cx.listener(|this, _: &ClickEvent, window, cx| {
-                    this.go_back(&GoBack, window, cx);
-                }),
-            ));
-        let forward = self
-            .mark_here(div(), Mark::Item(Item::Forward))
-            .on_mouse_down(MouseButton::Right, history(false))
-            .child(ghost_button(
-                "forward",
-                Icon::ArrowRight,
-                can_forward,
-                t!("nav.forward"),
-                cx.listener(|this, _: &ClickEvent, window, cx| {
-                    this.go_forward(&GoForward, window, cx);
-                }),
-            ));
-        let refresh = bar.nav_has(Item::Refresh).then(|| {
-            self.bar_item(
-                Item::Refresh,
-                ghost_button_signal(
-                    "refresh",
-                    Icon::Refresh,
-                    self.refresh_tinted(),
-                    can_refresh,
-                    t!("nav.refresh"),
-                    cx.listener(|this, _: &ClickEvent, window, cx| {
-                        this.refresh(&Refresh, window, cx);
-                    }),
-                ),
-                cx,
-            )
-        });
-        let pen = bar
-            .nav_has(Item::EditLayout)
-            .then(|| self.bar_item(Item::EditLayout, edit_layout_button(), cx));
+        let buttons: Vec<AnyElement> = drawn
+            .into_iter()
+            .map(|item| {
+                let el = match item {
+                    Item::Back => self
+                        .mark_here(div(), Mark::Item(Item::Back))
+                        .on_mouse_down(MouseButton::Right, history(true))
+                        .child(ghost_button(
+                            "back",
+                            Icon::ArrowLeft,
+                            can_back,
+                            t!("nav.back"),
+                            cx.listener(|this, _: &ClickEvent, window, cx| {
+                                this.go_back(&GoBack, window, cx);
+                            }),
+                        ))
+                        .into_any_element(),
+                    Item::Forward => self
+                        .mark_here(div(), Mark::Item(Item::Forward))
+                        .on_mouse_down(MouseButton::Right, history(false))
+                        .child(ghost_button(
+                            "forward",
+                            Icon::ArrowRight,
+                            can_forward,
+                            t!("nav.forward"),
+                            cx.listener(|this, _: &ClickEvent, window, cx| {
+                                this.go_forward(&GoForward, window, cx);
+                            }),
+                        ))
+                        .into_any_element(),
+                    Item::Refresh => self.bar_item(
+                        Item::Refresh,
+                        ghost_button_signal(
+                            "refresh",
+                            Icon::Refresh,
+                            self.refresh_tinted(),
+                            can_refresh,
+                            t!("nav.refresh"),
+                            cx.listener(|this, _: &ClickEvent, window, cx| {
+                                this.refresh(&Refresh, window, cx);
+                            }),
+                        ),
+                        cx,
+                    ),
+                    _ => self.bar_item(Item::EditLayout, edit_layout_button(), cx),
+                };
+                if self.display.bar.shows(item) {
+                    el
+                } else {
+                    div().opacity(0.35).child(el).into_any_element()
+                }
+            })
+            .collect();
         Some(
             div()
                 .debug_selector(|| "pane-nav".to_owned())
@@ -159,9 +176,7 @@ impl Explorer {
                 .flex_none()
                 .items_center()
                 .gap(theme::s_2())
-                .when(pair, |d| d.child(back).child(forward))
-                .children(refresh)
-                .children(pen)
+                .children(buttons)
                 .into_any_element(),
         )
     }
@@ -230,7 +245,9 @@ impl Explorer {
                     present && (bar.shows(*item) || *item == Item::View)
                 })
                 .collect(),
-            Region::Nav | Region::Sidebar => Vec::new(),
+            // The navigation group's buttons put here, which move among themselves.
+            Region::Nav => bar.nav.iter().copied().filter(|i| bar.shows(*i)).collect(),
+            Region::Sidebar => Vec::new(),
         }
     }
 

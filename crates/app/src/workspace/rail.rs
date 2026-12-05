@@ -375,12 +375,8 @@ impl Sidebar {
     /// Vertical tabs: the sidebar top row has the Arke mark, then back, forward and refresh for the
     /// active pane (like Arc); the rest is window drag area. The mark sits on the sidebar's icon
     /// column; no name, since the taskbar and Alt+Tab already show it.
-    #[expect(
-        clippy::too_many_lines,
-        reason = "the row's buttons in order, each with its pages and menus"
-    )]
     pub(super) fn render_brand_row(&self, cx: &App) -> Option<gpui::Div> {
-        use crate::explorer::{GoBack, GoForward, Refresh, ghost_button, ghost_button_signal};
+        use crate::explorer::{GoForward, Refresh, ghost_button, ghost_button_signal};
         let view = self.props.view.clone()?;
         let (can_back, can_forward, can_refresh) = view.read(cx).nav_state();
         // With animations off, a refresh that just landed tints the button instead (#612).
@@ -393,47 +389,66 @@ impl Sidebar {
         };
         let props = &self.props;
         let (back_tip, forward_tip) = props.nav_tips.clone();
-        // The navigation group's buttons put here (#707), each unless hidden: Back and Forward
-        // together, Refresh and the pen with them or on their own. Whatever is in the panes'
-        // bars leaves the row the mark, the drag area and the sidebar's button.
-        let (nav_here, refresh_shown, pen_shown) =
-            SettingsStore::try_global(cx).map_or((true, true, true), |s| {
-                use crate::layout::Item;
-                let here = crate::layout::nav_at(
-                    crate::settings::NavPlace::SidebarTop,
-                    &s.read(cx).settings,
-                );
-                (
-                    here.contains(&Item::Back),
-                    here.contains(&Item::Refresh),
-                    here.contains(&Item::EditLayout),
-                )
-            });
+        // The navigation group's buttons put here (#707), in their order, each unless hidden
+        // (while the layout editor is open, the hidden ones too, faded). Whatever is in the
+        // panes' bars leaves the row the mark, the drag area and the sidebar's button.
+        let editing = marks::on();
+        let here: Vec<(crate::layout::Item, bool)> = SettingsStore::try_global(cx).map_or_else(
+            || {
+                crate::layout::Region::Nav
+                    .items()
+                    .iter()
+                    .map(|i| (*i, false))
+                    .collect()
+            },
+            |s| {
+                let s = &s.read(cx).settings;
+                crate::layout::nav_order(crate::settings::NavPlace::SidebarTop, s)
+                    .into_iter()
+                    .map(|i| (i, crate::layout::is_hidden(i, s)))
+                    .filter(|(_, hidden)| editing || !hidden)
+                    .collect()
+            },
+        );
         // Where the layout editor finds the group's buttons and the row (`layout/marks.rs`).
         let mark = |item| marks::mark(div(), Mark::Item(item));
-        let refresh = refresh_shown.then(|| {
-            mark(crate::layout::Item::Refresh)
-                .on_mouse_down(
-                    MouseButton::Right,
-                    self.nav_item_menu(crate::layout::Item::Refresh),
-                )
-                .child(ghost_button_signal(
-                    "refresh",
-                    Icon::Refresh,
-                    refreshed,
-                    can_refresh,
-                    t!("nav.refresh"),
-                    nav(|e, w, cx| e.refresh(&Refresh, w, cx)),
-                ))
-        });
-        let pen = pen_shown.then(|| {
-            mark(crate::layout::Item::EditLayout)
-                .on_mouse_down(
-                    MouseButton::Right,
-                    self.nav_item_menu(crate::layout::Item::EditLayout),
-                )
-                .child(crate::explorer::edit_layout_button())
-        });
+        let mut buttons: Vec<AnyElement> = Vec::new();
+        for (item, hidden) in here {
+            use crate::layout::Item;
+            let el = match item {
+                Item::Back => self.brand_back(can_back, back_tip.clone(), cx),
+                Item::Forward => mark(Item::Forward)
+                    .on_mouse_down(MouseButton::Right, self.history_menu(false))
+                    .child(ghost_button(
+                        "forward",
+                        Icon::ArrowRight,
+                        can_forward,
+                        forward_tip.clone(),
+                        nav(|e, w, cx| e.go_forward(&GoForward, w, cx)),
+                    ))
+                    .into_any_element(),
+                Item::Refresh => mark(Item::Refresh)
+                    .on_mouse_down(MouseButton::Right, self.nav_item_menu(Item::Refresh))
+                    .child(ghost_button_signal(
+                        "refresh",
+                        Icon::Refresh,
+                        refreshed,
+                        can_refresh,
+                        t!("nav.refresh"),
+                        nav(|e, w, cx| e.refresh(&Refresh, w, cx)),
+                    ))
+                    .into_any_element(),
+                _ => mark(Item::EditLayout)
+                    .on_mouse_down(MouseButton::Right, self.nav_item_menu(Item::EditLayout))
+                    .child(crate::explorer::edit_layout_button())
+                    .into_any_element(),
+            };
+            buttons.push(if hidden {
+                div().opacity(0.35).child(el).into_any_element()
+            } else {
+                el
+            });
+        }
         Some(
             marks::mark(div(), Mark::SidebarTop)
                 .w(theme::sidebar_full_width())
@@ -445,75 +460,7 @@ impl Sidebar {
                 // Same left edge as the sidebar items below.
                 .pl(theme::s_12())
                 .child(crate::brand::sidebar_mark())
-                .when(nav_here, |d| {
-                    d.child(
-                        if props.settings_open
-                            || props.whats_new_open
-                            || props.welcome_open
-                            || ((props.recycle_open || props.home_open) && !can_back)
-                        {
-                            // With Settings open, or a page with nothing before it, back closes
-                            // the page and shows the folder under it. Home and the Recycle Bin
-                            // with a history before them step through it like any other
-                            // location.
-                            ghost_button(
-                                "back",
-                                Icon::ArrowLeft,
-                                true,
-                                t!("nav.back"),
-                                self.on_window(|this, _: &ClickEvent, window, cx| {
-                                    // The welcome page alone: the tab it was opened from
-                                    // (What's new, Settings) comes back and stays.
-                                    if this.welcome_open() {
-                                        this.close_welcome(window, cx);
-                                        return;
-                                    }
-                                    this.close_settings(
-                                        &super::settings_panel::CloseSettings,
-                                        window,
-                                        cx,
-                                    );
-                                    this.close_recycle(window, cx);
-                                    this.close_home(window, cx);
-                                    this.close_whats_new(window, cx);
-                                }),
-                            )
-                            .into_any_element()
-                        } else {
-                            // Hovering here during a drag goes back after a countdown, an
-                            // escape hatch for a wrong spring-open.
-                            mark(crate::layout::Item::Back)
-                                .on_mouse_down(MouseButton::Right, self.history_menu(true))
-                                .child(crate::spring::back_target(
-                                    "sidebar",
-                                    crate::spring::Target::Workspace(self.workspace.clone()),
-                                    can_back,
-                                    ghost_button(
-                                        "back",
-                                        Icon::ArrowLeft,
-                                        can_back,
-                                        back_tip,
-                                        nav(|e, w, cx| e.go_back(&GoBack, w, cx)),
-                                    ),
-                                    cx,
-                                ))
-                                .into_any_element()
-                        },
-                    )
-                    .child(
-                        mark(crate::layout::Item::Forward)
-                            .on_mouse_down(MouseButton::Right, self.history_menu(false))
-                            .child(ghost_button(
-                                "forward",
-                                Icon::ArrowRight,
-                                can_forward,
-                                forward_tip,
-                                nav(|e, w, cx| e.go_forward(&GoForward, w, cx)),
-                            )),
-                    )
-                })
-                .children(refresh)
-                .children(pen)
+                .children(buttons)
                 .child(
                     super::drag_area_of("brand", self.workspace.clone())
                         .h_full()
@@ -526,6 +473,67 @@ impl Sidebar {
                         .child(Workspace::sidebar_toggle(self.workspace.clone())),
                 ),
         )
+    }
+
+    /// Back in the sidebar's top row: with Settings or a page with nothing before it open, it
+    /// closes the page; otherwise it goes back in the active pane's history, its right click
+    /// listing it.
+    fn brand_back(&self, can_back: bool, tip: impl std::fmt::Display, cx: &App) -> AnyElement {
+        use crate::explorer::{GoBack, ghost_button};
+        let props = &self.props;
+        let Some(view) = props.view.clone() else {
+            return div().into_any_element();
+        };
+        if props.settings_open
+            || props.whats_new_open
+            || props.welcome_open
+            || ((props.recycle_open || props.home_open) && !can_back)
+        {
+            // With Settings open, or a page with nothing before it, back closes
+            // the page and shows the folder under it. Home and the Recycle Bin
+            // with a history before them step through it like any other
+            // location.
+            ghost_button(
+                "back",
+                Icon::ArrowLeft,
+                true,
+                t!("nav.back"),
+                self.on_window(|this, _: &ClickEvent, window, cx| {
+                    // The welcome page alone: the tab it was opened from
+                    // (What's new, Settings) comes back and stays.
+                    if this.welcome_open() {
+                        this.close_welcome(window, cx);
+                        return;
+                    }
+                    this.close_settings(&super::settings_panel::CloseSettings, window, cx);
+                    this.close_recycle(window, cx);
+                    this.close_home(window, cx);
+                    this.close_whats_new(window, cx);
+                }),
+            )
+            .into_any_element()
+        } else {
+            // Hovering here during a drag goes back after a countdown, an escape hatch for a
+            // wrong spring-open.
+            marks::mark(div(), Mark::Item(crate::layout::Item::Back))
+                .on_mouse_down(MouseButton::Right, self.history_menu(true))
+                .child(crate::spring::back_target(
+                    "sidebar",
+                    crate::spring::Target::Workspace(self.workspace.clone()),
+                    can_back,
+                    ghost_button(
+                        "back",
+                        Icon::ArrowLeft,
+                        can_back,
+                        tip,
+                        move |_: &ClickEvent, window: &mut Window, cx: &mut App| {
+                            view.update(cx, |e, cx| e.go_back(&GoBack, window, cx));
+                        },
+                    ),
+                    cx,
+                ))
+                .into_any_element()
+        }
     }
 
     /// Right click on Refresh or the pen in the sidebar's top row: where else the navigation group
@@ -1037,10 +1045,19 @@ impl Sidebar {
     /// Back and forward for the active tab, dimmed when there is nowhere to go.
     fn rail_nav(&self, cx: &App) -> Option<gpui::Div> {
         use crate::explorer::{GoBack, GoForward};
-        // Not while the navigation group is in the panes' bars or the title bar (#707).
-        let here = SettingsStore::try_global(cx)
-            .is_none_or(|s| s.read(cx).settings.nav_place == crate::settings::NavPlace::SidebarTop);
-        if !here {
+        // Each where it was put in the sidebar's top row (#707), not where it is in the panes'
+        // bars.
+        let (back_here, forward_here) = SettingsStore::try_global(cx).map_or((true, true), |s| {
+            let s = &s.read(cx).settings;
+            let at = |item| {
+                crate::layout::nav_item_place(item, s) == crate::settings::NavPlace::SidebarTop
+            };
+            (
+                at(crate::layout::Item::Back),
+                at(crate::layout::Item::Forward),
+            )
+        });
+        if !back_here && !forward_here {
             return None;
         }
         let view = self.props.view.clone()?;
@@ -1077,20 +1094,25 @@ impl Sidebar {
                 .flex()
                 .flex_col()
                 .gap(theme::s_2())
-                .child(
-                    button("rail-back", Icon::ArrowLeft, back_tip, can_back)
-                        .on_click(move |_, window, cx| {
-                            view.update(cx, |e, cx| e.go_back(&GoBack, window, cx));
-                        })
-                        .on_mouse_down(MouseButton::Right, self.history_menu(true)),
-                )
-                .child(
-                    button("rail-forward", Icon::ArrowRight, forward_tip, can_forward)
-                        .on_click(move |_, window, cx| {
-                            forward_view.update(cx, |e, cx| e.go_forward(&GoForward, window, cx));
-                        })
-                        .on_mouse_down(MouseButton::Right, self.history_menu(false)),
-                ),
+                .when(back_here, |d| {
+                    d.child(
+                        button("rail-back", Icon::ArrowLeft, back_tip, can_back)
+                            .on_click(move |_, window, cx| {
+                                view.update(cx, |e, cx| e.go_back(&GoBack, window, cx));
+                            })
+                            .on_mouse_down(MouseButton::Right, self.history_menu(true)),
+                    )
+                })
+                .when(forward_here, |d| {
+                    d.child(
+                        button("rail-forward", Icon::ArrowRight, forward_tip, can_forward)
+                            .on_click(move |_, window, cx| {
+                                forward_view
+                                    .update(cx, |e, cx| e.go_forward(&GoForward, window, cx));
+                            })
+                            .on_mouse_down(MouseButton::Right, self.history_menu(false)),
+                    )
+                }),
         )
     }
 

@@ -41,8 +41,8 @@ pub(super) enum LayoutAction {
     Back,
     /// "Reset …": the area as built, with Undo on the notice.
     Reset(Area),
-    /// The navigation group goes there.
-    NavTo(NavPlace),
+    /// A button of the navigation group goes there.
+    NavTo(Item, NavPlace),
     /// "Edit layout…".
     Edit,
 }
@@ -60,8 +60,8 @@ impl LayoutAction {
             Self::Hide(_) => Icon::EyeOff,
             Self::Back => Icon::ArrowLeft,
             Self::Reset(_) => Icon::Undo,
-            Self::NavTo(NavPlace::SidebarTop) => Icon::Sidebar,
-            Self::NavTo(_) => Icon::ArrowRight,
+            Self::NavTo(_, NavPlace::SidebarTop) => Icon::Sidebar,
+            Self::NavTo(..) => Icon::ArrowRight,
             Self::Edit => Icon::Rename,
             Self::Move { .. } | Self::Show(_) | Self::Hidden(_) => return None,
         })
@@ -71,7 +71,7 @@ impl LayoutAction {
     pub(super) const fn group(&self) -> u8 {
         match self {
             Self::Move { .. } | Self::Hide(_) => 0,
-            Self::NavTo(_) => 1,
+            Self::NavTo(..) => 1,
             Self::Hidden(_) | Self::Reset(_) => 2,
             Self::Edit => 3,
             Self::Back => 4,
@@ -166,18 +166,33 @@ pub(super) fn area_rows(area: Area, cx: &App) -> Vec<SidebarRow> {
     rows
 }
 
-/// "Move to pane bar" or "Move to sidebar": the places the navigation group isn't in.
-pub(super) fn nav_rows(cx: &App) -> Vec<SidebarRow> {
-    let now = SettingsStore::try_global(cx)
-        .map_or_else(NavPlace::default, |s| s.read(cx).settings.nav_place);
+/// "Move to pane bar" or "Move to sidebar" for `item` of the navigation group: the place it
+/// isn't in.
+pub(super) fn nav_rows(item: Item, cx: &App) -> Vec<SidebarRow> {
+    let now = nav_place_of(item, cx);
     [
         (NavPlace::PaneBar, t!("layout.to_pane_bar")),
         (NavPlace::SidebarTop, t!("layout.to_sidebar")),
     ]
     .into_iter()
     .filter(|(place, _)| *place != now)
-    .map(|(place, label)| row(label, LayoutAction::NavTo(place)))
+    .map(|(place, label)| row(label, LayoutAction::NavTo(item, place)))
     .collect()
+}
+
+/// Where `item` of the navigation group is now.
+fn nav_place_of(item: Item, cx: &App) -> NavPlace {
+    SettingsStore::try_global(cx).map_or_else(NavPlace::default, |s| {
+        layout::nav_item_place(item, &s.read(cx).settings)
+    })
+}
+
+/// The navigation group's buttons drawn where `item` is, in their order: what it moves among.
+fn nav_shown(item: Item, cx: &App) -> Vec<Item> {
+    SettingsStore::try_global(cx).map_or_else(Vec::new, |s| {
+        let s = &s.read(cx).settings;
+        layout::nav_at(layout::nav_item_place(item, s), s)
+    })
 }
 
 /// "Edit layout…".
@@ -200,11 +215,11 @@ pub(super) fn pane_bar_menu(item: Option<Item>, shown: &[Item], cx: &App) -> Vec
     }
 }
 
-/// The menu of Refresh or the pen, wherever the navigation group is: where else it can go, Hide,
-/// and the group's own rows.
+/// The menu of Refresh or the pen, wherever it is: where else it can go, moving it among the
+/// buttons beside it, Hide, and the group's own rows.
 pub(super) fn nav_item_menu(item: Item, cx: &App) -> Vec<SidebarRow> {
-    let mut rows = nav_rows(cx);
-    rows.extend(item_rows(item, &[]));
+    let mut rows = nav_rows(item, cx);
+    rows.extend(item_rows(item, &nav_shown(item, cx)));
     rows.extend(area_rows(Area::Nav, cx));
     rows.push(edit_row());
     rows
@@ -261,9 +276,9 @@ impl Workspace {
                 self.tell(item, layout::hidden_text(item, hide), cx);
             }
             LayoutAction::Reset(area) => self.reset_area(area, cx),
-            LayoutAction::NavTo(place) => {
+            LayoutAction::NavTo(item, place) => {
                 SettingsStore::global(cx).update(cx, |s, cx| {
-                    s.update(|st| st.nav_place = place, cx);
+                    s.update(|st| _ = layout::move_nav(st, item, place, None), cx);
                 });
             }
             LayoutAction::Edit => self.edit_layout(&EditLayout, window, cx),
@@ -374,8 +389,11 @@ mod tests {
                 t!("layout.move_up").into_owned()
             ]
         );
-        // Back doesn't move on its own and can't be hidden.
-        assert!(item_rows(Item::Back, &[Item::Back, Item::Forward]).is_empty());
+        // Back moves among the buttons beside it, and can't be hidden.
+        assert_eq!(
+            labels(&item_rows(Item::Back, &[Item::Back, Item::Forward])),
+            [t!("layout.move_right").into_owned()]
+        );
         let Some((_, SidebarAction::Layout(step))) = middle.first() else {
             panic!("a move first: {middle:?}");
         };

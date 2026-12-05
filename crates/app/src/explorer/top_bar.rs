@@ -467,14 +467,17 @@ impl Explorer {
         self.toolbar
             .begin(held, held && window.last_input_was_keyboard());
         // Up, the folder's or the selection's actions, the view buttons.
-        let up = super::ghost_button(
-            "up",
-            Icon::ArrowUp,
-            can_up,
-            t!("nav.up"),
-            cx.listener(|this, _: &ClickEvent, w, cx| this.go_up(&GoUp, w, cx)),
-        )
-        .into_any_element();
+        // The layout editor draws its own bar after Up (`layout/marks.rs`).
+        let up = self
+            .mark_up(div())
+            .child(super::ghost_button(
+                "up",
+                Icon::ArrowUp,
+                can_up,
+                t!("nav.up"),
+                cx.listener(|this, _: &ClickEvent, w, cx| this.go_up(&GoUp, w, cx)),
+            ))
+            .into_any_element();
         let info = match fold.selection {
             Some(layout) if selecting => self.render_selection_actions(layout, cx),
             _ => self.render_folder_actions(self.compact_bar(), cx),

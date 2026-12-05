@@ -2611,16 +2611,14 @@ fn the_history_menu_moves_the_navigation_group(cx: &mut TestAppContext) {
     if ws.update(cx, |ws, _| ws.menu_labels()).is_none() {
         side_menus::right_click(cx, "back");
     }
-    assert_eq!(
-        side_menus::drawn(cx),
-        Some(vec!["a".to_owned(), "-".to_owned(), to_pane.clone()])
-    );
+    let rows = side_menus::drawn(cx).unwrap_or_default();
+    assert_eq!(rows[..3], ["a".to_owned(), "-".to_owned(), to_pane.clone()]);
     side_menus::pick(cx, &to_pane);
     let place = cx.update(|_, cx| {
-        crate::settings::SettingsStore::global(cx)
-            .read(cx)
-            .settings
-            .nav_place
+        crate::layout::nav_item_place(
+            crate::layout::Item::Back,
+            &crate::settings::SettingsStore::global(cx).read(cx).settings,
+        )
     });
     assert_eq!(place, crate::settings::NavPlace::PaneBar);
 }
