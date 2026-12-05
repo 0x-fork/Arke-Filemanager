@@ -114,30 +114,30 @@ impl Explorer {
         )
     }
 
-    /// Dual pane toggles beside the split button: synchronized browsing and compare folders.
-    pub(super) fn render_dual_toggles(&self, cx: &mut Context<Self>) -> impl IntoElement {
-        div()
-            .flex()
-            .flex_none()
-            .items_center()
-            .gap(theme::s_4())
-            // A pinned tab keeps both folders: synchronized browsing can't move them.
-            .when(!self.locked, |d| {
-                d.child(toggle(
-                    "toggle-sync",
-                    Icon::Link,
-                    self.pane.synced,
-                    format!("{} (Ctrl+Shift+S)", t!("compare.sync_tip")),
-                    cx.listener(|_, _: &ClickEvent, _, cx| cx.emit(ExplorerEvent::ToggleSync)),
-                ))
-            })
-            .child(toggle(
-                "toggle-compare",
-                Icon::Compare,
-                self.pane.comparing,
-                format!("{} (Ctrl+Shift+D)", t!("compare.compare_tip")),
-                cx.listener(|_, _: &ClickEvent, _, cx| cx.emit(ExplorerEvent::ToggleCompare)),
-            ))
+    /// Synchronized browsing, in a split tab's last pane (a pinned tab keeps both folders, so it
+    /// has none): a wash while on.
+    pub(super) fn render_sync_toggle(&self, cx: &mut Context<Self>) -> impl IntoElement + use<> {
+        toggle(
+            "toggle-sync",
+            Icon::Link,
+            self.pane.synced,
+            format!("{} (Ctrl+Shift+S)", t!("compare.sync_tip")),
+            cx.listener(|_, _: &ClickEvent, _, cx| cx.emit(ExplorerEvent::ToggleSync)),
+        )
+    }
+
+    /// Compare folders, in a split tab's last pane: a wash while comparing.
+    pub(super) fn render_compare_toggle(
+        &self,
+        cx: &mut Context<Self>,
+    ) -> impl IntoElement + use<> {
+        toggle(
+            "toggle-compare",
+            Icon::Compare,
+            self.pane.comparing,
+            format!("{} (Ctrl+Shift+D)", t!("compare.compare_tip")),
+            cx.listener(|_, _: &ClickEvent, _, cx| cx.emit(ExplorerEvent::ToggleCompare)),
+        )
     }
 
     /// The comparison mark of an item, if any.

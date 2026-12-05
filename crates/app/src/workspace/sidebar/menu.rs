@@ -77,10 +77,9 @@ const fn menu_glyph(action: &SidebarAction) -> Option<Icon> {
         A::WindowClose => Icon::WinClose,
         A::OpenSettings => Icon::Settings,
         A::SetSidebarPeek(_) => Icon::Sidebar,
-        A::HideSection(_) => Icon::EyeOff,
-        A::ShowSection(_, true) | A::ToggleFollow(true) => Icon::Check,
-        A::ShowSection(_, false)
-        | A::ToggleFollow(false)
+        A::ToggleFollow(true) => Icon::Check,
+        A::Layout(action) => return action.glyph(),
+        A::ToggleFollow(false)
         | A::CloseOtherTabs(_)
         | A::CloseAllTabs => return None,
     })
@@ -126,8 +125,6 @@ fn access_name(label: &str, action: &SidebarAction) -> Option<&'static str> {
         A::OpenSettings => "settings",
         A::MapDrive
         | A::SetSidebarPeek(_)
-        | A::HideSection(_)
-        | A::ShowSection(..)
         | A::ToggleFollow(_)
         | A::ShelfToHere { .. }
         | A::ShelfClear
@@ -135,6 +132,7 @@ fn access_name(label: &str, action: &SidebarAction) -> Option<&'static str> {
         | A::ShelfReveal(_)
         | A::HistoryJump { .. }
         | A::TimelineStep { .. }
+        | A::Layout(_)
         | A::SetRecyclePinned(true) => return None,
     })
 }
@@ -191,10 +189,8 @@ const fn menu_group(action: &SidebarAction) -> u8 {
         A::ShelfClear | A::ShelfRemove(_) => 10,
         A::HistoryJump { .. } | A::TimelineStep { .. } => 11,
         A::SetSidebarPeek(_) => 12,
-        A::ShowSection(..) => 13,
         A::ToggleFollow(_) => 14,
-        // A heading's own Hide, kept apart from the sections list under it (#465).
-        A::HideSection(_) => 15,
+        A::Layout(action) => 20 + action.group(),
     }
 }
 
@@ -240,6 +236,9 @@ pub(in crate::workspace) struct SidebarMenu {
     has_keys: bool,
     /// The row the arrow keys are on.
     highlighted: Option<usize>,
+    /// While a list opened from a row ("Show hidden items ›") is shown in its place: the rows it
+    /// came from and that row, which Left and its first row go back to.
+    parent: Option<(Vec<SidebarRow>, usize)>,
     /// The letter that picks each row (#795), and whether the underlines are drawn.
     access: Vec<Option<Access>>,
     cues: Cues,
@@ -470,8 +469,62 @@ impl Workspace {
             focus: cx.focus_handle(),
             has_keys: false,
             highlighted: None,
+            parent: None,
         });
         cx.stop_propagation();
+        cx.notify();
+    }
+
+    /// "Show hidden items ›" (`action`): the open menu lists the area's hidden items in its place,
+    /// under a first row that goes back; that row (or Left) brings the menu it came from back, on
+    /// the row that opened the list. The keyboard stays in the menu, on the first item when it
+    /// was used to get here.
+    pub(in crate::workspace) fn open_menu_level(
+        &mut self,
+        action: &super::super::arrange::LayoutAction,
+        cx: &mut Context<Self>,
+    ) {
+        use super::super::arrange::LayoutAction;
+        let hidden = match action {
+            LayoutAction::Hidden(area) => SettingsStore::try_global(cx).map_or_else(Vec::new, |s| {
+                crate::layout::hidden_items(*area, &s.read(cx).settings)
+            }),
+            _ => Vec::new(),
+        };
+        let Some(menu) = self.menu.as_mut() else {
+            return;
+        };
+        let keyed = menu.highlighted.is_some();
+        match action {
+            LayoutAction::Hidden(_) => {
+                let from = menu.highlighted.or_else(|| {
+                    menu.items.iter().position(|(_, a)| {
+                        matches!(a, SidebarAction::Layout(l) if l.opens_list())
+                    })
+                });
+                let mut rows: Vec<SidebarRow> = vec![row(
+                    t!("layout.show_hidden"),
+                    SidebarAction::Layout(LayoutAction::Back),
+                )];
+                rows.extend(hidden.into_iter().map(|item| {
+                    row(item.name(), SidebarAction::Layout(LayoutAction::Show(item)))
+                }));
+                let parent = std::mem::replace(&mut menu.items, rows);
+                menu.parent = Some((parent, from.unwrap_or(0)));
+                // On the first item, or on the way back when nothing is hidden any more.
+                let first = usize::from(menu.items.len() > 1);
+                menu.highlighted = keyed.then_some(first);
+            }
+            LayoutAction::Back => {
+                let Some((items, at)) = menu.parent.take() else {
+                    return;
+                };
+                menu.items = items;
+                menu.highlighted = keyed.then_some(at);
+            }
+            _ => return,
+        }
+        menu.access = menu_access(&menu.items);
         cx.notify();
     }
 
@@ -517,12 +570,7 @@ impl Workspace {
         Some(
             menu.items
                 .iter()
-                .map(|(_, a)| {
-                    matches!(
-                        a,
-                        SidebarAction::ShowSection(_, true) | SidebarAction::ToggleFollow(true)
-                    )
-                })
+                .map(|(_, a)| matches!(a, SidebarAction::ToggleFollow(true)))
                 .collect(),
         )
     }
@@ -696,10 +744,7 @@ impl Workspace {
             .iter()
             .enumerate()
             .map(|(ix, (label, action))| {
-                let checked = matches!(
-                    action,
-                    SidebarAction::ShowSection(_, true) | SidebarAction::ToggleFollow(true)
-                );
+                let checked = matches!(action, SidebarAction::ToggleFollow(true));
                 div()
                     .id(("sidebar-menu-a11y", ix))
                     .a11y_menu_item(
@@ -772,9 +817,27 @@ impl Workspace {
                 .on_action(cx.listener(|this, _: &MenuEnd, _, cx| {
                     this.sidebar_menu_edge(true, cx);
                 }))
-                // No submenus: Left and Right do nothing (and don't reach what is behind).
-                .on_action(|_: &MenuLeft, _, _| {})
-                .on_action(|_: &MenuRight, _, _| {})
+                // Right opens the list a row opens ("Show hidden items ›"), Left goes back from
+                // it; otherwise they do nothing (and don't reach what is behind).
+                .on_action(cx.listener(|this, _: &MenuLeft, _, cx| {
+                    if this.menu.as_ref().is_some_and(|m| m.parent.is_some()) {
+                        this.open_menu_level(&super::super::arrange::LayoutAction::Back, cx);
+                    }
+                }))
+                .on_action(cx.listener(|this, _: &MenuRight, _, cx| {
+                    let opens = this.menu.as_ref().and_then(|m| {
+                        let (_, action) = m.items.get(m.highlighted?)?;
+                        match action {
+                            SidebarAction::Layout(layout) if layout.opens_list() => {
+                                Some(layout.clone())
+                            }
+                            _ => None,
+                        }
+                    });
+                    if let Some(layout) = opens {
+                        this.open_menu_level(&layout, cx);
+                    }
+                }))
                 .on_action(cx.listener(|this, _: &MenuConfirm, window, cx| {
                     this.sidebar_menu_confirm(window, cx);
                 }))
@@ -820,6 +883,7 @@ impl Workspace {
             A::ReopenClosedTab => key("reopen_closed_tab"),
             A::OpenSettings => key("open_settings"),
             A::WindowClose => Some("Alt+F4".into()),
+            A::Layout(action) => action.shortcut(),
             _ => None,
         }
     }
@@ -869,10 +933,7 @@ impl Workspace {
             let shortcut = self.menu_shortcut(&action, cx);
             let enabled = self.menu_row_enabled(&action);
             // A shown section's row in the menu of the sidebar's empty space has its check.
-            let checked = matches!(
-                action,
-                SidebarAction::ShowSection(_, true) | SidebarAction::ToggleFollow(true)
-            );
+            let checked = matches!(action, SidebarAction::ToggleFollow(true));
             // A history folder is drawn as a folder; the other rows get their command's icon.
             let glyph = if folder { None } else { menu_glyph(&action) };
             let mark = div()
@@ -951,6 +1012,19 @@ impl Workspace {
                                 .child(s),
                         )
                     })
+                    // "Show hidden items ›": it opens a list.
+                    .when(
+                        matches!(&action, SidebarAction::Layout(layout) if layout.opens_list()),
+                        |d| {
+                            d.child(
+                                svg()
+                                    .path(Icon::ChevronRight.path())
+                                    .flex_none()
+                                    .size(theme::icon_sm())
+                                    .text_color(theme::text_subtle()),
+                            )
+                        },
+                    )
                     .on_click(crate::popup::listener_in(
                         owner,
                         cx,

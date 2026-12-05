@@ -80,6 +80,7 @@ mod global_search;
 mod home;
 mod instance;
 mod key_reorder;
+mod layout;
 #[cfg(windows)]
 mod legacy_tools;
 mod localized;

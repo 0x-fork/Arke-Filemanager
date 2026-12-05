@@ -80,6 +80,25 @@ fn known_sections<'de, D: serde::Deserializer<'de>>(
     Ok(out)
 }
 
+/// Reads a list of keys (the arranged regions' orders and hidden items, `layout.rs`): anything
+/// but a list of strings is left out, with a warning, instead of failing the whole file, which
+/// would fall back to the defaults. Keys this version doesn't know are kept here and skipped
+/// where they are used.
+fn string_list<'de, D: serde::Deserializer<'de>>(deserializer: D) -> Result<Vec<String>, D::Error> {
+    let raw = serde_json::Value::deserialize(deserializer)?;
+    let serde_json::Value::Array(values) = raw else {
+        log::warn!("settings: a list of keys is {raw}; using an empty one");
+        return Ok(Vec::new());
+    };
+    Ok(values
+        .into_iter()
+        .filter_map(|v| match v {
+            serde_json::Value::String(key) => Some(key),
+            _ => None,
+        })
+        .collect())
+}
+
 /// Reads a setting a later version may add values to (an enum): a value this version doesn't
 /// know falls back to the type's default, which is the field's default in [`Settings::default`],
 /// with a warning naming `field`. Without this one such value failed the whole file, the defaults
@@ -923,6 +942,23 @@ pub(crate) struct Settings {
     /// sidebar's empty space (#323).
     #[serde(deserialize_with = "known_sections")]
     pub(crate) hidden_sections: Vec<SidebarSection>,
+    /// The sidebar's sections in the order arranged (`layout.rs` keys: `home`, `favorites`,
+    /// `this_pc`, `network`, `tabs`), empty for the built-in order. Unknown keys are skipped and a
+    /// section it doesn't name keeps its built-in place, as in [`Settings::menu_order`].
+    #[serde(deserialize_with = "string_list")]
+    pub(crate) sidebar_order: Vec<String>,
+    /// The pane bar's buttons in the order arranged, the actions' and the view tools' together
+    /// (`layout.rs` keys), empty for the built-in order.
+    #[serde(deserialize_with = "string_list")]
+    pub(crate) pane_bar_order: Vec<String>,
+    /// The pane bar's buttons taken off it (`layout.rs` keys): their keys, menus and commands
+    /// still work.
+    #[serde(deserialize_with = "string_list")]
+    pub(crate) pane_bar_hidden: Vec<String>,
+    /// The navigation group's buttons taken off it (`refresh`, `edit_layout`); Back and Forward
+    /// always show.
+    #[serde(deserialize_with = "string_list")]
+    pub(crate) nav_hidden: Vec<String>,
     #[serde(deserialize_with = "lenient::accent")]
     pub(crate) accent: Accent,
     #[serde(deserialize_with = "lenient::tint")]
@@ -1196,6 +1232,10 @@ impl Default for Settings {
             sidebar_follow: false,
             collapsed_sections: Vec::new(),
             hidden_sections: Vec::new(),
+            sidebar_order: Vec::new(),
+            pane_bar_order: Vec::new(),
+            pane_bar_hidden: Vec::new(),
+            nav_hidden: Vec::new(),
             font: String::new(),
             background_image: None,
             background_opacity: 20,
@@ -2517,6 +2557,37 @@ mod tests {
         assert!(!s.is_collapsed(SidebarSection::ThisPc));
         s.toggle_collapsed(SidebarSection::Favorites);
         assert!(s.collapsed_sections.is_empty());
+    }
+
+    /// The arranged regions (`layout.rs`): a file from before them loads with the built-in
+    /// arrangement, one that has them keeps them as written, and a list of another shape (edited
+    /// by hand, a later version's) is left out alone instead of failing the file.
+    #[test]
+    fn the_arranged_regions_load_from_old_and_odd_files() {
+        let read = |json: &[u8]| parse_settings(json, Path::new("settings.json")).unwrap();
+        let old = read(br#"{"show_hidden": true, "hidden_sections": ["network"]}"#);
+        assert!(old.show_hidden);
+        assert!(old.sidebar_order.is_empty() && old.pane_bar_order.is_empty());
+        assert!(old.pane_bar_hidden.is_empty() && old.nav_hidden.is_empty());
+        assert_eq!(old.hidden_sections, vec![SidebarSection::Network]);
+
+        let arranged = read(
+            br#"{"sidebar_order": ["tabs", "home", "someday"], "pane_bar_order": ["delete"],
+                "pane_bar_hidden": ["cut"], "nav_hidden": ["refresh"]}"#,
+        );
+        assert_eq!(arranged.sidebar_order, ["tabs", "home", "someday"]);
+        assert_eq!(arranged.pane_bar_order, ["delete"]);
+        assert_eq!(arranged.pane_bar_hidden, ["cut"]);
+        assert_eq!(arranged.nav_hidden, ["refresh"]);
+        let json = serde_json::to_string(&arranged).unwrap();
+        assert!(json.contains(r#""pane_bar_hidden":["cut"]"#), "{json}");
+
+        let odd = read(
+            br#"{"show_hidden": true, "sidebar_order": "tabs", "pane_bar_hidden": ["cut", 3, null]}"#,
+        );
+        assert!(odd.show_hidden, "the rest of the file loads");
+        assert!(odd.sidebar_order.is_empty());
+        assert_eq!(odd.pane_bar_hidden, ["cut"]);
     }
 
     /// Hidden sidebar sections are kept, once each; a name from a later version is skipped.

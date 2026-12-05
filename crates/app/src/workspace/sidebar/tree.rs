@@ -426,6 +426,7 @@ impl Sidebar {
                     // A favorite's row is given its place in the list where the list is drawn
                     // (`SidebarKeys::set_pin`).
                     pin: None,
+                    section: None,
                 }
             },
             self.workspace.clone(),
@@ -541,7 +542,7 @@ impl Sidebar {
         if self.reveal.replace(false)
             && let Some(ix) = self.here_row.get()
         {
-            self.places_scroll.scroll_to_item(ix);
+            self.this_pc_scroll().scroll_to_item(ix);
             // Once it has scrolled: not leaving the tiles cut in half at the top.
             self.snap_tiles.set(true);
             self.frame_wanted.set(true);
@@ -549,16 +550,17 @@ impl Sidebar {
     }
 
     /// Network section: header (with map drive button), network drives, and recently opened shares.
-    /// Shares are not contacted until clicked.
+    /// Shares are not contacted until clicked. `rule`: something is drawn above the heading.
     pub(super) fn render_network(
         &self,
         places: &[Place],
         current: Option<&Path>,
         collapsed: bool,
+        rule: bool,
         out: &mut Vec<AnyElement>,
         cx: &mut Context<Self>,
     ) {
-        if !out.is_empty() {
+        if rule {
             out.push(section_rule(section_id(SidebarSection::Network).0));
         }
         out.push(

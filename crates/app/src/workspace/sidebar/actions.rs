@@ -83,6 +83,13 @@ impl Workspace {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
+        // "Show hidden items ›" and the way back from it change the open menu, which stays.
+        if let SidebarAction::Layout(layout) = &action
+            && layout.stays_open()
+        {
+            self.open_menu_level(layout, cx);
+            return;
+        }
         self.menu = None;
         match action {
             SidebarAction::ShelfToHere { .. }
@@ -104,8 +111,7 @@ impl Workspace {
                 }
             }
             SidebarAction::SetSidebarPeek(on) => Self::set_sidebar_peek(on, cx),
-            SidebarAction::HideSection(section) => Self::show_section(section, false, cx),
-            SidebarAction::ShowSection(section, shown) => Self::show_section(section, !shown, cx),
+            SidebarAction::Layout(layout) => self.run_layout_action(layout, window, cx),
             SidebarAction::ToggleFollow(on) => self.set_follow(!on, cx),
             SidebarAction::OpenFile(path) => {
                 crate::search_history::SearchHistory::record(&path, false, cx);

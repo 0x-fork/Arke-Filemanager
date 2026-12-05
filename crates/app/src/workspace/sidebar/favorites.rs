@@ -171,7 +171,8 @@ impl Sidebar {
 
     /// Pins section: the "Favorites" heading, then what it owns (#648): the draggable tiles, and
     /// the list below them: favorites whose name doesn't fit on a tile (#174), then the pinned
-    /// folders.
+    /// folders. `rule`: something is drawn above the heading, so a rule sets it apart; `offset`:
+    /// where its rows start in the list they are drawn in.
     #[expect(
         clippy::too_many_lines,
         reason = "the heading, the tiles and the list, each with its drops, read top to bottom"
@@ -179,13 +180,14 @@ impl Sidebar {
     pub(super) fn render_pins(
         &self,
         current: Option<&Path>,
+        rule: bool,
+        offset: usize,
         cx: &mut Context<Self>,
     ) -> (Vec<AnyElement>, Option<usize>) {
         let renaming = self.favorite_rename.is_some();
         let settings = &SettingsStore::global(cx).read(cx).settings;
         let pinned = settings.pinned.clone();
         let recycle_pinned = settings.recycle_pinned;
-        let home_hidden = settings.is_hidden(SidebarSection::Home);
         // Collapsed, Favorites keeps only its heading: the tiles go with the list (#648). While a
         // favorite is renamed it is drawn open, so the box shows (Rename from Home, #795).
         let collapsed = settings.is_collapsed(SidebarSection::Favorites) && !renaming;
@@ -327,8 +329,8 @@ impl Sidebar {
         }
         if heading {
             // Under the Home row a rule sets Favorites apart from it, as above the other sections;
-            // with Home hidden nothing is above the heading, so no rule.
-            if !home_hidden {
+            // with nothing above the heading (Home hidden, or the first in its list), no rule.
+            if rule {
                 out.push(section_rule(section_id(SidebarSection::Favorites).0));
             }
             out.push(
@@ -377,7 +379,7 @@ impl Sidebar {
             self.grid_height.set(None);
         } else {
             // Set before drawing the grid, which keeps the rows under it still by its index.
-            self.tiles_item.set(start);
+            self.tiles_item.set(offset + start);
             out.push(self.render_tile_grid(tiles, tile_count, layout, cx));
         }
         // Where a tile dropped into the list lands (first of the pinned folders), so the block
@@ -528,6 +530,7 @@ impl Sidebar {
                 menu: Some(std::rc::Rc::new(move |_, _| row_menu.clone())),
                 // It always sits last in the list: Shift+Alt with the arrows doesn't move it.
                 pin: None,
+                section: None,
             },
             self.workspace.clone(),
         )

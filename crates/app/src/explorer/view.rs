@@ -288,7 +288,7 @@ impl Render for Explorer {
                     .bg(theme::paper())
                     .shadow(theme::elev_2())
                     .children(backdrop_layer())
-                    .child(self.render_pane_row(window, cx))
+                    .child(self.render_pane_bar(window, cx))
                     .child(
                         div()
                             .flex()
