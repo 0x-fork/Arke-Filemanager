@@ -14,6 +14,7 @@ use super::{Sidebar, SidebarAction, SidebarEvent, SidebarRow, row};
 use crate::a11y::A11yExt as _;
 use crate::assets::Icon;
 use crate::layout::Item;
+use crate::layout::marks::Mark;
 use crate::settings::{SettingsStore, SidebarSection};
 use crate::theme;
 use crate::workspace::Workspace;
@@ -84,6 +85,8 @@ impl Sidebar {
                 this.toggle_section(section, cx);
             })
             .group(id)
+            // Where the layout editor finds the section (`layout/marks.rs`).
+            .map(|d| crate::layout::marks::mark(d, Mark::Item(Item::of_section(section))))
             .relative()
             .flex()
             .flex_none()

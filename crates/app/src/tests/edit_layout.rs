@@ -1,9 +1,11 @@
-//! The layout editor (`workspace/edit_layout.rs`, R-1 D): it opens from the pen, the pane bar's
-//! menu and the command palette; Done keeps what changed and Esc puts it all back; a drag moves
-//! an item live, the others making room and a line marking where it lands; the tab strip goes to
-//! the title bar and back; the tray hides and shows; everything works from the keyboard, and
-//! screen readers hear what moved; a split tab shows one pane bar while editing; and the tip
-//! shows the first time only.
+//! The layout editor on the real window (`workspace/edit_layout.rs`, R-1 D): it opens from the
+//! pen, the pane bar's menu and the command palette over the window as it is drawn, which takes
+//! no clicks or keys meanwhile; its handles sit over the window's own buttons and headings; Done
+//! keeps what changed and Esc puts it all back; a drag moves a button live in the real bar, the
+//! others making room and a line marking where it lands; what the bar doesn't draw now is listed
+//! under it; the tab strip goes to the title bar and back; the tray hides and shows; everything
+//! works from the keyboard, and screen readers hear what moved; a split tab shows one pane while
+//! editing; and the tip shows the first time only.
 
 use std::sync::Arc;
 
@@ -11,9 +13,7 @@ use gpui::{Bounds, Modifiers, MouseButton, Pixels, point, px, size};
 
 use super::*;
 use crate::layout::{EditLayout, Item};
-use crate::settings::{
-    NavPlace, Settings, SettingsStore, SidebarSection, TabLayout, TabStripPlace,
-};
+use crate::settings::{NavPlace, Settings, SettingsStore, SidebarSection, TabLayout, TabStripPlace};
 
 const HERE: &str = r"C:\w";
 
@@ -42,6 +42,11 @@ fn bounds(cx: &mut VisualTestContext, selector: &str) -> Bounds<Pixels> {
     let id: &'static str = selector.to_owned().leak();
     cx.debug_bounds(id)
         .unwrap_or_else(|| panic!("{selector} is drawn"))
+}
+
+/// Whether the editor's handle `piece` sits over the window's own `real` control.
+fn over(cx: &mut VisualTestContext, piece: &str, real: &str) -> bool {
+    bounds(cx, piece).contains(&bounds(cx, real).center())
 }
 
 fn click(cx: &mut VisualTestContext, selector: &str) {
@@ -79,8 +84,9 @@ fn tab_to(cx: &mut VisualTestContext, label: &str) {
     panic!("Tab never reached {label}: on {:?}", focused(cx));
 }
 
-/// Drags what is drawn at `from` to the middle of `to` and lets it go there, as the mouse does.
-fn drag(cx: &mut VisualTestContext, from: &str, to: &str) {
+/// Takes what is drawn at `from` and holds it over the middle of `to`, as the mouse does;
+/// returns where it is held.
+fn hold(cx: &mut VisualTestContext, from: &str, to: &str) -> gpui::Point<Pixels> {
     let (from, to) = (bounds(cx, from), bounds(cx, to));
     cx.simulate_mouse_down(from.center(), MouseButton::Left, Modifiers::none());
     cx.simulate_mouse_move(
@@ -91,7 +97,13 @@ fn drag(cx: &mut VisualTestContext, from: &str, to: &str) {
     settle(cx);
     cx.simulate_mouse_move(to.center(), Some(MouseButton::Left), Modifiers::none());
     settle(cx);
-    cx.simulate_mouse_up(to.center(), MouseButton::Left, Modifiers::none());
+    to.center()
+}
+
+/// Drags what is drawn at `from` to the middle of `to` and lets it go there.
+fn drag(cx: &mut VisualTestContext, from: &str, to: &str) {
+    let at = hold(cx, from, to);
+    cx.simulate_mouse_up(at, MouseButton::Left, Modifiers::none());
     settle(cx);
 }
 
@@ -110,6 +122,16 @@ fn open(cx: &mut TestAppContext) -> (Entity<Workspace>, Entity<Explorer>, &mut V
     (ws, view, cx)
 }
 
+/// Selects the first file alone: Open, Cut, Copy, Rename and Delete show in the bar.
+fn select_one(cx: &mut VisualTestContext, view: &Entity<Explorer>) {
+    view.update(cx, |v, cx| {
+        v.selection.clear();
+        v.selection.select_name("f0.txt".into());
+        cx.notify();
+    });
+    settle(cx);
+}
+
 /// The pen in the navigation group opens the editor.
 fn edit(cx: &mut VisualTestContext) {
     click(cx, "edit-layout");
@@ -121,17 +143,21 @@ fn actions(cx: &mut VisualTestContext) -> Vec<String> {
     current(cx).pane_bar_order.into_iter().take(8).collect()
 }
 
-/// Opened from a button's "Edit layout…", the editor stands in for the panes; Shift+Alt moves
-/// a button there as outside it, and Esc puts the arrangement back as it found it. Opened again
-/// from the pen, Done keeps the move.
+/// Opened from a button's "Edit layout…", the editor lies over the window as it is: the panes,
+/// the list and the bar stay drawn, its handles over the bar's own buttons. Shift+Alt moves a
+/// button there as outside it, the real bar drawing it in its new place, and Esc puts the
+/// arrangement back as it found it. Opened again from the pen, Done keeps the move.
 #[gpui::test]
 fn done_keeps_the_changes_and_esc_puts_them_back(cx: &mut TestAppContext) {
-    let (_ws, _view, cx) = open(cx);
+    let (_ws, view, cx) = open(cx);
+    select_one(cx, &view);
     side_menus::right_click(cx, "toggle-preview");
     side_menus::pick(cx, &t!("layout.edit_menu"));
     settle(cx);
     assert!(drawn(cx, "layout-editor"));
-    assert!(!drawn(cx, "pane-row"), "the editor stands in for the panes");
+    assert!(drawn(cx, "pane-row") && drawn(cx, "row-0"), "the window stays");
+    assert!(over(cx, "layout-piece-cut", "sel-cut"));
+    assert!(over(cx, "layout-piece-network", "network-header"));
     let cut = t!("sel.cut").into_owned();
     tab_to(cx, &cut);
     cx.simulate_keystrokes("alt-shift-left");
@@ -151,41 +177,50 @@ fn done_keeps_the_changes_and_esc_puts_them_back(cx: &mut TestAppContext) {
     );
     assert!(told(cx, &crate::layout::moved_text(Item::Cut, 3, 8)));
     assert_eq!(focused(cx), Some(cut.clone()), "the keyboard stays on it");
+    assert!(
+        bounds(cx, "sel-cut").left() < bounds(cx, "sel-open").left(),
+        "the bar draws it where it went"
+    );
+    assert!(over(cx, "layout-piece-cut", "sel-cut"), "the handle follows");
 
     cx.simulate_keystrokes("escape");
     settle(cx);
-    assert!(!drawn(cx, "layout-editor") && drawn(cx, "pane-row"));
+    assert!(!drawn(cx, "layout-editor"));
     assert!(current(cx).pane_bar_order.is_empty(), "put back");
+    assert!(bounds(cx, "sel-open").left() < bounds(cx, "sel-cut").left());
 
     edit(cx);
     tab_to(cx, &cut);
     cx.simulate_keystrokes("alt-shift-left");
     settle(cx);
     click(cx, "layout-done");
-    assert!(!drawn(cx, "layout-editor") && drawn(cx, "pane-row"));
+    assert!(!drawn(cx, "layout-editor"));
     assert_eq!(actions(cx)[3], "cut", "kept");
 }
 
-/// Held over another button, a dragged one takes its place at once (the others make room) and a
-/// line marks where it lands; let go, it stays there and screen readers hear where.
+/// While the editor is open the window under it shows but doesn't act: a click on a file
+/// doesn't select it, and the list's keys don't move in it.
 #[gpui::test]
-fn a_drag_moves_a_button_live_with_an_insertion_line(cx: &mut TestAppContext) {
-    let (_ws, _view, cx) = open(cx);
+fn the_window_under_the_editor_takes_no_clicks_or_keys(cx: &mut TestAppContext) {
+    let (_ws, view, cx) = open(cx);
+    edit(cx);
+    click(cx, "row-0");
+    cx.simulate_keystrokes("down ctrl-a");
+    settle(cx);
+    assert_eq!(view.update(cx, |v, _| v.selection.len()), 0);
+    assert!(drawn(cx, "layout-editor"), "still open");
+}
+
+/// Held over another button, a dragged one takes its place in the real bar at once (the others
+/// make room) and a line marks where it lands; let go, it stays there and screen readers hear
+/// where.
+#[gpui::test]
+fn a_drag_moves_a_real_button_live_with_an_insertion_line(cx: &mut TestAppContext) {
+    let (_ws, view, cx) = open(cx);
+    select_one(cx, &view);
     edit(cx);
     assert!(!drawn(cx, "layout-insertion"));
-    let (from, to) = (
-        bounds(cx, "layout-piece-delete"),
-        bounds(cx, "layout-piece-open"),
-    );
-    cx.simulate_mouse_down(from.center(), MouseButton::Left, Modifiers::none());
-    cx.simulate_mouse_move(
-        from.center() + point(px(8.), px(-2.)),
-        Some(MouseButton::Left),
-        Modifiers::none(),
-    );
-    settle(cx);
-    cx.simulate_mouse_move(to.center(), Some(MouseButton::Left), Modifiers::none());
-    settle(cx);
+    let at = hold(cx, "layout-piece-delete", "layout-piece-open");
     let moved = [
         "paste",
         "new_folder",
@@ -198,26 +233,62 @@ fn a_drag_moves_a_button_live_with_an_insertion_line(cx: &mut TestAppContext) {
     ];
     assert_eq!(actions(cx), moved, "in its new place while held");
     assert!(drawn(cx, "layout-insertion"), "a line marks where it lands");
-    cx.simulate_mouse_up(to.center(), MouseButton::Left, Modifiers::none());
+    assert!(
+        bounds(cx, "sel-delete").left() < bounds(cx, "sel-open").left(),
+        "the real bar made room"
+    );
+    cx.simulate_mouse_up(at, MouseButton::Left, Modifiers::none());
     settle(cx);
     assert!(!drawn(cx, "layout-insertion"));
     assert_eq!(actions(cx), moved);
     assert!(told(cx, &crate::layout::moved_text(Item::Delete, 3, 8)));
 }
 
-/// With the tabs on top, the tab strip is dragged from its own row into the title bar, and goes
-/// back with Shift+Alt+Down; screen readers hear where it went.
+/// With nothing selected, the selection's buttons and the split view's aren't drawn: they are
+/// listed under the bar, each with the state it shows in, and drag into place like the rest.
+#[gpui::test]
+fn context_buttons_are_listed_under_the_bar(cx: &mut TestAppContext) {
+    let (_ws, _view, cx) = open(cx);
+    edit(cx);
+    assert!(drawn(cx, "layout-unshown"));
+    let list = bounds(cx, "layout-unshown");
+    for piece in ["layout-piece-cut", "layout-piece-open", "layout-piece-sync"] {
+        assert!(list.contains(&bounds(cx, piece).center()), "{piece} is listed");
+    }
+    assert!(over(cx, "layout-piece-new_folder", "new-folder"));
+    screen::connect(cx);
+    settle(cx);
+    let cut = t!(
+        "layout.moved",
+        name = t!("sel.cut"),
+        position = t!("layout.tag_selection")
+    )
+    .into_owned();
+    assert!(
+        screen::Screen::read(cx)
+            .with_role("Button")
+            .any(|n| n.label() == cut),
+        "read with the state it shows in"
+    );
+    drag(cx, "layout-piece-cut", "layout-piece-new_folder");
+    assert_eq!(actions(cx)[..3], ["paste", "cut", "new_folder"]);
+}
+
+/// With the tabs on top, the tab strip is dragged from its own row into the real title bar,
+/// which takes it at once while the editor keeps the row as its place; Shift+Alt+Down takes it
+/// back; screen readers hear where it went.
 #[gpui::test]
 fn the_tab_strip_goes_to_the_title_bar_and_back(cx: &mut TestAppContext) {
     let (_ws, _view, cx) = open(cx);
     change(cx, |st| st.tab_layout = TabLayout::Horizontal);
     edit(cx);
-    let strip = bounds(cx, "layout-piece-strip").center();
-    assert!(bounds(cx, "layout-place-row").contains(&strip));
+    assert!(over(cx, "layout-piece-strip", "tab-strip"));
+    assert!(drawn(cx, "layout-place-title"));
     drag(cx, "layout-piece-strip", "layout-place-title");
     assert_eq!(current(cx).tab_strip_place, TabStripPlace::TitleBar);
-    let strip = bounds(cx, "layout-piece-strip").center();
-    assert!(bounds(cx, "layout-place-title").contains(&strip));
+    assert!(drawn(cx, "title-row"), "the window has the tabs in its title bar");
+    assert!(over(cx, "layout-piece-strip", "tab-strip"));
+    assert!(drawn(cx, "layout-place-row"), "the row is kept as a place");
     let tabs = t!("sidebar.tabs").into_owned();
     let said =
         |place: &str| t!("layout.moved", name = tabs.clone(), position = t!(place)).into_owned();
@@ -229,42 +300,44 @@ fn the_tab_strip_goes_to_the_title_bar_and_back(cx: &mut TestAppContext) {
     assert_eq!(current(cx).tab_strip_place, TabStripPlace::OwnRow);
     assert!(told(cx, &said("layout.place_own_row")));
     click(cx, "layout-done");
-    // The window's own title row (tabs in the title bar) has the drag area; it isn't drawn.
-    assert!(!drawn(cx, "title-drag"), "the tabs stay in their own row");
+    assert!(!drawn(cx, "title-row"), "the tabs stay in their own row");
     assert!(drawn(cx, "tab-strip"));
 }
 
-/// Dragged to the tray, a button or a section is hidden and shows there; Back and Forward can't
-/// be. Dragged back out to its region, it shows again; Done keeps what is still hidden.
+/// Dragged to the tray, a button or a section is hidden (the window stops drawing it) and shows
+/// there; Back and Forward can't be. Dragged back out to its region, it shows again; Done keeps
+/// what is still hidden.
 #[gpui::test]
 fn the_tray_hides_and_shows_items(cx: &mut TestAppContext) {
     let (_ws, _view, cx) = open(cx);
     edit(cx);
     assert!(drawn(cx, "layout-tray"));
-    drag(cx, "layout-piece-cut", "layout-tray");
-    assert_eq!(current(cx).pane_bar_hidden, ["cut"]);
-    assert!(!drawn(cx, "layout-piece-cut") && drawn(cx, "layout-tray-cut"));
-    assert!(told(cx, &crate::layout::hidden_text(Item::Cut, true)));
+    drag(cx, "layout-piece-sort", "layout-tray");
+    assert_eq!(current(cx).pane_bar_hidden, ["sort"]);
+    assert!(!drawn(cx, "sort-options") && !drawn(cx, "layout-piece-sort"));
+    assert!(drawn(cx, "layout-tray-sort"));
+    assert!(told(cx, &crate::layout::hidden_text(Item::Sort, true)));
     drag(cx, "layout-piece-network", "layout-tray");
     assert_eq!(current(cx).hidden_sections, [SidebarSection::Network]);
-    assert!(drawn(cx, "layout-tray-cut") && drawn(cx, "layout-tray-network"));
+    assert!(!drawn(cx, "network-header"));
+    assert!(drawn(cx, "layout-tray-sort") && drawn(cx, "layout-tray-network"));
 
     drag(cx, "layout-piece-nav", "layout-tray");
     assert!(current(cx).nav_hidden.is_empty(), "Back and Forward stay");
     assert!(drawn(cx, "layout-piece-nav"));
 
-    drag(cx, "layout-tray-cut", "layout-region-actions");
+    drag(cx, "layout-tray-sort", "layout-region-tools");
     assert!(current(cx).pane_bar_hidden.is_empty());
-    assert!(drawn(cx, "layout-piece-cut") && !drawn(cx, "layout-tray-cut"));
-    assert!(told(cx, &crate::layout::hidden_text(Item::Cut, false)));
+    assert!(drawn(cx, "sort-options") && !drawn(cx, "layout-tray-sort"));
+    assert!(told(cx, &crate::layout::hidden_text(Item::Sort, false)));
     click(cx, "layout-done");
     assert_eq!(current(cx).hidden_sections, [SidebarSection::Network]);
 }
 
 /// From the command palette's entry, without the mouse: Shift+Alt moves the navigation group to
-/// the pane bar, Tab goes on to Refresh, Delete hides it into the tray, Enter there puts it back;
-/// a screen reader hears each, the keyboard staying where the item is. Esc puts it all back, and
-/// the keyboard goes back to the folder.
+/// the real pane bar, Tab goes on to Refresh, Delete hides it into the tray, Enter there puts it
+/// back; a screen reader hears each, the keyboard staying where the item is. Esc puts it all
+/// back.
 #[gpui::test]
 fn the_editor_works_from_the_keyboard(cx: &mut TestAppContext) {
     let (_ws, _view, cx) = open(cx);
@@ -290,7 +363,8 @@ fn the_editor_works_from_the_keyboard(cx: &mut TestAppContext) {
     .into_owned();
     assert!(told(cx, &moved));
     assert_eq!(focused(cx), Some(group), "the keyboard stays on it");
-    assert!(bounds(cx, "layout-place-pane-bar").contains(&bounds(cx, "layout-piece-nav").center()));
+    assert!(drawn(cx, "pane-nav"), "the real bar has the group");
+    assert!(over(cx, "layout-piece-nav", "back"));
 
     cx.simulate_keystrokes("tab");
     settle(cx);
@@ -304,7 +378,7 @@ fn the_editor_works_from_the_keyboard(cx: &mut TestAppContext) {
         Some(t!("layout.edit").into_owned()),
         "on to the next"
     );
-    assert!(drawn(cx, "layout-tray-refresh"));
+    assert!(!drawn(cx, "refresh") && drawn(cx, "layout-tray-refresh"));
 
     tab_to(cx, &refresh);
     cx.simulate_keystrokes("enter");
@@ -312,25 +386,26 @@ fn the_editor_works_from_the_keyboard(cx: &mut TestAppContext) {
     assert!(current(cx).nav_hidden.is_empty());
     assert!(told(cx, &crate::layout::hidden_text(Item::Refresh, false)));
     assert_eq!(focused(cx), Some(refresh));
-    assert!(drawn(cx, "layout-piece-refresh"));
+    assert!(over(cx, "layout-piece-refresh", "refresh"));
 
     cx.simulate_keystrokes("escape");
     settle(cx);
     assert!(!drawn(cx, "layout-editor"));
     assert_eq!(current(cx).nav_place, NavPlace::SidebarTop);
+    assert!(!drawn(cx, "pane-nav"));
 }
 
-/// A split tab shows one pane bar while the editor is open, both panes again once it closes.
+/// A split tab shows its active pane alone while the editor is open, both again once it closes.
 #[gpui::test]
-fn a_split_tab_shows_one_pane_bar_while_editing(cx: &mut TestAppContext) {
+fn a_split_tab_shows_one_pane_while_editing(cx: &mut TestAppContext) {
     let (ws, view, cx) = open(cx);
     view.update(cx, |_, cx| cx.emit(ExplorerEvent::ToggleSplit));
     settle(cx);
     assert_eq!(ws.update(cx, |ws, _| ws.pane_views().len()), 2);
     assert!(drawn(cx, "pane-gutter"));
     edit(cx);
-    assert!(drawn(cx, "layout-pane-bar"));
-    assert!(!drawn(cx, "pane-gutter") && !drawn(cx, "pane-row"));
+    assert!(drawn(cx, "pane-row"), "one pane, drawn as it is");
+    assert!(!drawn(cx, "pane-gutter"));
     click(cx, "layout-done");
     assert_eq!(ws.update(cx, |ws, _| ws.pane_views().len()), 2);
     assert!(drawn(cx, "pane-gutter") && drawn(cx, "pane-row"));
@@ -343,7 +418,7 @@ fn the_tip_shows_the_first_time_only(cx: &mut TestAppContext) {
     let (_ws, _view, cx) = open(cx);
     change(cx, |st| st.layout_tip_seen = false);
     edit(cx);
-    assert!(drawn(cx, "layout-tip"));
+    assert!(drawn(cx, "layout-tip") && drawn(cx, "layout-bar"));
     assert!(current(cx).layout_tip_seen, "recorded as shown");
     click(cx, "layout-tip-close");
     assert!(!drawn(cx, "layout-tip") && drawn(cx, "layout-editor"));

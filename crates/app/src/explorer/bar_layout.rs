@@ -16,6 +16,7 @@ use super::view::buttons::{ghost_button, ghost_button_signal};
 use super::{Explorer, ExplorerEvent, GoBack, GoForward, Refresh};
 use crate::assets::Icon;
 use crate::key_reorder::KeyMove;
+use crate::layout::marks::{self, Mark};
 use crate::layout::{EditLayout, Item, Region};
 use crate::settings::SettingsStore;
 use crate::theme;
@@ -42,23 +43,31 @@ impl Explorer {
         window: &Window,
         cx: &mut Context<Self>,
     ) -> AnyElement {
-        if !self.display.bar.nav_in_pane() {
-            return self.render_pane_row(window, cx);
+        let bar = if self.display.bar.nav_in_pane() {
+            let held = self.toolbar.focus.is_focused(window);
+            self.toolbar
+                .begin_lead(held, held && window.last_input_was_keyboard());
+            let nav = self.render_pane_nav(cx);
+            let row = self.render_pane_row(window, cx);
+            div()
+                .flex()
+                .flex_none()
+                .items_center()
+                .pl(theme::s_8())
+                .children(nav)
+                // The row as it is drawn alone, stretched over the rest.
+                .child(div().flex_1().min_w_0().flex().flex_col().child(row))
+                .into_any_element()
+        } else {
+            self.render_pane_row(window, cx)
+        };
+        // The layout editor's place for the navigation group (`layout/marks.rs`).
+        if marks::on() {
+            marks::mark(div().flex().flex_col().flex_none().child(bar), Mark::PaneBar)
+                .into_any_element()
+        } else {
+            bar
         }
-        let held = self.toolbar.focus.is_focused(window);
-        self.toolbar
-            .begin_lead(held, held && window.last_input_was_keyboard());
-        let nav = self.render_pane_nav(cx);
-        let row = self.render_pane_row(window, cx);
-        div()
-            .flex()
-            .flex_none()
-            .items_center()
-            .pl(theme::s_8())
-            .children(nav)
-            // The row as it is drawn alone, stretched over the rest.
-            .child(div().flex_1().min_w_0().flex().flex_col().child(row))
-            .into_any_element()
     }
 
     /// The navigation group at the start of the pane bar, before Up, while it was moved here
@@ -79,7 +88,7 @@ impl Explorer {
                 });
             })
         };
-        let back = div()
+        let back = marks::mark(div(), Mark::Item(Item::Back))
             .on_mouse_down(MouseButton::Right, history(true))
             .child(ghost_button(
                 "back",
@@ -90,7 +99,7 @@ impl Explorer {
                     this.go_back(&GoBack, window, cx);
                 }),
             ));
-        let forward = div()
+        let forward = marks::mark(div(), Mark::Item(Item::Forward))
             .on_mouse_down(MouseButton::Right, history(false))
             .child(ghost_button(
                 "forward",
@@ -146,7 +155,8 @@ impl Explorer {
         el: impl IntoElement,
         cx: &Context<Self>,
     ) -> AnyElement {
-        div()
+        // Where the layout editor finds it (`layout/marks.rs`).
+        marks::mark(div(), Mark::Item(item))
             .flex()
             .flex_none()
             .items_center()

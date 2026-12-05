@@ -300,6 +300,11 @@ impl Sidebar {
             .id("tabs-header")
             .debug_selector(|| "tabs-header".to_owned())
             .a11y(gpui::Role::Heading, t!("sidebar.tabs"))
+            // Where the layout editor finds the tabs' section (`layout/marks.rs`).
+            .map(|d| {
+                use crate::layout::marks::{Mark, mark};
+                mark(d, Mark::Item(Item::Tabs))
+            })
             .relative()
             .flex()
             .flex_none()

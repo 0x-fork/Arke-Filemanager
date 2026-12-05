@@ -31,6 +31,8 @@ use rust_i18n::t;
 use crate::key_reorder::KeyMove;
 use crate::settings::{NavPlace, Settings, SidebarSection, TabStripPlace};
 
+pub(crate) mod marks;
+
 gpui::actions!(
     workspace,
     [

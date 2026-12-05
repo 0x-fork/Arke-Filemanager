@@ -14,6 +14,7 @@ use super::{
     update_page,
 };
 use crate::a11y::A11yExt as _;
+use crate::layout::marks::{self, Mark};
 use crate::theme::{self, UiFont as _};
 
 impl Render for Workspace {
@@ -75,12 +76,10 @@ impl Render for Workspace {
         // changed.
         let props = self.sidebar_props(cx);
         self.sidebar.update(cx, |s, cx| s.set_props(props, cx));
-        // The layout editor, while it is open, stands in for the sidebar and the content
-        // (`edit_layout.rs`); nothing of it is built otherwise.
-        let body = match self.render_layout_editor(window, cx) {
-            Some(editor) => editor,
-            None => self.render_body(start_clock, window, cx),
-        };
+        let body = self.render_body(start_clock, window, cx);
+        // The layout editor, while it is open, over the window as it is drawn (`edit_layout.rs`);
+        // nothing of it is built otherwise.
+        let editor = self.render_layout_editor(window, cx);
         let root = div().id("workspace").key_context("Workspace");
         // Where no place under the pointer takes a drop, the drag card and the cursor of a drag
         // from another program say so.
@@ -257,6 +256,7 @@ impl Render for Workspace {
             .children(self.render_drag_out_watch(cx))
             .children(Self::render_drag_end_watch(cx))
             .children(self.render_tab_drop_watch(cx))
+            .children(editor)
             .children(sidebar_menu)
             .children(self.render_welcome_tip(cx))
             .children(update_page::update_notice(cx))
@@ -376,6 +376,14 @@ impl Workspace {
                 .min_w_0()
                 .h_full()
                 .child(self.render_title_tabs(window, cx))
+                // While the layout editor is open, the room the tab strip's own row would take:
+                // where it is dragged back to (`edit_layout.rs`).
+                .when(self.edit.is_some(), |d| {
+                    d.child(marks::mark(
+                        div().flex_none().w_full().h(theme::h_bar()),
+                        Mark::StripRow,
+                    ))
+                })
                 .child(div().flex().flex_1().min_h_0().child(content))
                 .into_any_element()
         } else {
@@ -519,9 +527,13 @@ impl Workspace {
         // Tabs cut off: scroll buttons at both ends of the tabs say so and step to them (#541).
         // In the title bar the "All tabs" list after them does instead (`title_bar.rs`).
         let edges = tabstrip::StripEdges::of(scroll);
+        // Where the layout editor finds the strip, and in its own row the row too
+        // (`layout/marks.rs`).
         let strip = div()
             .id("tab-strip")
             .debug_selector(|| "tab-strip".to_owned())
+            .map(|d| marks::mark(d, Mark::Strip))
+            .when(!in_title, |d| marks::mark(d, Mark::StripRow))
             .relative()
             .child(self.tab_area_recorder(tabmove::AreaPart::Strip))
             .a11y(gpui::Role::TabList, self.tabs_label(cx))
