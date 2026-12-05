@@ -486,6 +486,7 @@ impl Explorer {
             .child(
                 div()
                     .id("menu-pin-tip-ok")
+                    .debug_selector(|| "menu-pin-tip-ok".to_owned())
                     .a11y_button(t!("menu.pin_tip_ok"))
                     .flex_none()
                     .px(theme::s_6())

@@ -555,6 +555,11 @@ const NOT_SURFACES: &[(&str, &str)] = &[
          Updates does what it offers",
     ),
     (
+        "dialog-role:workspace/whats_new_page.rs",
+        "the notice in the window's corner after an update without highlights: it never takes \
+         the keyboard, and Settings › About › What's new opens the same notes",
+    ),
+    (
         "dialog-role:properties/view.rs",
         "the Properties window, a window of its own:          properties_window::a_screen_reader_is_in_the_properties_from_the_start",
     ),
@@ -580,6 +585,11 @@ enum Setup {
 /// Surfaces that only exist in the full sidebar, so not with it collapsed.
 const IN_THE_FULL_SIDEBAR: &[&str] = &["sidebar menu"];
 
+/// Pages that are nothing but their own controls (no search box, no path bar): with the sidebar
+/// collapsed they are the window's only area and F6 rightly stays put, so the changed settings
+/// keep the sidebar for them.
+const ONE_AREA_PAGES: &[&str] = &["welcome page"];
+
 /// Opens `surface` in a fresh window set up as `setup` says and checks its kind's rules; the
 /// problems found.
 fn check(surface: &Surface, cx: &mut TestAppContext, setup: Setup) -> Vec<String> {
@@ -588,11 +598,12 @@ fn check(surface: &Surface, cx: &mut TestAppContext, setup: Setup) -> Vec<String
     }
     let (ws, cx) = fixture(cx);
     if setup == Setup::Changed {
+        let collapse = !ONE_AREA_PAGES.contains(&surface.name);
         cx.update(|_, cx| {
             crate::settings::SettingsStore::global(cx).update(cx, |s, cx| {
                 s.update(
                     |st| {
-                        st.sidebar_collapsed = true;
+                        st.sidebar_collapsed = collapse;
                         st.tab_layout = crate::settings::TabLayout::Horizontal;
                         st.search_default = crate::explorer::scope::Scope::Subfolders;
                         st.density = crate::theme::Density::Compact;

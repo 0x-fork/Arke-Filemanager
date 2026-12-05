@@ -213,27 +213,39 @@ fn the_strip_about_pins_shows_once(cx: &mut TestAppContext) {
                 .pin_hint_seen
         })
     };
-    let got_it = t!("menu.pin_tip_ok").into_owned();
+    // The menu is drawn in a window of its own: where its "Got it" is, if it has one.
+    let got_it = |cx: &mut VisualTestContext| {
+        let windows: Vec<gpui::AnyWindowHandle> = cx.update(|_, cx| {
+            crate::popup::open_popups(cx)
+                .into_iter()
+                .map(Into::into)
+                .collect()
+        });
+        windows.into_iter().find_map(|window| {
+            let mut menu_cx = VisualTestContext::from_window(window, &cx.cx);
+            menu_cx.run_until_parked();
+            menu_cx
+                .debug_bounds("menu-pin-tip-ok")
+                .map(|at| (window, at.center()))
+        })
+    };
 
     right_click(&view, cx, Some(0));
     whole_in(&view, cx);
     cx.run_until_parked();
-    screen::connect(cx);
-    assert!(
-        screen::Screen::read(cx).find(&got_it).is_some(),
-        "the strip is at the top"
-    );
+    let (window, at) = got_it(cx).expect("the strip is at the top");
     assert!(seen(cx), "shown once");
-    screen::click(cx, &got_it);
+    let mut menu_cx = VisualTestContext::from_window(window, &cx.cx);
+    menu_cx.simulate_click(at, gpui::Modifiers::none());
     cx.run_until_parked();
-    assert!(screen::Screen::read(cx).find(&got_it).is_none());
+    assert!(got_it(cx).is_none(), "Got it closes the strip");
     cx.simulate_keystrokes("escape");
     cx.run_until_parked();
 
     right_click(&view, cx, Some(0));
     whole_in(&view, cx);
     cx.run_until_parked();
-    assert!(screen::Screen::read(cx).find(&got_it).is_none());
+    assert!(got_it(cx).is_none(), "never again");
 }
 
 /// The old line at the end of "More options" is not there once the items are in the main menu.

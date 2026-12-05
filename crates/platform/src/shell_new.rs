@@ -419,7 +419,7 @@ mod tests {
         );
     }
 
-    /// WPS registers its types under the extension's class with no menu text, and the shell's
+    /// An office suite registers its types under the extension's class with no menu text, and the shell's
     /// type name for the extension can be the bare class (`ET.Xls.6`): the class names it, as in
     /// File Explorer (its `FriendlyTypeName` first, then the class key's own text).
     #[test]
