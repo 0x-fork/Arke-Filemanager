@@ -63,8 +63,11 @@ impl Explorer {
         };
         // The layout editor's place for the navigation group (`layout/marks.rs`).
         if marks::on() {
-            marks::mark(div().flex().flex_col().flex_none().child(bar), Mark::PaneBar)
-                .into_any_element()
+            marks::mark(
+                div().flex().flex_col().flex_none().child(bar),
+                Mark::PaneBar,
+            )
+            .into_any_element()
         } else {
             bar
         }

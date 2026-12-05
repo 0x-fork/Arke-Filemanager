@@ -781,7 +781,9 @@ impl Paint {
                     .border_dashed()
                     .border_color(theme::signal_line())
             })
-            .when(lifted, |d| d.bg(theme::signal_wash()).child(insertion(across)));
+            .when(lifted, |d| {
+                d.bg(theme::signal_wash()).child(insertion(across))
+            });
         self.drops(el, piece, target, true, cx)
     }
 
@@ -813,7 +815,9 @@ impl Paint {
                         .child(t!(tag)),
                 )
             })
-            .when(lifted, |d| d.bg(theme::signal_wash()).child(insertion(true)));
+            .when(lifted, |d| {
+                d.bg(theme::signal_wash()).child(insertion(true))
+            });
         self.drops(el, piece, target, true, cx)
     }
 
@@ -865,9 +869,11 @@ impl Paint {
             );
         }
         let strip = arrangement.strip.map(|here| match here {
-            TabStripPlace::OwnRow => {
-                (TabStripPlace::TitleBar, Mark::TitleRow, "layout-place-title")
-            }
+            TabStripPlace::OwnRow => (
+                TabStripPlace::TitleBar,
+                Mark::TitleRow,
+                "layout-place-title",
+            ),
             TabStripPlace::TitleBar => (TabStripPlace::OwnRow, Mark::StripRow, "layout-place-row"),
         });
         if let Some((place, mark, id)) = strip
@@ -1280,13 +1286,11 @@ impl Workspace {
             .shadow(theme::elev_float())
             .child(theme::type_panel_label(div()).child(t!("layout.unshown")))
             .child(
-                div()
-                    .flex()
-                    .flex_wrap()
-                    .gap(theme::s_4())
-                    .children(unshown.iter().map(|piece| {
-                        paint.unshown(*piece, own_target(*piece, arrangement), cx)
-                    })),
+                div().flex().flex_wrap().gap(theme::s_4()).children(
+                    unshown
+                        .iter()
+                        .map(|piece| paint.unshown(*piece, own_target(*piece, arrangement), cx)),
+                ),
             )
             .into_any_element(),
         )
@@ -1342,9 +1346,7 @@ impl Workspace {
                             .flex()
                             .flex_col()
                             .child(theme::type_dialog_title(div()).child(t!("layout.edit")))
-                            .child(
-                                theme::type_panel_label(div()).child(t!("layout.tray")),
-                            ),
+                            .child(theme::type_panel_label(div()).child(t!("layout.tray"))),
                     )
                     .child(tray.flex_1().min_w_0())
                     .child(paint.mark(cancel, Stop::Cancel))
@@ -1397,23 +1399,28 @@ impl Workspace {
     /// The tray: the hidden items of every area, which drag back out of it, and where an item
     /// dragged to is hidden.
     fn layout_tray(paint: &Paint, arrangement: &Arrangement, cx: &Context<Self>) -> Stateful<Div> {
-        dashed(target_box("layout-tray", t!("layout.tray").into(), Target::Tray, cx))
-            .flex()
-            .flex_wrap()
-            .items_center()
-            .gap(theme::s_4())
-            .p(theme::s_4())
-            .min_h(theme::h_ctl_sm() + theme::s_8() + theme::s_2())
-            .children(arrangement.tray.iter().map(|item| paint.hidden(*item, cx)))
-            .when(arrangement.tray.is_empty(), |d| {
-                d.child(
-                    div()
-                        .px(theme::s_8())
-                        .text_size(theme::fs_12())
-                        .text_color(theme::text_muted())
-                        .child(t!("layout.tray_empty")),
-                )
-            })
+        dashed(target_box(
+            "layout-tray",
+            t!("layout.tray").into(),
+            Target::Tray,
+            cx,
+        ))
+        .flex()
+        .flex_wrap()
+        .items_center()
+        .gap(theme::s_4())
+        .p(theme::s_4())
+        .min_h(theme::h_ctl_sm() + theme::s_8() + theme::s_2())
+        .children(arrangement.tray.iter().map(|item| paint.hidden(*item, cx)))
+        .when(arrangement.tray.is_empty(), |d| {
+            d.child(
+                div()
+                    .px(theme::s_8())
+                    .text_size(theme::fs_12())
+                    .text_color(theme::text_muted())
+                    .child(t!("layout.tray_empty")),
+            )
+        })
     }
 }
 

@@ -13,7 +13,9 @@ use gpui::{Bounds, Modifiers, MouseButton, Pixels, point, px, size};
 
 use super::*;
 use crate::layout::{EditLayout, Item};
-use crate::settings::{NavPlace, Settings, SettingsStore, SidebarSection, TabLayout, TabStripPlace};
+use crate::settings::{
+    NavPlace, Settings, SettingsStore, SidebarSection, TabLayout, TabStripPlace,
+};
 
 const HERE: &str = r"C:\w";
 
@@ -155,7 +157,10 @@ fn done_keeps_the_changes_and_esc_puts_them_back(cx: &mut TestAppContext) {
     side_menus::pick(cx, &t!("layout.edit_menu"));
     settle(cx);
     assert!(drawn(cx, "layout-editor"));
-    assert!(drawn(cx, "pane-row") && drawn(cx, "row-0"), "the window stays");
+    assert!(
+        drawn(cx, "pane-row") && drawn(cx, "row-0"),
+        "the window stays"
+    );
     assert!(over(cx, "layout-piece-cut", "sel-cut"));
     assert!(over(cx, "layout-piece-network", "network-header"));
     let cut = t!("sel.cut").into_owned();
@@ -181,7 +186,10 @@ fn done_keeps_the_changes_and_esc_puts_them_back(cx: &mut TestAppContext) {
         bounds(cx, "sel-cut").left() < bounds(cx, "sel-open").left(),
         "the bar draws it where it went"
     );
-    assert!(over(cx, "layout-piece-cut", "sel-cut"), "the handle follows");
+    assert!(
+        over(cx, "layout-piece-cut", "sel-cut"),
+        "the handle follows"
+    );
 
     cx.simulate_keystrokes("escape");
     settle(cx);
@@ -253,7 +261,10 @@ fn context_buttons_are_listed_under_the_bar(cx: &mut TestAppContext) {
     assert!(drawn(cx, "layout-unshown"));
     let list = bounds(cx, "layout-unshown");
     for piece in ["layout-piece-cut", "layout-piece-open", "layout-piece-sync"] {
-        assert!(list.contains(&bounds(cx, piece).center()), "{piece} is listed");
+        assert!(
+            list.contains(&bounds(cx, piece).center()),
+            "{piece} is listed"
+        );
     }
     assert!(over(cx, "layout-piece-new_folder", "new-folder"));
     screen::connect(cx);
@@ -286,7 +297,10 @@ fn the_tab_strip_goes_to_the_title_bar_and_back(cx: &mut TestAppContext) {
     assert!(drawn(cx, "layout-place-title"));
     drag(cx, "layout-piece-strip", "layout-place-title");
     assert_eq!(current(cx).tab_strip_place, TabStripPlace::TitleBar);
-    assert!(drawn(cx, "title-row"), "the window has the tabs in its title bar");
+    assert!(
+        drawn(cx, "title-drag"),
+        "the window has the tabs in its title bar"
+    );
     assert!(over(cx, "layout-piece-strip", "tab-strip"));
     assert!(drawn(cx, "layout-place-row"), "the row is kept as a place");
     let tabs = t!("sidebar.tabs").into_owned();
@@ -300,7 +314,9 @@ fn the_tab_strip_goes_to_the_title_bar_and_back(cx: &mut TestAppContext) {
     assert_eq!(current(cx).tab_strip_place, TabStripPlace::OwnRow);
     assert!(told(cx, &said("layout.place_own_row")));
     click(cx, "layout-done");
-    assert!(!drawn(cx, "title-row"), "the tabs stay in their own row");
+    // The panes' title row is "title-row" too; only the window's own (tabs in the title bar)
+    // has the drag area.
+    assert!(!drawn(cx, "title-drag"), "the tabs stay in their own row");
     assert!(drawn(cx, "tab-strip"));
 }
 
