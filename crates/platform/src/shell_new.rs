@@ -36,6 +36,10 @@ pub struct NewType {
     pub fill: NewFill,
     /// Renamed once it is made; not when the type says so (`Config\DontRename`, the shortcut).
     pub rename: bool,
+    /// Where its icon is, a file and the icon's index in it, variables filled in: the type's
+    /// `IconPath`, else its class's `DefaultIcon`. For when Windows' icon for the extension is
+    /// its blank document (the type registered under a class the shell doesn't map back).
+    pub icon: Option<(PathBuf, i32)>,
 }
 
 /// The file types under "New", in File Explorer's order (by extension), and the shortcut (`.lnk`), which the menu shows
@@ -190,13 +194,64 @@ fn read_type(src: &impl ClassesSource, key: &str, ext: &str, at: &str) -> Option
         .map(|t| src.indirect(&t))
         .map(|t| t.trim().to_owned())
         .filter(|t| !t.is_empty());
+    let icon = text(src, at, "IconPath")
+        .or_else(|| {
+            let class = text(src, key, "")?;
+            text(src, &format!(r"{class}\DefaultIcon"), "")
+        })
+        .and_then(|spec| icon_spec(&spec));
     Some(NewType {
         ext: ext.to_owned(),
         label,
         item_name,
         fill,
         rename: !flag("DontRename"),
+        icon,
     })
+}
+
+/// `C:\x\app.dll,18` (or `"%ProgramFiles%\x.exe",-2`) as a file, variables filled in, and the
+/// icon's index; `None` for a per-file icon (`%1`) or nothing usable.
+fn icon_spec(spec: &str) -> Option<(PathBuf, i32)> {
+    if spec.contains("%1") {
+        return None;
+    }
+    let spec = spec.trim();
+    let (path, index) = match spec.rsplit_once(',') {
+        Some((path, index)) => match index.trim().parse::<i32>() {
+            Ok(index) => (path, index),
+            Err(_) => (spec, 0),
+        },
+        None => (spec, 0),
+    };
+    let path = expand_vars(path.trim().trim_matches('"').trim());
+    (!path.is_empty()).then(|| (PathBuf::from(path), index))
+}
+
+/// `text` with each `%NAME%` replaced by that environment variable; unknown ones stay.
+fn expand_vars(text: &str) -> String {
+    let mut out = String::with_capacity(text.len());
+    let mut rest = text;
+    while let Some(start) = rest.find('%') {
+        out.push_str(&rest[..start]);
+        let after = &rest[start + 1..];
+        let Some(end) = after.find('%') else {
+            out.push_str(&rest[start..]);
+            return out;
+        };
+        let name = &after[..end];
+        match std::env::var(name) {
+            Ok(value) if !name.is_empty() => out.push_str(&value),
+            _ => {
+                out.push('%');
+                out.push_str(name);
+                out.push('%');
+            }
+        }
+        rest = &after[end + 1..];
+    }
+    out.push_str(rest);
+    out
 }
 
 /// `command` with the new file's path for `%1` and `%L` (as File Explorer puts it in, without
@@ -452,6 +507,48 @@ mod tests {
         );
     }
 
+    /// A type's icon: its `IconPath`, else its class's `DefaultIcon` (with variables filled in);
+    /// none for a per-file icon (`%1`).
+    #[test]
+    fn a_type_has_the_icon_its_class_gives() {
+        let mut f = Fake::default();
+        f.text(".xls", "", "ET.Xls.6")
+            .text(r".xls\ET.Xls.6\ShellNew", "NullFile", "")
+            .text("ET.Xls.6", "", "XLS worksheet")
+            .text(r"ET.Xls.6\DefaultIcon", "", r"C:\wps\icons.dll,18");
+        f.text(".contact", "", "contact")
+            .text(r".contact\ShellNew", "NullFile", "")
+            .text(r".contact\ShellNew", "IconPath", r#""C:\Mail\wab.exe",-1"#)
+            .text("contact", "", "Contact");
+        f.text(".lnkish", "", "lnkish")
+            .text(r".lnkish\ShellNew", "NullFile", "")
+            .text("lnkish", "", "Per file")
+            .text(r"lnkish\DefaultIcon", "", "%1");
+        let icons: Vec<(String, Option<(PathBuf, i32)>)> = scan(&f)
+            .types
+            .into_iter()
+            .map(|t| (t.ext, t.icon))
+            .collect();
+        assert_eq!(
+            icons,
+            [
+                (
+                    ".contact".to_owned(),
+                    Some((PathBuf::from(r"C:\Mail\wab.exe"), -1))
+                ),
+                (".lnkish".to_owned(), None),
+                (
+                    ".xls".to_owned(),
+                    Some((PathBuf::from(r"C:\wps\icons.dll"), 18))
+                ),
+            ]
+        );
+        assert_eq!(
+            expand_vars("%ARKE_NO_SUCH_VAR%\\x"),
+            "%ARKE_NO_SUCH_VAR%\\x"
+        );
+    }
+
     #[test]
     fn an_empty_registry_has_nothing() {
         assert_eq!(scan(&Fake::default()), NewTypes::default());
@@ -465,6 +562,7 @@ mod tests {
             item_name: item.map(Into::into),
             fill: NewFill::Empty,
             rename: true,
+            icon: None,
         };
         assert_eq!(file_stem(&kind(None), "New JPEG/JFIF"), "New JPEG-JFIF");
         assert_eq!(

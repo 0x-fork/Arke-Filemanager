@@ -112,7 +112,7 @@ pub(super) const HIGHLIGHTS: &str = "# Changelog
 
 ### Highlights
 
-- **Tabs**: Tabs can be reordered by dragging
+- **Reordering**: Tabs can be reordered by dragging
 
 ### Features
 
@@ -210,7 +210,9 @@ fn lists_every_version_since_the_last_one_run(cx: &mut TestAppContext) {
     );
     assert!(lines.contains(&"An older fix"), "{lines:?}");
     assert!(
-        !screen.with_role("Heading").any(|n| n.label() == "Tabs"),
+        !screen
+            .with_role("Heading")
+            .any(|n| n.label() == "Reordering"),
         "no card for 0.3.0"
     );
 }
@@ -365,7 +367,7 @@ fn an_update_past_a_feature_release_shows_its_cards(cx: &mut TestAppContext) {
     assert!(
         screen::Screen::read(cx)
             .with_role("Heading")
-            .any(|n| n.label() == "Tabs"),
+            .any(|n| n.label() == "Reordering"),
         "0.3.0's card"
     );
 

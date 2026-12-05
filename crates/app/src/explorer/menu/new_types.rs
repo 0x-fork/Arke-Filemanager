@@ -163,10 +163,19 @@ impl Explorer {
             let tx = self.events_tx.clone();
             spawn_thread("new-types", move || {
                 let found = shell.new_file_types();
+                // Windows' icon for the extension, else the one the type's class names (a type
+                // registered under a class the shell doesn't map back shows its blank document).
                 let icons = found
                     .types
                     .iter()
-                    .map(|t| shell.type_icon(t.ext.trim_start_matches('.'), ICON_PX))
+                    .map(|t| {
+                        shell
+                            .type_icon(t.ext.trim_start_matches('.'), ICON_PX)
+                            .or_else(|| {
+                                let (file, index) = t.icon.as_ref()?;
+                                shell.icon_resource(file, *index, ICON_PX)
+                            })
+                    })
                     .collect();
                 let read = NewRead { found, icons };
                 let _ = tx.send(AppEvent::ShellMenu(ShellMenuEvent::NewTypes(Box::new(

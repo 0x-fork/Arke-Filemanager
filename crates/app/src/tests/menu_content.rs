@@ -140,6 +140,7 @@ fn registered() -> NewTypes {
         item_name: None,
         fill,
         rename: true,
+        icon: None,
     };
     NewTypes {
         types: vec![
@@ -161,6 +162,7 @@ fn registered() -> NewTypes {
             item_name: Some("New Shortcut".into()),
             fill: NewFill::Command("rundll32.exe appwiz.cpl,NewLinkHere %1".into()),
             rename: false,
+            icon: None,
         }),
     }
 }

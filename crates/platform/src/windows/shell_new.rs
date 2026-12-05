@@ -77,6 +77,7 @@ pub fn types() -> NewTypes {
             item_name: None,
             fill: NewFill::Command(LINK_WIZARD.into()),
             rename: false,
+            icon: None,
         });
     }
     found
