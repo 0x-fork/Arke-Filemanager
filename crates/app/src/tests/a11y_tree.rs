@@ -1032,8 +1032,8 @@ fn arrows_change_a_closed_dropdown(cx: &mut TestAppContext) {
 fn arrows_pick_a_theme(cx: &mut TestAppContext) {
     let (_ws, cx) = window(cx);
     settings_at(cx, 1);
-    // The Theme section is open from the start: its header, then its tiles.
-    cx.simulate_keystrokes("tab tab");
+    // The theme's tiles are the page's first stop.
+    cx.simulate_keystrokes("tab");
     let first = focus_desc(&tree(cx)).expect("a tile has the focus");
     assert!(first.starts_with("RadioButton "), "{first}");
     let before = settings_now(cx).theme;
@@ -1052,6 +1052,137 @@ fn arrows_pick_a_theme(cx: &mut TestAppContext) {
             .unwrap_or_default()
             .starts_with("RadioButton "),
         "Tab leaves the tiles"
+    );
+}
+
+/// The theme is three tiles (Light, Dark, System) and the dark theme a line of its own under
+/// them: settings saved with dark gray show Dark picked and "Dark gray" as the dark style, picking
+/// a tile keeps the dark style, and each is marked and reset on its own.
+#[gpui::test]
+fn the_theme_is_a_mode_and_a_dark_style(cx: &mut TestAppContext) {
+    use crate::settings::{DarkShade, SettingsStore, ThemeMode};
+    let (_ws, cx) = window(cx);
+    cx.update(|_, cx| {
+        SettingsStore::global(cx).update(cx, |s, cx| {
+            s.update(
+                |st| {
+                    st.theme = ThemeMode::Dark;
+                    st.dark_shade = DarkShade::Gray;
+                },
+                cx,
+            );
+        });
+    });
+    settings_at(cx, 1);
+    let dark = t!("settings.theme_dark").into_owned();
+    let gray = t!("settings.theme_gray").into_owned();
+    let style = t!("settings.dark_style").into_owned();
+    let names = [
+        t!("settings.theme_light").into_owned(),
+        dark.clone(),
+        gray.clone(),
+        t!("settings.theme_system").into_owned(),
+    ];
+    let t = tree(cx);
+    let tiles: Vec<String> = nodes(&t)
+        .filter(|n| role(n) == "RadioButton" && names.iter().any(|name| name == label(n)))
+        .map(|n| label(n).to_owned())
+        .collect();
+    assert_eq!(tiles.len(), 3, "Light, Dark and System: {tiles:?}");
+    assert!(!tiles.contains(&gray), "{tiles:?}");
+    assert_eq!(
+        named_as(&t, "RadioButton", &dark)["aria"]["toggled"],
+        Value::String("True".into()),
+        "Dark is picked"
+    );
+    assert_eq!(
+        named_as(&t, "ComboBox", &style)["aria"]["value"],
+        Value::String(gray.clone()),
+        "the dark style is dark gray"
+    );
+
+    press_as(cx, "RadioButton", &t!("settings.theme_system"));
+    assert_eq!(settings_now(cx).theme, ThemeMode::System);
+    press_as(cx, "RadioButton", &dark);
+    let s = settings_now(cx);
+    assert_eq!(
+        (s.theme, s.dark_shade),
+        (ThemeMode::Dark, DarkShade::Gray),
+        "picking Dark keeps the dark style"
+    );
+
+    cx.run_until_parked();
+    assert!(cx.debug_bounds("modified theme").is_some());
+    assert!(cx.debug_bounds("modified dark-style").is_some());
+    press_as(
+        cx,
+        "Button",
+        &t!("settings.reset_row", name = t!("settings.dark_style")),
+    );
+    let s = settings_now(cx);
+    assert_eq!(
+        (s.theme, s.dark_shade),
+        (ThemeMode::Dark, DarkShade::Black),
+        "its reset leaves the theme"
+    );
+    cx.run_until_parked();
+    assert!(cx.debug_bounds("modified theme").is_some());
+    assert!(cx.debug_bounds("modified dark-style").is_none());
+}
+
+/// The accent is a row of round swatches, one stop whose arrows pick; "Custom" beside them opens
+/// the hue strip and the code, which are closed until then.
+#[gpui::test]
+fn accent_swatches_and_custom(cx: &mut TestAppContext) {
+    use crate::settings::Accent;
+    let (_ws, cx) = window(cx);
+    settings_at(cx, 1);
+    let arke = t!("accent.arke").into_owned();
+    let custom = t!("settings.custom").into_owned();
+    let t = tree(cx);
+    assert_eq!(
+        named_as(&t, "RadioButton", &arke)["aria"]["toggled"],
+        Value::String("True".into())
+    );
+    assert_eq!(
+        named_as(&t, "Button", &custom)["aria"]["expanded"],
+        Value::Bool(false)
+    );
+    assert!(
+        cx.debug_bounds("accent-code").is_none(),
+        "the code waits for Custom"
+    );
+    // The theme's tiles, the dark style, then the swatches.
+    cx.simulate_keystrokes("tab tab tab");
+    assert_eq!(
+        focus_desc(&tree(cx)),
+        Some(format!("RadioButton {arke}"))
+    );
+    cx.simulate_keystrokes("right");
+    assert_eq!(
+        settings_now(cx).accent,
+        Accent::Color(crate::theme::ACCENT_PRESETS[0].1),
+        "Right picks the next swatch"
+    );
+    assert_eq!(
+        focus_desc(&tree(cx)),
+        Some(format!(
+            "RadioButton {}",
+            t!("accent.blue")
+        ))
+    );
+    cx.simulate_keystrokes("tab");
+    assert_eq!(focus_desc(&tree(cx)), Some(format!("Button {custom}")));
+    press(cx, "enter");
+    assert_eq!(
+        named_as(&tree(cx), "Button", &custom)["aria"]["expanded"],
+        Value::Bool(true)
+    );
+    assert!(cx.debug_bounds("accent-code").is_some(), "Custom opens it");
+    cx.simulate_keystrokes("tab");
+    assert!(
+        focus_desc(&tree(cx)).is_some_and(|d| d.starts_with("TextInput ")),
+        "the code comes next"
     );
 }
 
@@ -1147,7 +1278,16 @@ fn tab_stays_in_the_remove_dialog(cx: &mut TestAppContext) {
 #[gpui::test]
 fn tab_brings_a_text_field_into_view(cx: &mut TestAppContext) {
     let (_ws, cx) = window(cx);
-    cx.simulate_resize(gpui::size(gpui::px(1000.), gpui::px(520.)));
+    // A color of the user's own: the accent's code shows from the start.
+    cx.update(|_, cx| {
+        crate::settings::SettingsStore::global(cx).update(cx, |s, cx| {
+            s.update(
+                |st| st.accent = crate::settings::Accent::Color(0x12_3456),
+                cx,
+            );
+        });
+    });
+    cx.simulate_resize(gpui::size(gpui::px(1000.), gpui::px(420.)));
     settings_at(cx, 1);
     let view = cx.update(|window, _| window.viewport_size());
     let out = cx.debug_bounds("accent-code").expect("the field is drawn");

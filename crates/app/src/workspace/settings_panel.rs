@@ -149,8 +149,8 @@ pub(crate) struct SettingsPanel {
     pub(super) focus: FocusHandle,
     /// The categories, one tab stop: Up and Down pick the category (#322).
     nav_focus: FocusHandle,
-    /// The theme, accent and tint tile groups, one tab stop each (#322).
-    radios: [FocusHandle; 3],
+    /// The theme tiles and the accent swatches, one tab stop each (#322).
+    radios: [FocusHandle; 2],
     scroll: ScrollHandle,
     scrollbar_drag: ScrollbarDrag,
     /// The report text box in About › Report a problem, which scrolls inside the page.
@@ -713,9 +713,13 @@ impl SettingsPanel {
             report_scroll: ScrollHandle::new(),
             report_scrollbar: ScrollbarDrag::default(),
             accent_input,
-            // Theme and accent show their previews right away; the rest stay collapsed to keep
-            // the page short.
-            expanded: HashSet::from(["theme", "accent"]),
+            // Everything starts collapsed to keep the page short, but a color of the user's own
+            // shows its hue strip and code.
+            expanded: if appearance::custom_accent(settings.accent) {
+                HashSet::from([appearance::CUSTOM])
+            } else {
+                HashSet::new()
+            },
             image_input,
             fonts: Rc::default(),
             category: 0,

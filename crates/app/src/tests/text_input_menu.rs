@@ -362,6 +362,7 @@ fn settings_field_edit_menu_from_the_keyboard(cx: &mut TestAppContext) {
     cx.run_until_parked();
     // Appearance, where the accent's hex field is.
     settings_category(cx, &rust_i18n::t!("settings.appearance"));
+    expand_card(cx, &rust_i18n::t!("settings.custom"));
     let input = read_settings(&ws, cx, |p, _| p.accent_input_for_test()).expect("hex field");
     let hex = text(&input, cx);
     cx.update(|window, cx| {

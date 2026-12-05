@@ -1324,6 +1324,38 @@ settings.theme_gray:
   es: Gris oscuro
   pt-BR: Cinza escuro
   ja: ダーク グレー
+settings.dark_style:
+  en: Dark style
+  zh-TW: 深色樣式
+  zh-CN: 深色样式
+  de: Dunkler Stil
+  es: Estilo oscuro
+  pt-BR: Estilo escuro
+  ja: ダークのスタイル
+settings.dark_style_note:
+  en: "Used with Dark and System"
+  zh-TW: "選深色或跟隨系統時套用"
+  zh-CN: "选择深色或跟随系统时应用"
+  de: "Gilt für Dunkel und System"
+  es: "Se usa con Oscuro y Sistema"
+  pt-BR: "Usado com Escuro e Sistema"
+  ja: "ダークとシステムのときに使われます"
+settings.backdrop:
+  en: Window background
+  zh-TW: 背景質感
+  zh-CN: 背景质感
+  de: Fensterhintergrund
+  es: Fondo de la ventana
+  pt-BR: Fundo da janela
+  ja: ウィンドウの背景
+settings.backdrop_desc:
+  en: "Sidebar and top bar"
+  zh-TW: "側邊欄與頂列"
+  zh-CN: "侧边栏和顶栏"
+  de: "Seitenleiste und obere Leiste"
+  es: "Barra lateral y barra superior"
+  pt-BR: "Barra lateral e barra superior"
+  ja: "サイドバーと上部バー"
 settings.material:
   en: "Background material"
   zh-TW: "背景材質"
