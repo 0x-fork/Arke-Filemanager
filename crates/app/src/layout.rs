@@ -134,15 +134,6 @@ impl Region {
         }
     }
 
-    /// The area it is part of.
-    pub(crate) const fn area(self) -> Area {
-        match self {
-            Self::Nav => Area::Nav,
-            Self::PaneActions | Self::PaneTools => Area::PaneBar,
-            Self::Sidebar => Area::Sidebar,
-        }
-    }
-
     /// Whether its items sit side by side (moved left and right) rather than one above another.
     pub(crate) const fn across(self) -> bool {
         !matches!(self, Self::Sidebar)
