@@ -32,9 +32,14 @@ pub(super) const TAB_MIN_W: f32 = 160.;
 /// button shows (U-2-4): its icon and, on the active one, its close button.
 pub(super) const TITLE_TAB_MIN_W: f32 = 56.;
 
-/// The least room the title bar keeps empty to drag the window by, with the tabs in it.
+/// The width of a pinned tab on top (logical pixels at 100%).
+pub(super) const PINNED_TAB_W: f32 = 132.;
+
+/// The least room the title bar keeps empty to drag the window by, with the tabs in it: about a
+/// button and a half, enough to grab the window. The tabs take the rest at their normal width
+/// before they shrink.
 pub(super) fn drag_min() -> Pixels {
-    theme::scaled_px(160.)
+    theme::scaled_px(48.)
 }
 
 /// The title row's room besides its controls, with the tabs in it: the drag spaces at its start

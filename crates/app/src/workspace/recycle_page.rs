@@ -166,46 +166,59 @@ impl Workspace {
         let pinned = SettingsStore::global(cx).read(cx).settings.recycle_pinned;
         // The search box, where a folder's is (#559).
         let search = page.view.read(cx).search_box();
-        let top_bar = div()
-            .h(theme::h_bar())
-            .flex_none()
-            .flex()
-            .items_center()
-            .gap(theme::s_2())
-            .pr(theme::s_8())
-            .child(
-                div()
-                    .flex()
-                    .flex_none()
-                    .items_center()
-                    .gap(theme::s_8())
-                    .px(theme::s_8())
-                    .child(
-                        svg()
-                            .path(Icon::Trash.path())
-                            .size(theme::icon())
-                            .text_color(theme::text_muted()),
-                    )
-                    .child(
-                        div()
-                            .font_weight(theme::FW_STRONG)
-                            .child(t!("recycle.title").into_owned()),
-                    ),
+        // Unpinned from the sidebar: offer to pin it back.
+        let pin = || {
+            crate::explorer::ghost_button(
+                "recycle-pin",
+                Icon::Pin,
+                true,
+                t!("sidebar.add_favorite"),
+                |_: &ClickEvent, _: &mut Window, cx: &mut App| Self::set_recycle_pinned(true, cx),
             )
-            .child(super::drag_area("recycle-drag", cx).flex_1().h_full())
-            .children(search.map(crate::page_filter::title_slot))
-            .child(super::drag_area("recycle-drag-end", cx).flex_1().h_full())
-            // Unpinned from the sidebar: offer to pin it back.
-            .when(!pinned, |d| {
-                d.child(crate::explorer::ghost_button(
-                    "recycle-pin",
-                    Icon::Pin,
-                    true,
-                    t!("sidebar.add_favorite"),
-                    |_: &ClickEvent, _: &mut Window, cx: &mut App| Self::set_recycle_pinned(true, cx),
-                ))
-            })
-            .children(Self::page_caption(window, cx));
+        };
+        // Tabs in the title bar: no title row of the page's own (the window's has the tabs); the
+        // search box is the paper's first row, where a folder tab's path box is.
+        let in_title = Self::tabs_in_title(cx);
+        let search_row = search.clone().filter(|_| in_title).map(|s| {
+            crate::explorer::page_search_row(
+                s.into_any_element(),
+                (!pinned).then(|| pin().into_any_element()),
+                cx,
+            )
+        });
+        let top_bar = (!in_title).then(|| {
+            div()
+                .h(theme::h_bar())
+                .flex_none()
+                .flex()
+                .items_center()
+                .gap(theme::s_2())
+                .pr(theme::s_8())
+                .child(
+                    div()
+                        .flex()
+                        .flex_none()
+                        .items_center()
+                        .gap(theme::s_8())
+                        .px(theme::s_8())
+                        .child(
+                            svg()
+                                .path(Icon::Trash.path())
+                                .size(theme::icon())
+                                .text_color(theme::text_muted()),
+                        )
+                        .child(
+                            div()
+                                .font_weight(theme::FW_STRONG)
+                                .child(t!("recycle.title").into_owned()),
+                        ),
+                )
+                .child(super::drag_area("recycle-drag", cx).flex_1().h_full())
+                .children(search.map(crate::page_filter::title_slot))
+                .child(super::drag_area("recycle-drag-end", cx).flex_1().h_full())
+                .when(!pinned, |d| d.child(pin()))
+                .children(Self::page_caption(window, cx))
+        });
         Some(
             div()
                 .id("recycle-page")
@@ -214,7 +227,7 @@ impl Workspace {
                 .h_full()
                 .flex()
                 .flex_col()
-                .child(top_bar)
+                .children(top_bar)
                 .children(self.tab_strip_under_bar(window, cx))
                 .child(
                     // Same paper surface as the file list.
@@ -230,7 +243,8 @@ impl Workspace {
                         .bg(theme::paper())
                         .shadow(theme::elev_2())
                         .overflow_hidden()
-                        .child(page.view.clone()),
+                        .children(search_row)
+                        .child(div().flex().flex_1().min_h_0().child(page.view.clone())),
                 )
                 .into_any_element(),
         )

@@ -577,36 +577,45 @@ impl Workspace {
         let focus = self.home_focus(cx)?;
         let view = self.active_view().clone();
         let path_row = view.update(cx, |e, cx| e.render_home_path_row(focus, window, cx));
-        let top_bar = div()
-            .h(theme::h_bar())
-            .flex_none()
-            .flex()
-            .items_center()
-            .gap(theme::s_2())
-            .pr(theme::s_8())
-            .child(
-                div()
-                    .flex()
-                    .flex_none()
-                    .items_center()
-                    .gap(theme::s_8())
-                    .px(theme::s_8())
-                    .child(
-                        svg()
-                            .path(Icon::KfHome.path())
-                            .size(theme::icon())
-                            .text_color(theme::text_muted()),
-                    )
-                    .child(
-                        div()
-                            .font_weight(theme::FW_STRONG)
-                            .child(t!("home.title").into_owned()),
-                    ),
-            )
-            .child(super::drag_area("home-drag", cx).flex_1().h_full())
-            .children(search.map(crate::page_filter::title_slot))
-            .child(super::drag_area("home-drag-end", cx).flex_1().h_full())
-            .children(Self::page_caption(window, cx));
+        // Tabs in the title bar: no title row of the page's own (the window's has the tabs); the
+        // search box is the paper's first row, where a folder tab's path box is.
+        let in_title = Self::tabs_in_title(cx);
+        let search_row = search
+            .clone()
+            .filter(|_| in_title)
+            .map(|s| crate::explorer::page_search_row(s.into_any_element(), [], cx));
+        let top_bar = (!in_title).then(|| {
+            div()
+                .h(theme::h_bar())
+                .flex_none()
+                .flex()
+                .items_center()
+                .gap(theme::s_2())
+                .pr(theme::s_8())
+                .child(
+                    div()
+                        .flex()
+                        .flex_none()
+                        .items_center()
+                        .gap(theme::s_8())
+                        .px(theme::s_8())
+                        .child(
+                            svg()
+                                .path(Icon::KfHome.path())
+                                .size(theme::icon())
+                                .text_color(theme::text_muted()),
+                        )
+                        .child(
+                            div()
+                                .font_weight(theme::FW_STRONG)
+                                .child(t!("home.title").into_owned()),
+                        ),
+                )
+                .child(super::drag_area("home-drag", cx).flex_1().h_full())
+                .children(search.map(crate::page_filter::title_slot))
+                .child(super::drag_area("home-drag-end", cx).flex_1().h_full())
+                .children(Self::page_caption(window, cx))
+        });
         Some(
             div()
                 .id("home-page")
@@ -615,7 +624,7 @@ impl Workspace {
                 .h_full()
                 .flex()
                 .flex_col()
-                .child(top_bar)
+                .children(top_bar)
                 .children(self.tab_strip_under_bar(window, cx))
                 .child(
                     div()
@@ -630,6 +639,7 @@ impl Workspace {
                         .bg(theme::paper())
                         .shadow(theme::elev_2())
                         .overflow_hidden()
+                        .children(search_row)
                         .child(path_row)
                         .child(div().flex().flex_1().min_h_0().child(page.view.clone())),
                 )

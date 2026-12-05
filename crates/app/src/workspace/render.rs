@@ -499,7 +499,8 @@ impl Workspace {
                 let pinned = self.tabs[ix].pinned;
                 div()
                     .when(pinned && !in_title, |d| {
-                        d.w(crate::theme::scaled_px(132.)).flex_none()
+                        d.w(crate::theme::scaled_px(tabstrip::PINNED_TAB_W))
+                            .flex_none()
                     })
                     // Down to a width that keeps the titles apart (#533); past that the strip
                     // scrolls.
@@ -512,7 +513,7 @@ impl Workspace {
                     // tabs" list shows (U-2-4).
                     .when(in_title, |d| {
                         d.w(if pinned {
-                            crate::theme::scaled_px(132.)
+                            crate::theme::scaled_px(tabstrip::PINNED_TAB_W)
                         } else {
                             self.unpinned_tab_width()
                         })
@@ -546,6 +547,7 @@ impl Workspace {
         let edges = tabstrip::StripEdges::of(scroll);
         // Where the layout editor finds the strip, and in its own row the row too
         // (`layout/marks.rs`).
+        let strip_w = in_title.then(|| self.title_strip_width()).flatten();
         let strip = div()
             .id("tab-strip")
             .debug_selector(|| "tab-strip".to_owned())
@@ -562,8 +564,13 @@ impl Workspace {
             .items_center()
             .gap(theme::s_4());
         let strip = if in_title {
-            // Takes what the title row leaves its tabs, giving way down to nothing.
-            strip.h_full().min_w_0()
+            // Its tabs' own widths, or what the title row leaves them when that is less, giving
+            // way down to nothing; the row's empty drag area is what is left over. The width is
+            // the basis, so a row that turns out narrower than counted still shrinks it.
+            strip
+                .h_full()
+                .min_w_0()
+                .when_some(strip_w, |d, w| d.w(w))
         } else {
             strip
                 .h(theme::h_bar())
@@ -593,6 +600,8 @@ impl Workspace {
                     .items_center()
                     .gap(theme::s_4())
                     .min_w_0()
+                    // In the title bar, with the strip's width set: what the strip has left.
+                    .when(strip_w.is_some(), |d| d.flex_1())
                     .overflow_x_scroll()
                     .track_scroll(scroll)
                     .children(tabs),

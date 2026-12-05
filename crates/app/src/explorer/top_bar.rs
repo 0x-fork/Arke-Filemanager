@@ -60,6 +60,61 @@ pub(crate) fn tabs_in_title_bar_of(settings: &crate::settings::Settings) -> bool
         && settings.tab_strip_place == crate::settings::TabStripPlace::TitleBar
 }
 
+/// Where the active pane's path box was drawn last, in window coordinates. The pages with a search
+/// box of their own (Settings, Home, the Recycle Bin) draw it there with the tabs in the title
+/// bar, so it sits where a folder tab's path box is ([`page_search_row`]).
+#[derive(Default)]
+struct PathBoxSlot(Rc<Cell<Bounds<Pixels>>>);
+
+impl gpui::Global for PathBoxSlot {}
+
+/// Where a page's search box goes with the tabs in the title bar: its distance from the page's
+/// left edge and its width, those of the folder tab's path box as last drawn. Before any folder
+/// was drawn, the pane row's usual start (padding, Up, gap) and a usual width.
+fn page_search_slot(cx: &gpui::App) -> (Pixels, Pixels) {
+    let bounds = cx
+        .try_global::<PathBoxSlot>()
+        .map(|slot| slot.0.get())
+        .filter(|b| b.size.width > px(0.));
+    match bounds {
+        Some(b) => ((b.left() - theme::sidebar_width()).max(px(0.)), b.size.width),
+        None => (
+            theme::s_8() + theme::h_ctl() + theme::s_4(),
+            theme::scaled_px(280.),
+        ),
+    }
+}
+
+/// A page's first row with the tabs in the title bar (the page draws it as the first row of its
+/// paper): its `search` box where a folder tab's path box is, at the same left edge, height and
+/// width, and `end` after it. Without the tabs in the title bar the page keeps its search box in
+/// its own title row.
+pub(crate) fn page_search_row(
+    search: AnyElement,
+    end: impl IntoIterator<Item = AnyElement>,
+    cx: &gpui::App,
+) -> gpui::Div {
+    let (inset, width) = page_search_slot(cx);
+    div()
+        .flex()
+        .flex_none()
+        .items_center()
+        .gap(theme::s_4())
+        .h(theme::h_ctx())
+        .pl(inset)
+        .pr(theme::s_12())
+        .child(
+            div()
+                .w(width)
+                .min_w(theme::h_ctl() * 3.)
+                .flex_shrink(1.)
+                .child(search),
+        )
+        // What follows is pushed to the row's end.
+        .child(div().flex_1().min_w_0())
+        .children(end)
+}
+
 /// Share of the title row the search box takes at rest.
 const SEARCH_SHARE: f32 = 0.45;
 /// Narrowest and widest the search box rests at.
@@ -462,6 +517,10 @@ impl Explorer {
             .or_else(|| self.top_row.path_said.clone());
         // The path bar is a stop of its own: built before the row's buttons are recorded.
         let path = self.render_path_slot(compact, search, window, cx);
+        // The active pane's path box is where the pages put their search box (tabs in the title
+        // bar).
+        let path_box = (self.display.search_in_path && self.pane.active)
+            .then(|| Rc::clone(&cx.default_global::<PathBoxSlot>().0));
         // The row's buttons are recorded as they are built (see `explorer/toolbar.rs`).
         let held = self.toolbar.focus.is_focused(window);
         self.toolbar
@@ -515,6 +574,7 @@ impl Explorer {
             .child(up)
             .child(
                 div()
+                    .relative()
                     .flex()
                     .flex_1()
                     .min_w(if self.pane.split {
@@ -525,6 +585,7 @@ impl Explorer {
                     .h_full()
                     // The path box keeps its own menus: what it doesn't take stays its own.
                     .on_mouse_down(MouseButton::Right, |_, _, cx| cx.stop_propagation())
+                    .children(path_box.as_ref().map(measure))
                     .child(path),
             )
             .child(info)
