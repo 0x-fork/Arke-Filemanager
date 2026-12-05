@@ -38,7 +38,7 @@ pub struct NewType {
     pub rename: bool,
 }
 
-/// The file types under "New", sorted by name, and the shortcut (`.lnk`), which the menu shows
+/// The file types under "New", in File Explorer's order (by extension), and the shortcut (`.lnk`), which the menu shows
 /// on its own row.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct NewTypes {
@@ -92,7 +92,7 @@ pub fn scan(src: &impl ClassesSource) -> NewTypes {
         let Some(at) = shell_new_key(src, &key) else {
             continue;
         };
-        let Some(found) = read_type(src, &ext, &at) else {
+        let Some(found) = read_type(src, &key, &ext, &at) else {
             continue;
         };
         if ext == ".lnk" {
@@ -101,12 +101,9 @@ pub fn scan(src: &impl ClassesSource) -> NewTypes {
             out.types.push(found);
         }
     }
-    out.types.sort_by(|a, b| {
-        a.label
-            .to_lowercase()
-            .cmp(&b.label.to_lowercase())
-            .then_with(|| a.ext.cmp(&b.ext))
-    });
+    // File Explorer lists them by extension (`.accdb`, `.docx`, …, `.zip`), not by name.
+    out.types
+        .sort_by(|a, b| a.ext.cmp(&b.ext).then_with(|| a.label.cmp(&b.label)));
     out
 }
 
@@ -138,9 +135,21 @@ fn text(src: &impl ClassesSource, key: &str, name: &str) -> Option<String> {
     }
 }
 
-/// The type a `ShellNew` key at `at` registers for `ext`; `None` when it makes nothing Arke can
-/// make (only a COM handler, a template that isn't there, a folder type) or has no name.
-fn read_type(src: &impl ClassesSource, ext: &str, at: &str) -> Option<NewType> {
+/// The name extension key `key`'s class gives its files, as File Explorer's "New" shows it: the
+/// class's `FriendlyTypeName`, else the class key's own text (`HKCR\ET.Xls.6` is "XLS
+/// worksheet"). `None` without a class or a name there.
+fn class_name(src: &impl ClassesSource, key: &str) -> Option<String> {
+    let class = text(src, key, "")?;
+    text(src, &class, "FriendlyTypeName")
+        .map(|t| src.indirect(&t))
+        .filter(|t| !t.trim().is_empty())
+        .or_else(|| text(src, &class, ""))
+}
+
+/// The type a `ShellNew` key at `at` registers for `ext` (extension key `key`); `None` when it
+/// makes nothing Arke can make (only a COM handler, a template that isn't there, a folder type) or
+/// has no name.
+fn read_type(src: &impl ClassesSource, key: &str, ext: &str, at: &str) -> Option<NewType> {
     let config = src
         .subkeys(at)
         .into_iter()
@@ -173,6 +182,7 @@ fn read_type(src: &impl ClassesSource, ext: &str, at: &str) -> Option<NewType> {
     let label = text(src, at, "MenuText")
         .map(|t| src.indirect(&t).replace('&', ""))
         .filter(|t| !t.trim().is_empty())
+        .or_else(|| class_name(src, key))
         .or_else(|| src.type_name(ext.trim_start_matches('.')))
         .map(|t| t.trim().to_owned())
         .filter(|t| !t.is_empty())?;
@@ -381,11 +391,6 @@ mod tests {
             types,
             [
                 (
-                    ".zip",
-                    "Compressed (zipped) Folder",
-                    &NewFill::Data(vec![0x50, 0x4b, 0x05, 0x06, 0, 0])
-                ),
-                (
                     ".docx",
                     "Microsoft Word Document",
                     &NewFill::Template(PathBuf::from(r"C:\Windows\ShellNew\winword12.docx"))
@@ -396,6 +401,11 @@ mod tests {
                     &NewFill::Data(b"{\\rtf1}".to_vec())
                 ),
                 (".txt", "Text Document", &NewFill::Empty),
+                (
+                    ".zip",
+                    "Compressed (zipped) Folder",
+                    &NewFill::Data(vec![0x50, 0x4b, 0x05, 0x06, 0, 0])
+                ),
             ]
         );
         assert!(found.types.iter().all(|t| t.rename));
@@ -407,6 +417,24 @@ mod tests {
                 .map(|t| t.item_name.clone()),
             Some(Some("@notepad.exe,-470".to_owned()))
         );
+    }
+
+    /// WPS registers its types under the extension's class with no menu text, and the shell's
+    /// type name for the extension can be the bare class (`ET.Xls.6`): the class names it, as in
+    /// File Explorer (its `FriendlyTypeName` first, then the class key's own text).
+    #[test]
+    fn a_type_is_named_by_its_class() {
+        let mut f = Fake::default();
+        f.text(".xls", "", "ET.Xls.6")
+            .text(r".xls\ET.Xls.6\ShellNew", "NullFile", "")
+            .text("ET.Xls.6", "", "XLS worksheet");
+        f.text(".ppt", "", "WPP.PPT.6")
+            .text(r".ppt\WPP.PPT.6\ShellNew", "NullFile", "")
+            .text("WPP.PPT.6", "", "PPT file")
+            .text("WPP.PPT.6", "FriendlyTypeName", "@shell32.dll,-30318");
+        f.names.insert("xls".into(), "ET.Xls.6".into());
+        let labels: Vec<String> = scan(&f).types.into_iter().map(|t| t.label).collect();
+        assert_eq!(labels, ["Shortcut", "XLS worksheet"]);
     }
 
     #[test]
