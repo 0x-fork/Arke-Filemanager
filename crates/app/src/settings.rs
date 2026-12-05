@@ -1086,6 +1086,9 @@ pub(crate) struct Settings {
     /// before Arke 0.4 recorded it).
     pub(crate) whats_new_auto: bool,
     pub(crate) whats_new_seen: Option<String>,
+    /// The update whose page was read before it was installed (`Some("0.12.0")`, from its
+    /// notice, the Updates card or the tray): after restarting into it, only a notice says so.
+    pub(crate) whats_new_previewed: Option<String>,
     /// "Open with": the apps (exe paths) the user added.
     pub(crate) open_with_extra: Vec<PathBuf>,
     /// Start in the background at Windows sign-in, via a shortcut in the Startup folder (no registry).
@@ -1230,6 +1233,7 @@ impl Default for Settings {
             taskbar_pins_id: None,
             whats_new_auto: true,
             whats_new_seen: None,
+            whats_new_previewed: None,
             open_with_extra: Vec::new(),
             show_checkboxes: false,
             status_chip: true,

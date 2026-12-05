@@ -2620,6 +2620,62 @@ whats_new.star:
   es: "Si Arke le resulta útil, una ⭐ en GitHub ayuda a que otras personas lo encuentren."
   pt-BR: "Se o Arke for útil para você, uma ⭐ no GitHub ajuda outras pessoas a encontrá-lo."
   ja: "Arke が役に立ったら、GitHub で ⭐ を付けると、ほかの人が見つけやすくなります。"
+whats_new.others:
+  en: "Other new features and fixes"
+  zh-TW: "其他新功能與修正"
+  zh-CN: "其他新功能与修复"
+  de: Weitere Neuerungen und Korrekturen
+  es: Otras novedades y correcciones
+  pt-BR: Outras novidades e correções
+  ja: その他の新機能と修正
+whats_new.group_count:
+  en: "%{heading} %{count}"
+  zh-TW: "%{heading} %{count} 項"
+  zh-CN: "%{heading} %{count} 项"
+  de: "%{heading}: %{count}"
+  es: "%{heading}: %{count}"
+  pt-BR: "%{heading}: %{count}"
+  ja: "%{heading} %{count} 件"
+whats_new.play:
+  en: "Play"
+  zh-TW: "播放"
+  zh-CN: "播放"
+  de: Abspielen
+  es: Reproducir
+  pt-BR: Reproduzir
+  ja: 再生
+whats_new.pause:
+  en: "Pause"
+  zh-TW: "暫停"
+  zh-CN: "暂停"
+  de: Anhalten
+  es: Pausar
+  pt-BR: Pausar
+  ja: 一時停止
+whats_new.replay:
+  en: "Play again"
+  zh-TW: "重播"
+  zh-CN: "重播"
+  de: Erneut abspielen
+  es: Volver a reproducir
+  pt-BR: Reproduzir de novo
+  ja: もう一度再生
+whats_new.notice_title:
+  en: "Updated to %{version}"
+  zh-TW: "已更新到 %{version}"
+  zh-CN: "已更新到 %{version}"
+  de: Auf %{version} aktualisiert
+  es: Actualizado a %{version}
+  pt-BR: Atualizado para %{version}
+  ja: "%{version} に更新しました"
+whats_new.notice_open:
+  en: "See what changed"
+  zh-TW: "看改了什麼"
+  zh-CN: "看改了什么"
+  de: Änderungen ansehen
+  es: Ver qué cambió
+  pt-BR: Ver o que mudou
+  ja: 変更点を見る
 channel.stable:
   en: Stable
   zh-TW: 正式版
