@@ -932,7 +932,7 @@ impl Workspace {
             let detail = menu_detail(&action);
             let shortcut = self.menu_shortcut(&action, cx);
             let enabled = self.menu_row_enabled(&action);
-            // A shown section's row in the menu of the sidebar's empty space has its check.
+            // "Expand to open folder" in the menu of the sidebar's empty space has its check.
             let checked = matches!(action, SidebarAction::ToggleFollow(true));
             // A history folder is drawn as a folder; the other rows get their command's icon.
             let glyph = if folder { None } else { menu_glyph(&action) };

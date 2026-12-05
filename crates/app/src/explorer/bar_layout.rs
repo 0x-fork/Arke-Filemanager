@@ -37,7 +37,11 @@ pub(crate) fn edit_layout_button() -> impl IntoElement {
 impl Explorer {
     /// The pane's first row (`top_bar.rs`), after the navigation group while it was moved here
     /// (#707). The group's buttons are the row's first stops for the keyboard (`toolbar.rs`).
-    pub(super) fn render_pane_bar(&mut self, window: &Window, cx: &mut Context<Self>) -> AnyElement {
+    pub(super) fn render_pane_bar(
+        &mut self,
+        window: &Window,
+        cx: &mut Context<Self>,
+    ) -> AnyElement {
         if !self.display.bar.nav_in_pane() {
             return self.render_pane_row(window, cx);
         }
@@ -136,7 +140,7 @@ impl Explorer {
         &self,
         item: Item,
         el: impl IntoElement,
-        cx: &mut Context<Self>,
+        cx: &Context<Self>,
     ) -> AnyElement {
         div()
             .flex()
@@ -155,7 +159,7 @@ impl Explorer {
 
     /// A right click on the pane bar where no button of its own takes it (the room between its
     /// buttons, View options, "⋯"): the bar's menu, without the rows for one button.
-    pub(super) fn bar_space(el: gpui::Div, cx: &mut Context<Self>) -> gpui::Div {
+    pub(super) fn bar_space(el: gpui::Div, cx: &Context<Self>) -> gpui::Div {
         el.on_mouse_down(
             MouseButton::Right,
             cx.listener(|this, e: &MouseDownEvent, _, cx| {

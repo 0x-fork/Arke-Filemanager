@@ -308,7 +308,7 @@ impl Explorer {
                     tools.push(self.bar_item(Item::Sort, sort, cx));
                 }
                 Item::View if switcher => {
-                    let views = self.render_view_switcher(window, cx);
+                    let views = self.render_view_switcher(window, cx).into_any_element();
                     tools.push(self.bar_item(Item::View, views, cx));
                 }
                 // View options, which is never hidden: its right click is the bar's own menu.

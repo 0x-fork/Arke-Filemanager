@@ -178,14 +178,22 @@ fn stop(el: Stateful<Div>, id: &'static str, press: Press) -> Stateful<Div> {
             None => row.buttons.is_empty(),
         };
         row.buttons.push((id, press));
-        Some((current, current && row.ring, Rc::clone(&row.drawn)))
+        Some((current, current && row.ring, Rc::clone(&row.drawn), row.lead))
     });
-    let Some((current, ring, drawn)) = mark else {
+    let Some((current, ring, drawn, lead)) = mark else {
         return el;
     };
     let el = if current {
+        // Read as focused: inside the row, as the row's active descendant; the navigation group,
+        // drawn before the row (`bar_layout.rs`), isn't inside the element that has the focus,
+        // so it says so itself.
+        let el = if lead {
+            el.a11y_focus_override()
+        } else {
+            el.aria_active_descendant()
+        };
         // Where it is, for the menu Shift+F10 opens under it.
-        el.aria_active_descendant().relative().child(
+        el.relative().child(
             canvas(move |bounds, _, _| drawn.set(Some(bounds)), |_, (), _, _| {})
                 .absolute()
                 .size_full(),

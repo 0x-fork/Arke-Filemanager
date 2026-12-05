@@ -126,8 +126,8 @@ pub(in crate::workspace) struct SectionRuns {
     pub(in crate::workspace) above: Vec<Item>,
     /// The sections drawn below the tabs.
     pub(in crate::workspace) below: Vec<Item>,
-    /// The list above the tabs is drawn: something there is shown, or nothing is anywhere (the
-    /// list keeps its place, as before sections could move).
+    /// The list above the tabs is drawn: something there is shown, or nothing below them is
+    /// either (the list keeps its place, as before sections could move).
     pub(in crate::workspace) above_drawn: bool,
     /// The list below the tabs is drawn: something there is shown.
     pub(in crate::workspace) below_drawn: bool,
@@ -169,7 +169,7 @@ impl SectionRuns {
             above.retain(|i| *i != Item::Home);
         }
         let below_drawn = below.iter().any(shown);
-        let above_drawn = above.iter().any(shown) || sticky_home || !below_drawn;
+        let above_drawn = above.iter().any(shown) || !below_drawn;
         Self {
             sticky_home,
             above,
