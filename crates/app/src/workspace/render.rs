@@ -32,7 +32,9 @@ impl Render for Workspace {
         self.sync_window_title(window, cx);
         self.publish_api_state(window, cx);
         self.drop_stale_menu();
-        note_menu_open(window, self.menu.is_some());
+        // Tooltips stay hidden under a menu and while the layout editor is open (its layer
+        // takes the pointer, so a tooltip shown as it opened would never go).
+        note_menu_open(window, self.menu.is_some() || self.edit.is_some());
         let sidebar_menu = self.render_sidebar_menu(window, cx);
         // After the menu: one that just closed gives the keyboard back to the sidebar this frame,
         // which has to hold it now, or nothing does (#795).
@@ -76,6 +78,7 @@ impl Render for Workspace {
         // changed.
         let props = self.sidebar_props(cx);
         self.sidebar.update(cx, |s, cx| s.set_props(props, cx));
+        self.begin_layout_frame(cx);
         let body = self.render_body(start_clock, window, cx);
         // The layout editor, while it is open, over the window as it is drawn (`edit_layout.rs`);
         // nothing of it is built otherwise.
@@ -388,6 +391,20 @@ impl Workspace {
                 .into_any_element()
         } else {
             content
+        };
+        // While the layout editor is open, its dock under the content, which it pushes up
+        // (`edit_layout.rs`).
+        let content = match self.render_layout_dock(window, cx) {
+            Some(dock) => div()
+                .flex()
+                .flex_col()
+                .flex_1()
+                .min_w_0()
+                .h_full()
+                .child(div().flex().flex_1().min_h_0().min_w_0().child(content))
+                .child(dock)
+                .into_any_element(),
+            None => content,
         };
         div()
             .relative()

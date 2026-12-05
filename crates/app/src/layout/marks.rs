@@ -32,6 +32,8 @@ pub(crate) enum Mark {
     TitleRow,
     /// The tab strip's own row (or the room the editor keeps for it).
     StripRow,
+    /// The editor's dock, under the window's content.
+    Dock,
 }
 
 /// The bounds noted in one window.
@@ -46,13 +48,17 @@ pub(crate) struct Marks {
 }
 
 impl Marks {
-    /// Where everything was drawn in the last frame, for the editor to draw from now; the frame
-    /// being drawn notes its own.
-    pub(crate) fn begin(&self) -> HashMap<Mark, Bounds<Pixels>> {
+    /// A frame starts: what the last one noted is what the editor draws from now ([`Self::seen`]),
+    /// and the frame being drawn notes its own.
+    pub(crate) fn begin(&self) {
         let last = std::mem::take(&mut *self.drawn.borrow_mut());
-        self.seen.borrow_mut().clone_from(&last);
+        *self.seen.borrow_mut() = last;
         self.asked.set(false);
-        last
+    }
+
+    /// Where everything was drawn in the last frame.
+    pub(crate) fn seen(&self) -> HashMap<Mark, Bounds<Pixels>> {
+        self.seen.borrow().clone()
     }
 
     /// `mark` is drawn at `bounds`: when the editor drew from somewhere else, the window draws
