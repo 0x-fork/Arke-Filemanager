@@ -144,6 +144,8 @@ pub(crate) struct SettingsPanel {
     workspace: WeakEntity<Workspace>,
     /// The window's file system, which the background image's thumbnail is read from.
     fs: Arc<dyn arke_core::Fs>,
+    /// The window's shell, which writes dates the way the file list does (About › Last checked).
+    shell: Arc<dyn crate::shell::Shell>,
     pub(super) focus: FocusHandle,
     /// The categories, one tab stop: Up and Down pick the category (#322).
     nav_focus: FocusHandle,
@@ -405,8 +407,9 @@ impl Workspace {
     pub(super) fn show_settings(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         let workspace = cx.entity().downgrade();
         let fs = Arc::clone(&self.services.fs);
+        let shell = Arc::clone(&self.services.shell);
         let popup = Rc::clone(&self.dropdown_window);
-        let panel = cx.new(|cx| SettingsPanel::new(workspace, fs, popup, window, cx));
+        let panel = cx.new(|cx| SettingsPanel::new(workspace, (fs, shell), popup, window, cx));
         let focus = panel.read(cx).focus.clone();
         window.focus(&focus, cx);
         let owner = self.owner_here(true, cx);
@@ -593,7 +596,7 @@ impl SettingsPanel {
     )]
     fn new(
         workspace: WeakEntity<Workspace>,
-        fs: Arc<dyn arke_core::Fs>,
+        (fs, shell): (Arc<dyn arke_core::Fs>, Arc<dyn crate::shell::Shell>),
         dropdown_window: Rc<Cell<Option<gpui::AnyWindowHandle>>>,
         window: &mut Window,
         cx: &mut Context<Self>,
@@ -701,6 +704,7 @@ impl SettingsPanel {
         let mut this = Self {
             workspace,
             fs,
+            shell,
             focus: cx.focus_handle(),
             nav_focus: stop_handle(cx),
             radios: std::array::from_fn(|_| stop_handle(cx)),

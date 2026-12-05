@@ -7,7 +7,7 @@ use std::borrow::Cow;
 use gpui::{AnyElement, ClickEvent, Context, Entity, Focusable as _, Window, div, prelude::*};
 use rust_i18n::t;
 
-use super::rows::{card, set, switch, text_button};
+use super::rows::{card, icon_col, set, sub_row_with, switch, text_button};
 use super::{Page, SettingsEvent, SettingsPanel};
 use crate::assets::Icon;
 use crate::text_input::{InputEvent, TextInput};
@@ -35,32 +35,50 @@ pub(super) fn settings_file(_: &Page<'_>, cx: &mut Context<SettingsPanel>) -> An
 }
 
 pub(super) fn update(p: &Page<'_>, cx: &mut Context<SettingsPanel>) -> AnyElement {
-    let page = p.panel;
-    let route_focused = page.route_input.focus_handle(cx).is_focused(p.window);
     super::super::update_page::update_card(
         p.s,
-        page.expanded.contains("update"),
-        (&page.route_input, route_focused),
+        p.panel.expanded.contains("update"),
+        p.panel.shell.as_ref(),
         p.ui,
         cx,
     )
 }
 
+/// The download route, a row of the "Network and file locations" group (it was inside the update
+/// card). Hidden while a package manager owns the exe, as the rest of the update card is.
+pub(super) fn update_route(p: &Page<'_>, cx: &mut Context<SettingsPanel>) -> AnyElement {
+    let page = p.panel;
+    let focused = page.route_input.focus_handle(cx).is_focused(p.window);
+    div()
+        .px(theme::s_16())
+        .py(theme::s_12())
+        .child(super::super::update_page::route_row(
+            &p.s.update_route,
+            (&page.route_input, focused),
+        ))
+        .into_any_element()
+}
+
+/// "What's new in this version": a link under the update card, in its box.
 pub(super) fn whats_new(_: &Page<'_>, cx: &mut Context<SettingsPanel>) -> AnyElement {
-    card(
-        Icon::Bolt,
-        t!("whats_new.title"),
-        Some(t!("whats_new.desc")),
-        text_button(
-            "whats-new-show",
-            t!("whats_new.open"),
-            cx.listener(|_, _: &ClickEvent, _, cx| {
-                cx.emit(SettingsEvent::WhatsNew(
-                    super::super::whats_new_page::Mode::Browse,
-                ));
-            }),
-        ),
-    )
+    let title = t!("whats_new.link");
+    let lit = super::search::note(&title, None);
+    let line = div()
+        .pl(theme::s_16() + icon_col() + theme::s_16())
+        .pr(theme::s_16())
+        .pb(theme::s_12())
+        .flex()
+        .child(
+            crate::components::Link::new("whats-new-show", title.into_owned())
+                .key_stop()
+                .text_size(theme::fs_13())
+                .on_click(cx.listener(|_, _: &ClickEvent, _, cx| {
+                    cx.emit(SettingsEvent::WhatsNew(
+                        super::super::whats_new_page::Mode::Browse,
+                    ));
+                })),
+        );
+    super::search::light(line, lit)
 }
 
 pub(super) fn setup_guide(_: &Page<'_>, cx: &mut Context<SettingsPanel>) -> AnyElement {
@@ -80,8 +98,7 @@ pub(super) fn setup_guide(_: &Page<'_>, cx: &mut Context<SettingsPanel>) -> AnyE
 }
 
 pub(super) fn whats_new_auto(p: &Page<'_>, _: &mut Context<SettingsPanel>) -> AnyElement {
-    card(
-        Icon::Bolt,
+    sub_row_with(
         t!("whats_new.auto"),
         Some(t!("whats_new.auto_desc")),
         switch("whats-new-auto", p.s.whats_new_auto, |st| {
