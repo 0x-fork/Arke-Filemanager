@@ -345,9 +345,9 @@ impl Workspace {
         self.strip.hold.take().is_some()
     }
 
-    /// The pointer entered or left the strip: leaving it releases the held widths.
-    pub(super) fn strip_hovered(&mut self, hovered: bool, cx: &mut Context<Self>) {
-        if !hovered && self.release_tab_widths() {
+    /// The pointer left the strip: the held widths go.
+    pub(super) fn strip_left(&mut self, cx: &mut Context<Self>) {
+        if self.release_tab_widths() {
             cx.notify();
         }
     }

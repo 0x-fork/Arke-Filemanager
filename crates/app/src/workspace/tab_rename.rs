@@ -35,7 +35,10 @@ impl Workspace {
         }
         // The box is drawn on the strip or in the full sidebar, so one of them has to show.
         if !Self::horizontal_tabs(cx)
-            && SettingsStore::global(cx).read(cx).settings.sidebar_collapsed
+            && SettingsStore::global(cx)
+                .read(cx)
+                .settings
+                .sidebar_collapsed
         {
             return;
         }
@@ -89,7 +92,10 @@ impl Workspace {
     }
 
     fn cancel_tab_rename(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        if self.sidebar.update(cx, |s, _| s.tab_rename.take().is_some()) {
+        if self
+            .sidebar
+            .update(cx, |s, _| s.tab_rename.take().is_some())
+        {
             self.focus_active(window, cx);
             cx.notify();
         }

@@ -415,6 +415,29 @@ impl Workspace {
         Self::strip_own_row(cx).then(|| self.render_tab_strip(false, window, cx))
     }
 
+    /// While tabs closed with the mouse keep their widths (#488): watches the window's pointer
+    /// and lets them go once it is off the strip. The tabs over the strip take its hover, so the
+    /// strip's own hover can't tell.
+    fn strip_leave_watch(&self, cx: &mut Context<Self>) -> Option<AnyElement> {
+        self.strip.hold.get()?;
+        let ws = cx.entity().downgrade();
+        Some(
+            gpui::canvas(
+                |_, _, _| {},
+                move |bounds, (), window, _| {
+                    window.on_mouse_event(move |e: &gpui::MouseMoveEvent, phase, _, cx| {
+                        if phase == gpui::DispatchPhase::Capture && !bounds.contains(&e.position) {
+                            let _ = ws.update(cx, Self::strip_left);
+                        }
+                    });
+                },
+            )
+            .absolute()
+            .size_full()
+            .into_any_element(),
+        )
+    }
+
     /// The tabs on top: in a row of their own under the title row, with "+", the drag area, the
     /// Workspaces button and the tab layout button; or (`in_title`) just the tabs, for the title
     /// row that has the rest (`title_bar.rs`), where they shrink further before the "All tabs"
@@ -439,14 +462,18 @@ impl Workspace {
                     // Down to a width that keeps the titles apart (#533); past that the strip
                     // scrolls.
                     .when(!pinned && !in_title, |d| {
-                        d.w(crate::theme::scaled_px(200.))
+                        d.w(self.unpinned_tab_width())
                             .min_w(crate::theme::scaled_px(tabstrip::TAB_MIN_W))
                             .flex_shrink(1.)
                     })
                     // In the title bar every tab gives way, down to its icon, before the "All
                     // tabs" list shows (U-2-4).
                     .when(in_title, |d| {
-                        d.w(crate::theme::scaled_px(if pinned { 132. } else { 200. }))
+                        d.w(if pinned {
+                            crate::theme::scaled_px(132.)
+                        } else {
+                            self.unpinned_tab_width()
+                        })
                             .min_w(crate::theme::scaled_px(tabstrip::TITLE_TAB_MIN_W))
                             .flex_shrink(1.)
                     })
@@ -483,6 +510,8 @@ impl Workspace {
             .a11y(gpui::Role::TabList, self.tabs_label(cx))
             // Dropping a tab between tabs or on the empty space to the right moves it to the end.
             .on_drop(cx.listener(Self::drop_tab_at_end))
+            // Tabs closed with the mouse keep their widths until the pointer leaves (#488).
+            .children(self.strip_leave_watch(cx))
             .flex()
             .items_center()
             .gap(theme::s_4());

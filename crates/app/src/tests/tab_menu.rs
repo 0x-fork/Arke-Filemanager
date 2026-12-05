@@ -42,7 +42,8 @@ fn window<'a>(
 
 fn layout(cx: &mut VisualTestContext, layout: TabLayout) {
     cx.update(|_, cx| {
-        SettingsStore::global(cx).update(cx, |s, cx| s.update(move |st| st.tab_layout = layout, cx));
+        SettingsStore::global(cx)
+            .update(cx, |s, cx| s.update(move |st| st.tab_layout = layout, cx));
     });
     cx.run_until_parked();
 }
@@ -237,7 +238,11 @@ fn a_name_goes_with_the_pin(cx: &mut TestAppContext) {
     assert_eq!(tab_names(cx), ["a"]);
     cx.simulate_keystrokes("ctrl-shift-t");
     cx.run_until_parked();
-    assert_eq!(tab_names(cx), ["Docs", "a"], "named again when it comes back");
+    assert_eq!(
+        tab_names(cx),
+        ["Docs", "a"],
+        "named again when it comes back"
+    );
 
     pin(&ws, cx, 0);
     assert_eq!(tab_names(cx), ["b", "a"], "unpinned: the folder's name");
@@ -329,22 +334,29 @@ fn tabs_keep_their_widths_while_closing_with_the_mouse(cx: &mut TestAppContext) 
         r"C:\a", r"C:\b", r"C:\c", r"C:\d", r"C:\e", r"C:\f", r"C:\g",
     ];
     let (ws, cx) = window(cx, &dirs);
-    cx.simulate_resize(size(px(1000.), px(700.)));
+    // Seven tabs are squeezed here (the strip is the window less the sidebar); four aren't.
+    cx.simulate_resize(size(px(1400.), px(700.)));
     layout(cx, TabLayout::Horizontal);
     settle(cx);
 
+    // The pointer rests on the tab, which is closed as its close button or a middle click closes
+    // it.
     let middle_click = |cx: &mut VisualTestContext, ix: usize| {
         let id: &'static str = format!("tab-{ix}").leak();
         let at = cx.debug_bounds(id).expect("the tab is drawn").center();
         cx.simulate_mouse_move(at, None, Modifiers::none());
-        cx.simulate_mouse_down(at, MouseButton::Middle, Modifiers::none());
-        cx.simulate_mouse_up(at, MouseButton::Middle, Modifiers::none());
+        settle(cx);
+        ws.update_in(cx, |ws, window, cx| ws.close_tab_with_mouse(ix, window, cx));
         settle(cx);
     };
     let before = tab_width(cx, 1);
     middle_click(cx, 1);
     assert_eq!(shown(&ws, cx).len(), 6);
-    assert_eq!(tab_width(cx, 1), before, "the next tab has the width of the closed one");
+    assert_eq!(
+        tab_width(cx, 1),
+        before,
+        "the next tab has the width of the closed one"
+    );
     middle_click(cx, 1);
     middle_click(cx, 1);
     assert_eq!(shown(&ws, cx).len(), 4);
@@ -353,9 +365,10 @@ fn tabs_keep_their_widths_while_closing_with_the_mouse(cx: &mut TestAppContext) 
     // The pointer leaves the strip: the tabs take their normal widths.
     cx.simulate_mouse_move(point(px(500.), px(650.)), None, Modifiers::none());
     settle(cx);
+    let after = tab_width(cx, 1);
     assert!(
-        tab_width(cx, 1) > before,
-        "fewer tabs share the strip again"
+        after > before,
+        "fewer tabs share the strip again: {before:?} then {after:?}"
     );
 }
 

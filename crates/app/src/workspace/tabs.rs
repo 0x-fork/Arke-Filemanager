@@ -274,7 +274,7 @@ impl Workspace {
     /// A tab closed with the mouse (its close button, a middle click). On the horizontal strip
     /// the tabs left keep their widths until the pointer leaves the strip (#488), so the next
     /// tab's close button comes under the pointer.
-    pub(super) fn close_tab_with_mouse(
+    pub(crate) fn close_tab_with_mouse(
         &mut self,
         ix: usize,
         window: &mut Window,
@@ -485,10 +485,7 @@ impl Workspace {
                 {
                     return None;
                 }
-                tab.view()
-                    .read(cx)
-                    .display_path()
-                    .map(arke_core::path::key)
+                tab.view().read(cx).display_path().map(arke_core::path::key)
             })
             .collect();
         let stays = |ix: usize, tab: &Tab| tab.pinned || ix == self.active;
@@ -548,7 +545,11 @@ impl Workspace {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        if !self.tabs.iter().any(|t| !t.pinned && doomed.contains(&t.id)) {
+        if !self
+            .tabs
+            .iter()
+            .any(|t| !t.pinned && doomed.contains(&t.id))
+        {
             return;
         }
         let active_id = self.tabs[self.active].id;

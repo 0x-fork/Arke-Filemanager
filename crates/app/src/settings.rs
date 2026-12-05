@@ -2494,7 +2494,7 @@ mod tests {
             page: None,
             other: serde_json::Map::new(),
         };
-        let window =|path: &str| SessionWindow {
+        let window = |path: &str| SessionWindow {
             session: Session {
                 tabs: vec![tab(path)],
                 active: 0,
@@ -3530,7 +3530,16 @@ mod tests {
             keys.sort();
             keys
         };
-        let tab = ["active_pane", "page", "panes", "pinned", "ratio", "synced"];
+        // A pinned tab's name (written only when it has one, as here).
+        let tab = [
+            "active_pane",
+            "name",
+            "page",
+            "panes",
+            "pinned",
+            "ratio",
+            "synced",
+        ];
         let place = ["height", "maximized", "width", "x", "y"];
         assert_eq!(keys("/session"), ["active", "tabs", "workspace"]);
         assert_eq!(keys("/session/tabs/0"), tab);

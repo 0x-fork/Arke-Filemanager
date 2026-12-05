@@ -54,7 +54,7 @@ impl Workspace {
             if let Some(tab) = self.tabs.get_mut(self.active) {
                 tab.pinned |= saved.pinned;
                 if tab.pinned && tab.name.is_none() {
-                    tab.name = saved.name.clone();
+                    tab.name = saved.name;
                 }
             }
             if let Some(shown) = session.workspace.as_mut() {

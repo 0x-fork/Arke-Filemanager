@@ -1132,6 +1132,10 @@ impl Workspace {
 
     // --- Tabs ---
 
+    #[expect(
+        clippy::too_many_lines,
+        reason = "a tab's menu rows in order, each with when it shows"
+    )]
     pub(super) fn tab_menu(&self, ix: usize, cx: &App) -> Vec<(SharedString, SidebarAction)> {
         let pinned = self.tabs.get(ix).is_some_and(|t| t.pinned);
         let split = self.tabs.get(ix).is_some_and(Tab::is_split);
@@ -1158,18 +1162,16 @@ impl Workspace {
                     SidebarAction::TogglePin(path),
                 )
             });
-        let mut items = vec![
-            (
-                if pinned {
-                    t!("sidebar.unpin_tab")
-                } else {
-                    t!("sidebar.pin_tab")
-                }
-                .to_string()
-                .into(),
-                SidebarAction::TogglePinTab(ix),
-            ),
-        ];
+        let mut items = vec![(
+            if pinned {
+                t!("sidebar.unpin_tab")
+            } else {
+                t!("sidebar.pin_tab")
+            }
+            .to_string()
+            .into(),
+            SidebarAction::TogglePinTab(ix),
+        )];
         // Only a pinned tab with one folder can be named; the name goes with the pin.
         let nameable = pinned
             && !split
@@ -1206,10 +1208,7 @@ impl Workspace {
             } else {
                 t!("sidebar.close_tabs_below")
             };
-            items.push((
-                label.to_string().into(),
-                SidebarAction::CloseTabsAfter(ix),
-            ));
+            items.push((label.to_string().into(), SidebarAction::CloseTabsAfter(ix)));
         }
         if !self.duplicate_tabs(cx).is_empty() {
             items.push((
