@@ -12,8 +12,8 @@
 //! - It goes in when Arke quits (tray Exit, or the last window closed without background mode),
 //!   when Windows shuts down (the single exe only: an installer could be cut off halfway, so it
 //!   waits for the next start), and when Arke runs in the background with no window open: at once
-//!   when the download finishes or the last window closes, else once nothing has been open or
-//!   running for [`IDLE_MINUTES`] (also how an update waiting from before a restart goes in,
+//!   when the download finishes, [`AFTER_LAST_WINDOW`] after the last window closes, else once
+//!   nothing has been open or running for [`IDLE_MINUTES`] (also how an update waiting from before a restart goes in,
 //!   after a background start at sign-in). Never while a window is open or file operations run,
 //!   and never where the installer would ask for administrator approval (an all-users install):
 //!   those wait for "Restart now".
@@ -44,6 +44,10 @@ const RETRY_WAITS: [Duration; 3] = [
 /// update goes in by itself, when it could not go in at once (a copy was still running).
 pub(crate) const IDLE_MINUTES: u32 = 1;
 const MINUTE: Duration = Duration::from_mins(1);
+/// Wait after the last window closes before a downloaded update goes in, so a window opened
+/// again right away (closed by mistake, or a folder opened from elsewhere) doesn't find Arke
+/// restarting.
+pub(crate) const AFTER_LAST_WINDOW: Duration = Duration::from_mins(1);
 
 // ───────────────────────── The outside world ─────────────────────────
 
@@ -83,6 +87,10 @@ pub(crate) trait Host: Send + Sync {
     fn check(&self, channel: Channel) -> Result<Option<Release>, UpdateError>;
     /// Whether this copy updates itself (it has a releases repo and no package manager owns it).
     fn can_update(&self) -> bool;
+    /// Whether this build was given a releases repo to look for updates in.
+    fn has_source(&self) -> bool {
+        !build_info::RELEASES_REPO.is_empty()
+    }
     /// Downloads `release` off the UI thread at low priority, continuing a partial download, and
     /// reports on `tx`; stops once `stop` is set.
     fn download(&self, release: Release, stop: Arc<AtomicBool>, tx: flume::Sender<Report>);
@@ -130,6 +138,12 @@ pub(crate) struct Quiet {
     /// Whether the no-window clock is running.
     idle_watch: bool,
     idle_minutes: u32,
+    /// Bumped each time the last window closes; a wait started by an earlier close ends
+    /// without putting the update in.
+    closes: u64,
+    /// `closes` at the previous minute of the no-window clock: a close since then means the
+    /// minute wasn't a quiet one.
+    closes_seen: u64,
     /// "Restart now" was chosen while file operations ran: it waits for them.
     restart_waiting: bool,
 }
@@ -616,7 +630,8 @@ fn quiet_background(cx: &App) -> bool {
 
 /// An update downloaded in the background goes in now when Arke runs in the background with no
 /// window open and no file operation running, and Arke starts again in the background: the next
-/// window is the new version. Called when a download finishes and when the last window closes.
+/// window is the new version. Called when a download finishes and [`AFTER_LAST_WINDOW`] after the
+/// last window closes.
 /// Returns whether it went in; otherwise "Restart to update" stays as the fallback.
 pub(crate) fn apply_when_idle(cx: &mut App) -> bool {
     if !ready_quietly(cx) || !enabled(cx) || !quiet_background(cx) {
@@ -633,6 +648,26 @@ pub(crate) fn apply_when_idle(cx: &mut App) -> bool {
     log::info!("update: no window open, updating in the background");
     apply(Launch::Background, cx);
     true
+}
+
+/// The last window closed: the update goes in [`AFTER_LAST_WINDOW`] later if no window opened
+/// (and closed again) in between and no file operation runs then.
+pub(crate) fn last_window_closed(cx: &mut App) {
+    if !ready_quietly(cx) {
+        return;
+    }
+    let q = state(cx);
+    q.closes += 1;
+    let close = q.closes;
+    cx.spawn(async move |cx| {
+        cx.background_executor().timer(AFTER_LAST_WINDOW).await;
+        cx.update(|cx| {
+            if state(cx).closes == close {
+                apply_when_idle(cx);
+            }
+        });
+    })
+    .detach();
 }
 
 /// Counts minutes with no window open while Arke runs in the background with an update ready;
@@ -674,7 +709,10 @@ fn idle_tick(cx: &mut App) -> bool {
         q.idle_watch = false;
         return false;
     }
-    if busy {
+    // A window that opened and closed within the minute: not a quiet minute either.
+    let closed = q.closes != q.closes_seen;
+    q.closes_seen = q.closes;
+    if busy || closed {
         q.idle_minutes = 0;
         return true;
     }

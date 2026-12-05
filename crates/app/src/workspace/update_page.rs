@@ -63,6 +63,7 @@ pub(super) fn update_card(
             s,
             &state,
             crate::update_quiet::hidden(cx),
+            crate::update_quiet::host(cx).has_source(),
             route,
             ui,
             cx.weak_entity(),
@@ -79,6 +80,7 @@ fn body(
     s: &Settings,
     state: &UpdateState,
     quiet: bool,
+    source: bool,
     route: (&gpui::Entity<crate::text_input::TextInput>, bool),
     ui: &Ui,
     panel: gpui::WeakEntity<SettingsPanel>,
@@ -99,7 +101,7 @@ fn body(
             ))
             .into_any_element();
     }
-    let no_source = build_info::RELEASES_REPO.is_empty();
+    let no_source = !source;
     let current = s.update_channel();
     let channel = choice_with(
         "update-channel",
@@ -800,7 +802,11 @@ mod tests {
         );
         assert_eq!(
             line(120, 100),
-            t!("update.found_downloading", version = "0.11.2", percent = 100),
+            t!(
+                "update.found_downloading",
+                version = "0.11.2",
+                percent = 100
+            ),
             "never over 100"
         );
         assert_eq!(
