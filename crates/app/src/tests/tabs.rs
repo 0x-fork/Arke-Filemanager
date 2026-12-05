@@ -2713,6 +2713,9 @@ fn history_menu_is_empty_without_history_and_capped(cx: &mut TestAppContext) {
     wait_until(cx, &view, "d0", loaded(r"C:\d0"));
     assert_eq!(open_history_menu(&ws, &view, cx, true), None);
     assert_eq!(open_history_menu(&ws, &view, cx, false), None);
+    // The menu still opens, with moving the navigation group alone (R-6): closed again.
+    cx.simulate_keystrokes("escape");
+    cx.run_until_parked();
 
     for n in 1..20 {
         let path = format!(r"C:\d{n}");
@@ -3104,8 +3107,10 @@ fn a_history_menu_row_goes_to_its_folder_after_the_history_moved(cx: &mut TestAp
         open_history_menu(&ws, &view, cx, true),
         Some(vec!["b".into(), "src".into(), "src".into()])
     );
+    // The folders' details; the row that moves the navigation group (R-6) has none.
     assert_eq!(
-        ws.update(cx, |ws, _| ws.menu_details()),
+        ws.update(cx, |ws, _| ws.menu_details())
+            .map(|d| d.into_iter().filter(|d| !d.is_empty()).collect::<Vec<_>>()),
         Some(vec![r"C:\".into(), r"C:\two".into(), r"C:\one".into()])
     );
     // C:\two\src, two steps back when the menu opened.
@@ -3249,8 +3254,12 @@ fn a_history_jump_on_the_other_side_of_a_split(cx: &mut TestAppContext) {
     right.update(cx, |_, cx| cx.emit(ExplorerEvent::Activated));
     cx.run_until_parked();
     assert_eq!(ws.update(cx, |ws, _| ws.active_pane()), 1);
+    let moves = [t!("layout.to_pane_bar"), t!("layout.to_sidebar")];
     assert_eq!(
-        ws.update(cx, |ws, _| ws.menu_labels()),
+        ws.update(cx, |ws, _| ws.menu_labels()).map(|labels| labels
+            .into_iter()
+            .filter(|label| !moves.iter().any(|m| m == label))
+            .collect::<Vec<_>>()),
         Some(menu.clone()),
         "the left side's menu is still open"
     );

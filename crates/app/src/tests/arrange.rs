@@ -412,7 +412,8 @@ fn the_pane_bar_folds_with_the_users_order(cx: &mut TestAppContext) {
         st.pane_bar_hidden = vec!["cut".to_owned()];
     });
     let mut seen_folded = false;
-    for width in (600..=1600_u16).rev().step_by(25) {
+    // Down to the window's minimum width (720).
+    for width in (720..=1600_u16).rev().step_by(20) {
         cx.simulate_resize(size(px(f32::from(width)), px(900.)));
         settle(cx);
         select_one(cx, &view);

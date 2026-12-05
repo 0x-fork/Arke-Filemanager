@@ -464,7 +464,13 @@ impl Explorer {
         // Tabs in the title bar: the path box doubles as the search box, in the same slot.
         let search = self.path_shows_search(window, cx);
         self.note_path_mode(self.display.search_in_path.then_some(search));
-        let said = self.top_row.path_said.clone();
+        // What screen readers are told: a button of the row moved or was hidden (R-2), else the
+        // path box switched between the path and the search.
+        let said = self
+            .toolbar
+            .said
+            .clone()
+            .or_else(|| self.top_row.path_said.clone());
         // The path bar is a stop of its own: built before the row's buttons are recorded.
         let path = self.render_path_slot(compact, search, window, cx);
         // The row's buttons are recorded as they are built (see `explorer/toolbar.rs`).
@@ -495,7 +501,6 @@ impl Explorer {
             .id("pane-row")
             .debug_selector(|| "pane-row".to_owned())
             .a11y(gpui::Role::Toolbar, t!("a11y.toolbar"))
-            // The path box switched between the path and the search: said aloud.
             .a11y_announce(|| said)
             // Only while F6 put the keyboard here, so a click leaves it where it was.
             .when(held, |d| {

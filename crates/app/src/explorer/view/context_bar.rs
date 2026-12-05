@@ -383,7 +383,6 @@ impl Explorer {
             .items_center()
             .gap(theme::s_4())
             .children(tools);
-        let said = self.toolbar.said.clone();
         Self::bar_space(
             div()
                 .flex()
@@ -394,8 +393,6 @@ impl Explorer {
             cx,
         )
         .id("view-tools")
-        // What screen readers are told when a button of the row moved or was hidden (R-2).
-        .a11y_announce(|| said)
     }
 
     /// Details, Icons and Columns, with the view options flyout's chevron at the end.
