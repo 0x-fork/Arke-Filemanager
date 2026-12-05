@@ -40,12 +40,15 @@ use crate::dirsize::Usage;
 use crate::fs::Fs;
 use crate::index::{BuildProgress, BuildRules, Index, Overlay, SKIPPED_CLUSTER};
 use crate::journal::{Cursor, Journal};
+use hot::HotFolders;
+pub use hot::RootStatus;
 use search::Narrows;
 
 mod cache;
 mod changes;
 mod checkpoint;
 mod folders;
+mod hot;
 mod journal;
 mod rebuild;
 mod search;
@@ -163,6 +166,17 @@ const RELIST_WAIT_MAX: Duration = Duration::from_millis(300);
 
 /// Folders whose next listing time is kept before the ones already due are dropped.
 const RELIST_KEPT: usize = 10_000;
+
+/// How long a folder's changes are counted for the index status (#884).
+const HOT_WINDOW: Duration = Duration::from_secs(3600);
+/// Slices the window is counted in (so a count is of the last 55 to 60 minutes).
+const HOT_BUCKETS: usize = 12;
+/// Folders the change counts are kept for; past that the quiet ones go.
+const HOT_FOLDERS_KEPT: usize = 4096;
+/// Changes in the last hour above which the index status lists a folder as updated often.
+pub const HOT_FOLDER_THRESHOLD: u32 = 200;
+/// Most folders the index status lists as updated often.
+pub const HOT_FOLDERS_MAX: usize = 5;
 
 /// Hook run at the start of each background thread.
 pub type ThreadInit = Arc<dyn Fn() + Send + Sync>;
@@ -359,6 +373,15 @@ struct Shared {
     fresh_epoch: std::sync::atomic::AtomicU64,
     /// When the last full walk (not a refresh) of these roots ended, Unix seconds.
     last_full_walk: Mutex<Option<u64>>,
+    /// Changes per folder over the last hour ([`IndexService::hot_folders`]).
+    hot: Mutex<HotFolders>,
+    /// When the last change under each root was recorded (same order as `opts.roots`; short
+    /// until the first change).
+    root_changed: Mutex<Vec<Option<std::time::SystemTime>>>,
+    /// Items under each root of the index it was counted for (address and length of the index).
+    root_counts: Mutex<Option<((usize, usize), Vec<usize>)>>,
+    /// A thread is counting items per root.
+    root_counting: AtomicBool,
     on_change: Box<dyn Fn() + Send + Sync>,
 }
 
@@ -471,6 +494,10 @@ impl IndexService {
             watch_epoch: std::sync::atomic::AtomicU64::new(0),
             fresh_epoch: std::sync::atomic::AtomicU64::new(0),
             last_full_walk: Mutex::new(None),
+            hot: Mutex::new(HotFolders::new(HOT_WINDOW, Instant::now())),
+            root_changed: Mutex::new(Vec::new()),
+            root_counts: Mutex::new(None),
+            root_counting: AtomicBool::new(false),
             on_change: Box::new(on_change),
         });
         let weak = Arc::downgrade(&shared);
