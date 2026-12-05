@@ -812,6 +812,9 @@ pub(crate) struct Bar {
     /// The navigation group's buttons put at the start of each pane's bar, in their order,
     /// hidden ones too ([`nav_order`]): the layout editor draws those faded.
     pub(crate) nav: Vec<Item>,
+    /// The ones put in the sidebar's top row: the panes' bars draw them first while the sidebar
+    /// isn't drawn (`theme::sidebar_gone`).
+    top: Vec<Item>,
 }
 
 impl Bar {
@@ -825,6 +828,7 @@ impl Bar {
                 .filter(|item| !matches!(item.region(), Region::Sidebar) && is_hidden(*item, s))
                 .collect(),
             nav: nav_order(NavPlace::PaneBar, s),
+            top: nav_order(NavPlace::SidebarTop, s),
         }
     }
 
@@ -834,10 +838,16 @@ impl Bar {
     }
 
     /// The navigation group's buttons drawn at the start of each pane's bar: the ones shown,
-    /// and the hidden ones too while the layout editor is open (`editing`).
+    /// and the hidden ones too while the layout editor is open (`editing`); while the sidebar
+    /// isn't drawn, the sidebar's top row's first.
     pub(crate) fn nav_drawn(&self, editing: bool) -> Vec<Item> {
-        self.nav
-            .iter()
+        let top = if crate::theme::sidebar_gone() {
+            self.top.as_slice()
+        } else {
+            &[]
+        };
+        top.iter()
+            .chain(&self.nav)
             .copied()
             .filter(|item| editing || self.shows(*item))
             .collect()

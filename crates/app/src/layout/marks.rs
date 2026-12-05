@@ -33,12 +33,6 @@ pub(crate) enum Mark {
     OtherPaneBar,
     /// Up in the active pane's bar: the editor's own bar starts after it.
     Up,
-    /// The tab strip, with the tabs on top.
-    Strip,
-    /// The title row: where the tab strip goes in the title bar.
-    TitleRow,
-    /// The tab strip's own row (or the room the editor keeps for it).
-    StripRow,
     /// The editor's dock, under the window's content.
     Dock,
 }

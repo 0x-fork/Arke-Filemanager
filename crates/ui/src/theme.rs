@@ -354,9 +354,28 @@ pub fn sidebar_collapsed() -> bool {
     SIDEBAR_COLLAPSED.load(Ordering::Relaxed)
 }
 
-/// The sidebar's width now: full, or the column of icons.
+static SIDEBAR_GONE: AtomicBool = AtomicBool::new(false);
+
+/// The sidebar has nothing to show (the tabs on top and every section hidden): its column isn't
+/// drawn. Returns whether it changed; windows must repaint if so.
+pub fn set_sidebar_gone(gone: bool) -> bool {
+    let changed = SIDEBAR_GONE.swap(gone, Ordering::Relaxed) != gone;
+    if changed {
+        LOOK.fetch_add(1, Ordering::Relaxed);
+    }
+    changed
+}
+
+/// Whether the sidebar's column isn't drawn, having nothing to show.
+pub fn sidebar_gone() -> bool {
+    SIDEBAR_GONE.load(Ordering::Relaxed)
+}
+
+/// The sidebar's width now: full, the column of icons, or none when it has nothing to show.
 pub fn sidebar_width() -> Pixels {
-    if sidebar_collapsed() {
+    if sidebar_gone() {
+        Pixels::ZERO
+    } else if sidebar_collapsed() {
         rail_w()
     } else {
         sidebar_full_width()

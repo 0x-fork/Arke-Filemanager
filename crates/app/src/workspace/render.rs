@@ -14,7 +14,6 @@ use super::{
     update_page,
 };
 use crate::a11y::A11yExt as _;
-use crate::layout::marks::{self, Mark};
 use crate::theme::{self, UiFont as _};
 
 impl Render for Workspace {
@@ -73,6 +72,17 @@ impl Render for Workspace {
         self.save_session_if_changed(window, cx);
         self.refresh_compare(cx);
         let horizontal = Self::horizontal_tabs(cx);
+        // The tabs on top and every section hidden: the sidebar has nothing to show, and its
+        // column goes (the layout editor brings it back while open, the hidden ones faded).
+        let gone = horizontal && self.edit.is_none() && !theme::sidebar_collapsed() && {
+            let runs = super::sidebar::SectionRuns::of(true, cx);
+            !runs.sticky_home && !runs.above_drawn && !runs.below_drawn
+        };
+        if theme::set_sidebar_gone(gone) {
+            for pane in &self.tabs[self.active].panes {
+                pane.view.update(cx, |_, cx| cx.notify());
+            }
+        }
         let rows_h = Self::top_rows_height(cx);
         // What the sidebar draws from the window, as of this frame: it redraws only if that
         // changed.
@@ -379,14 +389,6 @@ impl Workspace {
                 .min_w_0()
                 .h_full()
                 .child(self.render_title_tabs(window, cx))
-                // While the layout editor is open, the room the tab strip's own row would take:
-                // where it is dragged back to (`edit_layout.rs`).
-                .when(self.edit.is_some(), |d| {
-                    d.child(marks::mark(
-                        div().flex_none().w_full().h(theme::h_bar()),
-                        Mark::StripRow,
-                    ))
-                })
                 .child(div().flex().flex_1().min_h_0().child(content))
                 .into_any_element()
         } else {
@@ -406,14 +408,16 @@ impl Workspace {
                 .into_any_element(),
             None => content,
         };
+        // With nothing to show the sidebar's column isn't drawn (`theme::sidebar_gone`).
+        let gone = theme::sidebar_gone();
         div()
             .relative()
             .flex()
             .flex_1()
             .min_h_0()
-            .child(left)
+            .when(!gone, |d| d.child(left))
             .child(content)
-            .children(self.render_sidebar_edge(cx))
+            .when(!gone, |d| d.children(self.render_sidebar_edge(cx)))
             .into_any_element()
     }
 
@@ -545,14 +549,10 @@ impl Workspace {
         // Tabs cut off: scroll buttons at both ends of the tabs say so and step to them (#541).
         // In the title bar the "All tabs" list after them does instead (`title_bar.rs`).
         let edges = tabstrip::StripEdges::of(scroll);
-        // Where the layout editor finds the strip, and in its own row the row too
-        // (`layout/marks.rs`).
         let strip_w = in_title.then(|| self.title_strip_width()).flatten();
         let strip = div()
             .id("tab-strip")
             .debug_selector(|| "tab-strip".to_owned())
-            .map(|d| marks::mark(d, Mark::Strip))
-            .when(!in_title, |d| marks::mark(d, Mark::StripRow))
             .relative()
             .child(self.tab_area_recorder(tabmove::AreaPart::Strip))
             .a11y(gpui::Role::TabList, self.tabs_label(cx))
@@ -567,10 +567,7 @@ impl Workspace {
             // Its tabs' own widths, or what the title row leaves them when that is less, giving
             // way down to nothing; the row's empty drag area is what is left over. The width is
             // the basis, so a row that turns out narrower than counted still shrinks it.
-            strip
-                .h_full()
-                .min_w_0()
-                .when_some(strip_w, |d, w| d.w(w))
+            strip.h_full().min_w_0().when_some(strip_w, gpui::Styled::w)
         } else {
             strip
                 .h(theme::h_bar())
@@ -601,7 +598,7 @@ impl Workspace {
                     .gap(theme::s_4())
                     .min_w_0()
                     // In the title bar, with the strip's width set: what the strip has left.
-                    .when(strip_w.is_some(), |d| d.flex_1())
+                    .when(strip_w.is_some(), gpui::Styled::flex_1)
                     .overflow_x_scroll()
                     .track_scroll(scroll)
                     .children(tabs),

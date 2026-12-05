@@ -450,6 +450,46 @@ fn the_preview_shows_the_bar_of_one_state(cx: &mut TestAppContext) {
     assert!(drawn(cx, "layout-piece-paste") && drawn(cx, "layout-piece-sync"));
 }
 
+/// With the tabs on top and every section hidden, the sidebar has nothing to show: its column
+/// goes, the panes take the window's width, its top row's buttons go to the pane bar and the
+/// title row starts with the mark and Settings. While the layout editor is open the column comes
+/// back with the hidden sections faded, so one can be shown again; shown, the column stays.
+#[gpui::test]
+fn an_empty_sidebar_goes_and_comes_back_to_edit(cx: &mut TestAppContext) {
+    let (_ws, _view, cx) = open(cx);
+    change(cx, |st| {
+        st.tab_layout = TabLayout::Horizontal;
+        for section in [
+            SidebarSection::Home,
+            SidebarSection::Favorites,
+            SidebarSection::Shelf,
+            SidebarSection::ThisPc,
+            SidebarSection::Network,
+        ] {
+            st.set_hidden(section, true);
+        }
+    });
+    assert!(!drawn(cx, "sidebar-column"), "nothing to show");
+    assert!(drawn(cx, "window-lead") && drawn(cx, "title-settings"));
+    assert!(drawn(cx, "pane-nav"), "Back and Forward in the pane bar");
+    let nav = bounds(cx, "pane-nav");
+    assert!(nav.left() < px(60.), "the panes take the width: {nav:?}");
+
+    click(cx, "edit-layout");
+    assert!(drawn(cx, "sidebar-column"), "back while editing");
+    assert!(drawn(cx, "hidden-section-network"));
+    click(cx, "layout-piece-network");
+    assert!(
+        current(cx)
+            .hidden_sections
+            .iter()
+            .all(|s| *s != SidebarSection::Network)
+    );
+    click(cx, "layout-done");
+    assert!(drawn(cx, "sidebar-column") && drawn(cx, "network-header"));
+    assert!(!drawn(cx, "window-lead"));
+}
+
 /// A split tab shows both panes while the editor is open: it arranges the active one's bar,
 /// and draws the same bar over the other's, following.
 #[gpui::test]

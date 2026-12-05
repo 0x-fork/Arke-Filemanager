@@ -77,7 +77,10 @@ fn page_search_slot(cx: &gpui::App) -> (Pixels, Pixels) {
         .map(|slot| slot.0.get())
         .filter(|b| b.size.width > px(0.));
     match bounds {
-        Some(b) => ((b.left() - theme::sidebar_width()).max(px(0.)), b.size.width),
+        Some(b) => (
+            (b.left() - theme::sidebar_width()).max(px(0.)),
+            b.size.width,
+        ),
         None => (
             theme::s_8() + theme::h_ctl() + theme::s_4(),
             theme::scaled_px(280.),

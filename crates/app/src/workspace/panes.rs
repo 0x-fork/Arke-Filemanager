@@ -160,14 +160,16 @@ impl Workspace {
             let view = self.active_view().clone();
             let title = self.title_layout.clone();
             let row = view.update(cx, |e, cx| e.render_title_row(&title, window, cx));
-            // While the layout editor is open, the tab strip's place in the title bar
-            // (`edit_layout.rs`).
-            if self.edit.is_some() {
-                crate::layout::marks::mark(
-                    div().flex().flex_col().flex_none().child(row),
-                    crate::layout::marks::Mark::TitleRow,
-                )
-                .into_any_element()
+            // Without the sidebar's column (`theme::sidebar_gone`), the row starts with what its
+            // top row had: the mark and Settings.
+            if theme::sidebar_gone() {
+                div()
+                    .flex()
+                    .flex_none()
+                    .items_center()
+                    .child(Self::window_lead(cx))
+                    .child(div().flex_1().min_w_0().child(row))
+                    .into_any_element()
             } else {
                 row
             }

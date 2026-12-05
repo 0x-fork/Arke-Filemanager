@@ -1095,6 +1095,11 @@ fn shared_state_is_listed() {
 /// refreshed anyway. Keys are `path Type`.
 const NOT_DRAWN: &[(&str, &str)] = &[
     (
+        "explorer/top_bar.rs PathBoxSlot",
+        "where a folder's path box was drawn, noted as it is drawn; a page reads it while it \
+         shows instead of the folder, which isn't drawn then, so it doesn't change meanwhile",
+    ),
+    (
         "commands.rs Applied",
         "the shortcuts last applied; read when the settings change",
     ),

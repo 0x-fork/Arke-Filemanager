@@ -123,11 +123,6 @@ impl Workspace {
         div()
             .id("title-row")
             .debug_selector(|| "title-row".to_owned())
-            // The layout editor's place for the tab strip (`layout/marks.rs`).
-            .map(|d| {
-                use crate::layout::marks::{Mark, mark};
-                mark(d, Mark::TitleRow)
-            })
             .relative()
             .flex()
             .flex_none()
@@ -137,6 +132,8 @@ impl Workspace {
             .children(Self::title_bands(caption_w, cx))
             // Dropping a tab on the row past the tabs moves it to the end, as on the strip.
             .on_drop(cx.listener(Self::drop_tab_at_end))
+            // Without the sidebar's column, what its top row had first: the mark and Settings.
+            .when(theme::sidebar_gone(), |d| d.child(Self::window_lead(cx)))
             .child(drag_area("title-start", cx).flex_none().w(theme::s_8()).h_full())
             .when(fold.workspaces, |d| {
                 d.child(Self::workspaces_button(cx.entity().downgrade()))
@@ -194,6 +191,34 @@ impl Workspace {
                 .h(band)
                 .into_any_element(),
         ]
+    }
+
+    /// The start of the title row while the sidebar's column isn't drawn (`theme::sidebar_gone`,
+    /// every section hidden with the tabs on top): the Arke mark and Settings, which its top row
+    /// and its foot had.
+    pub(super) fn window_lead(cx: &mut Context<Self>) -> AnyElement {
+        div()
+            .debug_selector(|| "window-lead".to_owned())
+            .flex()
+            .flex_none()
+            .items_center()
+            .gap(theme::s_4())
+            .pl(theme::s_12())
+            .child(crate::brand::sidebar_mark())
+            .child(
+                crate::components::IconButton::new(
+                    "title-settings",
+                    Icon::Settings,
+                    t!("settings.title"),
+                )
+                .into_div()
+                .aria_keyshortcuts("Ctrl+,")
+                .tooltip_below(t!("settings.title").into_owned())
+                .on_click(cx.listener(|this, _: &ClickEvent, window, cx| {
+                    this.open_settings(&super::OpenSettings, window, cx);
+                })),
+            )
+            .into_any_element()
     }
 
     /// "+" right after the last tab: a new tab, as Ctrl+T.

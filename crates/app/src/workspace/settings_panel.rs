@@ -1216,6 +1216,10 @@ impl SettingsPanel {
 }
 
 impl Render for SettingsPanel {
+    #[expect(
+        clippy::too_many_lines,
+        reason = "the page with its search row in either place, its overlays and its keys"
+    )]
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         crate::redraw::drawing(cx.entity_id());
         self.sync_dropdown_popup(window, cx);
