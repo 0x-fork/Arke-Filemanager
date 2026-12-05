@@ -246,7 +246,6 @@ fn every_page_is_searched(cx: &mut TestAppContext) {
             &[
                 "settings.sidebar_peek",
                 "settings.sidebar_follow",
-                "settings.sidebar_sections",
                 "settings.recycle_pinned",
             ],
         ),

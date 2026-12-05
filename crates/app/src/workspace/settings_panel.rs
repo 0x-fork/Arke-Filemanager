@@ -1224,7 +1224,7 @@ impl Render for SettingsPanel {
         let search_box = search::search_box(&self.search, window, cx);
         let tabs_in_title = Workspace::tabs_in_title(cx);
         let lead = (!tabs_in_title && crate::explorer::nav_in_title_bar(cx))
-            .then(Workspace::title_lead_width);
+            .then(|| Workspace::title_lead_width(&s));
         let top_bar = self.render_top_bar(search_box, lead, !tabs_in_title, window);
         let strip_room = Self::strip_room(cx);
         #[cfg(windows)]

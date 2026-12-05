@@ -25,6 +25,7 @@ mod menu;
 pub(crate) use menu::{
     ContextMenu as ContextMenuForTest, MenuCommand, MenuEntry as MenuEntryForTest,
 };
+mod bar_layout;
 mod checks;
 mod cloud;
 mod columns;
@@ -103,6 +104,7 @@ pub(crate) use preview::{Saved, saved_since, take_built_rows_for_test};
 pub(crate) use top_bar::{TitleLayout, nav_in_title_bar, tabs_in_title_bar};
 
 // The confirmation's keys, which the Recycle Bin's confirmation uses too (#844).
+pub(crate) use bar_layout::edit_layout_button;
 pub(crate) use confirm::{ConfirmButton, ConfirmKeys, confirm_keys};
 pub(crate) use conflicts::Answers;
 #[cfg(test)]
@@ -571,6 +573,21 @@ pub(crate) enum ExplorerEvent {
         path: PathBuf,
         position: gpui::Point<Pixels>,
     },
+    /// Right-click (or Shift+F10) on the pane bar: the workspace shows the menu that arranges it
+    /// (`workspace/arrange.rs`), for `item` (`None`: the bar itself) among `shown`, the items of
+    /// its segment drawn now; `by_key`: opened from the keyboard.
+    LayoutMenu {
+        item: Option<crate::layout::Item>,
+        shown: Vec<crate::layout::Item>,
+        position: gpui::Point<Pixels>,
+        by_key: bool,
+    },
+    /// Right-click on Back or Forward in the pane bar (the navigation group moved there, #707):
+    /// the workspace lists this pane's history.
+    HistoryMenu {
+        back: bool,
+        position: gpui::Point<Pixels>,
+    },
 }
 
 /// Where this `Explorer` sits in its tab. Set by `Workspace` before every render.
@@ -988,6 +1005,8 @@ pub(crate) struct DisplayPrefs {
     /// The tab strip is in the title bar (settings): the search is in the path box
     /// (`top_bar.rs`).
     pub(crate) search_in_path: bool,
+    /// The pane bar as arranged (`layout.rs`), worked out when the settings change.
+    pub(crate) bar: crate::layout::Bar,
 }
 
 impl DisplayPrefs {
@@ -1006,6 +1025,7 @@ impl DisplayPrefs {
             density: settings.density,
             preview_pane: settings.preview_pane,
             search_in_path: top_bar::tabs_in_title_bar_of(settings),
+            bar: crate::layout::Bar::of(settings),
         }
     }
 }
@@ -1318,6 +1338,11 @@ impl Explorer {
         }
         self.display.preview_pane = settings.preview_pane;
         self.display.search_in_path = top_bar::tabs_in_title_bar_of(&settings);
+        let bar = crate::layout::Bar::of(&settings);
+        if self.display.bar != bar {
+            self.display.bar = bar;
+            cx.notify();
+        }
         self.display.show_extensions = settings.show_extensions;
         self.display.show_checkboxes = settings.show_checkboxes;
         self.display.status_chip = settings.status_chip;

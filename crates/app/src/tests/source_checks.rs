@@ -286,9 +286,13 @@ const STAYS_LOCAL: &[&str] = &[
     // folder's and the selection's buttons): the controls inside are Button, Toggle and
     // IconButton.
     "explorer/compare.rs render_compare_chip",
-    "explorer/compare.rs render_dual_toggles",
     "explorer/view/context_bar.rs render_folder_buttons",
-    "explorer/view/context_bar.rs add_selection_buttons",
+    // Shorthands for `compare::toggle`, `action_button` and `ghost_button`, which draw the
+    // Toggle and IconButton components: one per button of the pane bar the user arranges.
+    "explorer/compare.rs render_sync_toggle",
+    "explorer/compare.rs render_compare_toggle",
+    "explorer/view/context_bar.rs selection_button",
+    "explorer/bar_layout.rs edit_layout_button",
     // Named like a control, but only lays out a version's highlight cards in What's new (one
     // large, two side by side); `highlight_view` draws each card.
     "workspace/whats_new_page.rs cards",
@@ -745,6 +749,10 @@ const SHARED_STATE: &[(&str, &str)] = &[
     (
         "media.rs PROBE",
         "the icon probe thread's queue; never drawn",
+    ),
+    (
+        "layout.rs ORDERS",
+        "memo of the regions' stored orders, which come from the settings",
     ),
     (
         "menu_order.rs RANKS",

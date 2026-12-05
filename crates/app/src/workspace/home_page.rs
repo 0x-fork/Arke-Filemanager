@@ -33,8 +33,13 @@ fn sidebar_favorites(places: &[crate::shell::Place], cx: &mut App) -> Vec<Favori
 /// The Home row at the top of the sidebar.
 impl super::sidebar::Sidebar {
     /// Sidebar Home button. Shows as selected while open; clicking again closes it. `None` while
-    /// Home is hidden (#323): a right click on it offers that.
-    pub(super) fn render_home_button(&self, cx: &App) -> Option<gpui::Stateful<gpui::Div>> {
+    /// Home is hidden (#323): a right click on it offers that. `in_list`: drawn among the places,
+    /// where the sections were arranged to put it (R-10), rather than above them.
+    pub(super) fn render_home_button(
+        &self,
+        in_list: bool,
+        cx: &App,
+    ) -> Option<gpui::Stateful<gpui::Div>> {
         use crate::settings::SidebarSection;
         if super::sidebar::section_hidden(SidebarSection::Home, cx) {
             return None;
@@ -57,11 +62,15 @@ impl super::sidebar::Sidebar {
             .relative()
             .flex_none()
             .h(theme::h_row_side())
-            .mt(lead)
-            // The places and tabs' left edge, so its icon and text line up with theirs (#686).
-            .ml(theme::s_12())
-            .mr(theme::s_8())
-            .mb(theme::s_4())
+            // Among the places it is one of their rows, inside their padding.
+            .when(!in_list, |d| {
+                d.mt(lead)
+                    // The places and tabs' left edge, so its icon and text line up with theirs
+                    // (#686).
+                    .ml(theme::s_12())
+                    .mr(theme::s_8())
+                    .mb(theme::s_4())
+            })
             .pl(theme::s_8())
             .flex()
             .items_center()

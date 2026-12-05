@@ -30,7 +30,6 @@ use crate::assets::Icon;
 use crate::explorer::drop_policy::Target as DropTarget;
 use crate::explorer::{Added, DropPlace, Explorer, TakesDrops as _};
 use crate::redraw::Stores;
-use crate::settings::SidebarSection;
 use crate::shell::{KnownFolder, PlaceKind};
 use crate::text_input::TextInput;
 use crate::theme;
@@ -54,7 +53,7 @@ mod tiles;
 mod tree;
 
 pub(super) use favorites::favorite_tiles;
-pub(super) use layout::{TABS_GIVE_WAY, scrolling};
+pub(super) use layout::{SectionRuns, TABS_GIVE_WAY, scrolling};
 pub(super) use menu::{MenuFor, SidebarMenu, file_menu};
 pub(super) use sections::{section_hidden, section_menu};
 pub(super) use tabs::tab_layout_button;
@@ -133,11 +132,6 @@ pub(super) enum SidebarAction {
     SetRecyclePinned(bool),
     /// The collapsed sidebar opens over the content on hover (#122).
     SetSidebarPeek(bool),
-    /// Hide a section of the sidebar (its heading's menu, #323).
-    HideSection(SidebarSection),
-    /// A section's row in the menu of the sidebar's empty space, checked while it is shown
-    /// (`true`): picked, it is hidden or shown again (#323).
-    ShowSection(SidebarSection, bool),
     /// "Expand to open folder" in the menu of the sidebar's empty space, checked while the tree
     /// follows the current folder (`true`): picked, it is turned off or on (#416).
     ToggleFollow(bool),
@@ -163,6 +157,8 @@ pub(super) enum SidebarAction {
     FormatDrive(PathBuf),
     /// Windows' Disk Cleanup for a drive.
     DiskCleanup(PathBuf),
+    /// Arranging a region: a row of its menu (`workspace/arrange.rs`).
+    Layout(super::arrange::LayoutAction),
 }
 
 /// One row of a sidebar or Home menu.
@@ -330,12 +326,20 @@ pub(crate) struct Sidebar {
     pub(super) tabs_scroll: gpui::ScrollHandle,
     /// The places list's scrollbar (#427): the tab list's, on the list above it.
     pub(super) places_bar: crate::scrollbar::ScrollbarDrag,
+    /// The sections arranged below the tabs (`layout.rs`): their list and its scrollbar.
+    pub(super) places_below_scroll: gpui::ScrollHandle,
+    pub(super) places_below_bar: crate::scrollbar::ScrollbarDrag,
+    /// Whether the favorites and This PC were drawn below the tabs last frame: the lists their
+    /// tiles and rows scroll in.
+    pub(super) placed_below: std::cell::Cell<(bool, bool)>,
     /// The vertical tab list's scrollbar (#323), and the tab last scrolled into view there (the
     /// active one, once each time it changes or the list changes height).
     pub(super) tabs_bar: crate::scrollbar::ScrollbarDrag,
     pub(super) tabs_revealed: std::cell::Cell<Option<(usize, gpui::Pixels)>>,
     pub(super) rail_places_scroll: gpui::ScrollHandle,
     pub(super) rail_tabs_scroll: gpui::ScrollHandle,
+    /// The column of icons' buttons for the sections arranged below the tabs.
+    pub(super) rail_below_scroll: gpui::ScrollHandle,
     /// The mapped drive or network place being renamed in place.
     pub(super) place_rename: Option<super::place_rename::PlaceRename>,
     /// The favorite being renamed in place (#259).
@@ -413,10 +417,14 @@ impl Sidebar {
             places_scroll: ScrollHandle::new(),
             tabs_scroll: ScrollHandle::new(),
             places_bar: crate::scrollbar::ScrollbarDrag::default(),
+            places_below_scroll: ScrollHandle::new(),
+            places_below_bar: crate::scrollbar::ScrollbarDrag::default(),
+            placed_below: std::cell::Cell::new((false, false)),
             tabs_bar: crate::scrollbar::ScrollbarDrag::default(),
             tabs_revealed: std::cell::Cell::new(None),
             rail_places_scroll: ScrollHandle::new(),
             rail_tabs_scroll: ScrollHandle::new(),
+            rail_below_scroll: ScrollHandle::new(),
             place_rename: None,
             favorite_rename: None,
             tree_auto: HashSet::new(),
@@ -450,9 +458,32 @@ impl Sidebar {
             .map(|r| r.input.clone())
     }
 
-    /// Scrolls the places so the cursor's row (drawn at `row` last frame) is in view.
-    pub(super) fn reveal_row(&self, row: Bounds<Pixels>) {
-        let scroll = &self.places_scroll;
+    /// The list the favorites' tiles scroll in: the places above the tabs, or the ones below.
+    pub(super) fn tiles_scroll(&self) -> &ScrollHandle {
+        if self.placed_below.get().0 {
+            &self.places_below_scroll
+        } else {
+            &self.places_scroll
+        }
+    }
+
+    /// The list This PC's rows scroll in.
+    pub(super) fn this_pc_scroll(&self) -> &ScrollHandle {
+        if self.placed_below.get().1 {
+            &self.places_below_scroll
+        } else {
+            &self.places_scroll
+        }
+    }
+
+    /// Scrolls the places so the cursor's row (drawn at `row` last frame, in the places below the
+    /// tabs when `below`) is in view.
+    pub(super) fn reveal_row(&self, row: Bounds<Pixels>, below: bool) {
+        let scroll = if below {
+            &self.places_below_scroll
+        } else {
+            &self.places_scroll
+        };
         let view = scroll.bounds();
         let offset = scroll.offset();
         let shift = if row.top() < view.top() {
@@ -866,7 +897,12 @@ impl Sidebar {
             .flex()
             .flex_col()
             .children(self.render_brand_row(cx))
-            .children(self.render_home_button(cx))
+            // Above the places while it is the first section (R-10); among them otherwise.
+            .children(
+                Self::home_sticky(cx)
+                    .then(|| self.render_home_button(false, cx))
+                    .flatten(),
+            )
             .child(self.render_places_and_tabs(cx))
             .child(self.render_sidebar_footer(cx));
         self.expand_cue.slide(

@@ -374,6 +374,10 @@ impl Sidebar {
     /// Vertical tabs: the sidebar top row has the Arke mark, then back, forward and refresh for the
     /// active pane (like Arc); the rest is window drag area. The mark sits on the sidebar's icon
     /// column; no name, since the taskbar and Alt+Tab already show it.
+    #[expect(
+        clippy::too_many_lines,
+        reason = "the row's buttons in order, each with its pages and menus"
+    )]
     pub(super) fn render_brand_row(&self, cx: &App) -> Option<gpui::Div> {
         use crate::explorer::{GoBack, GoForward, Refresh, ghost_button, ghost_button_signal};
         let view = self.props.view.clone()?;
@@ -388,6 +392,40 @@ impl Sidebar {
         };
         let props = &self.props;
         let (back_tip, forward_tip) = props.nav_tips.clone();
+        // The navigation group is here unless it was moved to the panes' bars or the title bar
+        // (#707): then the row keeps the mark, the drag area and the sidebar's button.
+        let (nav_here, refresh_shown, pen_shown) =
+            SettingsStore::try_global(cx).map_or((true, true, true), |s| {
+                let s = &s.read(cx).settings;
+                (
+                    s.nav_place == crate::settings::NavPlace::SidebarTop,
+                    !crate::layout::is_hidden(crate::layout::Item::Refresh, s),
+                    !crate::layout::is_hidden(crate::layout::Item::EditLayout, s),
+                )
+            });
+        let refresh = refresh_shown.then(|| {
+            div()
+                .on_mouse_down(
+                    MouseButton::Right,
+                    self.nav_item_menu(crate::layout::Item::Refresh),
+                )
+                .child(ghost_button_signal(
+                    "refresh",
+                    Icon::Refresh,
+                    refreshed,
+                    can_refresh,
+                    t!("nav.refresh"),
+                    nav(|e, w, cx| e.refresh(&Refresh, w, cx)),
+                ))
+        });
+        let pen = pen_shown.then(|| {
+            div()
+                .on_mouse_down(
+                    MouseButton::Right,
+                    self.nav_item_menu(crate::layout::Item::EditLayout),
+                )
+                .child(crate::explorer::edit_layout_button())
+        });
         Some(
             div()
                 .w(theme::sidebar_full_width())
@@ -399,78 +437,75 @@ impl Sidebar {
                 // Same left edge as the sidebar items below.
                 .pl(theme::s_12())
                 .child(crate::brand::sidebar_mark())
-                .child(
-                    if props.settings_open
-                        || props.whats_new_open
-                        || props.welcome_open
-                        || ((props.recycle_open || props.home_open) && !can_back)
-                    {
-                        // With Settings open, or a page with nothing before it, back closes the
-                        // page and shows the folder under it. Home and the Recycle Bin with a
-                        // history before them step through it like any other location.
-                        ghost_button(
-                            "back",
-                            Icon::ArrowLeft,
-                            true,
-                            t!("nav.back"),
-                            self.on_window(|this, _: &ClickEvent, window, cx| {
-                                // The welcome page alone: the tab it was opened from (What's
-                                // new, Settings) comes back and stays.
-                                if this.welcome_open() {
-                                    this.close_welcome(window, cx);
-                                    return;
-                                }
-                                this.close_settings(
-                                    &super::settings_panel::CloseSettings,
-                                    window,
-                                    cx,
-                                );
-                                this.close_recycle(window, cx);
-                                this.close_home(window, cx);
-                                this.close_whats_new(window, cx);
-                            }),
-                        )
-                        .into_any_element()
-                    } else {
-                        // Hovering here during a drag goes back after a countdown, an escape hatch
-                        // for a wrong spring-open.
-                        div()
-                            .on_mouse_down(MouseButton::Right, self.history_menu(true))
-                            .child(crate::spring::back_target(
-                                "sidebar",
-                                crate::spring::Target::Workspace(self.workspace.clone()),
-                                can_back,
-                                ghost_button(
-                                    "back",
-                                    Icon::ArrowLeft,
-                                    can_back,
-                                    back_tip,
-                                    nav(|e, w, cx| e.go_back(&GoBack, w, cx)),
-                                ),
-                                cx,
-                            ))
+                .when(nav_here, |d| {
+                    d.child(
+                        if props.settings_open
+                            || props.whats_new_open
+                            || props.welcome_open
+                            || ((props.recycle_open || props.home_open) && !can_back)
+                        {
+                            // With Settings open, or a page with nothing before it, back closes
+                            // the page and shows the folder under it. Home and the Recycle Bin
+                            // with a history before them step through it like any other
+                            // location.
+                            ghost_button(
+                                "back",
+                                Icon::ArrowLeft,
+                                true,
+                                t!("nav.back"),
+                                self.on_window(|this, _: &ClickEvent, window, cx| {
+                                    // The welcome page alone: the tab it was opened from
+                                    // (What's new, Settings) comes back and stays.
+                                    if this.welcome_open() {
+                                        this.close_welcome(window, cx);
+                                        return;
+                                    }
+                                    this.close_settings(
+                                        &super::settings_panel::CloseSettings,
+                                        window,
+                                        cx,
+                                    );
+                                    this.close_recycle(window, cx);
+                                    this.close_home(window, cx);
+                                    this.close_whats_new(window, cx);
+                                }),
+                            )
                             .into_any_element()
-                    },
-                )
-                .child(
-                    div()
-                        .on_mouse_down(MouseButton::Right, self.history_menu(false))
-                        .child(ghost_button(
-                            "forward",
-                            Icon::ArrowRight,
-                            can_forward,
-                            forward_tip,
-                            nav(|e, w, cx| e.go_forward(&GoForward, w, cx)),
-                        )),
-                )
-                .child(ghost_button_signal(
-                    "refresh",
-                    Icon::Refresh,
-                    refreshed,
-                    can_refresh,
-                    t!("nav.refresh"),
-                    nav(|e, w, cx| e.refresh(&Refresh, w, cx)),
-                ))
+                        } else {
+                            // Hovering here during a drag goes back after a countdown, an
+                            // escape hatch for a wrong spring-open.
+                            div()
+                                .on_mouse_down(MouseButton::Right, self.history_menu(true))
+                                .child(crate::spring::back_target(
+                                    "sidebar",
+                                    crate::spring::Target::Workspace(self.workspace.clone()),
+                                    can_back,
+                                    ghost_button(
+                                        "back",
+                                        Icon::ArrowLeft,
+                                        can_back,
+                                        back_tip,
+                                        nav(|e, w, cx| e.go_back(&GoBack, w, cx)),
+                                    ),
+                                    cx,
+                                ))
+                                .into_any_element()
+                        },
+                    )
+                    .child(
+                        div()
+                            .on_mouse_down(MouseButton::Right, self.history_menu(false))
+                            .child(ghost_button(
+                                "forward",
+                                Icon::ArrowRight,
+                                can_forward,
+                                forward_tip,
+                                nav(|e, w, cx| e.go_forward(&GoForward, w, cx)),
+                            )),
+                    )
+                    .children(refresh)
+                    .children(pen)
+                })
                 .child(
                     super::drag_area_of("brand", self.workspace.clone())
                         .h_full()
@@ -483,6 +518,18 @@ impl Sidebar {
                         .child(Workspace::sidebar_toggle(self.workspace.clone())),
                 ),
         )
+    }
+
+    /// Right click on Refresh or the pen in the sidebar's top row: where else the navigation group
+    /// can go, and hiding the button (R-6).
+    fn nav_item_menu(
+        &self,
+        item: crate::layout::Item,
+    ) -> impl Fn(&MouseDownEvent, &mut Window, &mut App) + 'static {
+        self.on_window(move |this, e: &MouseDownEvent, _, cx| {
+            let items = super::arrange::nav_item_menu(item, cx);
+            this.open_sidebar_menu(e.position, items, cx);
+        })
     }
 
     /// Right click on a back or forward button outside the panes: lists the active pane's
@@ -503,24 +550,13 @@ impl Sidebar {
         let home_open = self.props.home_open;
         let settings_open = self.props.settings_open;
         let peek = SettingsStore::global(cx).read(cx).settings.sidebar_peek;
-        // Hidden sections (#323) leave the rail as they leave the full sidebar.
-        let hidden = |section| super::sidebar::section_hidden(section, cx);
-        let (home_hidden, this_pc_hidden) =
-            (hidden(SidebarSection::Home), hidden(SidebarSection::ThisPc));
-        let mut places = self.rail_tiles(cx);
-        if !places.is_empty() {
-            places.push(divider());
-        }
-        places.extend(self.rail_pins(cx));
-        let drives = if this_pc_hidden {
-            Vec::new()
-        } else {
-            self.rail_drives(cx)
-        };
-        if !drives.is_empty() {
-            places.push(divider());
-            places.extend(drives);
-        }
+        // The sections in the order arranged, as in the full sidebar (R-10): the tabs part them
+        // into the buttons above the tabs and the ones below. Hidden sections (#323) leave the
+        // rail as they leave the full sidebar.
+        let runs = super::sidebar::SectionRuns::of(horizontal, cx);
+        let home_hidden = super::sidebar::section_hidden(SidebarSection::Home, cx);
+        let places = self.rail_places(&runs.above, home_open, cx);
+        let below = self.rail_places(&runs.below, home_open, cx);
         let tabs: Vec<AnyElement> = if horizontal {
             Vec::new()
         } else {
@@ -578,7 +614,9 @@ impl Sidebar {
             )
             // Back and forward, which the full sidebar has in its title row.
             .children(self.rail_nav(cx))
-            .when(!home_hidden, |d| d.child(self.rail_home(home_open)))
+            .when(runs.sticky_home && !home_hidden, |d| {
+                d.child(self.rail_home(home_open))
+            })
             // Places and tabs each scroll on their own when the window is short, like the full
             // sidebar.
             .child(super::sidebar::scrolling(
@@ -595,8 +633,64 @@ impl Sidebar {
             .when(!horizontal, |d| {
                 d.children(self.rail_tab_list(tabs, &self.rail_tabs_scroll))
             })
+            // The sections arranged below the tabs.
+            .when(!below.is_empty(), |d| {
+                d.child(divider()).child(super::sidebar::scrolling(
+                    div()
+                        .id("rail-places-below")
+                        .flex()
+                        .flex_col()
+                        .items_center()
+                        .gap(theme::s_2()),
+                    below,
+                    &self.rail_below_scroll,
+                    div().w_full().flex_initial().min_h(buttons_h(2.)),
+                ))
+            })
             .child(div().flex_1().min_h(theme::s_8()))
             .child(self.rail_settings(settings_open, cx))
+    }
+
+    /// The buttons of `sections`, in their order: Home where it was moved among them, the
+    /// favorites (the tiles, then the list with the Recycle Bin and the Shelf), the drives for This
+    /// PC; Network and the tabs have none here.
+    fn rail_places(
+        &self,
+        sections: &[crate::layout::Item],
+        home_open: bool,
+        cx: &mut Context<Self>,
+    ) -> Vec<AnyElement> {
+        use crate::layout::Item;
+        let mut places: Vec<AnyElement> = Vec::new();
+        for section in sections {
+            match section {
+                Item::Home if !super::sidebar::section_hidden(SidebarSection::Home, cx) => {
+                    places.push(self.rail_home(home_open));
+                }
+                Item::Favorites => {
+                    let tiles = self.rail_tiles(cx);
+                    let pins = self.rail_pins(cx);
+                    if !places.is_empty() && (!tiles.is_empty() || !pins.is_empty()) {
+                        places.push(divider());
+                    }
+                    let had_tiles = !tiles.is_empty();
+                    places.extend(tiles);
+                    if had_tiles {
+                        places.push(divider());
+                    }
+                    places.extend(pins);
+                }
+                Item::ThisPc if !super::sidebar::section_hidden(SidebarSection::ThisPc, cx) => {
+                    let drives = self.rail_drives(cx);
+                    if !drives.is_empty() {
+                        places.push(divider());
+                        places.extend(drives);
+                    }
+                }
+                _ => {}
+            }
+        }
+        places
     }
 
     /// Home: open (Ctrl: in a new tab behind); while it is shown it stays, closing no tab (#581).
@@ -935,6 +1029,12 @@ impl Sidebar {
     /// Back and forward for the active tab, dimmed when there is nowhere to go.
     fn rail_nav(&self, cx: &App) -> Option<gpui::Div> {
         use crate::explorer::{GoBack, GoForward};
+        // Not while the navigation group is in the panes' bars or the title bar (#707).
+        let here = SettingsStore::try_global(cx)
+            .is_none_or(|s| s.read(cx).settings.nav_place == crate::settings::NavPlace::SidebarTop);
+        if !here {
+            return None;
+        }
         let view = self.props.view.clone()?;
         let (can_back, can_forward, _) = view.read(cx).nav_state();
         let button = |id: &'static str, glyph: Icon, label: String, enabled: bool| {
@@ -1103,7 +1203,11 @@ impl Sidebar {
             .border_color(theme::line())
             .shadow(theme::elev_float())
             .children(self.render_brand_row(cx))
-            .children(self.render_home_button(cx))
+            .children(
+                Self::home_sticky(cx)
+                    .then(|| self.render_home_button(false, cx))
+                    .flatten(),
+            )
             .child(self.render_places_and_tabs(cx))
             .child(self.render_sidebar_footer(cx))
     }

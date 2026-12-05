@@ -2555,8 +2555,10 @@ fn a_very_long_folder_name_stays_inside_the_path_bar(cx: &mut TestAppContext) {
     }
 }
 
-/// Opens the back (or forward) button's menu with a right click on the button, and reads it.
-/// The buttons list the active pane's history: `view` must be that pane.
+/// Opens the back (or forward) button's menu with a right click on the button, and reads its
+/// folders: the rows that move the navigation group, under them (R-6), are left out, and a menu
+/// with no folder reads as none. The buttons list the active pane's history: `view` must be that
+/// pane.
 fn open_history_menu(
     ws: &Entity<Workspace>,
     view: &Entity<Explorer>,
@@ -2575,7 +2577,51 @@ fn open_history_menu(
     if ws.update(cx, |ws, _| ws.menu_labels()).is_none() {
         side_menus::right_click(cx, button);
     }
-    ws.update(cx, |ws, _| ws.menu_labels())
+    let moves = [t!("layout.to_pane_bar"), t!("layout.to_sidebar")];
+    let folders: Vec<String> = ws
+        .update(cx, |ws, _| ws.menu_labels())?
+        .into_iter()
+        .filter(|label| !moves.iter().any(|m| m == label))
+        .collect();
+    (!folders.is_empty()).then_some(folders)
+}
+
+/// R-6 (#707): the back and forward buttons' menu ends with moving the navigation group, apart
+/// from the folders, even with no folder to list; picked, the group goes to the panes' bars.
+#[gpui::test]
+fn the_history_menu_moves_the_navigation_group(cx: &mut TestAppContext) {
+    let fs = FakeFs::new();
+    for dir in ["a", "b"] {
+        fs.insert_many(format!(r"C:\{dir}"), 1);
+    }
+    let (ws, cx) = setup_workspace(cx, fs, r"C:\a");
+    let view = ws.update(cx, |ws, _| ws.active_view().clone());
+    wait_until(cx, &view, "a", loaded(r"C:\a"));
+    let to_pane = t!("layout.to_pane_bar").into_owned();
+    side_menus::right_click(cx, "forward");
+    assert_eq!(
+        side_menus::drawn(cx),
+        Some(vec![to_pane.clone()]),
+        "nothing ahead: only the move"
+    );
+    view.update(cx, |e, cx| e.navigate(p(r"C:\b"), NavKind::New, cx));
+    wait_until(cx, &view, "b", loaded(r"C:\b"));
+    side_menus::right_click(cx, "back");
+    if ws.update(cx, |ws, _| ws.menu_labels()).is_none() {
+        side_menus::right_click(cx, "back");
+    }
+    assert_eq!(
+        side_menus::drawn(cx),
+        Some(vec!["a".to_owned(), "-".to_owned(), to_pane.clone()])
+    );
+    side_menus::pick(cx, &to_pane);
+    let place = cx.update(|_, cx| {
+        crate::settings::SettingsStore::global(cx)
+            .read(cx)
+            .settings
+            .nav_place
+    });
+    assert_eq!(place, crate::settings::NavPlace::PaneBar);
 }
 
 fn pick_menu_row(cx: &mut VisualTestContext, ix: usize) {

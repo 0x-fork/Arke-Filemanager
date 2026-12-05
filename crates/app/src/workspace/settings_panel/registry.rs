@@ -967,16 +967,8 @@ pub(super) static ROWS: &[Row] = &[
     )
     .words(&["this pc", "tree"])
     .holds(on_off!(sidebar_follow)),
-    Row::new(
-        (P::SidebarHome, G::Sidebar, 30),
-        "sections",
-        "settings.sidebar_sections",
-        tabs_sidebar::sections,
-    )
-    .words(&["home", "favorites", "network", "shelf"])
-    .holds(plain!(hidden_sections, |s| tabs_sidebar::sections_words(
-        &s.hidden_sections
-    ))),
+    // The sections shown and their order are arranged in the sidebar itself (`layout.rs`,
+    // R-10): hidden ones come back from its menus, and "Reset all" keeps them as the user's own.
     Row::new(
         (P::SidebarHome, G::Sidebar, 40),
         "recycle-pinned",
@@ -1445,7 +1437,6 @@ mod tests {
             show_hidden: true,
             sort_by: crate::settings::SortBy::Size,
             theme: crate::settings::ThemeMode::Dark,
-            hidden_sections: vec![crate::settings::SidebarSection::Network],
             show_created: true,
             external_copy: "copy.exe".to_owned(),
             ..Settings::default()
@@ -1459,7 +1450,6 @@ mod tests {
                 "show-hidden",
                 "sort-by",
                 "columns",
-                "sections",
                 "external-copy"
             ]
         );
@@ -1546,7 +1536,8 @@ mod tests {
     }
 
     /// "Reset all" leaves the user's own data: the favorites, the context menu, the shortcuts,
-    /// the search exclusions and the window's place aren't settings of any row.
+    /// the search exclusions, the window's place and the regions as arranged (the sections, the
+    /// pane bar's and the navigation group's buttons, `layout.rs`) aren't settings of any row.
     #[test]
     fn user_data_is_no_setting() {
         let defaults = Settings::default();
@@ -1555,6 +1546,11 @@ mod tests {
             menu_hidden: vec!["copy-path".to_owned()],
             search_excluded: vec![std::path::PathBuf::from(r"C:\big")],
             show_hidden: true,
+            hidden_sections: vec![crate::settings::SidebarSection::Network],
+            sidebar_order: vec!["tabs".to_owned()],
+            pane_bar_order: vec!["delete".to_owned()],
+            pane_bar_hidden: vec!["cut".to_owned()],
+            nav_hidden: vec!["refresh".to_owned()],
             ..Settings::default()
         };
         s.shortcuts
@@ -1566,6 +1562,11 @@ mod tests {
         assert_eq!(s.menu_hidden, before.menu_hidden);
         assert_eq!(s.shortcuts, before.shortcuts);
         assert_eq!(s.search_excluded, before.search_excluded);
+        assert_eq!(s.hidden_sections, before.hidden_sections);
+        assert_eq!(s.sidebar_order, before.sidebar_order);
+        assert_eq!(s.pane_bar_order, before.pane_bar_order);
+        assert_eq!(s.pane_bar_hidden, before.pane_bar_hidden);
+        assert_eq!(s.nav_hidden, before.nav_hidden);
     }
 
     /// Every value says its words, so "Reset to default" names the default.

@@ -1,0 +1,258 @@
+//! The pane bar as the user arranged it (`layout.rs`): the navigation group at its start when it
+//! was moved here (#707), the menu each arrangeable button opens with a right click (Shift+F10 or
+//! the Menu key from the keyboard), and Shift+Alt with Left or Right moving the button the
+//! keyboard is on (R-2), with what screen readers are told ("Cut, 3 of 7").
+//!
+//! Both panes of a split tab draw the same arrangement. The menus themselves are the window's
+//! (`workspace/arrange.rs`): the pane asks for one with [`ExplorerEvent::LayoutMenu`].
+
+use gpui::{
+    AnyElement, App, ClickEvent, Context, MouseButton, MouseDownEvent, Pixels, Point, Window, div,
+    prelude::*,
+};
+use rust_i18n::t;
+
+use super::view::buttons::{ghost_button, ghost_button_signal};
+use super::{Explorer, ExplorerEvent, GoBack, GoForward, Refresh};
+use crate::assets::Icon;
+use crate::key_reorder::KeyMove;
+use crate::layout::{EditLayout, Item, Region};
+use crate::settings::SettingsStore;
+use crate::theme;
+
+/// The pen that opens the layout editor ([`EditLayout`]), last in the navigation group wherever
+/// it is.
+pub(crate) fn edit_layout_button() -> impl IntoElement {
+    ghost_button(
+        "edit-layout",
+        Icon::Rename,
+        true,
+        t!("layout.edit"),
+        |_: &ClickEvent, window: &mut Window, cx: &mut App| {
+            window.dispatch_action(Box::new(EditLayout), cx);
+        },
+    )
+}
+
+impl Explorer {
+    /// The pane's first row (`top_bar.rs`), after the navigation group while it was moved here
+    /// (#707). The group's buttons are the row's first stops for the keyboard (`toolbar.rs`).
+    pub(super) fn render_pane_bar(
+        &mut self,
+        window: &Window,
+        cx: &mut Context<Self>,
+    ) -> AnyElement {
+        if !self.display.bar.nav_in_pane() {
+            return self.render_pane_row(window, cx);
+        }
+        let held = self.toolbar.focus.is_focused(window);
+        self.toolbar
+            .begin_lead(held, held && window.last_input_was_keyboard());
+        let nav = self.render_pane_nav(cx);
+        let row = self.render_pane_row(window, cx);
+        div()
+            .flex()
+            .flex_none()
+            .items_center()
+            .pl(theme::s_8())
+            .children(nav)
+            // The row as it is drawn alone, stretched over the rest.
+            .child(div().flex_1().min_w_0().flex().flex_col().child(row))
+            .into_any_element()
+    }
+
+    /// The navigation group at the start of the pane bar, before Up, while it was moved here
+    /// (#707): Back and Forward for this pane's own history, Refresh and the pen unless hidden.
+    /// Their right click is the history (Back, Forward) or the group's menu, as in the sidebar.
+    fn render_pane_nav(&self, cx: &mut Context<Self>) -> Option<AnyElement> {
+        let bar = &self.display.bar;
+        if !bar.nav_in_pane() {
+            return None;
+        }
+        let (can_back, can_forward, can_refresh) = self.nav_state();
+        let history = |back: bool| {
+            cx.listener(move |_, e: &MouseDownEvent, _, cx| {
+                cx.stop_propagation();
+                cx.emit(ExplorerEvent::HistoryMenu {
+                    back,
+                    position: e.position,
+                });
+            })
+        };
+        let back = div()
+            .on_mouse_down(MouseButton::Right, history(true))
+            .child(ghost_button(
+                "back",
+                Icon::ArrowLeft,
+                can_back,
+                t!("nav.back"),
+                cx.listener(|this, _: &ClickEvent, window, cx| {
+                    this.go_back(&GoBack, window, cx);
+                }),
+            ));
+        let forward = div()
+            .on_mouse_down(MouseButton::Right, history(false))
+            .child(ghost_button(
+                "forward",
+                Icon::ArrowRight,
+                can_forward,
+                t!("nav.forward"),
+                cx.listener(|this, _: &ClickEvent, window, cx| {
+                    this.go_forward(&GoForward, window, cx);
+                }),
+            ));
+        let refresh = bar.shows(Item::Refresh).then(|| {
+            self.bar_item(
+                Item::Refresh,
+                ghost_button_signal(
+                    "refresh",
+                    Icon::Refresh,
+                    self.refresh_tinted(),
+                    can_refresh,
+                    t!("nav.refresh"),
+                    cx.listener(|this, _: &ClickEvent, window, cx| {
+                        this.refresh(&Refresh, window, cx);
+                    }),
+                ),
+                cx,
+            )
+        });
+        let pen = bar
+            .shows(Item::EditLayout)
+            .then(|| self.bar_item(Item::EditLayout, edit_layout_button(), cx));
+        Some(
+            div()
+                .debug_selector(|| "pane-nav".to_owned())
+                .flex()
+                .flex_none()
+                .items_center()
+                .gap(theme::s_2())
+                .child(back)
+                .child(forward)
+                .children(refresh)
+                .children(pen)
+                .into_any_element(),
+        )
+    }
+
+    /// `el`, the pane bar's button for `item`, with the right click that opens its menu.
+    #[expect(
+        clippy::unused_self,
+        reason = "called like the pane bar's other parts, on the pane"
+    )]
+    pub(super) fn bar_item(
+        &self,
+        item: Item,
+        el: impl IntoElement,
+        cx: &Context<Self>,
+    ) -> AnyElement {
+        div()
+            .flex()
+            .flex_none()
+            .items_center()
+            .on_mouse_down(
+                MouseButton::Right,
+                cx.listener(move |this, e: &MouseDownEvent, _, cx| {
+                    cx.stop_propagation();
+                    this.open_bar_menu(Some(item), e.position, false, cx);
+                }),
+            )
+            .child(el)
+            .into_any_element()
+    }
+
+    /// A right click on the pane bar where no button of its own takes it (the room between its
+    /// buttons, View options, "⋯"): the bar's menu, without the rows for one button.
+    pub(super) fn bar_space(el: gpui::Div, cx: &Context<Self>) -> gpui::Div {
+        el.on_mouse_down(
+            MouseButton::Right,
+            cx.listener(|this, e: &MouseDownEvent, _, cx| {
+                cx.stop_propagation();
+                this.open_bar_menu(None, e.position, false, cx);
+            }),
+        )
+    }
+
+    /// The buttons of `region` drawn in this pane now, in their order, whether or not they fit
+    /// (what folds into "⋯" keeps its place): where Shift+Alt and "Move left" or "Move right"
+    /// move a button among them.
+    pub(super) fn bar_shown(&self, region: Region) -> Vec<Item> {
+        let bar = &self.display.bar;
+        match region {
+            Region::PaneActions => {
+                let present = self.actions_present();
+                bar.actions
+                    .iter()
+                    .copied()
+                    .filter(|item| present.contains(item) && bar.shows(*item))
+                    .collect()
+            }
+            Region::PaneTools => bar
+                .tools
+                .iter()
+                .copied()
+                .filter(|item| {
+                    let present = match item {
+                        Item::Sort => !self.search.mode,
+                        Item::Sync => self.pane.pair_toggles && !self.locked,
+                        Item::Compare => self.pane.pair_toggles,
+                        _ => true,
+                    };
+                    // Hidden, the view switcher still has View options in its place.
+                    present && (bar.shows(*item) || *item == Item::View)
+                })
+                .collect(),
+            Region::Nav | Region::Sidebar => Vec::new(),
+        }
+    }
+
+    /// Asks the window for the pane bar's menu at `position`, for `item` (or the bar itself).
+    pub(super) fn open_bar_menu(
+        &mut self,
+        item: Option<Item>,
+        position: Point<Pixels>,
+        by_key: bool,
+        cx: &mut Context<Self>,
+    ) {
+        let shown = item.map_or_else(Vec::new, |item| self.bar_shown(item.region()));
+        cx.emit(ExplorerEvent::LayoutMenu {
+            item,
+            shown,
+            position,
+            by_key,
+        });
+    }
+
+    /// Shift+Alt with Left, Right, Home or End on the pane bar's button `id`: it moves among the
+    /// buttons of its segment drawn now, the keyboard stays on it, and screen readers are told
+    /// where it went. `false` for a button that doesn't move (Up, the navigation group, "⋯").
+    pub(super) fn move_bar_button(
+        &mut self,
+        id: &'static str,
+        to: KeyMove,
+        cx: &mut Context<Self>,
+    ) -> bool {
+        let Some(item) = Item::of_button(id).filter(|item| item.orderable()) else {
+            return false;
+        };
+        let shown = self.bar_shown(item.region());
+        let mut moved = None;
+        SettingsStore::global(cx).update(cx, |s, cx| {
+            s.update(
+                |st| moved = crate::layout::move_among(st, item, &shown, to),
+                cx,
+            );
+        });
+        if let Some((place, count)) = moved {
+            self.tell_bar(crate::layout::moved_text(item, place, count), cx);
+        }
+        true
+    }
+
+    /// Tells screen readers `text` from the pane bar (a button moved, hidden or shown, the bar
+    /// reset).
+    pub(crate) fn tell_bar(&mut self, text: String, cx: &mut Context<Self>) {
+        self.toolbar.said = Some(text);
+        cx.notify();
+    }
+}

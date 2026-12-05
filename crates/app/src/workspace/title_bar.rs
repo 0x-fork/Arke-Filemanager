@@ -71,6 +71,7 @@ impl Workspace {
             // shows the folder under it, as the sidebar's back does.
             let closes_page = props.settings_open
                 || props.whats_new_open
+                || props.welcome_open
                 || ((props.recycle_open || props.home_open) && !can_back);
             let (back, forward) = props.nav_tips.clone();
             (closes_page, back, forward)
@@ -82,6 +83,11 @@ impl Workspace {
                 true,
                 t!("nav.back"),
                 cx.listener(|this, _: &ClickEvent, window, cx| {
+                    // The welcome page alone: the tab it was opened from comes back and stays.
+                    if this.welcome_open() {
+                        this.close_welcome(window, cx);
+                        return;
+                    }
                     this.close_settings(&super::settings_panel::CloseSettings, window, cx);
                     this.close_recycle(window, cx);
                     this.close_home(window, cx);
@@ -122,16 +128,23 @@ impl Workspace {
                     pane.update(cx, |e, cx| e.go_forward(&GoForward, window, cx));
                 },
             ));
-        let refresh = ghost_button_signal(
-            "title-refresh",
-            Icon::Refresh,
-            refreshed,
-            can_refresh,
-            t!("nav.refresh"),
-            move |_: &ClickEvent, window: &mut Window, cx: &mut App| {
-                view.update(cx, |e, cx| e.refresh(&Refresh, window, cx));
-            },
-        );
+        // Refresh and the pen unless hidden, as in the pane bar and the sidebar.
+        let bar = view.read(cx).display.bar.clone();
+        let refresh = bar.shows(crate::layout::Item::Refresh).then(|| {
+            ghost_button_signal(
+                "title-refresh",
+                Icon::Refresh,
+                refreshed,
+                can_refresh,
+                t!("nav.refresh"),
+                move |_: &ClickEvent, window: &mut Window, cx: &mut App| {
+                    view.update(cx, |e, cx| e.refresh(&Refresh, window, cx));
+                },
+            )
+        });
+        let pen = bar
+            .shows(crate::layout::Item::EditLayout)
+            .then(crate::explorer::edit_layout_button);
         Some(
             div()
                 .id("title-nav")
@@ -142,9 +155,8 @@ impl Workspace {
                 .gap(theme::s_2())
                 .child(back)
                 .child(forward)
-                .child(refresh)
-                // The pen ("Edit layout", `workspace::EditLayout`) goes here, after refresh, as
-                // the last button of the group.
+                .children(refresh)
+                .children(pen)
                 .into_any_element(),
         )
     }
@@ -170,10 +182,17 @@ impl Workspace {
     }
 
     /// How wide [`Self::title_lead`] is, for the Settings page's title row, which leaves it room
-    /// (the window draws it over the page). Add a button's width when the group gets the pen.
-    pub(super) fn title_lead_width() -> gpui::Pixels {
-        const BUTTONS: f32 = 3.;
-        theme::s_8() + theme::h_ctl() * BUTTONS + theme::s_2() * (BUTTONS - 1.)
+    /// (the window draws it over the page): back and forward, and refresh and the pen unless
+    /// hidden.
+    pub(super) fn title_lead_width(s: &crate::settings::Settings) -> gpui::Pixels {
+        use crate::layout::Item;
+        let bar = crate::layout::Bar::of(s);
+        let buttons = 2.
+            + [Item::Refresh, Item::EditLayout]
+                .into_iter()
+                .filter(|item| bar.shows(*item))
+                .count() as f32;
+        theme::s_8() + theme::h_ctl() * buttons + theme::s_2() * (buttons - 1.)
     }
 
     /// The window buttons at the end of a page's own title row; none with the tabs in the title
