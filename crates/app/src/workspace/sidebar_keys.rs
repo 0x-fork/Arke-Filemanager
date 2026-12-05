@@ -57,7 +57,10 @@ actions!(
         /// Escape: back to the list.
         SidebarLeave,
         /// Shift+F10 or the Menu key (with or without Shift): the row's menu, beside it.
-        SidebarMenu
+        SidebarMenu,
+        /// F2: renames the row, where its menu has Rename (a favorite, a drive, a network
+        /// place), as that item does (#795).
+        SidebarRename
     ]
 );
 
@@ -76,6 +79,7 @@ pub(crate) fn bind_keys(cx: &mut gpui::App) {
         gpui::KeyBinding::new("shift-f10", SidebarMenu, sidebar),
         gpui::KeyBinding::new("menu", SidebarMenu, sidebar),
         gpui::KeyBinding::new("shift-menu", SidebarMenu, sidebar),
+        gpui::KeyBinding::new("f2", SidebarRename, sidebar),
         // A space typed in a rename box in the sidebar is text, not "open the row" (#807).
         gpui::KeyBinding::new("space", gpui::NoAction, Some("Sidebar > TextInput")),
     ]);
@@ -676,6 +680,39 @@ impl Workspace {
             self.open_sidebar_menu(position, items, cx);
             // From the keyboard: the access keys are underlined from the start.
             self.show_menu_cues();
+        }
+    }
+
+    pub(super) fn sidebar_rename(
+        &mut self,
+        _: &SidebarRename,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        let row = {
+            let sidebar = self.sidebar.read(cx);
+            let Some(key) = sidebar.keys.cursor.borrow().clone() else {
+                return;
+            };
+            sidebar.keys.row(&key)
+        };
+        let Some(menu) = row.and_then(|r| r.menu) else {
+            return;
+        };
+        let rename = menu(self, cx).into_iter().find_map(|(_, action)| {
+            matches!(
+                action,
+                super::sidebar::SidebarAction::RenameFavorite(_)
+                    | super::sidebar::SidebarAction::RenamePlace(_)
+            )
+            .then_some(action)
+        });
+        if let Some(action) = rename {
+            let back = window.focused(cx);
+            self.run_sidebar_action(action, window, cx);
+            if let Some(back) = back {
+                self.rename_returns_to(back, cx);
+            }
         }
     }
 

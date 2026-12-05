@@ -915,3 +915,40 @@ fn sidebar_rows_follow_the_density(cx: &mut TestAppContext) {
     assert_eq!(tiles[0], tiles[1] - gpui::px(4.));
     assert_eq!(tiles[1], tiles[2]);
 }
+
+/// #795: F2 on a favorite in the sidebar renames it, as its menu's Rename does; the keyboard goes
+/// back to the row after.
+#[gpui::test]
+fn f2_renames_a_favorite_in_the_sidebar(cx: &mut TestAppContext) {
+    let (ws, cx) = window(cx);
+    let p = |s: &str| PathBuf::from(s);
+    cx.update(|_, cx| {
+        crate::settings::SettingsStore::global(cx).update(cx, |s, cx| {
+            s.update(
+                |st| st.favorites = Some(vec![p(r"C:\music"), p(r"C:\work")]),
+                cx,
+            );
+        });
+    });
+    refresh(cx);
+    key(cx, "f6");
+    key(cx, "home");
+    let music = r"tile-C:\music";
+    for _ in 0..40 {
+        if cursor(&ws, cx).as_deref() == Some(music) {
+            break;
+        }
+        key(cx, "down");
+    }
+    assert_eq!(cursor(&ws, cx).as_deref(), Some(music));
+    key(cx, "f2");
+    cx.simulate_input("Tunes");
+    key(cx, "enter");
+    assert_eq!(
+        settings(cx).favorite_name(&p(r"C:\music")),
+        Some("Tunes"),
+        "renamed"
+    );
+    assert_eq!(stop(&ws, cx), "sidebar", "the keyboard is back on the row");
+    assert_eq!(cursor(&ws, cx).as_deref(), Some(music));
+}

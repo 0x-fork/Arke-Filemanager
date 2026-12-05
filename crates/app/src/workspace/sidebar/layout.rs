@@ -272,6 +272,7 @@ impl Sidebar {
             .on_action(self.on_window(Workspace::sidebar_open))
             .on_action(self.on_window(Workspace::sidebar_leave))
             .on_action(self.on_window(Workspace::sidebar_menu))
+            .on_action(self.on_window(Workspace::sidebar_rename))
             // Shift+Alt with the arrows moves a favorite (#836), and screen readers are told
             // where it went.
             .on_action(self.on_window(Workspace::sidebar_move_earlier))

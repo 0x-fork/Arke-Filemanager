@@ -1853,8 +1853,40 @@ fn a_favorite_on_home_is_renamed_with_the_sidebar_collapsed(cx: &mut TestAppCont
     // F2 on the card: the same box.
     cx.simulate_keystrokes("home f2");
     cx.run_until_parked();
-    assert_eq!(focused(&tree(cx)), ("TextInput".to_owned(), rename));
+    assert_eq!(focused(&tree(cx)), ("TextInput".to_owned(), rename.clone()));
     cx.simulate_keystrokes("escape");
+    cx.run_until_parked();
+
+    // With Favorites folded to its heading too (wmhn, 12-05): the box shows all the same, and
+    // the section stays folded after.
+    cx.update(|_, cx| {
+        crate::settings::SettingsStore::global(cx).update(cx, |s, cx| {
+            s.update(
+                |st| st.toggle_collapsed(crate::settings::SidebarSection::Favorites),
+                cx,
+            );
+        });
+    });
+    cx.run_until_parked();
+    cx.simulate_keystrokes("home f2");
+    cx.run_until_parked();
+    assert_eq!(
+        focused(&tree(cx)),
+        ("TextInput".to_owned(), rename),
+        "folded Favorites"
+    );
+    cx.simulate_input("songs");
+    cx.simulate_keystrokes("enter");
+    cx.run_until_parked();
+    let (name, folded) = cx.update(|_, cx| {
+        let st = &crate::settings::SettingsStore::global(cx).read(cx).settings;
+        (
+            st.favorite_name(Path::new(r"C:\w")).map(str::to_owned),
+            st.is_collapsed(crate::settings::SidebarSection::Favorites),
+        )
+    });
+    assert_eq!(name.as_deref(), Some("songs"));
+    assert!(folded, "still folded");
 }
 
 /// Every menu the keyboard opens stays open, on the same row, when Ctrl, Shift or Alt is pressed

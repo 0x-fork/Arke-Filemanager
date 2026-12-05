@@ -647,3 +647,32 @@ fn home_follows_hidden_network(cx: &mut TestAppContext) {
     refresh(cx);
     assert!(share_drawn(cx), "shown again: the share is back");
 }
+
+/// #795: F2 on a mapped drive in the sidebar opens the same rename box as its menu's Rename.
+#[gpui::test]
+fn f2_renames_a_mapped_drive_in_the_sidebar(cx: &mut TestAppContext) {
+    let (ws, cx) = window(cx);
+    let at = |cx: &mut VisualTestContext| ws.update(cx, |ws, cx| ws.sidebar().read(cx).cursor());
+    cx.simulate_keystrokes("f6 home");
+    cx.run_until_parked();
+    let row = r"tree-0-Z:\";
+    for _ in 0..40 {
+        if at(cx).as_deref() == Some(row) {
+            break;
+        }
+        cx.simulate_keystrokes("down");
+        cx.run_until_parked();
+    }
+    assert_eq!(at(cx).as_deref(), Some(row));
+    cx.simulate_keystrokes("f2");
+    cx.run_until_parked();
+    let input = ws
+        .update(cx, |ws, cx| {
+            ws.sidebar().read(cx).place_rename_input(Path::new(DRIVE))
+        })
+        .expect("F2 opened the rename box");
+    input.update(cx, |input, cx| input.set_text("Backup".to_owned(), cx));
+    cx.simulate_keystrokes("enter");
+    cx.run_until_parked();
+    assert!(sidebar_shows(cx, "Backup (Z:)"), "renamed");
+}
