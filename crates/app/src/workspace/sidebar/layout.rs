@@ -127,7 +127,8 @@ pub(in crate::workspace) struct SectionRuns {
     /// The sections drawn below the tabs.
     pub(in crate::workspace) below: Vec<Item>,
     /// The list above the tabs is drawn: something there is shown, or nothing below them is
-    /// either (the list keeps its place, as before sections could move).
+    /// either while the layout editor is open (the list keeps its place for a section dragged
+    /// back). Otherwise, with nothing in it, it isn't: no empty room above the tabs.
     pub(in crate::workspace) above_drawn: bool,
     /// The list below the tabs is drawn: something there is shown.
     pub(in crate::workspace) below_drawn: bool,
@@ -169,7 +170,10 @@ impl SectionRuns {
             above.retain(|i| *i != Item::Home);
         }
         let below_drawn = below.iter().any(shown);
-        let above_drawn = above.iter().any(shown) || !below_drawn;
+        // With every section hidden the list isn't drawn (no empty room above the tabs), but
+        // while the layout editor is open it keeps its place, where a section dragged back from
+        // the tray lands.
+        let above_drawn = above.iter().any(shown) || (!below_drawn && crate::layout::marks::on());
         Self {
             sticky_home,
             above,

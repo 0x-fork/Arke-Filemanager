@@ -62,13 +62,13 @@ pub(super) fn layout_row(p: &Page<'_>, cx: &mut Context<SettingsPanel>) -> AnyEl
             ("settings-layout-show", ix),
             t!("settings.layout_show").into_owned(),
         )
-            .selector(format!("settings-layout-show-{item:?}"))
-            .in_row()
-            .key_stop()
-            .on_click(cx.listener(move |this, _: &ClickEvent, window, cx| {
-                this.show_hidden_item(item, window, cx);
-            }))
-            .into_any_element();
+        .selector(format!("settings-layout-show-{item:?}"))
+        .in_row()
+        .key_stop()
+        .on_click(cx.listener(move |this, _: &ClickEvent, window, cx| {
+            this.show_hidden_item(item, window, cx);
+        }))
+        .into_any_element();
         sub_row(item.name(), show)
     });
     div()

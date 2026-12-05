@@ -188,7 +188,10 @@ fn edit_layout_is_in_the_right_click_of_places_that_cant_be_hidden(cx: &mut Test
     });
     side_menus::right_click(cx, "strip-drag");
     let rows = side_menus::labels(cx).expect("the strip's empty room opens a menu");
-    assert!(rows.contains(&t!("window.minimize").into_owned()), "{rows:?}");
+    assert!(
+        rows.contains(&t!("window.minimize").into_owned()),
+        "{rows:?}"
+    );
     assert_eq!(rows.last(), Some(&edit));
     side_menus::pick(cx, &edit);
     settle(cx);

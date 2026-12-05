@@ -1,11 +1,11 @@
 //! The layout editor on the real window (`workspace/edit_layout.rs`, R-1 D): it opens from the
 //! pen, the pane bar's menu and the command palette over the window as it is drawn, which takes
-//! no clicks or keys meanwhile; its handles sit over the window's own buttons and headings; Done
-//! keeps what changed and Esc puts it all back; a drag moves a button live in the real bar, the
-//! others making room and a line marking where it lands; what the bar doesn't draw now is listed
-//! under it; the tab strip goes to the title bar and back; the tray hides and shows; everything
-//! works from the keyboard, and screen readers hear what moved; a split tab shows one pane while
-//! editing; and the tip shows the first time only.
+//! no clicks or keys meanwhile; its handles sit over the window's own buttons and headings, and
+//! it draws its own pane bar with every button; Done keeps what changed and Esc puts it all
+//! back; a drag moves a button live, the others making room and a line marking where it lands;
+//! the tab strip's place is chosen in the dock; the bin hides and refuses; everything works from
+//! the keyboard, and screen readers hear what moved; a split tab shows both panes, the other
+//! faded; and the tip shows the first time only.
 
 use std::sync::Arc;
 
@@ -145,10 +145,17 @@ fn actions(cx: &mut VisualTestContext) -> Vec<String> {
     current(cx).pane_bar_order.into_iter().take(8).collect()
 }
 
+/// What screen readers call a pane bar button on the editor's bar: with the state it shows in,
+/// for one the bar draws only in some state.
+fn read_as(key: &str, state: &str) -> String {
+    t!("layout.moved", name = t!(key), position = t!(state)).into_owned()
+}
+
 /// Opened from a button's "Edit layout…", the editor lies over the window as it is: the panes,
-/// the list and the bar stay drawn, its handles over the bar's own buttons. Shift+Alt moves a
-/// button there as outside it, the real bar drawing it in its new place, and Esc puts the
-/// arrangement back as it found it. Opened again from the pen, Done keeps the move.
+/// the list and the bar stay drawn, its handles over the window's headings, its own bar over
+/// the pane's. Shift+Alt moves a button there as outside it, the real bar drawing it in its new
+/// place too, and Esc puts the arrangement back as it found it. Opened again from the pen, Done
+/// keeps the move.
 #[gpui::test]
 fn done_keeps_the_changes_and_esc_puts_them_back(cx: &mut TestAppContext) {
     let (_ws, view, cx) = open(cx);
@@ -161,9 +168,12 @@ fn done_keeps_the_changes_and_esc_puts_them_back(cx: &mut TestAppContext) {
         drawn(cx, "pane-row") && drawn(cx, "row-0"),
         "the window stays"
     );
-    assert!(over(cx, "layout-piece-cut", "sel-cut"));
+    assert!(
+        over(cx, "layout-pane-bar", "sel-cut"),
+        "its bar over the pane's"
+    );
     assert!(over(cx, "layout-piece-network", "network-header"));
-    let cut = t!("sel.cut").into_owned();
+    let cut = read_as("sel.cut", "layout.tag_selection");
     tab_to(cx, &cut);
     cx.simulate_keystrokes("alt-shift-left");
     settle(cx);
@@ -187,8 +197,8 @@ fn done_keeps_the_changes_and_esc_puts_them_back(cx: &mut TestAppContext) {
         "the bar draws it where it went"
     );
     assert!(
-        over(cx, "layout-piece-cut", "sel-cut"),
-        "the handle follows"
+        bounds(cx, "layout-piece-cut").left() < bounds(cx, "layout-piece-open").left(),
+        "and the editor's bar"
     );
 
     cx.simulate_keystrokes("escape");
@@ -252,29 +262,34 @@ fn a_drag_moves_a_real_button_live_with_an_insertion_line(cx: &mut TestAppContex
     assert!(told(cx, &crate::layout::moved_text(Item::Delete, 3, 8)));
 }
 
-/// With nothing selected, the selection's buttons and the split view's aren't drawn: they are
-/// listed under the bar, each with the state it shows in, and drag into place like the rest.
+/// With nothing selected, the pane doesn't draw the selection's buttons nor the split view's:
+/// the editor's bar draws them all the same, in their places, each read with the state it shows
+/// in, and they drag into place like the rest. No list of their own is left under the bar.
 #[gpui::test]
-fn context_buttons_are_listed_under_the_bar(cx: &mut TestAppContext) {
+fn every_pane_bar_button_is_on_the_editors_bar(cx: &mut TestAppContext) {
     let (_ws, _view, cx) = open(cx);
     edit(cx);
-    assert!(drawn(cx, "layout-unshown"));
-    let list = bounds(cx, "layout-unshown");
-    for piece in ["layout-piece-cut", "layout-piece-open", "layout-piece-sync"] {
+    assert!(!drawn(cx, "layout-unshown"));
+    let bar = bounds(cx, "layout-pane-bar");
+    for piece in [
+        "layout-piece-cut",
+        "layout-piece-open",
+        "layout-piece-sync",
+        "layout-piece-new_folder",
+        "layout-piece-sort",
+    ] {
         assert!(
-            list.contains(&bounds(cx, piece).center()),
-            "{piece} is listed"
+            bar.contains(&bounds(cx, piece).center()),
+            "{piece} is on it"
         );
     }
-    assert!(over(cx, "layout-piece-new_folder", "new-folder"));
+    assert!(
+        bounds(cx, "layout-piece-new_folder").left() < bounds(cx, "layout-piece-cut").left(),
+        "in the order arranged"
+    );
     screen::connect(cx);
     settle(cx);
-    let cut = t!(
-        "layout.moved",
-        name = t!("sel.cut"),
-        position = t!("layout.tag_selection")
-    )
-    .into_owned();
+    let cut = read_as("sel.cut", "layout.tag_selection");
     assert!(
         screen::Screen::read(cx)
             .with_role("Button")
@@ -285,31 +300,33 @@ fn context_buttons_are_listed_under_the_bar(cx: &mut TestAppContext) {
     assert_eq!(actions(cx)[..3], ["paste", "cut", "new_folder"]);
 }
 
-/// With the tabs on top, the tab strip is dragged from its own row into the real title bar,
-/// which takes it at once while the editor keeps the row as its place; Shift+Alt+Down takes it
-/// back; screen readers hear where it went.
+/// With the tabs on top, the dock offers the tab strip's two places as pictures: the title bar
+/// takes it at once, its own row takes it back, from the mouse or the keyboard; screen readers
+/// hear where it went. With the tabs in the sidebar there is no such choice.
 #[gpui::test]
 fn the_tab_strip_goes_to_the_title_bar_and_back(cx: &mut TestAppContext) {
     let (_ws, _view, cx) = open(cx);
+    edit(cx);
+    assert!(
+        !drawn(cx, "layout-strip-title"),
+        "not with the tabs in the sidebar"
+    );
+    click(cx, "layout-done");
     change(cx, |st| st.tab_layout = TabLayout::Horizontal);
     edit(cx);
-    assert!(over(cx, "layout-piece-strip", "tab-strip"));
-    assert!(drawn(cx, "layout-place-title"));
-    drag(cx, "layout-piece-strip", "layout-place-title");
+    click(cx, "layout-strip-title");
     assert_eq!(current(cx).tab_strip_place, TabStripPlace::TitleBar);
     assert!(
         drawn(cx, "title-drag"),
         "the window has the tabs in its title bar"
     );
-    assert!(over(cx, "layout-piece-strip", "tab-strip"));
-    assert!(drawn(cx, "layout-place-row"), "the row is kept as a place");
     let tabs = t!("sidebar.tabs").into_owned();
     let said =
         |place: &str| t!("layout.moved", name = tabs.clone(), position = t!(place)).into_owned();
     assert!(told(cx, &said("layout.place_title_bar")));
 
-    tab_to(cx, &tabs);
-    cx.simulate_keystrokes("alt-shift-down");
+    tab_to(cx, &t!("layout.place_own_row"));
+    cx.simulate_keystrokes("enter");
     settle(cx);
     assert_eq!(current(cx).tab_strip_place, TabStripPlace::OwnRow);
     assert!(told(cx, &said("layout.place_own_row")));
@@ -342,9 +359,14 @@ fn the_tray_hides_and_shows_items(cx: &mut TestAppContext) {
     assert!(!drawn(cx, "network-header"));
     assert!(drawn(cx, "layout-tray-sort") && drawn(cx, "layout-tray-network"));
 
-    drag(cx, "layout-piece-nav", "layout-tray");
+    // Back and Forward are refused; let go on the bin, they stay and it says why.
+    let refused = t!("layout.cant_hide", name = t!("layout.back_forward")).into_owned();
+    let at = hold(cx, "layout-piece-nav", "layout-tray");
+    cx.simulate_mouse_up(at, MouseButton::Left, Modifiers::none());
+    settle(cx);
     assert!(current(cx).nav_hidden.is_empty(), "Back and Forward stay");
     assert!(drawn(cx, "layout-piece-nav"));
+    assert!(told(cx, &refused));
 
     drag(cx, "layout-tray-sort", "layout-region-tools");
     assert!(current(cx).pane_bar_hidden.is_empty());
@@ -354,10 +376,10 @@ fn the_tray_hides_and_shows_items(cx: &mut TestAppContext) {
     assert_eq!(current(cx).hidden_sections, [SidebarSection::Network]);
 }
 
-/// From the command palette's entry, without the mouse: Shift+Alt moves the navigation group to
-/// the real pane bar, Tab goes on to Refresh, Delete hides it into the tray, Enter there puts it
-/// back; a screen reader hears each, the keyboard staying where the item is. Esc puts it all
-/// back.
+/// From the command palette's entry, without the mouse: Shift+Alt moves Back and Forward to
+/// the real pane bar, Refresh and the pen going along; Tab goes on to Refresh, Delete hides it
+/// into the tray, Enter there puts it back; a screen reader hears each, the keyboard staying
+/// where the item is. Esc puts it all back.
 #[gpui::test]
 fn the_editor_works_from_the_keyboard(cx: &mut TestAppContext) {
     let (_ws, _view, cx) = open(cx);
@@ -368,7 +390,7 @@ fn the_editor_works_from_the_keyboard(cx: &mut TestAppContext) {
     cx.dispatch_action(EditLayout);
     settle(cx);
     assert!(drawn(cx, "layout-editor"));
-    let group = t!("layout.nav_group").into_owned();
+    let group = t!("layout.back_forward").into_owned();
     let refresh = t!("layout.refresh").into_owned();
     assert_eq!(focused(cx), Some(group.clone()), "on the first item");
 
@@ -415,20 +437,27 @@ fn the_editor_works_from_the_keyboard(cx: &mut TestAppContext) {
     assert!(!drawn(cx, "pane-nav"));
 }
 
-/// A split tab shows its active pane alone while the editor is open, both again once it closes.
+/// A split tab shows both panes while the editor is open: it arranges the active one's bar, the
+/// other draws the same arrangement as it changes, and the handles stay on the active side.
 #[gpui::test]
-fn a_split_tab_shows_one_pane_while_editing(cx: &mut TestAppContext) {
+fn a_split_tab_shows_both_panes_while_editing(cx: &mut TestAppContext) {
     let (ws, view, cx) = open(cx);
     view.update(cx, |_, cx| cx.emit(ExplorerEvent::ToggleSplit));
     settle(cx);
     assert_eq!(ws.update(cx, |ws, _| ws.pane_views().len()), 2);
-    assert!(drawn(cx, "pane-gutter"));
     edit(cx);
-    assert!(drawn(cx, "pane-row"), "one pane, drawn as it is");
-    assert!(!drawn(cx, "pane-gutter"));
+    assert!(drawn(cx, "pane-gutter"), "both panes");
+    let bar = bounds(cx, "layout-pane-bar");
+    // The editor's bar is over the active side only.
+    let gutter = bounds(cx, "pane-gutter").center().x;
+    assert!(
+        bar.right() <= gutter || bar.left() >= gutter,
+        "on one side: {bar:?} {gutter:?}"
+    );
+    drag(cx, "layout-piece-sort", "layout-tray");
+    assert_eq!(current(cx).pane_bar_hidden, ["sort"], "for both");
     click(cx, "layout-done");
     assert_eq!(ws.update(cx, |ws, _| ws.pane_views().len()), 2);
-    assert!(drawn(cx, "pane-gutter") && drawn(cx, "pane-row"));
 }
 
 /// The first time the editor opens, a tip says how it works, recorded as shown at once; closed,
@@ -473,7 +502,7 @@ fn the_dock_pushes_the_content_up_and_the_rest_is_dimmed(cx: &mut TestAppContext
         bounds(cx, "status-row").bottom() <= dock.top() + px(0.5),
         "the status row is above the dock"
     );
-    for part in ["layout-unshown", "layout-tray"] {
+    for part in ["layout-palette-empty", "layout-tray", "layout-reset"] {
         assert!(
             dock.contains(&bounds(cx, part).center()),
             "{part} is in the dock"
@@ -489,6 +518,7 @@ fn the_dock_pushes_the_content_up_and_the_rest_is_dimmed(cx: &mut TestAppContext
         "layout-region-sidebar",
         "layout-region-actions",
         "layout-region-nav",
+        "layout-pane-bar",
     ] {
         assert!(drawn(cx, region), "{region} is outlined");
     }
@@ -512,14 +542,11 @@ fn the_region_names_stay_apart_and_in_the_window(cx: &mut TestAppContext) {
     let (_ws, _view, cx) = open(cx);
     let tags = [
         "layout-region-nav-tag",
+        "layout-region-nav-pane-tag",
         "layout-region-sidebar-tag",
-        "layout-region-actions-tag",
-        "layout-region-tools-tag",
-        "layout-region-strip-tag",
+        "layout-region-pane-bar-tag",
         "layout-place-pane-bar-tag",
         "layout-place-sidebar-top-tag",
-        "layout-place-title-tag",
-        "layout-place-row-tag",
     ];
     let check = |cx: &mut VisualTestContext, case: &str| {
         let window = cx.update(|window, _| window.viewport_size());
@@ -527,7 +554,7 @@ fn the_region_names_stay_apart_and_in_the_window(cx: &mut TestAppContext) {
             .iter()
             .filter_map(|tag| cx.debug_bounds(tag).map(|at| (*tag, at)))
             .collect();
-        assert!(shown.len() >= 4, "{case}: the regions are named");
+        assert!(shown.len() >= 3, "{case}: the regions are named");
         for (ix, (name, one)) in shown.iter().enumerate() {
             assert!(
                 one.top() >= px(-0.5) && one.bottom() <= window.height + px(0.5),

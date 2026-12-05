@@ -797,7 +797,11 @@ fn drag_area_of(id: &'static str, ws: gpui::WeakEntity<Workspace>) -> gpui::Stat
 /// The tab strip's own row after its tabs: a drag area whose right click is the window menu with
 /// "Edit layout…" at its end, so the editor is reachable from a place that can't be hidden.
 fn strip_drag_area(cx: &mut Context<Workspace>) -> gpui::Stateful<gpui::Div> {
-    drag_area_opening("strip-drag", cx.entity().downgrade(), Workspace::open_strip_menu)
+    drag_area_opening(
+        "strip-drag",
+        cx.entity().downgrade(),
+        Workspace::open_strip_menu,
+    )
 }
 
 /// What a right click on a drag area opens: the menu at the pointer.

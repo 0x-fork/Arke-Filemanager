@@ -2045,7 +2045,7 @@ impl Workspace {
                 None => piece.name().to_string(),
             }
         });
-        let hint = if tip && about.is_none() {
+        let hint = if tip {
             Self::layout_tip(cx)
         } else {
             // One line: where the row has no room it moves under the title whole, and cut
