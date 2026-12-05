@@ -236,6 +236,10 @@ pub(crate) struct Renaming {
     /// A file just made by "New file…": the whole name is typed over, so a new extension is what
     /// the user asked for and isn't confirmed.
     pub(crate) fresh: bool,
+    /// The extension left out of the box while "Show file extensions" is off (`.docx`, with its
+    /// dot), put back on the typed name when it is checked and committed. Empty when the box
+    /// holds the whole name (extensions shown, folders, items without an extension).
+    pub(crate) hidden_ext: String,
     _subscriptions: [Subscription; 2],
 }
 
@@ -1671,17 +1675,27 @@ impl Explorer {
             .shown
             .as_deref()
             .unwrap_or_else(|| arke_core::tree::leaf(&name));
-        let range = if fresh || entry.shown.is_some() {
-            0..leaf.len()
+        // With extensions hidden, the box holds only the stem, as in File Explorer, so the
+        // extension can't be edited by mistake; it is put back on commit.
+        let hide = !self.display.show_extensions && !entry.is_dir_like() && entry.shown.is_none();
+        let (stem, hidden_ext) = if hide {
+            arke_core::path::split_hidden_extension(leaf)
+        } else {
+            (leaf, "")
+        };
+        let range = if fresh || entry.shown.is_some() || hide {
+            0..stem.len()
         } else {
             arke_core::path::rename_selection(leaf, entry.is_dir_like())
         };
-        let text = leaf.to_string();
+        let text = stem.to_string();
+        let hidden_ext = hidden_ext.to_owned();
+        let max_len = arke_core::path::NAME_MAX.saturating_sub(hidden_ext.len());
         let input = cx.new(|cx| {
             let mut input = TextInput::new("", cx);
             // No name can be longer, so typing or pasting stops there, as in File Explorer's
-            // rename box (#645).
-            input.set_max_len(arke_core::path::NAME_MAX);
+            // rename box (#645); the hidden extension counts.
+            input.set_max_len(max_len);
             input.set_text(text, cx);
             input.select_range(range, cx);
             input
@@ -1715,6 +1729,7 @@ impl Explorer {
             batch: Vec::new(),
             problem: None,
             fresh,
+            hidden_ext,
             _subscriptions: subscriptions,
         });
         self.error = None;
@@ -1727,7 +1742,11 @@ impl Explorer {
         let Some(renaming) = self.renaming.as_mut() else {
             return;
         };
-        let problem = typing_problem(renaming.input.read(cx).text());
+        let problem = typing_problem(&format!(
+            "{}{}",
+            renaming.input.read(cx).text(),
+            renaming.hidden_ext
+        ));
         if renaming.problem != problem {
             renaming.problem = problem;
             cx.notify();
@@ -1811,7 +1830,12 @@ impl Explorer {
                 window.focus(list, cx);
             }
         };
-        let typed = renaming.input.read(cx).text().to_owned();
+        let mut typed = renaming.input.read(cx).text().to_owned();
+        // An empty box cancels, whatever extension is hidden; otherwise the hidden extension goes
+        // back on, so every check below sees the final full name.
+        if !typed.trim().is_empty() {
+            typed.push_str(&renaming.hidden_ext);
+        }
         let new_name = typed.trim().to_owned();
         if renaming.batch.len() <= 1
             && let Some(shown) = self.view().and_then(|v| {
