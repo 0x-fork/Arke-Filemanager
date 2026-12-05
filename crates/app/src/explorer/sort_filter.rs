@@ -358,6 +358,13 @@ impl Explorer {
                 }
             }
             InputEvent::Cancel => {
+                // The search box in the path box (tabs in the title bar): Esc empties it first and
+                // keeps it, as a query keeps it there; Esc in the empty box brings the path back.
+                if self.display.search_in_path && self.search_held() {
+                    self.reset_filter(cx);
+                    cx.notify();
+                    return;
+                }
                 self.reset_filter(cx);
                 window.focus(&self.list_focus, cx);
                 cx.notify();

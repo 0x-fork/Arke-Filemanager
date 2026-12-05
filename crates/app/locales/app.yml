@@ -410,6 +410,22 @@ search.panel:
   es: Opciones de búsqueda
   pt-BR: Opções de pesquisa
   ja: 検索オプション
+search.in_place:
+  en: "Search in %{place}"
+  zh-TW: "在「%{place}」中搜尋"
+  zh-CN: "在“%{place}”中搜索"
+  de: "In %{place} suchen"
+  es: "Buscar en %{place}"
+  pt-BR: "Pesquisar em %{place}"
+  ja: "%{place} 内を検索"
+search.close_to_path:
+  en: Clear the search and show the path
+  zh-TW: 清除搜尋並顯示路徑
+  zh-CN: 清除搜索并显示路径
+  de: Suche leeren und Pfad anzeigen
+  es: Borrar la búsqueda y mostrar la ruta
+  pt-BR: Limpar a pesquisa e mostrar o caminho
+  ja: 検索をクリアしてパスを表示
 scope.computer_off:
   en: Searching this PC is off
   zh-TW: 還沒開啟搜尋整台電腦
@@ -10975,6 +10991,14 @@ tabs.drop_into_window:
   es: Suelte para mover a esta ventana
   pt-BR: Solte para mover para esta janela
   ja: 離すとこのウィンドウに移動します
+tabs.all:
+  en: All tabs
+  zh-TW: 所有分頁
+  zh-CN: 所有标签页
+  de: Alle Registerkarten
+  es: Todas las pestañas
+  pt-BR: Todas as guias
+  ja: すべてのタブ
 
 # ─── Access keys of Arke's own context menus: the letter only, in every language. The key is the
 # first such letter in the matching menu.* label (the key names are in the access_tests of

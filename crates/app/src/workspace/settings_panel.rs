@@ -561,6 +561,18 @@ impl Workspace {
                 .right_0()
                 .child(strip)
         });
+        // The navigation group placed in the title bar: over the room the page's title row
+        // leaves it (`SettingsPanel::render_top_bar`).
+        let nav = self.title_lead(cx).map(|nav| {
+            div()
+                .absolute()
+                .top_0()
+                .left_0()
+                .h(theme::h_bar())
+                .flex()
+                .items_center()
+                .child(nav)
+        });
         Some(
             div()
                 .relative()
@@ -570,6 +582,7 @@ impl Workspace {
                 .flex()
                 .child(panel)
                 .children(strip)
+                .children(nav)
                 .into_any_element(),
         )
     }
@@ -926,11 +939,20 @@ impl SettingsPanel {
     /// workspace draws the strip over it (`Workspace::render_settings_page`), as tall as the
     /// title row.
     fn strip_room(cx: &App) -> Option<gpui::Div> {
-        Workspace::horizontal_tabs(cx).then(|| div().h(theme::h_bar()).flex_none())
+        Workspace::strip_own_row(cx).then(|| div().h(theme::h_bar()).flex_none())
     }
 
-    /// Settings top bar: title, the search box between drag areas, caption buttons.
-    fn render_top_bar(&self, search_box: AnyElement, window: &Window) -> impl IntoElement + use<> {
+    /// Settings top bar: title, the search box between drag areas, caption buttons. `lead`: room
+    /// at its start for the navigation group, which the window draws over it when it is placed in
+    /// the title bar (`Workspace::render_settings_page`). `caption`: the window buttons, unless
+    /// the tabs are in the title bar, whose row (over this one) has them.
+    fn render_top_bar(
+        &self,
+        search_box: AnyElement,
+        lead: Option<gpui::Pixels>,
+        caption: bool,
+        window: &Window,
+    ) -> impl IntoElement + use<> {
         div()
             .h(theme::h_bar())
             .flex_none()
@@ -938,6 +960,7 @@ impl SettingsPanel {
             .items_center()
             .gap(theme::s_2())
             .pr(theme::s_8())
+            .children(lead.map(|w| div().flex_none().w(w)))
             .child(
                 div()
                     .flex()
@@ -968,7 +991,7 @@ impl SettingsPanel {
                     .flex_1()
                     .h_full(),
             )
-            .child(crate::explorer::caption_buttons(window))
+            .when(caption, |d| d.child(crate::explorer::caption_buttons(window)))
     }
 
     /// The category list on the left of the paper.
@@ -1153,7 +1176,10 @@ impl Render for SettingsPanel {
         self.sync_dropdown_popup(window, cx);
         let s = SettingsStore::global(cx).read(cx).settings.clone();
         let search_box = search::search_box(&self.search, window, cx);
-        let top_bar = self.render_top_bar(search_box, window);
+        let tabs_in_title = Workspace::tabs_in_title(cx);
+        let lead = (!tabs_in_title && crate::explorer::nav_in_title_bar(cx))
+            .then(Workspace::title_lead_width);
+        let top_bar = self.render_top_bar(search_box, lead, !tabs_in_title, window);
         let strip_room = Self::strip_room(cx);
         #[cfg(windows)]
         let uninstall_dialog = self.render_uninstall_dialog(cx);

@@ -67,6 +67,11 @@ const fn menu_glyph(action: &SidebarAction) -> Option<Icon> {
         | A::CloseTab(_)
         | A::CloseSide(_) => Icon::Close,
         A::DuplicateTab(_) => Icon::TabNew,
+        A::SwitchToTab(_) => Icon::TabOpen,
+        A::NewTab => Icon::Plus,
+        A::OpenWorkspaces => Icon::Workspaces,
+        A::OpenCommandPalette => Icon::Bolt,
+        A::TabsToSide => Icon::TabsSide,
         A::ReopenClosedTab => Icon::Restore,
         A::Unsplit(_) => Icon::Split,
         A::ShelfToHere { is_move: false } => Icon::Copy,
@@ -135,6 +140,11 @@ fn access_name(label: &str, action: &SidebarAction) -> Option<&'static str> {
         | A::ShelfReveal(_)
         | A::HistoryJump { .. }
         | A::TimelineStep { .. }
+        | A::SwitchToTab(_)
+        | A::NewTab
+        | A::OpenWorkspaces
+        | A::OpenCommandPalette
+        | A::TabsToSide
         | A::SetRecyclePinned(true) => return None,
     })
 }
@@ -195,6 +205,11 @@ const fn menu_group(action: &SidebarAction) -> u8 {
         A::ToggleFollow(_) => 14,
         // A heading's own Hide, kept apart from the sections list under it (#465).
         A::HideSection(_) => 15,
+        // The "All tabs" list: the tabs, then what the title row had no room for.
+        A::SwitchToTab(_) => 16,
+        A::NewTab | A::OpenWorkspaces => 17,
+        // A tab's menu with the tabs in the title bar: what the strip's own row has buttons for.
+        A::OpenCommandPalette | A::TabsToSide => 18,
     }
 }
 
@@ -819,6 +834,8 @@ impl Workspace {
             A::CloseSide(ix) if *ix == self.active => key("close_tab"),
             A::ReopenClosedTab => key("reopen_closed_tab"),
             A::OpenSettings => key("open_settings"),
+            A::OpenCommandPalette => key("command_palette"),
+            A::NewTab => key("go_to_folder"),
             A::WindowClose => Some("Alt+F4".into()),
             _ => None,
         }
@@ -1106,6 +1123,17 @@ impl Workspace {
             items.push((
                 t!("sidebar.close_side").to_string().into(),
                 SidebarAction::CloseSide(ix),
+            ));
+        }
+        // Tabs in the title bar: what the strip's own row has buttons for (U-2-2).
+        if crate::explorer::tabs_in_title_bar(cx) {
+            items.push((
+                t!("cmd.command_palette").to_string().into(),
+                SidebarAction::OpenCommandPalette,
+            ));
+            items.push((
+                t!("sidebar.tabs_to_side").to_string().into(),
+                SidebarAction::TabsToSide,
             ));
         }
         items

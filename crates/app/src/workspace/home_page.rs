@@ -41,9 +41,10 @@ impl super::sidebar::Sidebar {
         }
         let open = self.props.home_open;
         // Lined up with the first row beside it, under the title row both share (#574): the tab
-        // strip with tabs on top, the pane's row of buttons with tabs in the sidebar. Centered
-        // on that row, so its text sits on the same line as the tabs' or the path bar's.
-        let beside = if Workspace::horizontal_tabs(cx) {
+        // strip with tabs on top in their own row, the pane's row of buttons with tabs in the
+        // sidebar or in the title bar. Centered on that row, so its text sits on the same line
+        // as the tabs' or the path bar's.
+        let beside = if Workspace::strip_own_row(cx) {
             theme::h_bar()
         } else {
             theme::h_ctx()
@@ -569,6 +570,8 @@ impl Workspace {
             .items_center()
             .gap(theme::s_2())
             .pr(theme::s_8())
+            // The navigation group, when it is placed in the title bar.
+            .children(self.title_lead(cx))
             .child(
                 div()
                     .flex()
@@ -591,7 +594,7 @@ impl Workspace {
             .child(super::drag_area("home-drag", cx).flex_1().h_full())
             .children(search.map(crate::page_filter::title_slot))
             .child(super::drag_area("home-drag-end", cx).flex_1().h_full())
-            .child(crate::explorer::caption_buttons(window));
+            .children(Self::page_caption(window, cx));
         Some(
             div()
                 .id("home-page")

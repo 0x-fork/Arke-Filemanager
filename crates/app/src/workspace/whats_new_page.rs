@@ -1147,6 +1147,8 @@ impl Workspace {
             .items_center()
             .gap(theme::s_2())
             .pr(theme::s_8())
+            // The navigation group, when it is placed in the title bar.
+            .children(self.title_lead(cx))
             .child(
                 div()
                     .flex()
@@ -1167,7 +1169,7 @@ impl Workspace {
                     ),
             )
             .child(super::drag_area("whats-new-drag", cx).flex_1().h_full())
-            .child(crate::explorer::caption_buttons(window));
+            .children(Self::page_caption(window, cx));
         Some(
             div()
                 .id("whats-new-page")

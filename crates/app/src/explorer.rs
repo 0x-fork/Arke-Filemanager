@@ -100,7 +100,7 @@ pub(crate) use preview::VideoShown;
 pub(crate) use preview::{PreviewBody, PreviewData};
 #[cfg(test)]
 pub(crate) use preview::{Saved, saved_since, take_built_rows_for_test};
-pub(crate) use top_bar::TitleLayout;
+pub(crate) use top_bar::{TitleLayout, nav_in_title_bar, tabs_in_title_bar};
 
 // The confirmation's keys, which the Recycle Bin's confirmation uses too (#844).
 pub(crate) use confirm::{ConfirmButton, ConfirmKeys, confirm_keys};
@@ -985,6 +985,9 @@ pub(crate) struct DisplayPrefs {
     pub(crate) density: Density,
     /// Preview pane on the right is open (settings).
     pub(crate) preview_pane: bool,
+    /// The tab strip is in the title bar (settings): the search is in the path box
+    /// (`top_bar.rs`).
+    pub(crate) search_in_path: bool,
 }
 
 impl DisplayPrefs {
@@ -1002,6 +1005,7 @@ impl DisplayPrefs {
             hidden_rules: arke_core::entry::hidden_rules_version(),
             density: settings.density,
             preview_pane: settings.preview_pane,
+            search_in_path: top_bar::tabs_in_title_bar_of(settings),
         }
     }
 }
@@ -1313,6 +1317,7 @@ impl Explorer {
             self.preview_cue.fire();
         }
         self.display.preview_pane = settings.preview_pane;
+        self.display.search_in_path = top_bar::tabs_in_title_bar_of(&settings);
         self.display.show_extensions = settings.show_extensions;
         self.display.show_checkboxes = settings.show_checkboxes;
         self.display.status_chip = settings.status_chip;

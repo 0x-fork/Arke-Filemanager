@@ -68,6 +68,7 @@ impl Render for Workspace {
         self.save_session_if_changed(window, cx);
         self.refresh_compare(cx);
         let horizontal = Self::horizontal_tabs(cx);
+        let rows_h = Self::top_rows_height(cx);
         // What the sidebar draws from the window, as of this frame: it redraws only if that
         // changed.
         let props = self.sidebar_props(cx);
@@ -84,30 +85,46 @@ impl Render for Workspace {
             .flex()
             .flex_col()
             .child(self.sidebar.clone());
+        // Settings and Recycle Bin pages replace the panes; the sidebar stays.
+        let content = match self.render_settings_page(window, cx) {
+            Some(page) => page,
+            None => match self.render_recycle_page(window, cx) {
+                Some(page) => page,
+                None => match self.render_home_page(window, cx) {
+                    Some(page) => page,
+                    None => {
+                        if let Some(page) = self.render_whats_new_page(window, cx) {
+                            page
+                        } else {
+                            self.hand_start_clock(start_clock, cx);
+                            self.render_panes(window, cx)
+                        }
+                    }
+                },
+            },
+        };
+        // Tabs in the title bar: the window's title row (tabs, window buttons) is over whatever
+        // the tab shows, which then has no title row of its own (`title_bar.rs`).
+        let content = if Self::tabs_in_title(cx) {
+            div()
+                .flex()
+                .flex_col()
+                .flex_1()
+                .min_w_0()
+                .h_full()
+                .child(self.render_title_tabs(window, cx))
+                .child(div().flex().flex_1().min_h_0().child(content))
+                .into_any_element()
+        } else {
+            content
+        };
         let body = div()
             .relative()
             .flex()
             .flex_1()
             .min_h_0()
             .child(left)
-            // Settings and Recycle Bin pages replace the panes; the sidebar stays.
-            .child(match self.render_settings_page(window, cx) {
-                Some(page) => page,
-                None => match self.render_recycle_page(window, cx) {
-                    Some(page) => page,
-                    None => match self.render_home_page(window, cx) {
-                        Some(page) => page,
-                        None => {
-                            if let Some(page) = self.render_whats_new_page(window, cx) {
-                                page
-                            } else {
-                                self.hand_start_clock(start_clock, cx);
-                                self.render_panes(window, cx)
-                            }
-                        }
-                    },
-                },
-            })
+            .child(content)
             .children(self.render_sidebar_edge(cx));
         let root = div().id("workspace").key_context("Workspace");
         // Where no place under the pointer takes a drop, the drag card and the cursor of a drag
@@ -265,12 +282,12 @@ impl Render for Workspace {
             .when(horizontal, |d| {
                 d.children(self.pin_drop_zone(cx).map(|zone| {
                     // An opaque card under the accent wash, since it covers the panes (and keeps
-                    // the drop from reaching what is under it). The strip is under the title row,
-                    // right of the sidebar.
+                    // the drop from reaching what is under it). The strip is under the title row
+                    // (or in it), right of the sidebar.
                     div()
                         .occlude()
                         .absolute()
-                        .top(theme::h_bar() * 2. + theme::s_4())
+                        .top(rows_h + theme::s_4())
                         .left(theme::sidebar_width() + theme::s_8())
                         .w(theme::sidebar_full_width() - theme::s_16())
                         .rounded(theme::r_8())
@@ -381,19 +398,26 @@ impl Workspace {
 impl Workspace {
     /// Horizontal tabs: tabs on the top row like a browser, caption buttons on the far right.
     /// Tabs on top: the strip under the title row (of the panes, or of the page shown instead).
+    /// None with the tabs in the title bar, where the window's title row has them
+    /// (`title_bar.rs`).
     pub(super) fn tab_strip_under_bar(
         &self,
         window: &Window,
         cx: &mut Context<Self>,
     ) -> Option<AnyElement> {
-        Self::horizontal_tabs(cx).then(|| self.render_tab_strip(window, cx).into_any_element())
+        Self::strip_own_row(cx).then(|| self.render_tab_strip(false, window, cx))
     }
 
-    #[expect(
-        clippy::too_many_lines,
-        reason = "the strip's layout, read top to bottom"
-    )]
-    fn render_tab_strip(&self, _window: &Window, cx: &mut Context<Self>) -> impl IntoElement {
+    /// The tabs on top: in a row of their own under the title row, with "+", the drag area, the
+    /// Workspaces button and the tab layout button; or (`in_title`) just the tabs, for the title
+    /// row that has the rest (`title_bar.rs`), where they shrink further before the "All tabs"
+    /// list takes over from the scroll buttons.
+    pub(super) fn render_tab_strip(
+        &self,
+        in_title: bool,
+        _window: &Window,
+        cx: &mut Context<Self>,
+    ) -> AnyElement {
         // The active tab's highlight travels to the new one when it changes (#605).
         let active = self.tabs.get(self.active).map(|t| t.id);
         self.sidebar.read(cx).tabs_glide.target(active.as_ref());
@@ -402,12 +426,21 @@ impl Workspace {
                 // Pinned tabs are narrow and don't shrink, like a browser's.
                 let pinned = self.tabs[ix].pinned;
                 div()
-                    .when(pinned, |d| d.w(crate::theme::scaled_px(132.)).flex_none())
+                    .when(pinned && !in_title, |d| {
+                        d.w(crate::theme::scaled_px(132.)).flex_none()
+                    })
                     // Down to a width that keeps the titles apart (#533); past that the strip
                     // scrolls.
-                    .when(!pinned, |d| {
+                    .when(!pinned && !in_title, |d| {
                         d.w(crate::theme::scaled_px(200.))
                             .min_w(crate::theme::scaled_px(tabstrip::TAB_MIN_W))
+                            .flex_shrink(1.)
+                    })
+                    // In the title bar every tab gives way, down to its icon, before the "All
+                    // tabs" list shows (U-2-4).
+                    .when(in_title, |d| {
+                        d.w(crate::theme::scaled_px(if pinned { 132. } else { 200. }))
+                            .min_w(crate::theme::scaled_px(tabstrip::TITLE_TAB_MIN_W))
                             .flex_shrink(1.)
                     })
                     .child({
@@ -433,8 +466,9 @@ impl Workspace {
             }
         }
         // Tabs cut off: scroll buttons at both ends of the tabs say so and step to them (#541).
+        // In the title bar the "All tabs" list after them does instead (`title_bar.rs`).
         let edges = tabstrip::StripEdges::of(scroll);
-        div()
+        let strip = div()
             .id("tab-strip")
             .debug_selector(|| "tab-strip".to_owned())
             .relative()
@@ -442,14 +476,21 @@ impl Workspace {
             .a11y(gpui::Role::TabList, self.tabs_label(cx))
             // Dropping a tab between tabs or on the empty space to the right moves it to the end.
             .on_drop(cx.listener(Self::drop_tab_at_end))
-            .h(theme::h_bar())
-            .pl(theme::s_8())
-            .pr(theme::s_8())
-            .flex_none()
             .flex()
             .items_center()
-            .gap(theme::s_4())
-            .when(edges.overflow, |d| {
+            .gap(theme::s_4());
+        let strip = if in_title {
+            // Takes what the title row leaves its tabs, giving way down to nothing.
+            strip.h_full().min_w_0()
+        } else {
+            strip
+                .h(theme::h_bar())
+                .pl(theme::s_8())
+                .pr(theme::s_8())
+                .flex_none()
+        };
+        strip
+            .when(edges.overflow && !in_title, |d| {
                 d.child(Self::strip_scroll_button(false, edges.back, cx))
             })
             // Under the tabs: where the active tab's highlight travels.
@@ -474,46 +515,60 @@ impl Workspace {
                     .track_scroll(scroll)
                     .children(tabs),
             )
-            .when(edges.overflow, |d| {
+            .when(edges.overflow && !in_title, |d| {
                 d.child(Self::strip_scroll_button(true, edges.forward, cx))
             })
-            .child(
-                div()
-                    .id("strip-new-tab")
-                    .a11y_button(t!("sidebar.new_tab"))
-                    .aria_keyshortcuts("Ctrl+T")
-                    .size(theme::h_ctl())
-                    .flex()
-                    .flex_none()
-                    .items_center()
-                    .justify_center()
-                    .rounded(theme::r_8())
-                    .cursor_pointer()
-                    .hover(|s| s.bg(theme::wash_strong()))
-                    .child(
-                        gpui::svg()
-                            .path(crate::assets::Icon::Plus.path())
-                            .size(theme::icon())
-                            .text_color(theme::text_muted()),
-                    )
-                    .on_click(cx.listener(|this, _: &ClickEvent, window, cx| {
-                        this.open_palette(&OpenPalette, window, cx);
-                    })),
-            )
-            .child(
-                drag_area("strip-drag", cx)
-                    .flex_1()
-                    .min_w(theme::s_32())
-                    .h_full(),
-            )
-            // The saved workspace this window shows, muted before its button (#269).
-            .children(
-                self.workspace_label(cx)
-                    .map(|label| label.max_w(crate::theme::scaled_px(160.))),
-            )
-            .child(Self::workspaces_button(cx.entity().downgrade()))
-            .child(sidebar::tab_layout_button(true))
             // After the tabs, so it reads their layout of this frame.
-            .child(self.strip_watch(edges))
+            .when(in_title, |d| d.child(self.strip_watch(edges)))
+            .when(!in_title, |d| d.children(self.strip_row_end(edges, cx)))
+            .into_any_element()
+    }
+
+    /// What the strip's own row has after the tabs: "+", the drag area, the saved workspace's
+    /// name with the Workspaces button, and the tab layout button.
+    fn strip_row_end(
+        &self,
+        edges: tabstrip::StripEdges,
+        cx: &mut Context<Self>,
+    ) -> Vec<AnyElement> {
+        let mut end = vec![
+            div()
+                .id("strip-new-tab")
+                .a11y_button(t!("sidebar.new_tab"))
+                .aria_keyshortcuts("Ctrl+T")
+                .size(theme::h_ctl())
+                .flex()
+                .flex_none()
+                .items_center()
+                .justify_center()
+                .rounded(theme::r_8())
+                .cursor_pointer()
+                .hover(|s| s.bg(theme::wash_strong()))
+                .child(
+                    gpui::svg()
+                        .path(crate::assets::Icon::Plus.path())
+                        .size(theme::icon())
+                        .text_color(theme::text_muted()),
+                )
+                .on_click(cx.listener(|this, _: &ClickEvent, window, cx| {
+                    this.open_palette(&OpenPalette, window, cx);
+                }))
+                .into_any_element(),
+            drag_area("strip-drag", cx)
+                .flex_1()
+                .min_w(theme::s_32())
+                .h_full()
+                .into_any_element(),
+        ];
+        // The saved workspace this window shows, muted before its button (#269).
+        end.extend(
+            self.workspace_label(cx)
+                .map(|label| label.max_w(crate::theme::scaled_px(160.)).into_any_element()),
+        );
+        end.push(Self::workspaces_button(cx.entity().downgrade()).into_any_element());
+        end.push(sidebar::tab_layout_button(true).into_any_element());
+        // After the tabs, so it reads their layout of this frame.
+        end.push(self.strip_watch(edges));
+        end
     }
 }
