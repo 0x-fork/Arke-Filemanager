@@ -107,7 +107,8 @@ pub(crate) struct WhatsNewPage {
     players: Vec<Option<Entity<CardMedia>>>,
     /// Sections shown open: the first one, or under its cards, its other changes once clicked.
     expanded: BTreeSet<usize>,
-    /// The setup guide's entry is on the page (once, after the first update that has it).
+    /// The welcome page's entry is on the page (once, after the first update that has it, for
+    /// someone who never went through it).
     guide: bool,
     focus: FocusHandle,
     scroll: ScrollHandle,
@@ -1032,11 +1033,11 @@ impl Workspace {
     }
 
     /// The corner notice after an update that didn't open the page ("Updated to 0.12.1 · See
-    /// what changed"): its button opens the page, its × closes it. Not over the setup guide's
-    /// card or a newer update's notice.
+    /// what changed"): its button opens the page, its × closes it. Not over the welcome page's
+    /// note or a newer update's notice.
     pub(super) fn render_updated_notice(&self, cx: &mut Context<Self>) -> Option<AnyElement> {
         let notice = self.pages.updated_notice.as_ref()?;
-        if super::welcome::welcome_due(cx) || UpdateState::has_news(cx) {
+        if self.pages.welcome_tip || UpdateState::has_news(cx) {
             return None;
         }
         let title = t!("whats_new.notice_title", version = notice.version).into_owned();

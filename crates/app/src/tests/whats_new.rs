@@ -826,13 +826,6 @@ fn corner_cards_stay_in_the_corner_with_motion_on(cx: &mut TestAppContext) {
     };
     cx.update(|_, cx| UpdateState::set_for_test(cx, UpdateState::Available(release("0.4.0"))));
     in_corner(cx, "update-notice");
-    cx.update(|_, cx| {
-        SettingsStore::global(cx).update(cx, |s, cx| {
-            s.set_first_run_for_test(true);
-            cx.notify();
-        });
-    });
-    in_corner(cx, "welcome");
     crate::motion::force_for_test(false);
 }
 

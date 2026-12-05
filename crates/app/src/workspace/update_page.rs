@@ -618,8 +618,7 @@ pub(super) fn sidebar_badge(cx: &App) -> Option<AnyElement> {
 /// version comes (`update_dismissed`); the sidebar badge and Settings › About stay.
 pub(super) fn update_notice(cx: &mut Context<Workspace>) -> Option<AnyElement> {
     // A background download says nothing while it runs, and once ready only the sidebar badge.
-    if super::welcome::welcome_due(cx)
-        || update::package_manager().is_some()
+    if update::package_manager().is_some()
         || crate::update_quiet::hidden(cx)
         || crate::update_quiet::ready_quietly(cx)
     {

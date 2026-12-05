@@ -539,6 +539,12 @@ const SURFACES: &[Surface] = &[
         open: open_recycle_page,
         sources: &[],
     },
+    Surface {
+        name: "welcome page",
+        kind: Kind::Page,
+        open: |_, cx| cx.dispatch_action(crate::workspace::OpenSetupGuide),
+        sources: &[],
+    },
 ];
 
 /// What makes a surface without being one the window opens by itself.
@@ -547,10 +553,6 @@ const NOT_SURFACES: &[(&str, &str)] = &[
         "dialog-role:workspace/update_page.rs",
         "the update notice in the window's corner: it never takes the keyboard, and Settings › \
          Updates does what it offers",
-    ),
-    (
-        "dialog-role:workspace/welcome.rs",
-        "the setup guide: a11y_tree::the_setup_guide_takes_the_focus_and_gives_it_back",
     ),
     (
         "dialog-role:properties/view.rs",
@@ -1088,6 +1090,7 @@ keyboard_reach_tests! {
     home_page_by_keyboard => "Home page",
     settings_page_by_keyboard => "Settings page",
     recycle_page_by_keyboard => "Recycle Bin page",
+    welcome_page_by_keyboard => "welcome page",
 }
 
 /// What in the code makes a dialog, a menu or a list: `Dialog::new("id")` gives `dialog:id`, a

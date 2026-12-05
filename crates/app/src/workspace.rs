@@ -116,7 +116,7 @@ actions!(
         OpenWorkspaces,
         /// Collapses the sidebar to a column of icons, or expands it (Ctrl+B, #91).
         ToggleSidebar,
-        /// The setup guide (`workspace/welcome.rs`), again from its first step.
+        /// The welcome page (`workspace/welcome.rs`), again, in a tab of its own.
         OpenSetupGuide
     ]
 );
@@ -126,7 +126,6 @@ pub(crate) fn bind_keys(cx: &mut App) {
     settings_panel::bind_keys(cx);
     #[cfg(windows)]
     uninstall_page::bind_keys(cx);
-    welcome::bind_keys(cx);
     crate::net_dialog::bind_keys(cx);
     crate::archive_password::bind_keys(cx);
     crate::recycle_bin::bind_keys(cx);
@@ -429,7 +428,7 @@ pub(crate) struct Workspace {
     strip: tabstrip::Strip,
     /// Redraws when the shared state the window draws from changes (any window may change it):
     /// the shelf, the saved workspaces (the sidebar and Ctrl+T), the preview's width, the update
-    /// notice and the welcome guide.
+    /// notice.
     _redraw: Vec<Subscription>,
     last_viewport_width: gpui::Pixels,
     /// What the window's title was last set to: it follows the active tab, so it's kept per

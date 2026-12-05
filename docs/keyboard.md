@@ -187,7 +187,7 @@ the keyboard on its first button: Retry, or Sign in.
 | Ctrl+1 … Ctrl+8 | Tab 1 to 8 |
 | Ctrl+9 | Last tab |
 
-"New tab", "Workspaces" and "Setup guide" have no key by default; use the command palette.
+"New tab", "Workspaces" and "Welcome page" have no key by default; use the command palette.
 
 ## Path bar
 

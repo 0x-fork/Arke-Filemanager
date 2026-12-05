@@ -1477,24 +1477,6 @@ fn named_as<'a>(tree: &'a Value, role_is: &str, name: &str) -> &'a Value {
         .unwrap_or_else(|| panic!("no {role_is} named {name:?}"))
 }
 
-/// The nodes under `node` (itself included) as "Role label".
-fn subtree(tree: &Value, node: &Value) -> std::collections::BTreeSet<String> {
-    let mut inside = std::collections::BTreeSet::new();
-    let mut stack = vec![node];
-    while let Some(node) = stack.pop() {
-        inside.insert(format!("{} {}", role(node), label(node)));
-        if let Some(children) = node["children"].as_array() {
-            stack.extend(
-                children
-                    .iter()
-                    .filter_map(|c| c.as_str())
-                    .map(|k| &tree["nodes"][k]),
-            );
-        }
-    }
-    inside
-}
-
 /// The node the keyboard focus is on (not an active item under it).
 fn gpui_focused(tree: &Value) -> &Value {
     let key = tree["gpui_focus"]
@@ -1582,11 +1564,11 @@ fn whats_new_versions_open_from_the_keyboard(cx: &mut TestAppContext) {
     );
 }
 
-/// The setup guide opened from Settings › About takes the focus, so a screen reader reads it out
-/// (its step as the description); Tab stays in it; Esc closes it and the focus goes back to the
-/// button that opened it (#322).
+/// The welcome page opened from Settings › About is a tab of its own with the keyboard on Get
+/// started, so a screen reader reads it out; Tab goes down the page; Esc closes it and the
+/// Settings tab comes back with the keyboard in it (#322).
 #[gpui::test]
-fn the_setup_guide_takes_the_focus_and_gives_it_back(cx: &mut TestAppContext) {
+fn the_welcome_page_takes_the_focus_and_gives_it_back(cx: &mut TestAppContext) {
     let (_ws, cx) = window(cx);
     cx.dispatch_action(crate::workspace::OpenSettings);
     let t = tree(cx);
@@ -1621,45 +1603,36 @@ fn the_setup_guide_takes_the_focus_and_gives_it_back(cx: &mut TestAppContext) {
         "Tab reaches the button; went {path:#?}"
     );
     press(cx, "enter");
-    assert_eq!(
-        super::tests_onboarding::step(cx),
-        Some(0),
-        "the guide opens"
-    );
-    let t = tree(cx);
-    let card = gpui_focused(&t);
-    assert_eq!(
-        (role(card), label(card)),
-        ("Dialog", &*t!("onboarding.welcome")),
-        "the guide has the focus"
-    );
-    assert!(
-        card["aria"]["description"]
-            .as_str()
-            .is_some_and(|d| d.contains(&*t!("onboarding.source_title"))),
-        "its step is read with it: {card}"
-    );
-    let inside = subtree(&t, card);
-    let mut went = Vec::new();
-    for key in ["tab", "tab", "tab", "tab", "tab", "shift-tab", "shift-tab"] {
-        cx.simulate_keystrokes(key);
-        went.push(focus_desc(&tree(cx)).unwrap_or_default());
-    }
-    assert!(
-        went.iter().all(|d| inside.contains(d)),
-        "Tab stays in the guide: {went:?} in {inside:?}"
-    );
-    assert!(
-        went.iter().collect::<std::collections::BTreeSet<_>>().len() > 1,
-        "Tab moves between its controls: {went:?}"
-    );
-    cx.simulate_keystrokes("escape");
-    assert_eq!(super::tests_onboarding::step(cx), None, "Esc closes it");
+    let get_started = format!("Button {}", t!("welcome.start"));
     assert_eq!(
         focus_desc(&tree(cx)).as_deref(),
-        Some(opener.as_str()),
-        "the focus goes back to the button"
+        Some(get_started.as_str()),
+        "the page opens with the keyboard on Get started"
     );
+    let t = tree(cx);
+    assert!(
+        nodes(&t).any(|n| role(n) == "Heading" && label(n) == t!("onboarding.welcome")),
+        "its title is a heading"
+    );
+    cx.simulate_keystrokes("tab");
+    assert_eq!(
+        focus_desc(&tree(cx)),
+        Some(format!("Button {}", t!("welcome.customize"))),
+        "Tab goes down the page"
+    );
+    cx.simulate_keystrokes("shift-tab");
+    assert_eq!(focus_desc(&tree(cx)).as_deref(), Some(get_started.as_str()));
+    cx.simulate_keystrokes("escape");
+    let t = tree(cx);
+    assert!(
+        !nodes(&t).any(|n| role(n) == "Heading" && label(n) == t!("onboarding.welcome")),
+        "Esc closes it"
+    );
+    assert!(
+        nodes(&t).any(|n| format!("{} {}", role(n), label(n)) == opener),
+        "the Settings tab is back, with the button that opened it"
+    );
+    assert!(focus_desc(&t).is_some(), "with the keyboard in it");
 }
 
 /// From the pane row, the keyboard goes to `name` (Right from the first button).

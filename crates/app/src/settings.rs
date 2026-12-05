@@ -1137,10 +1137,10 @@ pub(crate) struct Settings {
     pub(crate) start_menu: bool,
     /// The first-run card offering the Start menu shortcut was answered or dismissed.
     pub(crate) start_menu_offered: bool,
-    /// The setup guide (`workspace/welcome.rs`) was finished or skipped, so a first run doesn't
-    /// show it again; it still opens from Settings › About and the command palette.
+    /// The welcome page (`workspace/welcome.rs`) was finished or left, so it isn't offered again;
+    /// it still opens from Settings › About and the command palette.
     pub(crate) onboarding_done: bool,
-    /// What's new has shown, once, the entry offering the setup guide to someone who updated.
+    /// What's new has shown, once, the entry offering the welcome page to someone who updated.
     pub(crate) onboarding_offered: bool,
     /// The tabs of the window used last (the first of `session_windows`), which versions before
     /// 0.7 read as the whole last session.

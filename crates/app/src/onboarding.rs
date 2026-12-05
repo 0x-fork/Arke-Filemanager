@@ -1,4 +1,4 @@
-//! The setup guide's presets ("Where are you coming from?") and the folder handling choice.
+//! The welcome page's presets ("Where are you coming from?") and the folder handling choice.
 //!
 //! A preset is a list of existing Arke settings set to the defaults of another file manager, so
 //! someone moving from it finds Arke working the way they are used to. It sets exactly the fields
@@ -8,7 +8,7 @@
 //! where Directory Opus and XYplorer (or Total Commander and Double Commander) may differ, the
 //! setting is left alone.
 //!
-//! The guide itself (the corner card) is `workspace/welcome.rs`.
+//! The page itself (the first run's first tab) is `workspace/welcome.rs`.
 
 use std::borrow::Cow;
 
@@ -330,7 +330,7 @@ fn sort_name(by: SortBy) -> Cow<'static, str> {
     }
 }
 
-/// How Arke takes over from File Explorer (the guide's third step). The same three switches as
+/// How Arke takes over from File Explorer (the page's third section). The same three switches as
 /// Settings › Integration, with the same rules: taking over needs Arke to keep running in the
 /// background, and Win+E only means something while Arke opens folders.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -362,7 +362,7 @@ impl Takeover {
     }
 }
 
-/// The guide's third step, held until it is confirmed.
+/// The page's third section, held until Get started.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) struct Connect {
     pub(crate) takeover: Takeover,
@@ -373,14 +373,14 @@ pub(crate) struct Connect {
 }
 
 impl Connect {
-    /// The current settings; the Start menu shortcut is proposed (on) until it has been offered
-    /// once, as the first-run card did.
+    /// The current settings. Nothing outside Arke is proposed: the Start menu shortcut, like
+    /// opening folders and starting with Windows, stays as it is until it is ticked.
     pub(crate) const fn from_settings(s: &Settings, offer_start_menu: bool) -> Self {
         Self {
             takeover: Takeover::of(s),
             keep_running: s.keep_running,
             start_menu: if offer_start_menu {
-                Some(s.start_menu || !s.start_menu_offered)
+                Some(s.start_menu)
             } else {
                 None
             },
@@ -556,10 +556,12 @@ mod tests {
     fn connect_follows_the_startup_rules() {
         let mut s = Settings::default();
         let mut c = Connect::from_settings(&s, true);
-        assert_eq!(c.takeover, Takeover::Off);
-        assert_eq!(c.start_menu, Some(true), "proposed until offered");
+        assert_eq!(c.takeover, Takeover::Off, "folders stay with File Explorer");
+        assert_eq!(c.start_menu, Some(false), "nothing outside Arke is proposed");
+        assert!(!c.autostart);
         c.keep_running = false;
         c.takeover = Takeover::FoldersAndWinE;
+        c.start_menu = Some(true);
         c.apply(&mut s);
         assert!(s.open_folders_in_arke && s.win_e_opens_arke && s.keep_running);
         assert!(s.start_menu && s.start_menu_offered);

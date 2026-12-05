@@ -402,6 +402,7 @@ impl Sidebar {
                 .child(
                     if props.settings_open
                         || props.whats_new_open
+                        || props.welcome_open
                         || ((props.recycle_open || props.home_open) && !can_back)
                     {
                         // With Settings open, or a page with nothing before it, back closes the
@@ -413,6 +414,12 @@ impl Sidebar {
                             true,
                             t!("nav.back"),
                             self.on_window(|this, _: &ClickEvent, window, cx| {
+                                // The welcome page alone: the tab it was opened from (What's
+                                // new, Settings) comes back and stays.
+                                if this.welcome_open() {
+                                    this.close_welcome(window, cx);
+                                    return;
+                                }
                                 this.close_settings(
                                     &super::settings_panel::CloseSettings,
                                     window,
