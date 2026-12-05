@@ -1003,6 +1003,10 @@ static PAPER_TINT: [AtomicU32; 4] = [
     AtomicU32::new(NO_ACCENT),
     AtomicU32::new(NO_ACCENT),
 ];
+/// Floating layers (menus, dropdowns, tooltips, dialogs) in the dark theme get the frame's tint
+/// at their own lightness, so they belong to the window they float over (#798). The light
+/// theme's white overlays stay white.
+static OVERLAY_TINT: AtomicU32 = AtomicU32::new(NO_ACCENT);
 
 /// Max tint chroma (OKLCH): visible without competing with content.
 const TINT_CHROMA: f32 = 0.035;
@@ -1043,7 +1047,10 @@ pub fn set_tint(color: Option<u32>) -> bool {
             ]
         }
     };
-    let mut changed = false;
+    let overlay = color.map_or(NO_ACCENT, |rgb| {
+        pack(tinted_overlay(hex(rgb & 0x00ff_ffff), dark_palette()))
+    });
+    let mut changed = OVERLAY_TINT.swap(overlay, Ordering::Relaxed) != overlay;
     for (slot, value) in TINT.iter().zip(values) {
         changed |= slot.swap(value, Ordering::Relaxed) != value;
     }
@@ -1116,6 +1123,12 @@ pub fn mode_preview(dark: bool, gray: bool) -> ModePreview {
 /// Frame color: same lightness as the original ground (text contrast unchanged), with the hue and a little chroma of `color`.
 fn tint_for(color: Rgba, palette: &Palette) -> Rgba {
     tint_like(color, palette.ground, TINT_CHROMA)
+}
+
+/// The dark theme's overlay tinted with `color` the way the frame is ([`tint_for`]): the
+/// overlay's lightness, so text on menus keeps its contrast, with the tint's hue and chroma.
+fn tinted_overlay(color: Rgba, palette: &Palette) -> Rgba {
+    tint_like(color, palette.overlay, TINT_CHROMA)
 }
 
 /// Lightness of `base`, hue of `color`, chroma capped at `max_chroma`.
@@ -1341,8 +1354,15 @@ pub fn card() -> Rgba {
 pub fn surface() -> Rgba {
     paper_tint(0).unwrap_or_else(|| p().surface)
 }
-/// Overlays: menus, tooltips, dialogs.
+/// Overlays: menus, tooltips, dialogs. In the dark theme they take the background tint, when one
+/// is set, like the sidebar (#798); the light theme's stay white.
 pub fn overlay() -> Rgba {
+    if is_dark() {
+        let value = OVERLAY_TINT.load(Ordering::Relaxed);
+        if value != NO_ACCENT {
+            return hex(value);
+        }
+    }
     p().overlay
 }
 /// Dialog backdrop.
@@ -1744,23 +1764,31 @@ pub fn elev_float() -> Vec<BoxShadow> {
         ]
     }
 }
-/// Menus (context menus, dropdowns): a tighter shadow than other floating surfaces, close to the
-/// system's own menus (#275). The light theme's edge is a [`light_edge`] (16%, sigma 1.5), between
-/// a tooltip's and a dialog's.
+/// Dark theme: the light inner edge of menus, softer than other floating surfaces' (a menu is
+/// full of rows, and a brighter edge read as a frame around them).
+const MENU_EDGE: f32 = 0.10;
+
+/// Menus (context menus, path bar menus, dropdowns): close to the system's own menus (#275).
+///
+/// The dark theme has the shape of [`elev_3`] and [`elev_float`] (#798): a contact shadow (1 px
+/// down, sigma 2, 22%) under an ambient one (6 px down, sigma 12, 24%), and no dark outline: the
+/// old 60% black ring under a 35% drop read as a black edge with a hard shadow, as on dialogs
+/// before #403. The lit inner edge ([`MENU_EDGE`]) is the 1 px translucent edge that separates
+/// gray from gray. The popup window leaves room for all of it (`popup::SHADOW_*`). The light
+/// theme's edge is a [`light_edge`] (16%, sigma 1.5), between a tooltip's and a dialog's, under one
+/// drop (12%, 3 px down, sigma 10).
 pub fn elev_menu() -> Vec<BoxShadow> {
-    let drop = drop_shadow(
-        alpha(p().veil, if is_dark() { 0.35 } else { 0.12 }),
-        3.,
-        10.,
-    );
     if is_dark() {
         vec![
-            dark_outline(),
-            drop,
-            inner_hairline(alpha(p().ink, FLOAT_EDGE)),
+            drop_shadow(alpha(p().veil, 0.22), 1., 2.),
+            drop_shadow(alpha(p().veil, 0.24), 6., 12.),
+            inner_hairline(alpha(p().ink, MENU_EDGE)),
         ]
     } else {
-        vec![light_edge(0.16, 1.5), drop]
+        vec![
+            light_edge(0.16, 1.5),
+            drop_shadow(alpha(p().veil, 0.12), 3., 10.),
+        ]
     }
 }
 /// Dialogs, Ctrl+T, Quick Look and the flyouts (view, sort and search options, the operation
@@ -2391,6 +2419,81 @@ mod tests {
                 "{name}: lighter than the level above ({side:.3})"
             );
             above = side;
+        }
+    }
+
+    /// Dark menus have no black outline (#798): a contact shadow under a wider ambient one, the
+    /// shape dialogs got in #403, and a faint lit inner edge. The popup window's room for the
+    /// shadow holds it: what its edge cuts off darkens by well under 1%.
+    #[test]
+    fn dark_menus_have_soft_shadows_and_no_outline() {
+        set_dark(true);
+        for gray in [false, true] {
+            set_dark_gray(gray);
+            let shadows = elev_menu();
+            for s in &shadows {
+                assert!(
+                    s.inset || s.spread_radius == px(0.),
+                    "gray={gray}: no ring around the menu: {s:?}"
+                );
+            }
+            let drops: Vec<BoxShadow> = shadows.iter().filter(|s| !s.inset).cloned().collect();
+            assert_eq!(drops.len(), 2, "gray={gray}: contact and ambient");
+            assert!(
+                drops.iter().all(|s| s.blur_radius >= px(2.)),
+                "gray={gray}: every layer is soft"
+            );
+            let edge = shadows
+                .iter()
+                .find(|s| s.inset)
+                .expect("a lit inner edge");
+            assert!(edge.color.a < 0.11, "gray={gray}: a faint edge");
+            for (room, top) in [
+                (crate::popup::SHADOW_TOP, true),
+                (crate::popup::SHADOW_X, false),
+            ] {
+                let cut = shadow_darkness(&drops, room, top);
+                assert!(cut < 0.01, "gray={gray}: {cut:.4} cut off {room} px out");
+            }
+        }
+        set_dark_gray(false);
+    }
+
+    /// Floating layers take the background tint in the dark theme, like the sidebar (#798): the
+    /// tint's hue at the overlay's own lightness, so text on menus reads as before. Without a
+    /// tint, and in the light theme, the overlay is unchanged.
+    #[test]
+    fn dark_overlays_follow_the_background_tint() {
+        set_dark(true);
+        set_dark_gray(false);
+        set_tint(None);
+        assert_eq!(pack(overlay()), pack(DARK.overlay), "no tint: unchanged");
+        let rust = 0x008b_3a2b;
+        set_tint(Some(rust));
+        let tinted = overlay();
+        assert_ne!(pack(tinted), pack(DARK.overlay));
+        let (l, c, h) = to_oklch(tinted);
+        let (base_l, _, _) = to_oklch(DARK.overlay);
+        let (_, _, tint_h) = to_oklch(hex(rust));
+        assert!((l - base_l).abs() < 0.005, "same lightness: {l} {base_l}");
+        assert!(c > 0.02, "visibly tinted: {c}");
+        assert!((h - tint_h).abs() < 5., "the tint's hue: {h} {tint_h}");
+        set_dark(false);
+        assert_eq!(pack(overlay()), pack(LIGHT.overlay), "light: unchanged");
+        set_tint(None);
+
+        // Text on a tinted overlay keeps its contrast, whatever the tint.
+        let mut tints: Vec<u32> = ACCENT_PRESETS.iter().map(|&(_, c)| c).collect();
+        tints.extend((0..36).map(|i| accent_from_hue(i as f32 * 10.)));
+        tints.extend([0x000000, 0xffffff, 0xff0000, 0xffff00, 0x0000ff]);
+        for palette in [&DARK, &GRAY] {
+            for &rgb in &tints {
+                let under = tinted_overlay(hex(rgb), palette);
+                let subtle = contrast(alpha(palette.ink, subtle_raised(palette)), under);
+                assert!(subtle >= 4.5, "{rgb:06x}: subtle {subtle:.2}");
+                let muted = contrast(alpha(palette.ink, palette.a_muted), under);
+                assert!(muted >= 6.0, "{rgb:06x}: muted {muted:.2}");
+            }
         }
     }
 
