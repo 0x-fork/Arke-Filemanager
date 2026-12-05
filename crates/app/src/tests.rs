@@ -98,6 +98,7 @@ mod sort_options;
 mod status_chip;
 mod stuck_drag;
 mod tab_drag;
+mod tab_menu;
 mod tab_strip;
 mod tabs;
 mod tests_columns;
@@ -2582,6 +2583,7 @@ fn saved_tab(path: &str, home: bool) -> crate::settings::SessionTab {
         active_pane: 0,
         ratio: 0.5,
         pinned: false,
+        name: None,
         synced: false,
         home,
         page: None,

@@ -7492,6 +7492,30 @@ sidebar.close_other_tabs:
   es: Cerrar otras pestañas
   pt-BR: Fechar outras guias
   ja: ほかのタブを閉じる
+sidebar.close_tabs_right:
+  en: Close tabs to the right
+  zh-TW: 關閉右側分頁
+  zh-CN: 关闭右侧标签页
+  de: Registerkarten rechts schließen
+  es: Cerrar pestañas a la derecha
+  pt-BR: Fechar guias à direita
+  ja: 右側のタブを閉じる
+sidebar.close_tabs_below:
+  en: Close tabs below
+  zh-TW: 關閉下方分頁
+  zh-CN: 关闭下方标签页
+  de: Registerkarten darunter schließen
+  es: Cerrar pestañas de abajo
+  pt-BR: Fechar guias abaixo
+  ja: 下のタブを閉じる
+sidebar.close_duplicate_tabs:
+  en: Close duplicate tabs
+  zh-TW: 關閉重複的分頁
+  zh-CN: 关闭重复的标签页
+  de: Doppelte Registerkarten schließen
+  es: Cerrar pestañas duplicadas
+  pt-BR: Fechar guias duplicadas
+  ja: 重複したタブを閉じる
 sidebar.reopen_closed_tab:
   en: Reopen closed tab
   zh-TW: 重新開啟關閉的分頁
@@ -11926,6 +11950,30 @@ access.close_all:
   es: "T"
   pt-BR: "T"
   ja: "T"
+access.close_right:
+  en: "L"
+  zh-TW: "L"
+  zh-CN: "L"
+  de: "H"
+  es: "S"
+  pt-BR: "A"
+  ja: "L"
+access.close_dups:
+  en: "U"
+  zh-TW: "U"
+  zh-CN: "U"
+  de: "P"
+  es: "P"
+  pt-BR: "U"
+  ja: "U"
+access.rename_tab:
+  en: "M"
+  zh-TW: "M"
+  zh-CN: "M"
+  de: "U"
+  es: "M"
+  pt-BR: "M"
+  ja: "M"
 access.reopen_tab:
   en: "R"
   zh-TW: "R"

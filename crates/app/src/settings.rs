@@ -409,6 +409,9 @@ pub(crate) struct SessionTab {
     /// Pinned tabs stay at the top of the list and are spared by "Close other tabs".
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub(crate) pinned: bool,
+    /// The name a pinned tab was given, shown instead of its folder's (older files have none).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub(crate) name: Option<String>,
     /// Dual pane: browsing in one side repeats in the other.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub(crate) synced: bool,
@@ -2485,12 +2488,13 @@ mod tests {
             active_pane: 0,
             ratio: 0.5,
             pinned: false,
+            name: None,
             synced: false,
             home: false,
             page: None,
             other: serde_json::Map::new(),
         };
-        let window = |path: &str| SessionWindow {
+        let window =|path: &str| SessionWindow {
             session: Session {
                 tabs: vec![tab(path)],
                 active: 0,
@@ -2721,6 +2725,7 @@ mod tests {
             active_pane: 0,
             ratio: 0.5,
             pinned: false,
+            name: None,
             synced: false,
             home: false,
             page: None,
@@ -3296,6 +3301,7 @@ mod tests {
                         active_pane: 0,
                         ratio: 0.5,
                         pinned: false,
+                        name: None,
                         synced: false,
                         home: false,
                         page: None,
@@ -3453,6 +3459,7 @@ mod tests {
                 active_pane: 1,
                 ratio: 0.4,
                 pinned: true,
+                name: Some("Projects".to_owned()),
                 synced: true,
                 home: false,
                 page: Some(SessionPage::Recycle),
@@ -3696,6 +3703,7 @@ mod tests {
                 active_pane: 1,
                 ratio: 0.5,
                 pinned: true,
+                name: None,
                 synced: false,
                 home: false,
                 page: Some(SessionPage::Settings),

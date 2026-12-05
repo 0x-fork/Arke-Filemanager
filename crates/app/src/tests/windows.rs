@@ -94,6 +94,7 @@ fn tab(path: &str) -> SessionTab {
         active_pane: 0,
         ratio: 0.5,
         pinned: false,
+        name: None,
         synced: false,
         home: false,
         page: None,

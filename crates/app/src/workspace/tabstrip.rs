@@ -137,6 +137,10 @@ pub(super) struct Strip {
     pub(super) hovered: Rc<std::cell::Cell<Option<usize>>>,
     /// Where the title row was laid out, with the tabs in the title bar.
     pub(super) title: TitleCells,
+    /// After a tab was closed with the mouse, the width the unpinned tabs keep until the pointer
+    /// leaves the strip (#488), as in Chrome: the next tab's close button comes under the
+    /// pointer, so several can be closed in a row.
+    pub(super) hold: std::cell::Cell<Option<Pixels>>,
 }
 
 /// Whether the tabs overflow the strip and which ways it can scroll, as last laid out.
@@ -309,6 +313,43 @@ impl Workspace {
         .left_0()
         .size_full()
         .into_any_element()
+    }
+
+    /// The width an unpinned tab on top is given (it shrinks from there, see `TAB_MIN_W`): the
+    /// width of the tab just closed with the mouse while the pointer stays on the strip (#488),
+    /// else the usual one.
+    pub(super) fn unpinned_tab_width(&self) -> Pixels {
+        self.strip
+            .hold
+            .get()
+            .unwrap_or_else(|| theme::scaled_px(200.))
+    }
+
+    /// The tab `ix` on top is about to be closed with the mouse: the tabs left keep its width.
+    /// Closing another one meanwhile keeps the first width, so the strip doesn't creep.
+    pub(super) fn hold_tab_widths(&self, ix: usize) {
+        if self.strip.hold.get().is_some() {
+            return;
+        }
+        let width = self
+            .strip
+            .scroll
+            .bounds_for_item(ix)
+            .map(|b| b.size.width)
+            .filter(|w| *w > Pixels::ZERO);
+        self.strip.hold.set(width);
+    }
+
+    /// The tabs take their normal widths again. Whether they were held.
+    pub(super) fn release_tab_widths(&self) -> bool {
+        self.strip.hold.take().is_some()
+    }
+
+    /// The pointer entered or left the strip: leaving it releases the held widths.
+    pub(super) fn strip_hovered(&mut self, hovered: bool, cx: &mut Context<Self>) {
+        if !hovered && self.release_tab_widths() {
+            cx.notify();
+        }
     }
 
     /// Whether tab `ix` on top shows its close button: it is the active tab, or the pointer rests
