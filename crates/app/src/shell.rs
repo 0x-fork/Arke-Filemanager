@@ -28,10 +28,10 @@ pub(crate) use crate::platform::shell_new::{NewFill, NewType, NewTypes};
 #[cfg(test)]
 pub(crate) use crate::platform::types::Holder;
 pub(crate) use crate::platform::types::{
-    Access, ClipboardData, ClipboardFiles, CloudScan, DragImage, DragImageRequest, DragOffers, FileDetails,
-    FileOp, FolderVisit, Found, ItemFailure, Landing, NetConnect, OpOutcome, OpProgress, OsError,
-    PdfRender, PickRequest, Placed, PutBack, RecycledItem, Seen, SettledOp, ShellMenu,
-    ShellMenuEntry, Undo, VolumeInfo, WindowRef, tidy_separators,
+    Access, ClipboardData, ClipboardFiles, CloudScan, DragImage, DragImageRequest, DragOffers,
+    FileDetails, FileOp, FolderVisit, Found, ItemFailure, Landing, NetConnect, OpOutcome,
+    OpProgress, OsError, PdfRender, PickRequest, Placed, PutBack, RecycledItem, Seen, SettledOp,
+    ShellMenu, ShellMenuEntry, Undo, VolumeInfo, WindowRef, tidy_separators,
 };
 
 /// The system window GPUI draws `window` in, where the platform has one.

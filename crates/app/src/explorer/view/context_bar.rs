@@ -234,7 +234,18 @@ impl Explorer {
     fn folder_buttons(&self) -> (bool, bool) {
         let loaded =
             self.model.is_some() && !lists_shares(self.current_path()) && !self.search.mode;
-        (loaded && self.services.shell.clipboard_can_paste(), loaded)
+        (loaded && self.can_paste_here(), loaded)
+    }
+
+    /// Whether Paste has something for this folder: files, or a picture or text to make a file of
+    /// (#675), which a remote folder can't take.
+    pub(in crate::explorer) fn can_paste_here(&self) -> bool {
+        let shell = &self.services.shell;
+        if self.on_remote() {
+            shell.clipboard_has_files()
+        } else {
+            shell.clipboard_can_paste()
+        }
     }
 
     /// The pane bar's actions drawn now, before the user's arrangement leaves any out: the

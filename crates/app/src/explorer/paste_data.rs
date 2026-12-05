@@ -20,10 +20,7 @@ pub(super) fn pasted_file(
     let data = shell.clipboard_data()?.ok_or(ShellError::ClipboardEmpty)?;
     let (ext, bytes) = match data {
         ClipboardData::Png(png) => ("png", trim_png(png)),
-        ClipboardData::Dib(dib) => (
-            "png",
-            png_of_dib(&dib).ok_or(ShellError::ClipboardEmpty)?,
-        ),
+        ClipboardData::Dib(dib) => ("png", png_of_dib(&dib).ok_or(ShellError::ClipboardEmpty)?),
         ClipboardData::Text(text) => ("txt", text.into_bytes()),
     };
     let stem = format!("{word} {}", stamp(shell));

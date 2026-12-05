@@ -515,7 +515,7 @@ mod tests {
         f.text(".xls", "", "ET.Xls.6")
             .text(r".xls\ET.Xls.6\ShellNew", "NullFile", "")
             .text("ET.Xls.6", "", "XLS worksheet")
-            .text(r"ET.Xls.6\DefaultIcon", "", r"C:\wps\icons.dll,18");
+            .text(r"ET.Xls.6\DefaultIcon", "", r"C:\suite\icons.dll,18");
         f.text(".contact", "", "contact")
             .text(r".contact\ShellNew", "NullFile", "")
             .text(r".contact\ShellNew", "IconPath", r#""C:\Mail\wab.exe",-1"#)
@@ -539,7 +539,7 @@ mod tests {
                 (".lnkish".to_owned(), None),
                 (
                     ".xls".to_owned(),
-                    Some((PathBuf::from(r"C:\wps\icons.dll"), 18))
+                    Some((PathBuf::from(r"C:\suite\icons.dll"), 18))
                 ),
             ]
         );

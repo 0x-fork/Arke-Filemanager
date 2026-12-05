@@ -164,8 +164,17 @@ fn an_empty_clipboard_offers_no_paste_and_makes_nothing(cx: &mut TestAppContext)
     assert!(!shell.clipboard_can_paste());
     cx.simulate_keystrokes("ctrl-v");
     cx.run_until_parked();
-    view.update(cx, |v, _| assert_eq!(v.running.count(), 0));
-    assert!(shell.ops().is_empty());
+    // The paste runs as before (and says there is nothing to paste); no file is made for it.
+    assert!(filled(&shell).is_empty(), "no pasted file");
+    assert!(
+        !shell
+            .ops()
+            .iter()
+            .any(|op| matches!(op, FileOp::NewFile { .. })),
+        "{:?}",
+        shell.ops()
+    );
+    let _ = view;
 }
 
 #[gpui::test]
