@@ -15,20 +15,11 @@ use super::{
 use crate::explorer::{AppEvent, Explorer, spawn_thread};
 use crate::media::MenuIcon;
 use crate::settings::SettingsStore;
-use crate::shell::{HandlerKind, MenuHandler, Shell, ShellMenu, ShellMenuEntry};
+use crate::shell::{MenuHandler, ShellMenu, ShellMenuEntry};
 
 /// Windows Terminal's "Open in Terminal" (its packaged command's class id): the same as Arke's
 /// own row (#735).
 const WINDOWS_TERMINAL: &str = "{9F156763-7844-4DC4-B2B1-901F640F5155}";
-
-/// Windows' own "New" in a folder's empty space (the shell's New extension), whose rows Arke's
-/// "New" lists itself (#735).
-const NEW_EXTENSION: &str = "{D969A300-E7FF-11d0-A93B-00A0C90F2719}";
-
-/// What Windows calls its "New" submenu, in its own language: learned once from its extension,
-/// read on its own beside the first folder menu (the whole Windows menu says nothing of where a
-/// submenu comes from).
-static WINDOWS_NEW: parking_lot::Mutex<Option<String>> = parking_lot::Mutex::new(None);
 
 impl ContextMenu {
     /// Places pinned Windows commands directly above "Show more options", in pin order, skipping
@@ -377,24 +368,11 @@ impl Explorer {
         let request = next_request();
         menu.shell_request = Some(request);
         self.request_packaged(&paths, background, extended, request);
-        // Windows' "New" goes for Arke's (#735). What Windows calls it is learned once, beside
-        // the first folder menu, from its extension read alone: a few ms against the whole
-        // menu's quarter second and more, so the whole menu doesn't wait for it.
-        let learn_new = background && WINDOWS_NEW.lock().is_none();
         let shell = Arc::clone(&self.services.shell);
         let tx = self.events_tx.clone();
         spawn_thread("more-options", move || {
             let started = Instant::now();
-            let result = std::thread::scope(|scope| {
-                let learning = learn_new.then(|| {
-                    scope.spawn(|| learn_windows_new(shell.as_ref(), &paths, extended, request))
-                });
-                let result = shell.shell_menu(&paths, background, extended);
-                if let Some(learning) = learning {
-                    let _ = learning.join();
-                }
-                result
-            });
+            let result = shell.shell_menu(&paths, background, extended);
             // What is blocked for File Explorer stays out here too (#731).
             let result = result.map(|mut whole| {
                 let blocked = shell.blocked_shell_extensions();
@@ -454,16 +432,10 @@ impl Explorer {
                 menu.left_filling.clone_from(&filling);
                 menu.shell_session = Some(shell_menu.session);
                 menu.whole_partial = shell_menu.partial;
-                let new_labels = if menu.targets.is_empty() {
-                    windows_new_labels()
-                } else {
-                    Vec::new()
-                };
-                let entries: Vec<MenuEntry> =
-                    without_duplicates(shell_menu.entries, &menu.entries, &new_labels)
-                        .into_iter()
-                        .map(|e| MenuEntry::from_shell_in(e, &[], None))
-                        .collect();
+                let entries: Vec<MenuEntry> = without_duplicates(shell_menu.entries, &menu.entries)
+                    .into_iter()
+                    .map(|e| MenuEntry::from_shell_in(e, &[], None))
+                    .collect();
                 if entries.is_empty() {
                     vec![placeholder(t!("menu.no_more_options"))]
                 } else if hint {
@@ -673,14 +645,10 @@ const EXPLORER_ONLY_VERBS: &[&str] = &["pintostartscreen", "unpinfromstartscreen
 
 /// Drops items from "Show more options" that Arke's menu already has (open, cut, copy, delete,
 /// ...), matched by standard Windows verbs like Files does, and the ones only File Explorer may
-/// run. Only the top level is filtered. Windows' "Open with" submenu goes with Arke's "Open
-/// with…" (one of its rows is Windows' `openas`), and Windows' "New" (called one of
-/// `new_labels`) with Arke's "New", which lists the same file types (#702, #735).
-fn without_duplicates(
-    shell: Vec<ShellMenuEntry>,
-    ours: &[MenuEntry],
-    new_labels: &[String],
-) -> Vec<ShellMenuEntry> {
+/// run. Only the top level is filtered. Windows' own "Open with" and "New" submenus stay: Arke's
+/// "New" can't make every type Windows' can (a program's handler, a packaged app's type), and
+/// Windows' "Open with" goes together with #821.
+fn without_duplicates(shell: Vec<ShellMenuEntry>, ours: &[MenuEntry]) -> Vec<ShellMenuEntry> {
     use MenuCommand as C;
     let verbs: Vec<&str> = ours
         .iter()
@@ -703,56 +671,21 @@ fn without_duplicates(
             C::Properties => &["properties"][..],
             C::OpenInNewWindow => &["opennewwindow"][..],
             C::OpenTerminal => &[WINDOWS_TERMINAL][..],
-            C::ChooseApp => &["openas"][..],
             _ => &[][..],
         })
         .copied()
         .chain(EXPLORER_ONLY_VERBS.iter().copied())
         .collect();
-    let has_verb = |verb: &str| verbs.iter().any(|v| v.eq_ignore_ascii_case(verb));
-    let open_with = has_verb("openas");
-    let new = ours.iter().any(|e| {
-        matches!(
-            e,
-            MenuEntry::Submenu {
-                key: Some("new"),
-                shell: false,
-                ..
-            }
-        )
-    });
     let kept = shell
         .into_iter()
         .filter(|e| match e {
             ShellMenuEntry::Item {
                 verb: Some(verb), ..
-            } => !has_verb(verb),
-            ShellMenuEntry::Submenu {
-                label, children, ..
-            } => {
-                let windows_open_with = open_with && children.iter().any(is_open_as);
-                let windows_new = new && new_labels.iter().any(|n| same_label(n, label));
-                !windows_open_with && !windows_new
-            }
+            } => !verbs.iter().any(|v| v.eq_ignore_ascii_case(verb)),
             _ => true,
         })
         .collect();
     crate::shell::tidy_separators(kept)
-}
-
-/// Windows' "Choose another app" row (`openas`), last in its "Open with" submenu.
-fn is_open_as(entry: &ShellMenuEntry) -> bool {
-    match entry {
-        ShellMenuEntry::Item {
-            verb: Some(verb), ..
-        } => verb.eq_ignore_ascii_case("openas"),
-        _ => false,
-    }
-}
-
-/// Whether two menu texts are the same, case and the spaces around them aside.
-fn same_label(a: &str, b: &str) -> bool {
-    a.trim().to_lowercase() == b.trim().to_lowercase()
 }
 
 /// The Windows menu without what is blocked for File Explorer (`Shell Extensions\Blocked`,
@@ -796,6 +729,11 @@ fn without_blocked(entries: Vec<ShellMenuEntry>, blocked: &[String]) -> Vec<Shel
     crate::shell::tidy_separators(kept)
 }
 
+/// Whether two menu texts are the same, case and the spaces around them aside.
+fn same_label(a: &str, b: &str) -> bool {
+    a.trim().to_lowercase() == b.trim().to_lowercase()
+}
+
 /// Whether class id `clsid` (`{...}`, any case, with braces or without) is among `blocked`.
 fn is_blocked(clsid: &str, blocked: &[String]) -> bool {
     let bare = |s: &str| {
@@ -806,40 +744,6 @@ fn is_blocked(clsid: &str, blocked: &[String]) -> bool {
     };
     let clsid = bare(clsid);
     clsid.len() == 36 && blocked.iter().any(|b| bare(b) == clsid)
-}
-
-/// What Windows' "New" may be called: what was learned from its extension, and Arke's own word,
-/// which is Windows' too when both speak the same language.
-fn windows_new_labels() -> Vec<String> {
-    WINDOWS_NEW
-        .lock()
-        .iter()
-        .cloned()
-        .chain(std::iter::once(t!("menu.new").into_owned()))
-        .collect()
-}
-
-/// Reads Windows' New extension on its own, for a folder's empty space, and remembers what its
-/// submenu is called. Background thread.
-fn learn_windows_new(shell: &dyn Shell, paths: &[PathBuf], extended: bool, group: u64) {
-    let handler = MenuHandler {
-        key: r"Directory\Background".into(),
-        clsid: NEW_EXTENSION.into(),
-        name: "New".into(),
-        kind: HandlerKind::Extension,
-        parent: None,
-    };
-    let Ok((menu, _)) = shell.shell_menu_handler(paths, true, extended, &handler, group) else {
-        return;
-    };
-    let label = menu.entries.iter().find_map(|e| match e {
-        ShellMenuEntry::Submenu { label, .. } if !label.trim().is_empty() => Some(label.clone()),
-        _ => None,
-    });
-    shell.release_shell_menu(menu.session);
-    if let Some(label) = label {
-        *WINDOWS_NEW.lock() = Some(label);
-    }
 }
 
 /// Whether a Windows menu has a row with canonical verb `verb`, at any level.
@@ -1157,15 +1061,27 @@ mod duplicate_tests {
             item("Open with…".to_owned(), None, C::ChooseApp),
             arke_new(),
         ];
-        let kept = without_duplicates(windows_menu(), &ours, &["nouveau".to_owned()]);
-        assert_eq!(labels(&kept), ["Give access to", "Scan with Defender"]);
+        // Windows' "Open with" and "New" stay: Arke's "New" can't make every type, and Windows'
+        // "Open with" goes together with #821.
+        let kept = without_duplicates(windows_menu(), &ours);
+        assert_eq!(
+            labels(&kept),
+            [
+                "Open with...",
+                "Open with",
+                "—",
+                "Give access to",
+                "Nouveau",
+                "Scan with Defender"
+            ]
+        );
     }
 
     #[test]
     fn rows_arke_hasnt_stay() {
         // A file's menu: no "New" of Arke's, so Windows' stays whatever it is called; Open in
         // Terminal and Open with hidden in Settings, so Windows' stay too.
-        let kept = without_duplicates(windows_menu(), &[], &["Nouveau".to_owned()]);
+        let kept = without_duplicates(windows_menu(), &[]);
         assert_eq!(
             labels(&kept),
             [
@@ -1178,9 +1094,6 @@ mod duplicate_tests {
                 "Scan with Defender"
             ]
         );
-        // Another name: not Windows' "New".
-        let kept = without_duplicates(windows_menu(), &[arke_new()], &["New".to_owned()]);
-        assert!(labels(&kept).contains(&"Nouveau"));
     }
 
     #[test]

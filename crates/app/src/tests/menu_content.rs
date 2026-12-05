@@ -5,13 +5,12 @@
 
 use super::*;
 use crate::explorer::MenuEntryForTest as E;
-use crate::shell::{HandlerKind, MenuHandler, NewFill, NewType, NewTypes, ShellMenuEntry};
+use crate::shell::{MenuHandler, NewFill, NewType, NewTypes, ShellMenuEntry};
 
 const TERMINAL: &str = "{9F156763-7844-4DC4-B2B1-901F640F5155}";
 const SCANNER: &str = "{325C7BE3-E00C-4943-ADC1-2387FD06E08E}";
 const COPILOT: &str = "{CB3B0003-8088-4EDE-8769-8B354AB2FF8C}";
 const EVERY_FILE: &str = "{11111111-2222-3333-4444-555555555555}";
-const NEW_EXTENSION: &str = "{D969A300-E7FF-11d0-A93B-00A0C90F2719}";
 
 fn shell_item(id: u32, label: &str, verb: Option<&str>) -> ShellMenuEntry {
     ShellMenuEntry::Item {
@@ -94,17 +93,15 @@ fn count(rows: &[String], label: &str) -> usize {
 }
 
 /// #702, #735: under "More options", Windows' Open in Terminal goes from a folder's menu (Arke
-/// has its own), Windows' "New" too (its name learned from its extension), and from a file's
-/// menu Windows' "Open with" in both its forms. What Arke has no row for stays.
+/// has its own). Windows' "New" stays (Arke's can't make every type Windows' can: a program's
+/// handler, a packaged app's type), and so does its "Open with" until #821.
 #[gpui::test]
 fn windows_rows_arke_has_leave_more_options(cx: &mut TestAppContext) {
     let fs = FakeFs::new();
     fs.insert_dir(r"C:\m", vec![file("a.txt", 1)]);
     let shell = Arc::new(FakeShell::default());
-    let windows_new = || shell_submenu("Windows New", vec![shell_item(50, "Folder", None)]);
     *shell.extra_menu.lock() = vec![
         shell_item(30, "Open in Terminal", Some(TERMINAL)),
-        shell_item(31, "Choose another app", Some("openas")),
         shell_submenu(
             "Open with",
             vec![
@@ -112,39 +109,26 @@ fn windows_rows_arke_has_leave_more_options(cx: &mut TestAppContext) {
                 shell_item(33, "Choose another app", Some("openas")),
             ],
         ),
-        windows_new(),
+        shell_submenu("Windows New", vec![shell_item(50, "Folder", None)]),
     ];
-    // Windows' New extension, read on its own, says what its submenu is called.
-    shell.extensions.lock().push((
-        MenuHandler {
-            key: r"Directory\Background".into(),
-            clsid: NEW_EXTENSION.into(),
-            name: "New".into(),
-            kind: HandlerKind::Extension,
-            parent: None,
-        },
-        vec![windows_new()],
-    ));
     let (view, cx) = setup(cx, fs, Arc::clone(&shell), r"C:\m");
     wait_until(cx, &view, "load", loaded(r"C:\m"));
 
-    // A folder's empty space: Arke has Open in Terminal and New, and no Open with.
+    // A folder's empty space: Arke has Open in Terminal; Windows' New stays beside Arke's.
     right_click(&view, cx, None);
     wait_whole(&view, cx);
     let rows = more_options(&view, cx);
     assert_eq!(count(&rows, "Open in Terminal"), 0, "{rows:?}");
-    assert_eq!(count(&rows, "Windows New ›"), 0, "{rows:?}");
+    assert_eq!(count(&rows, "Windows New ›"), 1, "{rows:?}");
     assert_eq!(count(&rows, "Open with ›"), 1, "{rows:?}");
     cx.simulate_keystrokes("escape");
 
-    // A file: Arke has Open with…, and neither New nor Open in Terminal.
+    // A file: Windows' Open with stays beside Arke's Open with….
     right_click(&view, cx, Some(0));
     wait_whole(&view, cx);
     let rows = more_options(&view, cx);
-    assert_eq!(count(&rows, "Choose another app"), 0, "{rows:?}");
-    assert_eq!(count(&rows, "Open with ›"), 0, "{rows:?}");
+    assert_eq!(count(&rows, "Open with ›"), 1, "{rows:?}");
     assert_eq!(count(&rows, "Open in Terminal"), 1, "{rows:?}");
-    assert_eq!(count(&rows, "Windows New ›"), 1, "{rows:?}");
 }
 
 /// What the fake registry has for "New": a zip's bytes, Word's template, the text document, and
