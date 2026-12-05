@@ -599,16 +599,15 @@ fn uninstall_asked(cx: &mut VisualTestContext) -> Option<bool> {
     Some(ticked)
 }
 
-/// The first-run card stays in the bottom right while it slides in: the slide sets `left` and
-/// `top`, which on the placed box itself pinned it to the top left, as tall as the window (tests run
-/// with motion off, which hid it).
+/// The note after a first run's Get started stays in the bottom right while it slides in: the
+/// slide sets `left` and `top`, which on the placed box itself pinned such a card to the top left,
+/// as tall as the window (tests run with motion off, which hid it).
 #[gpui::test]
-fn first_run_card_stays_in_the_corner_with_motion_on(cx: &mut TestAppContext) {
+fn welcome_tip_stays_in_the_corner_with_motion_on(cx: &mut TestAppContext) {
     use crate::settings::SettingsStore;
     let fs = FakeFs::new();
     fs.insert_dir(r"C:\o", vec![file("a.txt", 1)]);
     let (_ws, cx) = setup_workspace(cx, fs, r"C:\o");
-    crate::motion::force_for_test(true);
     cx.simulate_resize(gpui::size(gpui::px(1600.), gpui::px(1000.)));
     cx.update(|_, cx| {
         SettingsStore::global(cx).update(cx, |s, cx| {
@@ -616,10 +615,16 @@ fn first_run_card_stays_in_the_corner_with_motion_on(cx: &mut TestAppContext) {
             cx.notify();
         });
     });
+    cx.run_until_parked();
+    let bounds = cx
+        .debug_bounds("welcome-start")
+        .expect("a first run opens the welcome page");
+    crate::motion::force_for_test(true);
+    cx.simulate_click(bounds.center(), gpui::Modifiers::none());
     for wait in [0, 50, 400] {
         cx.executor().advance_clock(Duration::from_millis(wait));
         cx.run_until_parked();
-        let b = cx.debug_bounds("welcome").expect("the card is drawn");
+        let b = cx.debug_bounds("welcome-tip").expect("the note is drawn");
         assert!(
             b.origin.x > gpui::px(1000.)
                 && b.origin.y > gpui::px(100.)
@@ -628,29 +633,6 @@ fn first_run_card_stays_in_the_corner_with_motion_on(cx: &mut TestAppContext) {
         );
     }
     crate::motion::force_for_test(false);
-}
-
-/// "Skip setup" closes the guide for good without adding anything.
-#[gpui::test]
-fn first_run_card_can_be_dismissed(cx: &mut TestAppContext) {
-    use crate::settings::SettingsStore;
-    let fs = FakeFs::new();
-    fs.insert_dir(r"C:\o", vec![file("a.txt", 1)]);
-    let (_ws, cx) = setup_workspace(cx, fs, r"C:\o");
-    cx.update(|_, cx| {
-        SettingsStore::global(cx).update(cx, |s, cx| {
-            s.set_first_run_for_test(true);
-            cx.notify();
-        });
-    });
-    cx.run_until_parked();
-    let bounds = cx.debug_bounds("welcome-skip").expect("the card is shown");
-    cx.simulate_click(bounds.center(), gpui::Modifiers::none());
-    cx.run_until_parked();
-    let s = settings(cx);
-    assert!(!s.start_menu && !s.autostart && s.start_menu_offered);
-    assert!(s.onboarding_done, "not shown again on this first run");
-    assert!(cx.debug_bounds("welcome").is_none());
 }
 
 /// Settings › File operations › Copy and move: the dropdown for a drag with no key held opens on

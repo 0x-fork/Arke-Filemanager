@@ -376,9 +376,6 @@ const STAYS_LOCAL: &[&str] = &[
     "workspace/tabstrip.rs strip_scroll_button",
     // The bubble every tooltip draws in: a tooltip, not a control.
     "workspace/tooltips.rs tooltip_card",
-    // The first-run card in the window's corner, and its keys.
-    "workspace/welcome.rs welcome_card",
-    "workspace/welcome.rs card_keys",
 ];
 /// What drawing through a component looks like in a function's body.
 const COMPONENTS: &[&str] = &[
@@ -1180,8 +1177,8 @@ const NOT_DRAWN: &[(&str, &str)] = &[
         "a drag; GPUI refreshes the window on every move, and the folder check refreshes too",
     ),
     (
-        "workspace/welcome.rs Guide",
-        "the card writes its window and focus here while it draws, so observing it would redraw          forever; the guide's buttons refresh every window themselves",
+        "workspace/welcome.rs WelcomeDecided",
+        "the first run's welcome page was decided on at startup; never drawn",
     ),
     (
         "workspace/whats_new_page.rs StartupDone",
@@ -1655,11 +1652,6 @@ const WINDOW_REFRESHES: &[(&str, usize, &str)] = &[
         "workspace/pindrop.rs",
         1,
         "the pin zone's folder check during a drag (PinDrop, listed in NOT_DRAWN)",
-    ),
-    (
-        "workspace/welcome.rs",
-        8,
-        "the guide (Guide, listed in NOT_DRAWN): observing it would redraw forever",
     ),
 ];
 
