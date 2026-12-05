@@ -5,7 +5,9 @@
 use std::borrow::Cow;
 use std::path::PathBuf;
 use std::rc::Rc;
+use std::time::{Duration, SystemTime};
 
+use arke_core::index_service::{HOT_FOLDER_THRESHOLD, HOT_FOLDERS_MAX, IndexStatus, RootStatus};
 use gpui::{AnyElement, App, ClickEvent, Context, SharedString, div, prelude::*};
 use rust_i18n::t;
 
@@ -56,6 +58,207 @@ pub(super) fn skip_build(p: &Page<'_>, _: &mut Context<SettingsPanel>) -> AnyEle
         switch("search-skip-build", p.s.search_skip_build_dirs, |st| {
             st.search_skip_build_dirs = !st.search_skip_build_dirs;
         }),
+    )
+}
+
+/// How often the index status is read again while its page is open. Reading it takes two small
+/// locks and no disk access.
+pub(super) const INDEX_STATUS_REFRESH: Duration = Duration::from_secs(2);
+
+/// What the index is doing and how big it is (#884), read-only: whether it is built, the items
+/// and last change per drive, and the folders that changed the most in the last hour, each with
+/// a way to leave it out of the search. It always shows, drawn from what the index service
+/// already holds (`IndexService::root_status`, `hot_folders`): no disk access.
+pub(super) fn index_status(p: &Page<'_>, cx: &mut Context<SettingsPanel>) -> AnyElement {
+    let title = SharedString::from(t!("settings.index_status").into_owned());
+    if !p.s.global_search {
+        return card(
+            Icon::Search,
+            title,
+            Some(t!("settings.index_status_off")),
+            div().into_any_element(),
+        );
+    }
+    let status =
+        crate::global_search::GlobalSearch::global(cx).map_or_default(|g| g.read(cx).status);
+    let service = crate::global_search::GlobalSearch::local_service(cx);
+    let roots = service
+        .as_ref()
+        .map_or_default(|service| service.root_status());
+    let hot = service
+        .as_ref()
+        .map_or_default(|service| service.hot_folders(HOT_FOLDER_THRESHOLD, HOT_FOLDERS_MAX));
+    let now = SystemTime::now();
+    let last = roots.iter().filter_map(|r| r.changed_at).max();
+    let mut rows = vec![card(
+        Icon::Search,
+        title,
+        Some(Cow::Owned(summary(status, last, now))),
+        div().into_any_element(),
+    )];
+    for root in &roots {
+        rows.push(row(
+            Icon::Drive,
+            SharedString::from(root.root.display().to_string()),
+            Some(row_desc(Cow::Owned(root_line(root, now)))),
+            div().into_any_element(),
+        ));
+    }
+    let hot = hot_entries(hot, &p.s.search_excluded);
+    if !hot.is_empty() {
+        rows.push(hot_heading());
+        for (ix, entry) in hot.into_iter().enumerate() {
+            rows.push(hot_row(ix, entry));
+        }
+    }
+    lines(rows)
+}
+
+/// The first line: built or not, how many items, and when the index last changed.
+fn summary(status: IndexStatus, last: Option<SystemTime>, now: SystemTime) -> String {
+    let sep = t!("ops.separator");
+    let mut parts: Vec<String> = Vec::new();
+    match (status.count, status.scanning) {
+        (None, None) => parts.push(t!("settings.index_status_starting").into_owned()),
+        (None, Some(found)) => parts.push(
+            t!(
+                "search.index_building",
+                count = arke_core::format::format_count(found)
+            )
+            .into_owned(),
+        ),
+        (Some(count), scanning) => {
+            parts.push(tn!("settings.index_status_items", count).into_owned());
+            if scanning.is_some() {
+                parts.push(t!("settings.index_status_updating").into_owned());
+            }
+        }
+    }
+    parts.extend(last.and_then(|at| changed_text(at, now)));
+    parts.join(sep.as_ref())
+}
+
+/// One drive: its items and when the index last changed under it.
+fn root_line(root: &RootStatus, now: SystemTime) -> String {
+    let sep = t!("ops.separator");
+    let items = root.items.map_or_else(
+        || t!("settings.index_status_counting").into_owned(),
+        |n| tn!("settings.index_status_items", n).into_owned(),
+    );
+    std::iter::once(items)
+        .chain(root.changed_at.and_then(|at| changed_text(at, now)))
+        .collect::<Vec<_>>()
+        .join(sep.as_ref())
+}
+
+/// "Last change: 2 minutes ago"; nothing for a week or more, or for a clock that went back.
+fn changed_text(at: SystemTime, now: SystemTime) -> Option<String> {
+    use crate::home::Ago;
+    let when = match crate::home::ago(now, at) {
+        Ago::JustNow => t!("home.just_now").into_owned(),
+        Ago::Minutes(n) => tn!("home.minutes_ago", n).into_owned(),
+        Ago::Hours(n) => tn!("home.hours_ago", n).into_owned(),
+        Ago::Yesterday => t!("home.yesterday").into_owned(),
+        Ago::Days(n) => tn!("home.days_ago", n).into_owned(),
+        Ago::Date => return None,
+    };
+    Some(t!("settings.index_status_changed", when = when).into_owned())
+}
+
+/// A folder in the busiest list.
+#[derive(Debug, PartialEq, Eq)]
+struct HotEntry {
+    folder: PathBuf,
+    changes: u32,
+    /// Already on the exclusion list: shown as such, with a way back, so the button under the
+    /// pointer (or the keyboard) stays put when it is pressed.
+    excluded: bool,
+}
+
+/// The busiest folders as rows: a folder inside an excluded one is left out (excluding that one
+/// already covers it), one that is excluded itself stays with its way back.
+fn hot_entries(hot: Vec<(PathBuf, u32)>, excluded: &[PathBuf]) -> Vec<HotEntry> {
+    hot.into_iter()
+        .filter_map(|(folder, changes)| {
+            let itself = excluded.iter().any(|e| arke_core::path::same(e, &folder));
+            let inside = excluded
+                .iter()
+                .any(|e| arke_core::path::is_within(&folder, e));
+            (itself || !inside).then_some(HotEntry {
+                folder,
+                changes,
+                excluded: itself,
+            })
+        })
+        .collect()
+}
+
+/// Over the busiest folders: what the list is, and what leaving one out does.
+fn hot_heading() -> AnyElement {
+    div()
+        .px(theme::s_16())
+        .pt(theme::s_12())
+        .pb(theme::s_4())
+        .flex()
+        .flex_col()
+        .gap(theme::s_2())
+        .child(
+            div()
+                .text_size(theme::fs_13())
+                .font_weight(theme::FW_STRONG)
+                .child(t!("settings.index_hot").into_owned()),
+        )
+        .child(row_desc(t!(
+            "settings.index_hot_desc",
+            count = HOT_FOLDER_THRESHOLD.to_string()
+        )))
+        .into_any_element()
+}
+
+/// A busy folder with its changes and the button that leaves it out of the search (or puts it
+/// back).
+fn hot_row(ix: usize, entry: HotEntry) -> AnyElement {
+    let HotEntry {
+        folder,
+        changes,
+        excluded,
+    } = entry;
+    let target = folder.clone();
+    if excluded {
+        return network_row(
+            ("index-hot-readd", ix),
+            Icon::Folder,
+            &folder,
+            Some(t!("settings.search_network_excluded").into_owned()),
+            true,
+            t!("settings.search_network_readd").into_owned(),
+            move |st| {
+                st.search_excluded
+                    .retain(|p| !arke_core::path::same(p, &target));
+            },
+        );
+    }
+    let count = tn!(
+        "settings.index_hot_changes",
+        usize::try_from(changes).unwrap_or(usize::MAX)
+    )
+    .into_owned();
+    network_row(
+        ("index-hot-exclude", ix),
+        Icon::Folder,
+        &folder,
+        Some(count),
+        false,
+        t!("settings.index_hot_exclude").into_owned(),
+        move |st| {
+            if !st
+                .search_excluded
+                .iter()
+                .any(|p| arke_core::path::same(p, &target))
+            {
+                st.search_excluded.push(target.clone());
+            }
+        },
     )
 }
 
@@ -446,4 +649,46 @@ fn network_row(
         )
         .child(div().flex_none().child(button))
         .into_any_element()
+}
+
+#[cfg(test)]
+mod tests {
+    use std::path::PathBuf;
+
+    use super::{HotEntry, hot_entries};
+
+    fn p(s: &str) -> PathBuf {
+        PathBuf::from(s)
+    }
+
+    /// A folder inside an excluded one is left out, an excluded one stays with its way back, and
+    /// the order (busiest first) is kept.
+    #[test]
+    fn hot_entries_follow_the_exclusions() {
+        let hot = vec![
+            (p(r"C:\a\cache"), 900),
+            (p(r"C:\b\logs"), 500),
+            (p(r"C:\b"), 300),
+            (p(r"D:\work\tmp"), 250),
+        ];
+        let excluded = [p(r"C:\b"), p(r"C:\a\cache")];
+        let entry = |folder: &str, changes, excluded| HotEntry {
+            folder: p(folder),
+            changes,
+            excluded,
+        };
+        assert_eq!(
+            hot_entries(hot, &excluded),
+            [
+                entry(r"C:\a\cache", 900, true),
+                entry(r"C:\b", 300, true),
+                entry(r"D:\work\tmp", 250, false),
+            ]
+        );
+    }
+
+    #[test]
+    fn no_hot_folders_no_entries() {
+        assert!(hot_entries(Vec::new(), &[p(r"C:\x")]).is_empty());
+    }
 }
