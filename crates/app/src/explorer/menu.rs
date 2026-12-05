@@ -848,6 +848,20 @@ impl ContextMenu {
         .map(|i| i.command)
     }
 
+    /// Whether `level` draws its row of icon buttons first (#671). As in File Explorer, the top
+    /// level has it at the top when it opened down from the pointer, and at the bottom, next to
+    /// the pointer still, when it had to open upward; the other rows keep their order. Decided
+    /// when the level is first placed (`PopupState::opened_up`), so it stays put as rows come in
+    /// later; on top until then. Submenus have no icon row, and keep it last if one ever does.
+    pub(crate) fn icon_row_on_top(&self, level: usize) -> bool {
+        level == 0
+            && !self
+                .popups
+                .first()
+                .and_then(|p| p.state.opened_up())
+                .unwrap_or(false)
+    }
+
     /// Entries at `level` (0 is the top level).
     fn level(&self, level: usize) -> &[MenuEntry] {
         let mut entries = self.entries.as_slice();

@@ -144,6 +144,8 @@ fn menu_entries_reorder_by_drag_in_settings(cx: &mut TestAppContext) {
     };
     assert!(above(cx, "menu-row", "open", "properties"));
     assert!(above(cx, "menu-preview", "open", "properties"));
+    // The preview shows the menu opened down from the pointer: the icon row on top (#671).
+    assert!(above(cx, "menu-preview", "actions", "open"));
 
     // Properties dragged up onto Open.
     let (from, to) = (drawn(cx, "menu-row properties"), drawn(cx, "menu-row open"));
