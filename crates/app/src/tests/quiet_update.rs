@@ -25,6 +25,8 @@ struct FakeHost {
     /// An all-users install: the installer would ask for approval.
     needs_approval: AtomicBool,
     shutting_down: AtomicBool,
+    /// The new copy doesn't start when put in place in the background (security software).
+    background_blocked: AtomicBool,
     /// The channels the app asked GitHub about.
     checks: Mutex<Vec<Channel>>,
     downloads: Mutex<Vec<Asked>>,
@@ -64,6 +66,9 @@ impl Host for FakeHost {
 
     fn apply(&self, file: &Path, launch: Launch) -> Result<Applied, UpdateError> {
         self.applied.lock().push((file.to_path_buf(), launch));
+        if launch == Launch::Background && self.background_blocked.load(Ordering::Relaxed) {
+            return Err(UpdateError::NotStarted(std::io::Error::other("blocked")));
+        }
         Ok(Applied::Quit)
     }
 
@@ -544,6 +549,31 @@ fn an_open_window_keeps_it_waiting(cx: &mut TestAppContext) {
         "the last window closed"
     );
     assert_eq!(host.applied(), [(file, Launch::Background)]);
+}
+
+/// The new copy blocked from starting (security software): the download is kept, nothing is
+/// tried again by itself, and it still waits for the next restart.
+#[gpui::test]
+fn a_blocked_background_update_waits_for_the_next_restart(cx: &mut TestAppContext) {
+    update_quiet::mark_resident(true, false);
+    let host = fake_host_app(cx);
+    host.background_blocked.store(true, Ordering::Relaxed);
+    let file = ready_in_background(cx, &host);
+    assert_eq!(host.applied(), [(file, Launch::Background)], "tried once");
+    assert!(host.discarded.lock().is_empty(), "the download is kept");
+    cx.executor().advance_clock(Duration::from_secs(
+        u64::from(update_quiet::IDLE_MINUTES + 3) * 60,
+    ));
+    cx.run_until_parked();
+    assert!(
+        !cx.update(update_quiet::apply_when_idle),
+        "not again by itself"
+    );
+    assert_eq!(host.applied().len(), 1);
+    assert!(matches!(
+        cx.update(|cx| UpdateState::get(cx)),
+        UpdateState::Ready(..)
+    ));
 }
 
 /// Closing the last window puts the update in a minute later, not at once; a window opened and

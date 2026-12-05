@@ -122,6 +122,10 @@ pub(crate) fn set_host_for_test(host: Arc<dyn Host>, cx: &mut App) {
 // ───────────────────────── State ─────────────────────────
 
 #[derive(Default)]
+#[expect(
+    clippy::struct_excessive_bools,
+    reason = "independent facts about the update in flight, not one state"
+)]
 pub(crate) struct Quiet {
     /// Downloaded and verified, waiting for a restart.
     ready: Option<(Release, PathBuf)>,
@@ -146,6 +150,9 @@ pub(crate) struct Quiet {
     closes_seen: u64,
     /// "Restart now" was chosen while file operations ran: it waits for them.
     restart_waiting: bool,
+    /// Putting it in by itself failed this run (the new copy didn't start: blocked by security
+    /// software, say): it isn't tried again by itself, and goes in at the next restart.
+    background_failed: bool,
 }
 
 impl Global for Quiet {}
@@ -615,12 +622,29 @@ fn apply(launch: Launch, cx: &mut App) {
             if installer {
                 update::release_setup();
             }
+            // Put in by itself in the background: kept, not tried again this run; it goes in at
+            // the next restart, or with "Restart now".
+            if launch == Launch::Background {
+                log::warn!(
+                    "update: couldn't put {} in place in the background ({err}); it goes in at \
+                     the next restart",
+                    file.display()
+                );
+                state(cx).background_failed = true;
+                return;
+            }
             log::warn!("update: couldn't put {} in place: {err}", file.display());
             state(cx).ready = None;
             host.discard(&file);
             UpdateState::set(cx, UpdateState::Failed(err.to_string()));
         }
     }
+}
+
+/// Whether putting the update in by itself already failed this run.
+fn background_failed(cx: &App) -> bool {
+    cx.try_global::<Quiet>()
+        .is_some_and(|q| q.background_failed)
 }
 
 /// Whether Arke is in the background with nothing open or running: no window, no file operation.
@@ -634,7 +658,7 @@ fn quiet_background(cx: &App) -> bool {
 /// last window closes.
 /// Returns whether it went in; otherwise "Restart to update" stays as the fallback.
 pub(crate) fn apply_when_idle(cx: &mut App) -> bool {
-    if !ready_quietly(cx) || !enabled(cx) || !quiet_background(cx) {
+    if !ready_quietly(cx) || !enabled(cx) || !quiet_background(cx) || background_failed(cx) {
         return false;
     }
     let installer = cx
@@ -697,7 +721,7 @@ fn watch_idle(cx: &mut App) {
 
 /// One minute of [`watch_idle`]; `false` once it is done.
 fn idle_tick(cx: &mut App) -> bool {
-    let waiting = ready_quietly(cx) && enabled(cx);
+    let waiting = ready_quietly(cx) && enabled(cx) && !background_failed(cx);
     let busy = !RESIDENT.load(Ordering::Relaxed) || !cx.windows().is_empty() || ops_running(cx);
     let silently = host(cx).installs_silently();
     let installer = cx
