@@ -27,9 +27,9 @@
 //!   button out of its state: the selection's, the split view's, Paste) as chips like the bar's
 //!   buttons, each with a small badge for its state (its words are read with its name), which
 //!   drag like the rest; and the tray. It wraps at a narrow width and scrolls when short.
-//! - Region labels don't overlap: one that would run into an earlier one, or off the window's
-//!   top, goes to its outline's bottom edge instead, or inside its corner when that is taken
-//!   too. An outline running past the window's edge is drawn inside it.
+//! - Region labels don't overlap: one that would run into an earlier one, or off the window,
+//!   goes to its outline's right corner instead, then to its bottom edge, then inside it. An
+//!   outline running past the window's edge is drawn inside it.
 //! - An item dragged to the tray is hidden (one that can't be, Back, Forward and the tabs, isn't
 //!   taken); one dragged out of it, to its region, shows again.
 //! - From the keyboard (the editor takes every key while open but the system's Alt+F4 and
@@ -629,17 +629,25 @@ fn badge(tag: &str) -> gpui::Svg {
         .text_color(theme::text_subtle())
 }
 
-/// Where a region's or a place's label sits on its outline.
+/// Which edge of its outline a region's or a place's label sits on.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-enum TagAt {
-    /// Across the top edge, at its left corner.
+enum TagEdge {
+    /// Across the top edge.
     Top,
-    /// Across the bottom edge, at its left corner.
+    /// Across the bottom edge.
     Bottom,
-    /// Inside, at the top left corner: both edges are taken or off the window.
+    /// Inside, at the top: both edges are taken or off the window.
     InsideTop,
-    /// Inside, at the bottom left corner: the top left corner is taken too.
+    /// Inside, at the bottom: the top inside is taken too.
     InsideBottom,
+}
+
+/// Where a region's or a place's label sits on its outline: an edge, at its left corner or
+/// its right one.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+struct TagAt {
+    edge: TagEdge,
+    right: bool,
 }
 
 /// About how wide a label for `label` is drawn (it isn't laid out yet): CJK characters a full
@@ -654,7 +662,7 @@ fn tag_width(label: &str) -> Pixels {
 
 /// Where the label of an outline at `bounds` goes so it stays in the window (`viewport`) and
 /// clear of the labels placed before it (`taken`, which it joins): its top edge, else its
-/// bottom edge, else inside.
+/// bottom edge, else inside; at each, its left corner, else its right one.
 fn tag_spot(
     label: &str,
     bounds: Bounds<Pixels>,
@@ -662,33 +670,45 @@ fn tag_spot(
     taken: &mut Vec<Bounds<Pixels>>,
 ) -> TagAt {
     let width = tag_width(label);
-    let left = bounds.left() + theme::s_8();
     let half = theme::s_8();
-    let at = |top: Pixels| Bounds {
-        origin: point(left, top),
-        size: size(width, theme::s_16()),
+    let top_of = |edge| match edge {
+        TagEdge::Top => bounds.top() - half,
+        TagEdge::Bottom => bounds.bottom() - half,
+        TagEdge::InsideTop => bounds.top() + theme::s_4(),
+        TagEdge::InsideBottom => bounds.bottom() - theme::s_4() - theme::s_16(),
+    };
+    let spot = |at: TagAt| {
+        let left = if at.right {
+            bounds.right() - theme::s_8() - width
+        } else {
+            bounds.left() + theme::s_8()
+        };
+        Bounds {
+            origin: point(left, top_of(at.edge)),
+            size: size(width, theme::s_16()),
+        }
     };
     let fits = |spot: &Bounds<Pixels>, taken: &[Bounds<Pixels>]| {
         spot.top() >= px(0.)
             && spot.bottom() <= viewport.height
             && !taken.iter().any(|other| other.intersects(spot))
     };
-    let spots = [
-        (at(bounds.top() - half), TagAt::Top),
-        (at(bounds.bottom() - half), TagAt::Bottom),
-        (at(bounds.top() + theme::s_4()), TagAt::InsideTop),
-        (
-            at(bounds.bottom() - theme::s_4() - theme::s_16()),
-            TagAt::InsideBottom,
-        ),
-    ];
-    let (spot, place) = spots
-        .iter()
-        .find(|(spot, _)| fits(spot, taken))
-        .copied()
-        .unwrap_or(spots[2]);
-    taken.push(spot);
-    place
+    let fallback = TagAt {
+        edge: TagEdge::InsideTop,
+        right: false,
+    };
+    let at = [
+        TagEdge::Top,
+        TagEdge::Bottom,
+        TagEdge::InsideTop,
+        TagEdge::InsideBottom,
+    ]
+    .into_iter()
+    .flat_map(|edge| [false, true].map(|right| TagAt { edge, right }))
+    .find(|at| fits(&spot(*at), taken))
+    .unwrap_or(fallback);
+    taken.push(spot(at));
+    at
 }
 
 /// A region's or a place's name, on a small accent label at its outline's corner (`at`); the
@@ -697,7 +717,13 @@ fn region_tag(id: &'static str, label: SharedString, at: TagAt) -> Div {
     let tag = div()
         .debug_selector(move || format!("{id}-tag"))
         .absolute()
-        .left(theme::s_8())
+        .map(|d| {
+            if at.right {
+                d.right(theme::s_8())
+            } else {
+                d.left(theme::s_8())
+            }
+        })
         .h(theme::s_16())
         .px(theme::s_6())
         .flex()
@@ -709,11 +735,11 @@ fn region_tag(id: &'static str, label: SharedString, at: TagAt) -> Div {
         .font_weight(theme::FW_STRONG)
         .whitespace_nowrap()
         .child(label);
-    match at {
-        TagAt::Top => tag.top(-theme::s_8()),
-        TagAt::Bottom => tag.bottom(-theme::s_8()),
-        TagAt::InsideTop => tag.top(theme::s_4()),
-        TagAt::InsideBottom => tag.bottom(theme::s_4()),
+    match at.edge {
+        TagEdge::Top => tag.top(-theme::s_8()),
+        TagEdge::Bottom => tag.bottom(-theme::s_8()),
+        TagEdge::InsideTop => tag.top(theme::s_4()),
+        TagEdge::InsideBottom => tag.bottom(theme::s_4()),
     }
 }
 
