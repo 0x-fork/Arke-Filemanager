@@ -11009,6 +11009,14 @@ cmd.open_setup_guide:
   es: Página de bienvenida
   pt-BR: Página de boas-vindas
   ja: ようこそページ
+cmd.edit_layout:
+  en: Edit layout
+  zh-TW: 編輯版面
+  zh-CN: 编辑布局
+  de: Layout bearbeiten
+  es: Editar diseño
+  pt-BR: Editar layout
+  ja: レイアウトを編集
 cmd.go_up:
   en: Up one level
   zh-TW: 上一層
@@ -12723,14 +12731,118 @@ layout.edit_menu:
   es: "Editar diseño…"
   pt-BR: "Editar layout…"
   ja: "レイアウトを編集…"
-layout.editor_soon:
-  en: "The layout editor comes in a later version. Until then, right-click a button or a sidebar section to move or hide it."
-  zh-TW: "版面編輯器會在之後的版本推出。在那之前，在按鈕或側邊欄區塊上按右鍵就能移動或隱藏它。"
-  zh-CN: "布局编辑器将在以后的版本中推出。在那之前，右键单击按钮或侧边栏区域即可移动或隐藏它。"
-  de: "Der Layout-Editor kommt in einer späteren Version. Bis dahin lassen sich Schaltflächen und Seitenleistenbereiche per Rechtsklick verschieben oder ausblenden."
-  es: "El editor de diseño llegará en una versión posterior. Mientras tanto, haz clic derecho en un botón o una sección de la barra lateral para moverlo u ocultarlo."
-  pt-BR: "O editor de layout chega em uma versão futura. Até lá, clique com o botão direito em um botão ou seção da barra lateral para movê-lo ou ocultá-lo."
-  ja: "レイアウト エディターは今後のバージョンで追加されます。それまでは、ボタンやサイドバーのセクションを右クリックして移動または非表示にできます。"
+layout.done:
+  en: "Done"
+  zh-TW: "完成"
+  zh-CN: "完成"
+  de: "Fertig"
+  es: "Listo"
+  pt-BR: "Concluído"
+  ja: "完了"
+layout.tip:
+  en: "Drag the buttons to move them; Esc cancels."
+  zh-TW: "拖曳按鈕就能移動它們；按 Esc 取消。"
+  zh-CN: "拖动按钮即可移动它们；按 Esc 取消。"
+  de: "Schaltflächen zum Verschieben ziehen; Esc bricht ab."
+  es: "Arrastra los botones para moverlos; Esc cancela."
+  pt-BR: "Arraste os botões para movê-los; Esc cancela."
+  ja: "ボタンをドラッグして移動します。Esc でキャンセルします。"
+layout.hint:
+  en: "Drag an item within its dashed area, or to another place it can go. Drag it to Hidden items to hide it."
+  zh-TW: "在虛線框裡拖曳項目來排序，或拖到它能放的其他位置；拖到「隱藏的項目」就會隱藏。"
+  zh-CN: "在虚线框内拖动项目来排序，或拖到它能放的其他位置；拖到“隐藏的项目”即可隐藏。"
+  de: "Elemente innerhalb ihres gestrichelten Bereichs oder an einen anderen möglichen Platz ziehen. Zum Ausblenden auf „Ausgeblendete Elemente“ ziehen."
+  es: "Arrastra un elemento dentro de su área discontinua o a otro lugar posible. Arrástralo a Elementos ocultos para ocultarlo."
+  pt-BR: "Arraste um item dentro da área tracejada ou para outro lugar possível. Arraste-o para Itens ocultos para ocultá-lo."
+  ja: "項目は点線の枠内や、置ける別の場所へドラッグできます。「非表示の項目」へドラッグすると非表示になります。"
+layout.tray:
+  en: "Hidden items"
+  zh-TW: "隱藏的項目"
+  zh-CN: "隐藏的项目"
+  de: "Ausgeblendete Elemente"
+  es: "Elementos ocultos"
+  pt-BR: "Itens ocultos"
+  ja: "非表示の項目"
+layout.tray_empty:
+  en: "Drag an item here to hide it"
+  zh-TW: "把項目拖到這裡就會隱藏"
+  zh-CN: "把项目拖到这里即可隐藏"
+  de: "Element hierher ziehen, um es auszublenden"
+  es: "Arrastra un elemento aquí para ocultarlo"
+  pt-BR: "Arraste um item para cá para ocultá-lo"
+  ja: "ここへドラッグすると非表示になります"
+layout.nav_group:
+  en: "Navigation buttons"
+  zh-TW: "導覽按鈕"
+  zh-CN: "导航按钮"
+  de: "Navigationsschaltflächen"
+  es: "Botones de navegación"
+  pt-BR: "Botões de navegação"
+  ja: "ナビゲーション ボタン"
+layout.region_sidebar:
+  en: "Sidebar sections"
+  zh-TW: "側邊欄區塊"
+  zh-CN: "侧边栏区域"
+  de: "Seitenleistenbereiche"
+  es: "Secciones de la barra lateral"
+  pt-BR: "Seções da barra lateral"
+  ja: "サイドバーのセクション"
+layout.region_actions:
+  en: "Pane bar buttons"
+  zh-TW: "窗格列的按鈕"
+  zh-CN: "窗格栏的按钮"
+  de: "Schaltflächen der Bereichsleiste"
+  es: "Botones de la barra del panel"
+  pt-BR: "Botões da barra do painel"
+  ja: "ペイン バーのボタン"
+layout.region_tools:
+  en: "View tools"
+  zh-TW: "檢視工具"
+  zh-CN: "视图工具"
+  de: "Ansichtswerkzeuge"
+  es: "Herramientas de vista"
+  pt-BR: "Ferramentas de exibição"
+  ja: "表示ツール"
+layout.path_bar:
+  en: "Path bar"
+  zh-TW: "路徑列"
+  zh-CN: "路径栏"
+  de: "Pfadleiste"
+  es: "Barra de ruta"
+  pt-BR: "Barra de caminho"
+  ja: "パス バー"
+layout.place_sidebar_top:
+  en: "Sidebar's top row"
+  zh-TW: "側邊欄頂端"
+  zh-CN: "侧边栏顶端"
+  de: "Obere Zeile der Seitenleiste"
+  es: "Fila superior de la barra lateral"
+  pt-BR: "Linha superior da barra lateral"
+  ja: "サイドバーの上端"
+layout.place_pane_bar:
+  en: "Pane bar"
+  zh-TW: "窗格列"
+  zh-CN: "窗格栏"
+  de: "Bereichsleiste"
+  es: "Barra del panel"
+  pt-BR: "Barra do painel"
+  ja: "ペイン バー"
+layout.place_title_bar:
+  en: "Title bar"
+  zh-TW: "標題列"
+  zh-CN: "标题栏"
+  de: "Titelleiste"
+  es: "Barra de título"
+  pt-BR: "Barra de título"
+  ja: "タイトル バー"
+layout.place_own_row:
+  en: "Row of their own"
+  zh-TW: "獨立一列"
+  zh-CN: "独立一行"
+  de: "Eigene Zeile"
+  es: "Fila propia"
+  pt-BR: "Linha própria"
+  ja: "専用の行"
 layout.peer:
   en: "Copy to and Move to the other side"
   zh-TW: "複製到、移動到另一側"

@@ -361,26 +361,6 @@ fn the_navigation_group_goes_to_the_pane_bar_and_back(cx: &mut TestAppContext) {
     assert!(!drawn(cx, "refresh"), "still hidden there");
 }
 
-/// The pen, in the navigation group, and "Edit layout…" in the pane bar's menus say the layout
-/// editor is coming (the later version replaces this).
-#[gpui::test]
-fn the_pen_says_the_editor_is_coming(cx: &mut TestAppContext) {
-    let (_ws, view, cx) = open(cx);
-    let soon = Some(t!("layout.editor_soon").into_owned());
-    let notice = |cx: &mut VisualTestContext| view.update(cx, |v, _| v.notice.text.clone());
-    let pen = bounds(cx, "edit-layout").center();
-    cx.simulate_click(pen, Modifiers::none());
-    settle(cx);
-    assert_eq!(notice(cx), soon);
-    view.update(cx, |v, cx| {
-        v.notice.text = None;
-        cx.notify();
-    });
-    side_menus::right_click(cx, "toggle-preview");
-    pick(cx, &t!("layout.edit_menu"));
-    assert_eq!(notice(cx), soon);
-}
-
 /// The selection's buttons in the order they fold into "⋯" with Cut hidden, the least used first.
 const FOLD_ORDER: [&str; 4] = ["sel-open", "sel-rename", "sel-copy", "sel-delete"];
 

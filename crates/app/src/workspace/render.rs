@@ -75,61 +75,12 @@ impl Render for Workspace {
         // changed.
         let props = self.sidebar_props(cx);
         self.sidebar.update(cx, |s, cx| s.set_props(props, cx));
-        // Left column: title row (window drag area) and sidebar, or the column of icons it
-        // collapses to. The sidebar draws itself, as a view of its own.
-        let left = div()
-            .id("sidebar-column")
-            .debug_selector(|| "sidebar-column".to_owned())
-            .w(theme::sidebar_width())
-            .flex_none()
-            .h_full()
-            .relative()
-            .flex()
-            .flex_col()
-            .child(self.sidebar.clone());
-        // Settings and Recycle Bin pages replace the panes; the sidebar stays.
-        let content = match self.render_settings_page(window, cx) {
-            Some(page) => page,
-            None => match self.render_recycle_page(window, cx) {
-                Some(page) => page,
-                None => match self.render_home_page(window, cx) {
-                    Some(page) => page,
-                    None => {
-                        if let Some(page) = self.render_whats_new_page(window, cx) {
-                            page
-                        } else if let Some(page) = self.render_welcome_page(window, cx) {
-                            page
-                        } else {
-                            self.hand_start_clock(start_clock, cx);
-                            self.render_panes(window, cx)
-                        }
-                    }
-                },
-            },
+        // The layout editor, while it is open, stands in for the sidebar and the content
+        // (`edit_layout.rs`); nothing of it is built otherwise.
+        let body = match self.render_layout_editor(window, cx) {
+            Some(editor) => editor,
+            None => self.render_body(start_clock, window, cx),
         };
-        // Tabs in the title bar: the window's title row (tabs, window buttons) is over whatever
-        // the tab shows, which then has no title row of its own (`title_bar.rs`).
-        let content = if Self::tabs_in_title(cx) {
-            div()
-                .flex()
-                .flex_col()
-                .flex_1()
-                .min_w_0()
-                .h_full()
-                .child(self.render_title_tabs(window, cx))
-                .child(div().flex().flex_1().min_h_0().child(content))
-                .into_any_element()
-        } else {
-            content
-        };
-        let body = div()
-            .relative()
-            .flex()
-            .flex_1()
-            .min_h_0()
-            .child(left)
-            .child(content)
-            .children(self.render_sidebar_edge(cx));
         let root = div().id("workspace").key_context("Workspace");
         // Where no place under the pointer takes a drop, the drag card and the cursor of a drag
         // from another program say so.
@@ -375,6 +326,72 @@ impl Render for Workspace {
 const STATUS_REACH: f32 = 24.;
 
 impl Workspace {
+    /// The window under its overlays: the sidebar's column and what the active tab shows (a
+    /// page, or the panes), with the tabs over it when they are in the title bar.
+    fn render_body(
+        &self,
+        start_clock: crate::explorer::StartClock,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> AnyElement {
+        // Left column: title row (window drag area) and sidebar, or the column of icons it
+        // collapses to. The sidebar draws itself, as a view of its own.
+        let left = div()
+            .id("sidebar-column")
+            .debug_selector(|| "sidebar-column".to_owned())
+            .w(theme::sidebar_width())
+            .flex_none()
+            .h_full()
+            .relative()
+            .flex()
+            .flex_col()
+            .child(self.sidebar.clone());
+        // Settings and Recycle Bin pages replace the panes; the sidebar stays.
+        let content = match self.render_settings_page(window, cx) {
+            Some(page) => page,
+            None => match self.render_recycle_page(window, cx) {
+                Some(page) => page,
+                None => match self.render_home_page(window, cx) {
+                    Some(page) => page,
+                    None => {
+                        if let Some(page) = self.render_whats_new_page(window, cx) {
+                            page
+                        } else if let Some(page) = self.render_welcome_page(window, cx) {
+                            page
+                        } else {
+                            self.hand_start_clock(start_clock, cx);
+                            self.render_panes(window, cx)
+                        }
+                    }
+                },
+            },
+        };
+        // Tabs in the title bar: the window's title row (tabs, window buttons) is over whatever
+        // the tab shows, which then has no title row of its own (`title_bar.rs`).
+        let content = if Self::tabs_in_title(cx) {
+            div()
+                .flex()
+                .flex_col()
+                .flex_1()
+                .min_w_0()
+                .h_full()
+                .child(self.render_title_tabs(window, cx))
+                .child(div().flex().flex_1().min_h_0().child(content))
+                .into_any_element()
+        } else {
+            content
+        };
+        div()
+            .relative()
+            .flex()
+            .flex_1()
+            .min_h_0()
+            .child(left)
+            .child(content)
+            .children(self.render_sidebar_edge(cx))
+            .into_any_element()
+    }
+
     /// The window's status bar for screen readers (#795): the active pane's status row, as one
     /// status bar along the window's bottom edge. NVDA's "read status bar" (NVDA+End) takes the
     /// element at the window's bottom-left corner and looks for a status bar among it and its

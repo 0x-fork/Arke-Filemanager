@@ -219,6 +219,7 @@ pub(crate) static COMMANDS: &[Command] = &[
         [],
         crate::workspace::OpenSetupGuide
     ),
+    command!("edit_layout", WORKSPACE, [], crate::layout::EditLayout),
     command!(
         "go_up",
         EXPLORER_PAGES,
@@ -444,6 +445,7 @@ const MOVES_FOCUS: &[&str] = &[
     "go_to_folder",
     "open_workspaces",
     "open_settings",
+    "edit_layout",
     "focus_next_region",
     "focus_prev_region",
     "focus_path_bar",

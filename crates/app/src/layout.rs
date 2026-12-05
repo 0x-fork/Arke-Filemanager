@@ -18,9 +18,10 @@
 //! (`Settings::nav_place`).
 //!
 //! The editing itself is here as plain functions on [`Settings`], so the keyboard (Shift+Alt with
-//! the arrows, #836), the right-click menus and the layout editor to come share it: move one item
-//! among the items drawn now ([`move_among`]), hide or show one ([`set_hidden`]), reset a whole
-//! area ([`reset`]) and put it back ([`Saved::restore`]).
+//! the arrows, #836), the right-click menus and the layout editor (`workspace/edit_layout.rs`)
+//! share it: move one item among the items drawn now ([`move_among`], or to a place with
+//! [`move_to`]), hide or show one ([`set_hidden`]), reset a whole area ([`reset`]) and put it back
+//! ([`Saved::restore`]), or the whole arrangement ([`Snapshot`]).
 
 use std::borrow::Cow;
 use std::cell::RefCell;
@@ -28,13 +29,13 @@ use std::cell::RefCell;
 use rust_i18n::t;
 
 use crate::key_reorder::KeyMove;
-use crate::settings::{NavPlace, Settings, SidebarSection};
+use crate::settings::{NavPlace, Settings, SidebarSection, TabStripPlace};
 
 gpui::actions!(
     workspace,
     [
-        /// The pen in the navigation group and "Edit layout…" in the regions' menus: the layout
-        /// editor, which comes in a later version (for now a notice says so).
+        /// The pen in the navigation group, "Edit layout…" in the regions' menus and the command
+        /// palette: the layout editor (`workspace/edit_layout.rs`).
         EditLayout
     ]
 );
@@ -501,11 +502,26 @@ pub(crate) fn move_among(
     shown: &[Item],
     to: KeyMove,
 ) -> Option<(usize, usize)> {
+    let at = shown.iter().position(|i| *i == item)?;
+    let place = crate::key_reorder::target(at, shown.len(), to)?;
+    move_to(s, item, shown, place)
+}
+
+/// Moves `item` to `place` among `shown`, as [`move_among`] does one step: the layout editor's
+/// drag, which may pass several items at once. `None` when it stays.
+pub(crate) fn move_to(
+    s: &mut Settings,
+    item: Item,
+    shown: &[Item],
+    place: usize,
+) -> Option<(usize, usize)> {
     if !item.orderable() {
         return None;
     }
     let at = shown.iter().position(|i| *i == item)?;
-    let place = crate::key_reorder::target(at, shown.len(), to)?;
+    if place == at || place >= shown.len() {
+        return None;
+    }
     let passed = shown[place];
     let region = item.region();
     let mut order = order(region, s);
@@ -579,23 +595,66 @@ impl Saved {
 /// Arranges `area` as built in again: every item back, in its built-in order. Where the
 /// navigation group goes stays. Returns what it was, for Undo.
 pub(crate) fn reset(s: &mut Settings, area: Area) -> Saved {
+    let saved = save(s, area);
+    // An empty arrangement of the area, put in its place, is the built-in one.
+    Saved {
+        area,
+        order: Vec::new(),
+        hidden: Vec::new(),
+        sections: Vec::new(),
+    }
+    .restore(s);
+    saved
+}
+
+/// `area`'s arrangement as it is now, to put back later.
+fn save(s: &Settings, area: Area) -> Saved {
     Saved {
         area,
         order: match area {
             Area::Nav => Vec::new(),
-            Area::PaneBar => std::mem::take(&mut s.pane_bar_order),
-            Area::Sidebar => std::mem::take(&mut s.sidebar_order),
+            Area::PaneBar => s.pane_bar_order.clone(),
+            Area::Sidebar => s.sidebar_order.clone(),
         },
         hidden: match area {
-            Area::Nav => std::mem::take(&mut s.nav_hidden),
-            Area::PaneBar => std::mem::take(&mut s.pane_bar_hidden),
+            Area::Nav => s.nav_hidden.clone(),
+            Area::PaneBar => s.pane_bar_hidden.clone(),
             Area::Sidebar => Vec::new(),
         },
         sections: if area == Area::Sidebar {
-            std::mem::take(&mut s.hidden_sections)
+            s.hidden_sections.clone()
         } else {
             Vec::new()
         },
+    }
+}
+
+/// The whole arrangement (every area, and where the navigation group and the tab strip go), as
+/// the layout editor found it when it opened: Cancel and Esc put it back in one step.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub(crate) struct Snapshot {
+    areas: [Saved; 3],
+    nav: NavPlace,
+    strip: TabStripPlace,
+}
+
+impl Snapshot {
+    /// The arrangement in `s`.
+    pub(crate) fn of(s: &Settings) -> Self {
+        Self {
+            areas: [Area::Nav, Area::PaneBar, Area::Sidebar].map(|area| save(s, area)),
+            nav: s.nav_place,
+            strip: s.tab_strip_place,
+        }
+    }
+
+    /// Puts the arrangement back as it was.
+    pub(crate) fn restore(&self, s: &mut Settings) {
+        for saved in &self.areas {
+            saved.restore(s);
+        }
+        s.nav_place = self.nav;
+        s.tab_strip_place = self.strip;
     }
 }
 
@@ -806,6 +865,59 @@ mod tests {
                 position = t!("a11y.position", position = "3", count = "5")
             )
         );
+    }
+
+    /// A drag passes several items at once: the item lands before or after the one it was let go
+    /// on, as steps one at a time would leave it; onto itself or past the end it stays.
+    #[test]
+    fn an_item_moves_to_a_place_among_the_ones_drawn() {
+        let mut s = Settings::default();
+        let shown = Region::PaneActions.items();
+        assert_eq!(move_to(&mut s, Item::Delete, shown, 3), Some((3, 8)));
+        assert_eq!(
+            keys(&order(Region::PaneActions, &s)),
+            [
+                "paste",
+                "new_folder",
+                "peer",
+                "delete",
+                "open",
+                "cut",
+                "copy",
+                "rename"
+            ]
+        );
+        let shown = order(Region::PaneActions, &s);
+        assert_eq!(move_to(&mut s, Item::Paste, &shown, 5), Some((5, 8)));
+        assert_eq!(
+            keys(&order(Region::PaneActions, &s))[..6],
+            ["new_folder", "peer", "delete", "open", "cut", "paste"]
+        );
+        let shown = order(Region::PaneActions, &s);
+        assert_eq!(move_to(&mut s, Item::Paste, &shown, 5), None);
+        assert_eq!(move_to(&mut s, Item::Paste, &shown, 8), None);
+        assert_eq!(move_to(&mut s, Item::Refresh, &[Item::Refresh], 0), None);
+    }
+
+    /// A snapshot puts back every area and both places in one step, whatever changed since.
+    #[test]
+    fn a_snapshot_puts_the_whole_arrangement_back() {
+        let mut s = Settings {
+            pane_bar_order: vec!["delete".to_owned()],
+            nav_hidden: vec!["refresh".to_owned()],
+            ..Settings::default()
+        };
+        let before = s.clone();
+        let snapshot = Snapshot::of(&s);
+        set_hidden(&mut s, Item::Cut, true);
+        set_hidden(&mut s, Item::Network, true);
+        set_hidden(&mut s, Item::Refresh, false);
+        move_among(&mut s, Item::Tabs, Region::Sidebar.items(), KeyMove::First);
+        s.nav_place = NavPlace::PaneBar;
+        s.tab_strip_place = TabStripPlace::TitleBar;
+        assert_ne!(s, before);
+        snapshot.restore(&mut s);
+        assert_eq!(s, before);
     }
 
     /// The tools segment keeps its order when an action moves, and the other way round.
