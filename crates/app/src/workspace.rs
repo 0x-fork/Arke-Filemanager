@@ -29,6 +29,7 @@ use crate::theme::{self, UiFont as _};
 mod arrange;
 mod dialogs;
 mod drag_watch;
+mod edit_layout;
 mod events;
 mod follow_rename;
 mod home_page;
@@ -427,6 +428,8 @@ pub(crate) struct Workspace {
     tab_layout: Rc<std::cell::RefCell<tabmove::TabLayoutCache>>,
     /// Tabs on top: the strip's scroll and hover (`tabstrip.rs` keeps it).
     strip: tabstrip::Strip,
+    /// The layout editor while it is open (`edit_layout.rs`).
+    edit: Option<edit_layout::Editor>,
     /// Redraws when the shared state the window draws from changes (any window may change it):
     /// the shelf, the saved workspaces (the sidebar and Ctrl+T), the preview's width, the update
     /// notice.
@@ -538,6 +541,11 @@ impl Workspace {
             let own_key =
                 (MENU_KEYS.contains(&key) || letter) && !event.keystroke.modifiers.modified();
             let _ = weak.update(cx, |this, cx| {
+                // The layout editor takes the keys while it is open (`edit_layout.rs`).
+                if this.layout_editor_key(&event.keystroke, window, cx) {
+                    cx.stop_propagation();
+                    return;
+                }
                 if own_key && this.menu_has_keys(window) {
                     return;
                 }
@@ -648,6 +656,7 @@ impl Workspace {
             tab_drag: tabdrag::TabDrag::default(),
             tab_layout: Rc::default(),
             strip: tabstrip::Strip::default(),
+            edit: None,
             _redraw: redraw,
             last_viewport_width: crate::theme::scaled_px(1200.),
             window_title: String::new(),

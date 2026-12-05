@@ -7,9 +7,9 @@
 //! menu of a region then has "Show hidden items ›" while something is hidden there, a level of
 //! the same menu listing them, and "Reset …" while the region isn't as built, which resets at
 //! once and offers Undo on the notice (R-12). The pane bar's menus end with "Edit layout…", as
-//! the navigation group's pen does ([`crate::layout::EditLayout`]); the layout editor comes in a
-//! later version. Back's and Forward's history menus end with where else the navigation group
-//! can go (R-6).
+//! the navigation group's pen does ([`crate::layout::EditLayout`]): the layout editor
+//! (`edit_layout.rs`). Back's and Forward's history menus end with where else the navigation
+//! group can go (R-6).
 
 use std::rc::Rc;
 
@@ -225,14 +225,15 @@ pub(super) fn sidebar_shown(cx: &App) -> Vec<Item> {
 }
 
 impl Workspace {
-    /// The pen, or "Edit layout…": the layout editor comes in a later version; until then a
-    /// notice says so and where the regions are arranged meanwhile.
-    pub(super) fn edit_layout(&mut self, _: &EditLayout, _: &mut Window, cx: &mut Context<Self>) {
-        self.active_view().update(cx, |view, cx| {
-            view.notice.text = Some(t!("layout.editor_soon").into_owned());
-            view.notice.action = None;
-            cx.notify();
-        });
+    /// The pen, "Edit layout…" or the command palette's entry: the layout editor opens
+    /// (`edit_layout.rs`).
+    pub(super) fn edit_layout(
+        &mut self,
+        _: &EditLayout,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        self.open_layout_editor(window, cx);
     }
 
     /// A row of a region's menu.

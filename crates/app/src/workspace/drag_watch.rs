@@ -144,12 +144,13 @@ impl Workspace {
     }
 
     /// Esc during a drag: every live reorder goes back to how it was when the drag started (the
-    /// tabs, Home's favorite cards, the menu's rows; the favorites go back as the drag ends
-    /// without a drop).
+    /// tabs, Home's favorite cards, the menu's rows, the layout editor's pieces; the favorites go
+    /// back as the drag ends without a drop).
     pub(super) fn cancel_reorders(&mut self, cx: &mut Context<Self>) {
         self.restore_tabs_origin(cx);
         self.cancel_home_card_drags(cx);
         menuprefs::cancel_reorder(cx);
+        self.cancel_layout_drag(cx);
     }
 }
 

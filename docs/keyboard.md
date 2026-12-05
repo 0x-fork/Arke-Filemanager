@@ -147,6 +147,20 @@ keyboard starts on its first button, which a screen reader announces.
 | Tab, Shift+Tab | In an open Sort or View options panel: the next or previous choice, round the ends |
 | Esc | Close the Sort or View options panel if it is open, otherwise go back to the file list |
 
+## Layout editor
+
+"Edit layout" in the command palette (a key can be given to it in Settings › Keyboard shortcuts),
+the pen beside Back and Forward, or "Edit layout…" in a toolbar button's menu opens it. It is one
+stop; a screen reader announces the item the keyboard is on, and what moved.
+
+| Keys | Action |
+| --- | --- |
+| Tab, Shift+Tab | Next or previous item, then the hidden items, Cancel and Done |
+| Shift+Alt+Left, Right, Up, Down · Shift+Alt+Home, End | Move the item one place · to the first or last place; the navigation buttons go between the sidebar and the toolbar, the tabs on top between their row and the title bar |
+| Delete | Hide the item (it goes to the hidden items) |
+| Enter | Show the hidden item again; press Cancel or Done |
+| Esc | Close the editor and put everything back as it was |
+
 ## Error messages
 
 When a file operation fails while the keyboard is in the file list (deleting a file that is in
