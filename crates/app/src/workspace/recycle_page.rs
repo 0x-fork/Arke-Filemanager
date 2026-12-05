@@ -173,6 +173,8 @@ impl Workspace {
             .items_center()
             .gap(theme::s_2())
             .pr(theme::s_8())
+            // The navigation group, when it is placed in the title bar.
+            .children(self.title_lead(cx))
             .child(
                 div()
                     .flex()
@@ -205,7 +207,7 @@ impl Workspace {
                     |_: &ClickEvent, _: &mut Window, cx: &mut App| Self::set_recycle_pinned(true, cx),
                 ))
             })
-            .child(crate::explorer::caption_buttons(window));
+            .children(Self::page_caption(window, cx));
         Some(
             div()
                 .id("recycle-page")

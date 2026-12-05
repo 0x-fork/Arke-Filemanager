@@ -1,9 +1,13 @@
 //! Tabs on top when they don't all fit (#533, #541): how narrow a tab gets before the strip
 //! scrolls, the close button that only takes room from the title where it shows, and the scroll
-//! buttons at the ends of the strip that show there are more tabs and step to them.
+//! buttons at the ends of the strip that show there are more tabs and step to them. With the tabs
+//! in the title bar (`workspace/title_bar.rs`) they shrink further, to their icon, and an "All
+//! tabs" list takes the place of the scroll buttons; what else the row leaves out to keep its
+//! drag area is [`title_fold`]'s.
 //!
 //! Everything here reads what the strip's scroll handle already holds from the last layout (its
-//! bounds, offset, largest offset and the tabs' places): nothing is measured on its own.
+//! bounds, offset, largest offset and the tabs' places); the title row only measures the parts
+//! of it that don't depend on the tabs ([`TitleCells`]).
 
 use std::rc::Rc;
 
@@ -24,8 +28,97 @@ use crate::theme;
 /// and 12 Latin ones, so tabs on similar folders still read apart.
 pub(super) const TAB_MIN_W: f32 = 160.;
 
+/// The narrowest a tab in the title bar gets (logical pixels at 100%) before the "All tabs"
+/// button shows (U-2-4): its icon and, on the active one, its close button.
+pub(super) const TITLE_TAB_MIN_W: f32 = 56.;
+
+/// The least room the title bar keeps empty to drag the window by, with the tabs in it.
+pub(super) fn drag_min() -> Pixels {
+    theme::scaled_px(160.)
+}
+
+/// The title row's room besides its controls, with the tabs in it: the drag spaces at its start
+/// and between its groups.
+pub(super) fn title_chrome() -> Pixels {
+    theme::s_8() + theme::s_4() * 2.
+}
+
 /// What rounding may leave of an offset at either end.
 const EDGE: Pixels = px(0.5);
+
+/// Where the title row with the tabs in it was laid out last (`workspace/title_bar.rs`): the
+/// row, the navigation group and what follows the drag area (the operations and window
+/// buttons). None of them depends on the tabs, so the row settles at once.
+#[derive(Clone, Default)]
+pub(super) struct TitleCells {
+    /// The whole row.
+    pub(super) row: Rc<std::cell::Cell<Pixels>>,
+    /// The navigation group at its start (zero when it isn't placed there).
+    pub(super) nav: Rc<std::cell::Cell<Pixels>>,
+    /// The operations button, the window buttons and the space after them.
+    pub(super) tail: Rc<std::cell::Cell<Pixels>>,
+}
+
+/// Which of the title row's buttons stay on it, with the tabs in the title bar: the rest goes
+/// into the "All tabs" list.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(super) struct TitleFold {
+    /// The Workspaces button, left of the tabs.
+    pub(super) workspaces: bool,
+    /// "+", right after the tabs.
+    pub(super) new_tab: bool,
+}
+
+/// What the title row keeps (`row` wide; `fixed`: its controls that always stay, the navigation
+/// group and the operations and window buttons, with the spaces between). The tabs give way
+/// first, down to nothing beside the "All tabs" button (`list`); then the Workspaces button
+/// (`workspaces`) and then "+" (`new_tab`) go into that list, so the drag area keeps `drag`.
+/// Before the row was laid out (`row` zero) everything stays.
+pub(super) fn title_fold(
+    row: Pixels,
+    fixed: Pixels,
+    workspaces: Pixels,
+    new_tab: Pixels,
+    list: Pixels,
+    drag: Pixels,
+) -> TitleFold {
+    let fits = |extra: Pixels| row <= Pixels::ZERO || fixed + list + drag + extra <= row;
+    if fits(workspaces + new_tab) {
+        TitleFold {
+            workspaces: true,
+            new_tab: true,
+        }
+    } else if fits(new_tab) {
+        TitleFold {
+            workspaces: false,
+            new_tab: true,
+        }
+    } else {
+        TitleFold {
+            workspaces: false,
+            new_tab: false,
+        }
+    }
+}
+
+/// Records the width of the element it's drawn in (which must be `relative`); draws once more
+/// when it changes, on the next frame (a refresh while drawing is dropped).
+pub(super) fn measure_width(cell: &Rc<std::cell::Cell<Pixels>>) -> AnyElement {
+    let cell = Rc::clone(cell);
+    canvas(
+        move |b, window, _| {
+            if cell.replace(b.size.width) != b.size.width {
+                window.on_next_frame(|window, _| window.refresh());
+            }
+        },
+        |_, (), _, _| {},
+    )
+    .absolute()
+    .top_0()
+    .left_0()
+    .size_full()
+    .into_any_element()
+}
 
 /// The room the close button takes at the end of a tab when it shows: the button and the gap
 /// before it.
@@ -44,6 +137,8 @@ pub(super) struct Strip {
     /// The tab on top the pointer rests on (its place), as the strip was last laid out: its
     /// close button shows and takes its room from the title.
     pub(super) hovered: Rc<std::cell::Cell<Option<usize>>>,
+    /// Where the title row was laid out, with the tabs in the title bar.
+    pub(super) title: TitleCells,
 }
 
 /// Whether the tabs overflow the strip and which ways it can scroll, as last laid out.
@@ -286,6 +381,47 @@ mod tests {
         );
         let x = step_to(view, &items, x, px(650.), false);
         assert_eq!(x, px(0.), "then the first");
+    }
+
+    /// The title row at 720 px with the full sidebar (248): 472 px, with the window buttons and
+    /// the space around them (132), the list button (32) and the drag area (160).
+    #[test]
+    fn the_title_row_keeps_its_drag_area() {
+        let fold = |row: f32, nav: f32| {
+            title_fold(
+                px(row),
+                px(132. + nav),
+                px(24.),
+                px(32.),
+                px(32.),
+                px(160.),
+            )
+        };
+        let all = TitleFold {
+            workspaces: true,
+            new_tab: true,
+        };
+        // Navigation in the sidebar: room for everything (the tabs shrink beside them).
+        assert_eq!(fold(472., 0.), all);
+        // The navigation group in the title bar too (three buttons, 100 px): the Workspaces
+        // button goes into the list first, then "+".
+        assert_eq!(
+            fold(472., 100.),
+            TitleFold {
+                workspaces: false,
+                new_tab: true,
+            }
+        );
+        assert_eq!(
+            fold(472., 134.),
+            TitleFold {
+                workspaces: false,
+                new_tab: false,
+            }
+        );
+        // A wide window keeps them; one not laid out yet too.
+        assert_eq!(fold(1252., 134.), all);
+        assert_eq!(fold(0., 134.), all);
     }
 
     #[test]

@@ -105,6 +105,7 @@ mod tests_home_keys;
 mod tests_onboarding;
 mod tests_quick_access;
 mod text_input_menu;
+mod title_bar_tabs;
 mod toast_layout;
 mod too_big_for_bin;
 mod top_bar;
@@ -1852,7 +1853,7 @@ impl gpui::Render for PaneHost {
         let title = self.title.clone();
         let row = self
             .view
-            .update(cx, |e, cx| e.render_title_row(&title, window, cx));
+            .update(cx, |e, cx| e.render_title_row(&title, None, window, cx));
         gpui::div()
             .size_full()
             .flex()

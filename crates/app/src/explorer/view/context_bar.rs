@@ -42,16 +42,21 @@ impl Explorer {
     /// The search box at `width` (see [`super::super::top_bar`]). At the width of a button it
     /// shows only its magnifier until clicked (or Ctrl+F). Its conditions are tokens before the
     /// text, counted in one when the box is too narrow for them (`search_tokens.rs`).
+    ///
+    /// `in_path`: drawn in the pane's path box (tabs in the title bar), which it fills: the scope
+    /// chip ("Downloads ▾") starts it and a × ends it that clears the search and brings the path
+    /// back; it has no magnifier and doesn't move the window when dragged.
     pub(in crate::explorer) fn render_filter_box(
         &mut self,
         state: layout::SearchBox,
         width: Pixels,
+        in_path: bool,
         window: &Window,
         cx: &mut Context<Self>,
     ) -> impl IntoElement {
         let focused = state == layout::SearchBox::Typing;
         let active = !self.query.is_empty() || self.search.mode || self.search.waiting.is_some();
-        let collapsed = width <= theme::h_ctl();
+        let collapsed = !in_path && width <= theme::h_ctl();
         // Not in use but holding text: it shows from its start and ends in "…"; the tooltip has
         // all of it.
         let summary = !focused && !collapsed && !self.query.is_empty();
@@ -64,9 +69,25 @@ impl Explorer {
         } else {
             self.render_tokens(counted, cx)
         };
+        // In the path box the scope chip leads, always shown, and opens the search panel.
+        let lead_chip = if in_path {
+            self.render_scope_chip(focused, true, cx)
+        } else {
+            None
+        };
         let filter_box = div()
             .id("filter-box")
-            .debug_selector(|| "filter-box".to_owned())
+            .debug_selector(move || {
+                if in_path {
+                    "path-search-box".to_owned()
+                } else {
+                    "filter-box".to_owned()
+                }
+            })
+            // In the path box: read as where it searches ("Search in Downloads").
+            .when(in_path, |d| {
+                d.a11y_lazy(gpui::Role::Group, || self.search_in_label())
+            })
             .key_context("FilterBar")
             .on_action(cx.listener(Self::filter_to_list))
             // Backspace at the start of the text takes the last token.
@@ -78,7 +99,7 @@ impl Explorer {
                 }),
             )
             .w_full()
-            .map(|d| Self::search_box_presses(d, collapsed, summary, cx))
+            .map(|d| Self::search_box_presses(d, collapsed, summary, !in_path, cx))
             .overflow_hidden()
             .when(collapsed, |d| {
                 d.tooltip_below(if self.query.is_empty() {
@@ -93,24 +114,29 @@ impl Explorer {
             .items_center()
             .gap(theme::s_6())
             .when(collapsed, gpui::Styled::justify_center)
-            .when(!collapsed, |d| d.pl(theme::s_12()).pr(theme::s_4()))
+            .when(!collapsed && !in_path, |d| d.pl(theme::s_12()).pr(theme::s_4()))
+            // The path bar's padding, so the chip sits where the breadcrumbs start.
+            .when(in_path, |d| d.px(theme::s_4()))
             .rounded(theme::r_8())
             .border_1()
             .map(|d| {
                 let (fill, line) = crate::components::search_field(focused, active);
                 d.bg(fill).border_color(line)
             })
-            .child(
-                svg()
-                    .path(Icon::Search.path())
-                    .size(theme::icon())
-                    .flex_none()
-                    .text_color(if active {
-                        theme::text_muted()
-                    } else {
-                        theme::text_subtle()
-                    }),
-            )
+            .children(lead_chip)
+            .when(!in_path, |d| {
+                d.child(
+                    svg()
+                        .path(Icon::Search.path())
+                        .size(theme::icon())
+                        .flex_none()
+                        .text_color(if active {
+                            theme::text_muted()
+                        } else {
+                            theme::text_subtle()
+                        }),
+                )
+            })
             .children(tokens)
             // Clip overflowing text so it doesn't draw under the scope chip.
             .when(!collapsed, |d| {
@@ -129,17 +155,20 @@ impl Explorer {
                         .when(!summary, |d| d.child(self.filter_input.clone())),
                 )
             })
-            .when(!self.query.is_empty() && !collapsed, |d| {
+            .when(!self.query.is_empty() && !collapsed && !in_path, |d| {
                 d.child(Self::filter_clear(cx))
             })
             // Scope other than "this folder": show it on the right.
-            .when(!collapsed, |d| d.children(self.render_scope_chip(focused, cx)));
+            .when(!collapsed && !in_path, |d| {
+                d.children(self.render_scope_chip(focused, false, cx))
+            })
+            // In the path box: the × that clears the search and brings the path back.
+            .when(in_path, |d| d.child(Self::path_search_close(cx)));
         let filter_box = Self::bind_scope_actions(filter_box, cx);
         div()
             .relative()
-            .flex_none()
-            .w(width)
-            .min_w(theme::h_ctl())
+            .when(in_path, |d| d.flex_1().min_w_0())
+            .when(!in_path, |d| d.flex_none().w(width).min_w(theme::h_ctl()))
             .child(filter_box)
             // While the box has focus, the scope strip shows below (this folder / subfolders / this
             // PC). It collapses once typing starts so it doesn't cover the list (Alt+Down or the

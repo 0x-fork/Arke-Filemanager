@@ -219,6 +219,22 @@ impl Workspace {
                 self.unsplit(ix, keep, window, cx);
             }
             SidebarAction::CloseSide(ix) => self.close_side(ix, window, cx),
+            SidebarAction::SwitchToTab(ix) => self.activate(ix, window, cx),
+            SidebarAction::NewTab => {
+                self.open_palette(&super::super::OpenPalette, window, cx);
+            }
+            SidebarAction::OpenWorkspaces => self.open_workspaces(window, cx),
+            SidebarAction::OpenCommandPalette => {
+                self.open_command_palette(&super::super::OpenCommandPalette, window, cx);
+            }
+            SidebarAction::TabsToSide => {
+                SettingsStore::global(cx).update(cx, |s, cx| {
+                    s.update(
+                        |st| st.tab_layout = crate::settings::TabLayout::Vertical,
+                        cx,
+                    );
+                });
+            }
             SidebarAction::MapDrive => {
                 // Free drive letters (D to Z), derived from the drives already listed instead of asking the system.
                 let used: Vec<char> = self

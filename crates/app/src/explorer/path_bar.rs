@@ -12,6 +12,8 @@
 //!   and the network shares opened before (#354). The menu opens under the bar, or above it when
 //!   there is no room below.
 //! - While typing, matching folders show below: Up/Down to pick, Tab to complete, Enter to go.
+//! - With the tabs in the title bar, a magnifier ends the bar: it (or Ctrl+F) turns the same box
+//!   into the pane's search box (`explorer/top_bar.rs`).
 //! - The Home page has the bar too, reading "Home" (#479, `Explorer::render_home_path_row`): it
 //!   edits the same way, and Esc gives the keyboard back to the page.
 //!
@@ -844,9 +846,15 @@ impl Explorer {
     }
 
     /// The path bar's room outside its breadcrumbs: the bar's line and padding, the leading and
-    /// trailing › and the blank area for clicking to edit.
-    fn path_chrome() -> Pixels {
-        px(2.) + theme::s_4() * 2. + theme::s_20() * 2. + path_blank_min()
+    /// trailing › and the blank area for clicking to edit, and with the search in the path box
+    /// (tabs in the title bar) its magnifier.
+    fn path_chrome(&self) -> Pixels {
+        let magnifier = if self.display.search_in_path {
+            theme::h_ctl_xs()
+        } else {
+            Pixels::ZERO
+        };
+        px(2.) + theme::s_4() * 2. + theme::s_20() * 2. + path_blank_min() + magnifier
     }
 
     /// Segments to draw (index, name and path; None is the collapsed "…"), total count, and the
@@ -919,19 +927,30 @@ impl Explorer {
         // The slot is the bar's share of the pane row and what the rest left over, the same in
         // every folder (`Explorer::row_layout`, #528): the levels fold to fit it. Search results
         // shown here take the room of their tag too (#562).
-        let avail = slot - Self::path_chrome() - self.search_tag_width(window);
+        let avail = slot - self.path_chrome() - self.search_tag_width(window);
         let (widths, more) = Self::crumb_widths(crumbs, window);
         super::layout::collapse_crumbs(&widths, avail, more)
     }
 
     /// The path bar's slot in the pane row: the bar fills it. `compact`: the slot is narrow, so it
-    /// shows only the current folder.
+    /// shows only the current folder. `search`: tabs in the title bar, the slot shows the search
+    /// box instead, at the same width (`explorer/top_bar.rs`), so nothing in the row moves.
     pub(super) fn render_path_slot(
         &mut self,
         compact: bool,
+        search: bool,
         window: &Window,
         cx: &mut Context<Self>,
     ) -> AnyElement {
+        let content = if search {
+            let state = self.search_box_state(window, cx);
+            let width = self.path_bar.slot.get();
+            self.sync_search_placeholder(width, window, cx);
+            self.render_filter_box(state, width, true, window, cx)
+                .into_any_element()
+        } else {
+            self.render_path_bar(compact, window, cx)
+        };
         let slot = Rc::clone(&self.path_bar.slot);
         // The breadcrumbs collapse based on this width: when it changes, draw once more with the
         // new value (the slot's width doesn't depend on its content, so this settles at once).
@@ -955,7 +974,7 @@ impl Explorer {
             .flex()
             .items_center()
             .child(capture)
-            .child(self.render_path_bar(compact, window, cx))
+            .child(content)
             .into_any_element()
     }
 
@@ -1086,6 +1105,9 @@ impl Explorer {
         let tail = current_dir
             .filter(|_| !compact && search_tag.is_none())
             .map(|dir| Self::tail_chevron(dir, tail_open, cx));
+        // Tabs in the title bar: the magnifier at the bar's end turns it into the search box.
+        let magnifier =
+            (self.display.search_in_path && !on_home).then(|| Self::path_search_magnifier(cx));
         // The bar fills its slot. Pointed at, its hairline shows, as a text box's at rest; the
         // crumbs light up inside it.
         bar.cursor_text()
@@ -1126,6 +1148,7 @@ impl Explorer {
                             .into()
                     }),
             )
+            .children(magnifier)
             .into_any_element()
     }
 

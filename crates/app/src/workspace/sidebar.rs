@@ -93,6 +93,18 @@ pub(super) enum SidebarAction {
     Unsplit(usize),
     /// Close a split tab's active side (Ctrl+W).
     CloseSide(usize),
+    /// A tab picked in the title row's "All tabs" list (tabs in the title bar).
+    SwitchToTab(usize),
+    /// A new tab, from the "All tabs" list when the title row had no room for "+".
+    NewTab,
+    /// The Workspaces panel, from the "All tabs" list when the title row had no room for its
+    /// button.
+    OpenWorkspaces,
+    /// The command palette (Ctrl+Shift+P), from a tab's menu with the tabs in the title bar.
+    OpenCommandPalette,
+    /// The tabs go to the sidebar, from a tab's menu with the tabs in the title bar (the strip's
+    /// own row has a button for it).
+    TabsToSide,
     /// Windows "Map network drive" dialog.
     MapDrive,
     /// Windows "Disconnect network drive" dialog.
