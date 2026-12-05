@@ -1398,21 +1398,22 @@ impl Workspace {
         let editor = self.edit.as_ref()?;
         let (paint, arrangement) = self.layout_paint(window, cx)?;
         let unshown = paint.unshown_pieces(&arrangement);
-        let unshown = (!unshown.is_empty()).then(|| {
-            dock_row(
-                t!("layout.unshown").into(),
-                div()
-                    .id("layout-unshown")
-                    .debug_selector(|| "layout-unshown".to_owned())
-                    .a11y(gpui::Role::Group, t!("layout.unshown"))
-                    .flex()
-                    .flex_wrap()
-                    .gap(theme::s_4())
-                    .children(unshown.iter().map(|piece| {
-                        paint.unshown(*piece, own_target(*piece, &arrangement), cx)
-                    })),
-            )
-        });
+        let unshown =
+            (!unshown.is_empty()).then(|| {
+                dock_row(
+                    t!("layout.unshown").into(),
+                    div()
+                        .id("layout-unshown")
+                        .debug_selector(|| "layout-unshown".to_owned())
+                        .a11y(gpui::Role::Group, t!("layout.unshown"))
+                        .flex()
+                        .flex_wrap()
+                        .gap(theme::s_4())
+                        .children(unshown.iter().map(|piece| {
+                            paint.unshown(*piece, own_target(*piece, &arrangement), cx)
+                        })),
+                )
+            });
         let hidden = dock_row(
             t!("layout.tray").into(),
             Self::layout_tray(&paint, &arrangement, cx),

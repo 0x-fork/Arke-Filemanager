@@ -435,7 +435,10 @@ fn the_tip_shows_the_first_time_only(cx: &mut TestAppContext) {
     change(cx, |st| st.layout_tip_seen = false);
     edit(cx);
     assert!(drawn(cx, "layout-tip") && drawn(cx, "layout-dock"));
-    assert!(!drawn(cx, "layout-hint"), "the tip stands in for the plain hint");
+    assert!(
+        !drawn(cx, "layout-hint"),
+        "the tip stands in for the plain hint"
+    );
     assert!(current(cx).layout_tip_seen, "recorded as shown");
     click(cx, "layout-tip-close");
     assert!(!drawn(cx, "layout-tip") && drawn(cx, "layout-editor"));
@@ -467,7 +470,10 @@ fn the_dock_pushes_the_content_up_and_the_rest_is_dimmed(cx: &mut TestAppContext
         "the status row is above the dock"
     );
     for part in ["layout-unshown", "layout-tray"] {
-        assert!(dock.contains(&bounds(cx, part).center()), "{part} is in the dock");
+        assert!(
+            dock.contains(&bounds(cx, part).center()),
+            "{part} is in the dock"
+        );
     }
     assert!(drawn(cx, "layout-scrim"), "the file list is dimmed");
     assert!(bounds(cx, "layout-scrim").bottom() <= dock.top() + px(0.5));
@@ -484,5 +490,8 @@ fn the_dock_pushes_the_content_up_and_the_rest_is_dimmed(cx: &mut TestAppContext
     let dock = bounds(cx, "layout-dock");
     let window = cx.update(|window, _| window.viewport_size());
     assert!(dock.right() <= window.width + px(0.5) && dock.bottom() <= window.height + px(0.5));
-    assert!(dock.contains(&bounds(cx, "layout-done").center()), "Done stays reachable");
+    assert!(
+        dock.contains(&bounds(cx, "layout-done").center()),
+        "Done stays reachable"
+    );
 }

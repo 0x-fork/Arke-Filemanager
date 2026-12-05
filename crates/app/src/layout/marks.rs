@@ -118,7 +118,11 @@ pub(crate) fn mark<E: ParentElement + Styled>(el: E, mark: Mark) -> E {
             move |bounds, window, cx| marks.note(mark, bounds, window, cx),
             |_, (), _, _| {},
         )
+        // From the element's corner, not its content's: a padded element (the dock) notes
+        // its whole box.
         .absolute()
+        .top_0()
+        .left_0()
         .size_full(),
     )
 }
