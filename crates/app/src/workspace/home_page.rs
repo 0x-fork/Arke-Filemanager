@@ -59,6 +59,11 @@ impl super::sidebar::Sidebar {
             .id("open-home")
             .debug_selector(|| "open-home".to_owned())
             .a11y(gpui::Role::Link, t!("home.title"))
+            // Where the layout editor finds Home's section (`layout/marks.rs`).
+            .map(|d| {
+                use crate::layout::marks::{Mark, mark};
+                mark(d, Mark::Item(crate::layout::Item::Home))
+            })
             .relative()
             .flex_none()
             .h(theme::h_row_side())

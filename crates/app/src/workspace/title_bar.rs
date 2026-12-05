@@ -79,6 +79,11 @@ impl Workspace {
         div()
             .id("title-row")
             .debug_selector(|| "title-row".to_owned())
+            // The layout editor's place for the tab strip (`layout/marks.rs`).
+            .map(|d| {
+                use crate::layout::marks::{Mark, mark};
+                mark(d, Mark::TitleRow)
+            })
             .relative()
             .flex()
             .flex_none()

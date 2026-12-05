@@ -159,7 +159,18 @@ impl Workspace {
         let title_row = (!Self::tabs_in_title(cx)).then(|| {
             let view = self.active_view().clone();
             let title = self.title_layout.clone();
-            view.update(cx, |e, cx| e.render_title_row(&title, window, cx))
+            let row = view.update(cx, |e, cx| e.render_title_row(&title, window, cx));
+            // While the layout editor is open, the tab strip's place in the title bar
+            // (`edit_layout.rs`).
+            if self.edit.is_some() {
+                crate::layout::marks::mark(
+                    div().flex().flex_col().flex_none().child(row),
+                    crate::layout::marks::Mark::TitleRow,
+                )
+                .into_any_element()
+            } else {
+                row
+            }
         });
         div()
             .flex()
@@ -175,12 +186,14 @@ impl Workspace {
 
     fn render_pane_area(&self, window: &Window, cx: &mut Context<Self>) -> AnyElement {
         let tab = &self.tabs[self.active];
-        if !tab.is_split() {
+        // While the layout editor is open a split tab shows its active pane alone
+        // (`edit_layout.rs`): one pane bar is arranged for both.
+        if !tab.is_split() || self.edit.is_some() {
             return div()
                 .flex_1()
                 .min_h_0()
                 .w_full()
-                .child(tab.panes[0].view.clone())
+                .child(tab.view().clone())
                 .into_any_element();
         }
         // Zero-width divider; the hit area extends left into the gap between the two papers,

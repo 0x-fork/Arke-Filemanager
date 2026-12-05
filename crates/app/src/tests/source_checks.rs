@@ -716,6 +716,11 @@ const SHARED_STATE: &[(&str, &str)] = &[
         "the toolbar row being drawn, filled and read within one draw",
     ),
     ("external.rs NEXT", "id counter for list files; never drawn"),
+    (
+        "layout/marks.rs MARKS",
+        "where the layout editor's items were drawn, set only while it is open; a change \
+         redraws the window it is open in",
+    ),
     ("external.rs SID", "the user's SID, read once; never drawn"),
     ("frame_probe.rs PROBE", "frame timing log; never drawn"),
     (

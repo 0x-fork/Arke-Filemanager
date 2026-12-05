@@ -18,6 +18,7 @@ use rust_i18n::t;
 
 use super::sidebar::{Sidebar, SidebarAction, display_name};
 use super::{OpenPalette, ToggleSidebar, TooltipBelowExt as _, Workspace};
+use crate::layout::marks::{self, Mark};
 
 /// The full sidebar opened over the collapsed one: whether it is open, the hover changes that
 /// open and close it after a rest, and the copy fading out once it closed. Only this module reads
@@ -403,8 +404,10 @@ impl Sidebar {
                     !crate::layout::is_hidden(crate::layout::Item::EditLayout, s),
                 )
             });
+        // Where the layout editor finds the group's buttons and the row (`layout/marks.rs`).
+        let mark = |item| marks::mark(div(), Mark::Item(item));
         let refresh = refresh_shown.then(|| {
-            div()
+            mark(crate::layout::Item::Refresh)
                 .on_mouse_down(
                     MouseButton::Right,
                     self.nav_item_menu(crate::layout::Item::Refresh),
@@ -419,7 +422,7 @@ impl Sidebar {
                 ))
         });
         let pen = pen_shown.then(|| {
-            div()
+            mark(crate::layout::Item::EditLayout)
                 .on_mouse_down(
                     MouseButton::Right,
                     self.nav_item_menu(crate::layout::Item::EditLayout),
@@ -427,7 +430,7 @@ impl Sidebar {
                 .child(crate::explorer::edit_layout_button())
         });
         Some(
-            div()
+            marks::mark(div(), Mark::SidebarTop)
                 .w(theme::sidebar_full_width())
                 .h(theme::h_bar())
                 .flex_none()
@@ -474,7 +477,7 @@ impl Sidebar {
                         } else {
                             // Hovering here during a drag goes back after a countdown, an
                             // escape hatch for a wrong spring-open.
-                            div()
+                            mark(crate::layout::Item::Back)
                                 .on_mouse_down(MouseButton::Right, self.history_menu(true))
                                 .child(crate::spring::back_target(
                                     "sidebar",
@@ -493,7 +496,7 @@ impl Sidebar {
                         },
                     )
                     .child(
-                        div()
+                        mark(crate::layout::Item::Forward)
                             .on_mouse_down(MouseButton::Right, self.history_menu(false))
                             .child(ghost_button(
                                 "forward",
