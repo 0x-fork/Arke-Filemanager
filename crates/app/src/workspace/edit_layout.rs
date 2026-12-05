@@ -312,7 +312,10 @@ fn place_strip(s: &mut Settings, place: TabStripPlace) -> Option<String> {
         return None;
     }
     s.tab_strip_place = place;
-    Some(placed_text(&Piece::Strip.name(), t!(strip_place_name(place))))
+    Some(placed_text(
+        &Piece::Strip.name(),
+        t!(strip_place_name(place)),
+    ))
 }
 
 /// Shift+Alt with an arrow, Home or End on `piece`: an item moves among the ones drawn in its
@@ -352,9 +355,7 @@ fn takes(target: Target, dragged: DraggedPiece) -> bool {
         (Piece::Nav, Target::Nav(_)) | (Piece::Strip, Target::Strip(_)) => true,
         (Piece::Item(item), Target::Tray) => !dragged.from_tray && item.hideable(),
         (Piece::Item(item), Target::Nav(_)) => item.region() == Region::Nav,
-        (Piece::Item(item), Target::Region(region)) => {
-            dragged.from_tray && item.region() == region
-        }
+        (Piece::Item(item), Target::Region(region)) => dragged.from_tray && item.region() == region,
         (Piece::Item(item), Target::Item(other)) => item.region() == other.region(),
         _ => false,
     }
@@ -536,10 +537,7 @@ fn fixed(icon: Icon, label: Option<SharedString>) -> Div {
 /// Where a dragged piece would land: a line across the empty place it left, upright where the
 /// pieces sit side by side (`across`).
 fn insertion(across: bool) -> Div {
-    let line = div()
-        .flex_none()
-        .rounded(theme::R_FULL)
-        .bg(theme::signal());
+    let line = div().flex_none().rounded(theme::R_FULL).bg(theme::signal());
     let line = if across {
         line.w(theme::scaled_px(2.)).h_full()
     } else {
@@ -569,8 +567,11 @@ impl Paint {
     /// the ring when it came there by the keyboard.
     fn mark(&self, el: Stateful<Div>, stop: Stop) -> Stateful<Div> {
         let here = self.cursor == Some(stop);
-        el.when(here, |d| d.aria_active_descendant())
-            .when(here && self.ring, |d| d.shadow(theme::focus_ring()))
+        el.when(
+            here,
+            gpui::StatefulInteractiveElement::aria_active_descendant,
+        )
+        .when(here && self.ring, |d| d.shadow(theme::focus_ring()))
     }
 
     /// A region (or a place, or the tray): a dashed outline, lit while a piece it takes is
@@ -605,9 +606,11 @@ impl Paint {
                     style
                 }
             })
-            .on_drop(cx.listener(move |this, dragged: &DraggedPiece, window, cx| {
-                this.drop_layout_piece(target, *dragged, window, cx);
-            }))
+            .on_drop(
+                cx.listener(move |this, dragged: &DraggedPiece, window, cx| {
+                    this.drop_layout_piece(target, *dragged, window, cx);
+                }),
+            )
     }
 
     /// `piece`, in its region or (`from_tray`) in the tray: dragged by the pointer, a stop of the
@@ -893,8 +896,7 @@ impl Workspace {
     /// Delete: the item the keyboard is on goes to the tray (if it can be hidden), the keyboard
     /// on to what came after it.
     fn hide_layout_cursor(&mut self, cx: &mut Context<Self>) {
-        let Some(Stop::Piece(Piece::Item(item))) = self.edit.as_ref().and_then(|e| e.cursor)
-        else {
+        let Some(Stop::Piece(Piece::Item(item))) = self.edit.as_ref().and_then(|e| e.cursor) else {
             return;
         };
         if !item.hideable() {
@@ -1095,11 +1097,7 @@ impl Workspace {
     /// The pane bar, for every pane: the navigation group's place, Up and the path bar (which
     /// stay), the actions and, after the divider, the view tools. It wraps onto more lines
     /// rather than fold into "⋯".
-    fn layout_pane_bar(
-        paint: &Paint,
-        arrangement: &Arrangement,
-        cx: &Context<Self>,
-    ) -> AnyElement {
+    fn layout_pane_bar(paint: &Paint, arrangement: &Arrangement, cx: &Context<Self>) -> AnyElement {
         let path = div()
             .flex()
             .flex_1()
@@ -1128,12 +1126,7 @@ impl Workspace {
             .min_h(theme::h_bar())
             .px(theme::s_8())
             .py(theme::s_4())
-            .child(paint.nav_place(
-                "layout-place-pane-bar",
-                NavPlace::PaneBar,
-                arrangement,
-                cx,
-            ))
+            .child(paint.nav_place("layout-place-pane-bar", NavPlace::PaneBar, arrangement, cx))
             .child(fixed(Icon::ArrowUp, None))
             .child(path)
             .child(
@@ -1271,28 +1264,30 @@ impl Workspace {
 
     /// The tray: the hidden items of every area, which drag back out of it, and where an item
     /// dragged to is hidden.
-    fn layout_tray(
-        paint: &Paint,
-        arrangement: &Arrangement,
-        cx: &Context<Self>,
-    ) -> Stateful<Div> {
-        Paint::region("layout-tray", t!("layout.tray").into(), Target::Tray, true, cx)
-            .min_h(theme::h_ctl_sm() + theme::s_8() + theme::s_2())
-            .children(
-                arrangement
-                    .tray
-                    .iter()
-                    .map(|item| paint.piece(Piece::Item(*item), true, Target::Tray, cx)),
+    fn layout_tray(paint: &Paint, arrangement: &Arrangement, cx: &Context<Self>) -> Stateful<Div> {
+        Paint::region(
+            "layout-tray",
+            t!("layout.tray").into(),
+            Target::Tray,
+            true,
+            cx,
+        )
+        .min_h(theme::h_ctl_sm() + theme::s_8() + theme::s_2())
+        .children(
+            arrangement
+                .tray
+                .iter()
+                .map(|item| paint.piece(Piece::Item(*item), true, Target::Tray, cx)),
+        )
+        .when(arrangement.tray.is_empty(), |d| {
+            d.child(
+                div()
+                    .px(theme::s_8())
+                    .text_size(theme::fs_12())
+                    .text_color(theme::text_muted())
+                    .child(t!("layout.tray_empty")),
             )
-            .when(arrangement.tray.is_empty(), |d| {
-                d.child(
-                    div()
-                        .px(theme::s_8())
-                        .text_size(theme::fs_12())
-                        .text_color(theme::text_muted())
-                        .child(t!("layout.tray_empty")),
-                )
-            })
+        })
     }
 }
 
@@ -1343,7 +1338,14 @@ mod tests {
             "{actions:?}"
         );
         // The navigation group moves as a whole; Refresh taken there takes it along.
-        assert!(land(&mut s, Target::Nav(NavPlace::PaneBar), dragged(Piece::Nav, false)).is_some());
+        assert!(
+            land(
+                &mut s,
+                Target::Nav(NavPlace::PaneBar),
+                dragged(Piece::Nav, false)
+            )
+            .is_some()
+        );
         assert_eq!(s.nav_place, NavPlace::PaneBar);
         let refresh = Piece::Item(Item::Refresh);
         assert!(
@@ -1388,10 +1390,17 @@ mod tests {
             shift(&mut s, Piece::Item(Item::Cut), KeyMove::Earlier),
             Some(layout::moved_text(Item::Cut, 3, 8))
         );
-        assert_eq!(shift(&mut s, Piece::Item(Item::Paste), KeyMove::Earlier), None);
+        assert_eq!(
+            shift(&mut s, Piece::Item(Item::Paste), KeyMove::Earlier),
+            None
+        );
         assert!(shift(&mut s, Piece::Item(Item::Refresh), KeyMove::Later).is_some());
         assert_eq!(s.nav_place, NavPlace::PaneBar);
-        assert_eq!(shift(&mut s, Piece::Nav, KeyMove::Last), None, "already there");
+        assert_eq!(
+            shift(&mut s, Piece::Nav, KeyMove::Last),
+            None,
+            "already there"
+        );
         assert!(shift(&mut s, Piece::Strip, KeyMove::Earlier).is_some());
         assert_eq!(s.tab_strip_place, TabStripPlace::TitleBar);
         assert!(shift(&mut s, Piece::Strip, KeyMove::Later).is_some());

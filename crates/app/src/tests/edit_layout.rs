@@ -11,7 +11,9 @@ use gpui::{Bounds, Modifiers, MouseButton, Pixels, point, px, size};
 
 use super::*;
 use crate::layout::{EditLayout, Item};
-use crate::settings::{NavPlace, Settings, SettingsStore, SidebarSection, TabLayout, TabStripPlace};
+use crate::settings::{
+    NavPlace, Settings, SettingsStore, SidebarSection, TabLayout, TabStripPlace,
+};
 
 const HERE: &str = r"C:\w";
 
@@ -96,7 +98,10 @@ fn drag(cx: &mut VisualTestContext, from: &str, to: &str) {
 /// A wide window on [`HERE`], the editor's tip already seen.
 fn open(cx: &mut TestAppContext) -> (Entity<Workspace>, Entity<Explorer>, &mut VisualTestContext) {
     let fs = FakeFs::new();
-    fs.insert_dir(HERE, (0..3).map(|i| file(&format!("f{i}.txt"), 1)).collect());
+    fs.insert_dir(
+        HERE,
+        (0..3).map(|i| file(&format!("f{i}.txt"), 1)).collect(),
+    );
     let (ws, cx) = setup_workspace_with(cx, fs, Arc::new(FakeShell::default()), HERE);
     let view = ws.update(cx, |ws, _| ws.active_view().clone());
     wait_until(cx, &view, "load", loaded(HERE));
@@ -214,9 +219,8 @@ fn the_tab_strip_goes_to_the_title_bar_and_back(cx: &mut TestAppContext) {
     let strip = bounds(cx, "layout-piece-strip").center();
     assert!(bounds(cx, "layout-place-title").contains(&strip));
     let tabs = t!("sidebar.tabs").into_owned();
-    let said = |place: &str| {
-        t!("layout.moved", name = tabs.clone(), position = t!(place)).into_owned()
-    };
+    let said =
+        |place: &str| t!("layout.moved", name = tabs.clone(), position = t!(place)).into_owned();
     assert!(told(cx, &said("layout.place_title_bar")));
 
     tab_to(cx, &tabs);
@@ -225,7 +229,9 @@ fn the_tab_strip_goes_to_the_title_bar_and_back(cx: &mut TestAppContext) {
     assert_eq!(current(cx).tab_strip_place, TabStripPlace::OwnRow);
     assert!(told(cx, &said("layout.place_own_row")));
     click(cx, "layout-done");
-    assert!(!drawn(cx, "title-row"), "the tabs stay in their own row");
+    // The window's own title row (tabs in the title bar) has the drag area; it isn't drawn.
+    assert!(!drawn(cx, "title-drag"), "the tabs stay in their own row");
+    assert!(drawn(cx, "tab-strip"));
 }
 
 /// Dragged to the tray, a button or a section is hidden and shows there; Back and Forward can't
@@ -262,7 +268,10 @@ fn the_tray_hides_and_shows_items(cx: &mut TestAppContext) {
 #[gpui::test]
 fn the_editor_works_from_the_keyboard(cx: &mut TestAppContext) {
     let (_ws, _view, cx) = open(cx);
-    assert!(crate::commands::find("edit_layout").is_some(), "in the palette");
+    assert!(
+        crate::commands::find("edit_layout").is_some(),
+        "in the palette"
+    );
     cx.dispatch_action(EditLayout);
     settle(cx);
     assert!(drawn(cx, "layout-editor"));
@@ -275,15 +284,13 @@ fn the_editor_works_from_the_keyboard(cx: &mut TestAppContext) {
     assert_eq!(current(cx).nav_place, NavPlace::PaneBar);
     let moved = t!(
         "layout.moved",
-        name = group.clone(),
+        name = group,
         position = t!("layout.place_pane_bar")
     )
     .into_owned();
     assert!(told(cx, &moved));
     assert_eq!(focused(cx), Some(group), "the keyboard stays on it");
-    assert!(
-        bounds(cx, "layout-place-pane-bar").contains(&bounds(cx, "layout-piece-nav").center())
-    );
+    assert!(bounds(cx, "layout-place-pane-bar").contains(&bounds(cx, "layout-piece-nav").center()));
 
     cx.simulate_keystrokes("tab");
     settle(cx);
