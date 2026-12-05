@@ -434,13 +434,55 @@ fn the_tip_shows_the_first_time_only(cx: &mut TestAppContext) {
     let (_ws, _view, cx) = open(cx);
     change(cx, |st| st.layout_tip_seen = false);
     edit(cx);
-    assert!(drawn(cx, "layout-tip") && drawn(cx, "layout-bar"));
+    assert!(drawn(cx, "layout-tip") && drawn(cx, "layout-dock"));
+    assert!(!drawn(cx, "layout-hint"), "the tip stands in for the plain hint");
     assert!(current(cx).layout_tip_seen, "recorded as shown");
     click(cx, "layout-tip-close");
     assert!(!drawn(cx, "layout-tip") && drawn(cx, "layout-editor"));
+    assert!(drawn(cx, "layout-hint"), "the plain hint stays");
     cx.simulate_keystrokes("escape");
     settle(cx);
     assert!(current(cx).layout_tip_seen);
     edit(cx);
-    assert!(!drawn(cx, "layout-tip"));
+    assert!(!drawn(cx, "layout-tip") && drawn(cx, "layout-hint"));
+}
+
+/// The dock lies under the window's content, which it pushes up: it covers neither the file
+/// list nor its status row, and it holds what the bar doesn't draw now and the tray. The
+/// content the editor doesn't arrange is dimmed down to the dock, the regions carry their
+/// names, and the pen's tooltip doesn't stay up through the mode. In a narrow, short window the
+/// dock stays inside the window.
+#[gpui::test]
+fn the_dock_pushes_the_content_up_and_the_rest_is_dimmed(cx: &mut TestAppContext) {
+    let (_ws, _view, cx) = open(cx);
+    // The pointer rests on the pen, as when it is clicked: its tooltip may show.
+    let pen = bounds(cx, "edit-layout").center();
+    cx.simulate_mouse_move(pen, None, Modifiers::none());
+    settle(cx);
+    edit(cx);
+    assert!(!drawn(cx, "tooltip-card"), "no tooltip while editing");
+    let dock = bounds(cx, "layout-dock");
+    assert!(
+        bounds(cx, "status-row").bottom() <= dock.top() + px(0.5),
+        "the status row is above the dock"
+    );
+    for part in ["layout-unshown", "layout-tray"] {
+        assert!(dock.contains(&bounds(cx, part).center()), "{part} is in the dock");
+    }
+    assert!(drawn(cx, "layout-scrim"), "the file list is dimmed");
+    assert!(bounds(cx, "layout-scrim").bottom() <= dock.top() + px(0.5));
+    for region in [
+        "layout-region-sidebar",
+        "layout-region-actions",
+        "layout-region-nav",
+    ] {
+        assert!(drawn(cx, region), "{region} is outlined");
+    }
+
+    cx.simulate_resize(size(px(720.), px(480.)));
+    settle(cx);
+    let dock = bounds(cx, "layout-dock");
+    let window = cx.update(|window, _| window.viewport_size());
+    assert!(dock.right() <= window.width + px(0.5) && dock.bottom() <= window.height + px(0.5));
+    assert!(dock.contains(&bounds(cx, "layout-done").center()), "Done stays reachable");
 }

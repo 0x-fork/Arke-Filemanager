@@ -17,19 +17,25 @@
 //!   place at once, the others making room, and an insertion line marks it. The navigation
 //!   group moves as a whole between the sidebar's top row and the pane bar (never the title
 //!   bar); the tab strip, with the tabs on top, between its own row and the title bar.
-//! - What the pane bar doesn't draw now (folded into "⋯", or a context button out of its state:
-//!   the selection's, the split view's, Paste) is listed under the bar's end, as "⋯" opens its
-//!   menu, each with the state it shows in; it drags like the rest. The context buttons the bar
-//!   draws have a dashed edge.
+//! - What can be arranged reads at a glance: the content the editor doesn't arrange (the file
+//!   list) is dimmed, each region has an accent dashed outline with its name on a label at its
+//!   corner, and each item rises under the pointer (a wash, the accent edge, a card's shadow);
+//!   the one dragged stays lit. Tooltips stay hidden meanwhile.
+//! - One dock, under the window's content (which it pushes up, so it covers nothing): "Edit
+//!   layout" with a one-line hint (the tip, with the accent and a close button, the first
+//!   time), Cancel and Done; what the pane bar doesn't draw now (folded into "⋯", or a context
+//!   button out of its state: the selection's, the split view's, Paste) as chips like the bar's
+//!   buttons, each with a small badge for its state (its words are read with its name), which
+//!   drag like the rest; and the tray. It wraps at a narrow width and scrolls when short. The
+//!   context buttons the bar draws carry the same badge at their corner.
 //! - An item dragged to the tray is hidden (one that can't be, Back, Forward and the tabs, isn't
 //!   taken); one dragged out of it, to its region, shows again.
 //! - From the keyboard (the editor takes every key while open but the system's Alt+F4 and
 //!   Alt+Space): Tab and Shift+Tab walk the items, the tray and the buttons; Shift+Alt with the
 //!   arrows, Home or End moves an item as outside the editor (#836, R-2); Delete hides it into
 //!   the tray, Enter on one in the tray puts it back; Esc cancels. Screen readers hear the item
-//!   the keyboard is on, and what moved, in the words the region menus use.
-//! - The tray, Cancel and Done float in a bar at the bottom of the window's content, with the
-//!   tip on how the editor works the first time it opens (`Settings::layout_tip_seen`).
+//!   the keyboard is on, and what moved, in the words the region menus use. The tip shows the
+//!   first time only (`Settings::layout_tip_seen`).
 
 use std::borrow::Cow;
 use std::collections::HashMap;
@@ -37,8 +43,8 @@ use std::rc::Rc;
 
 use gpui::{
     AnyElement, App, Bounds, ClickEvent, Context, Div, DragMoveEvent, FocusHandle, Keystroke,
-    MouseButton, MouseDownEvent, Pixels, SharedString, Stateful, WeakEntity, Window, div,
-    prelude::*, px, svg,
+    MouseButton, MouseDownEvent, Pixels, SharedString, Stateful, WeakEntity, Window, div, point,
+    prelude::*, px, size, svg,
 };
 use rust_i18n::t;
 
@@ -275,6 +281,17 @@ impl Arrangement {
         stops.extend(self.tray.iter().map(|item| Stop::Tray(*item)));
         stops.extend([Stop::Cancel, Stop::Done]);
         stops
+    }
+
+    /// Every piece the editor arranges (the hidden ones aside).
+    fn pieces(&self) -> impl Iterator<Item = Piece> + '_ {
+        let item = |item: &Item| Piece::Item(*item);
+        std::iter::once(Piece::Nav)
+            .chain(self.nav_items.iter().map(item))
+            .chain(self.sections.iter().map(item))
+            .chain(self.strip.map(|_| Piece::Strip))
+            .chain(self.actions.iter().map(item))
+            .chain(self.tools.iter().map(item))
     }
 }
 
@@ -589,6 +606,77 @@ const fn context(item: Item) -> Option<&'static str> {
     })
 }
 
+/// The small icon that says which state a context button shows in (`tag`, from [`context`],
+/// or folded into "⋯"): its words are in the button's name for screen readers.
+fn tag_icon(tag: &str) -> Icon {
+    match tag {
+        "layout.tag_selection" => Icon::Check,
+        "layout.tag_split" => Icon::Split,
+        "layout.tag_paste" => Icon::Paste,
+        _ => Icon::More,
+    }
+}
+
+/// The badge of a context button's state: its icon, small and muted.
+fn badge(tag: &str) -> gpui::Svg {
+    svg()
+        .path(tag_icon(tag).path())
+        .flex_none()
+        .size(theme::icon_sm())
+        .text_color(theme::text_subtle())
+}
+
+/// A region's or a place's name, on a small accent label at its outline's corner (below it when
+/// the outline is at the window's top edge, `below`).
+fn region_tag(label: SharedString, below: bool) -> Div {
+    let tag = div()
+        .absolute()
+        .left(theme::s_8())
+        .h(theme::s_16())
+        .px(theme::s_6())
+        .flex()
+        .items_center()
+        .rounded(theme::R_FULL)
+        .bg(theme::signal())
+        .text_color(theme::on_signal())
+        .text_size(theme::fs_11())
+        .font_weight(theme::FW_STRONG)
+        .whitespace_nowrap()
+        .child(label);
+    if below {
+        tag.bottom(-theme::s_8())
+    } else {
+        tag.top(-theme::s_8())
+    }
+}
+
+/// A piece in the dock, which rises under the pointer: a wash, the accent edge and a card's
+/// shadow.
+fn grabbable(el: Stateful<Div>) -> Stateful<Div> {
+    el.hover(|s| {
+        s.bg(theme::wash_strong())
+            .border_color(theme::signal_line())
+            .shadow(theme::elev_1())
+    })
+}
+
+/// A row of the dock: its name (`label`) on the left, a fixed width so the rows line up, and
+/// what it holds, wrapping.
+fn dock_row(label: SharedString, body: impl IntoElement) -> Div {
+    div()
+        .flex()
+        .items_start()
+        .gap(theme::s_12())
+        .child(
+            theme::type_panel_label(div())
+                .flex_none()
+                .w(theme::scaled_px(120.))
+                .pt(theme::s_6())
+                .child(label),
+        )
+        .child(div().flex_1().min_w_0().child(body))
+}
+
 /// What `piece` is let go on as, where it is drawn.
 fn own_target(piece: Piece, arrangement: &Arrangement) -> Target {
     match piece {
@@ -627,11 +715,9 @@ fn target_box(
         )
 }
 
-/// A dashed outline on `el`.
+/// A dashed outline in the accent on `el`: what the editor arranges, or where it can go.
 fn dashed<E: Styled>(el: E) -> E {
-    el.border_1()
-        .border_dashed()
-        .border_color(theme::line_strong())
+    el.border_1().border_dashed().border_color(theme::signal())
 }
 
 /// What the editor's parts are drawn with: where the keyboard is, the drag, the window, and
@@ -650,11 +736,10 @@ impl Paint {
     /// the ring when it came there by the keyboard.
     fn mark(&self, el: Stateful<Div>, stop: Stop) -> Stateful<Div> {
         let here = self.cursor == Some(stop);
-        el.when(
-            here,
-            gpui::StatefulInteractiveElement::aria_active_descendant,
-        )
-        .when(here && self.ring, |d| d.shadow(theme::focus_ring()))
+        // An override rather than an active descendant: the dock is drawn outside the layer
+        // that has the keys.
+        el.when(here, gpui::StatefulInteractiveElement::a11y_focus_override)
+            .when(here && self.ring, |d| d.shadow(theme::focus_ring()))
     }
 
     /// Where the window drew `piece` in the last frame: the navigation group where its Back and
@@ -760,9 +845,10 @@ impl Paint {
     }
 
     /// `piece` over where the window draws it (`bounds`): the window's own control shows
-    /// through, with a wash under the pointer, the keyboard's ring, and while it is dragged the
+    /// through. Under the pointer it rises (a wash, the accent edge and a card's shadow), the
+    /// keyboard's ring shows where the keys are, and while it is dragged it stays lit with the
     /// insertion line where it lands. A context button (shown only with a selection, in split
-    /// view, or with something to paste) has a dashed edge.
+    /// view, or with something to paste) has its state's badge at its corner.
     fn real(
         &self,
         piece: Piece,
@@ -772,24 +858,47 @@ impl Paint {
     ) -> AnyElement {
         let lifted = self.reorder.is_lifted(&piece);
         let across = !matches!(piece, Piece::Item(item) if item.region() == Region::Sidebar);
-        let contextual = matches!(piece, Piece::Item(item) if context(item).is_some());
+        let tag = match piece {
+            Piece::Item(item) => context(item),
+            _ => None,
+        };
         let el = over(self.handle(div(), piece, false, piece.name(), cx), bounds)
             .rounded(theme::r_4())
-            .hover(|s| s.bg(theme::wash()))
-            .when(contextual, |d| {
-                d.border_1()
-                    .border_dashed()
+            .border_1()
+            .border_color(theme::clear())
+            .hover(|s| {
+                s.bg(theme::wash_strong())
                     .border_color(theme::signal_line())
+                    .shadow(theme::elev_1())
+            })
+            .when_some(tag, |d, tag| {
+                d.child(
+                    div()
+                        .absolute()
+                        .top(-theme::s_4())
+                        .right(-theme::s_4())
+                        .size(theme::s_16())
+                        .flex()
+                        .items_center()
+                        .justify_center()
+                        .rounded(theme::R_FULL)
+                        .bg(theme::overlay())
+                        .border_1()
+                        .border_color(theme::line_strong())
+                        .child(badge(tag)),
+                )
             })
             .when(lifted, |d| {
-                d.bg(theme::signal_wash()).child(insertion(across))
+                d.bg(theme::signal_wash())
+                    .border_color(theme::signal())
+                    .child(insertion(across))
             });
         self.drops(el, piece, target, true, cx)
     }
 
     /// `piece`, which the window doesn't draw now (a button folded into "⋯", a context button
-    /// out of its state, a section the sidebar doesn't show), in the editor's list of them,
-    /// with the state a pane bar button shows in.
+    /// out of its state, a section the sidebar doesn't show), as a chip in the dock: a pane bar
+    /// button's state is a badge after its name, and its words are read with the name.
     fn unshown(&self, piece: Piece, target: Target, cx: &Context<Workspace>) -> AnyElement {
         let lifted = self.reorder.is_lifted(&piece);
         let tag = match piece {
@@ -803,20 +912,13 @@ impl Paint {
             Some(tag) => placed_text(&piece.name(), t!(tag)).into(),
             None => piece.name(),
         };
-        let el = self
-            .handle(look(piece, false), piece, false, label, cx)
+        let el = grabbable(self.handle(look(piece, false), piece, false, label, cx))
             .relative()
-            .when_some(tag, |d, tag| {
-                d.child(
-                    div()
-                        .flex_none()
-                        .text_size(theme::fs_11())
-                        .text_color(theme::text_subtle())
-                        .child(t!(tag)),
-                )
-            })
+            .when_some(tag, |d, tag| d.child(badge(tag)))
             .when(lifted, |d| {
-                d.bg(theme::signal_wash()).child(insertion(true))
+                d.bg(theme::signal_wash())
+                    .border_color(theme::signal())
+                    .child(insertion(true))
             });
         self.drops(el, piece, target, true, cx)
     }
@@ -825,9 +927,10 @@ impl Paint {
     fn hidden(&self, item: Item, cx: &Context<Workspace>) -> AnyElement {
         let piece = Piece::Item(item);
         let lifted = self.reorder.is_lifted(&piece);
-        let el = self
-            .handle(look(piece, false), piece, true, piece.name(), cx)
-            .when(lifted, |d| d.bg(theme::signal_wash()));
+        let el = grabbable(self.handle(look(piece, false), piece, true, piece.name(), cx))
+            .when(lifted, |d| {
+                d.bg(theme::signal_wash()).border_color(theme::signal())
+            });
         self.drops(el, piece, Target::Tray, false, cx)
     }
 
@@ -852,20 +955,20 @@ impl Paint {
             ),
         };
         if let Some(row) = self.drawn.get(&mark) {
+            let label: SharedString = t!(nav_place_name(nav)).into();
             let slot = dashed(div())
                 .absolute()
                 .left(lead)
                 .top(theme::s_4())
                 .bottom(theme::s_4())
                 .w(theme::h_ctl() * 3.)
-                .rounded(theme::r_8());
+                .rounded(theme::r_8())
+                .bg(theme::signal_wash())
+                .child(region_tag(label.clone(), row.top() < theme::s_16()));
             places.push(
-                over(
-                    target_box(id, t!(nav_place_name(nav)).into(), Target::Nav(nav), cx),
-                    *row,
-                )
-                .child(slot)
-                .into_any_element(),
+                over(target_box(id, label, Target::Nav(nav), cx), *row)
+                    .child(slot)
+                    .into_any_element(),
             );
         }
         let strip = arrangement.strip.map(|here| match here {
@@ -879,12 +982,14 @@ impl Paint {
         if let Some((place, mark, id)) = strip
             && let Some(row) = self.drawn.get(&mark)
         {
-            let label = t!(strip_place_name(place)).into();
+            let label: SharedString = t!(strip_place_name(place)).into();
+            let bounds = row.inset(theme::s_2());
             places.push(
                 dashed(over(
-                    target_box(id, label, Target::Strip(place), cx),
-                    row.inset(theme::s_2()),
+                    target_box(id, label.clone(), Target::Strip(place), cx),
+                    bounds,
                 ))
+                .child(region_tag(label, bounds.top() < theme::s_16()))
                 .into_any_element(),
             );
         }
@@ -932,36 +1037,59 @@ impl Paint {
         .into_iter()
         .filter_map(|(id, label, target, bounds)| {
             let bounds = bounds?;
-            Some(dashed(over(target_box(id, label.into(), target, cx), bounds)).into_any_element())
+            let label: SharedString = label.into();
+            // Named at its corner, below it at the window's top edge.
+            let below = bounds.top() < theme::s_16();
+            Some(
+                dashed(over(target_box(id, label.clone(), target, cx), bounds))
+                    .child(region_tag(label, below))
+                    .into_any_element(),
+            )
         })
         .collect()
     }
 
-    /// The pieces over the window's own controls, and the ones it doesn't draw now.
-    fn pieces(
-        &self,
-        arrangement: &Arrangement,
-        cx: &Context<Workspace>,
-    ) -> (Vec<AnyElement>, Vec<Piece>) {
-        let item = |item: &Item| Piece::Item(*item);
-        let all = std::iter::once(Piece::Nav)
-            .chain(arrangement.nav_items.iter().map(item))
-            .chain(arrangement.sections.iter().map(item))
-            .chain(arrangement.strip.map(|_| Piece::Strip))
-            .chain(arrangement.actions.iter().map(item))
-            .chain(arrangement.tools.iter().map(item));
-        let mut real = Vec::new();
-        let mut unshown = Vec::new();
-        for piece in all {
-            match self.bounds(piece) {
-                Some(bounds) => {
-                    let target = own_target(piece, arrangement);
-                    real.push(self.real(piece, bounds, target, cx));
-                }
-                None => unshown.push(piece),
-            }
+    /// The window's content the editor doesn't arrange (the file list, the status row), dimmed:
+    /// from under the pane bar down to the dock, so what can be arranged stands out.
+    fn scrim(&self) -> Option<AnyElement> {
+        let bar = self.drawn.get(&Mark::PaneBar)?;
+        let dock = self.drawn.get(&Mark::Dock)?;
+        let top = bar.bottom();
+        let height = dock.top() - top;
+        if height <= px(0.) {
+            return None;
         }
-        (real, unshown)
+        let area = Bounds {
+            origin: point(bar.left(), top),
+            size: size(bar.size.width, height),
+        };
+        Some(
+            over(div(), area)
+                .debug_selector(|| "layout-scrim".to_owned())
+                .rounded(theme::r_paper())
+                .bg(theme::veil())
+                .into_any_element(),
+        )
+    }
+
+    /// The pieces the window doesn't draw now, in their order: the dock lists them.
+    fn unshown_pieces(&self, arrangement: &Arrangement) -> Vec<Piece> {
+        arrangement
+            .pieces()
+            .filter(|piece| self.bounds(*piece).is_none())
+            .collect()
+    }
+
+    /// The handles over the window's own controls.
+    fn pieces(&self, arrangement: &Arrangement, cx: &Context<Workspace>) -> Vec<AnyElement> {
+        arrangement
+            .pieces()
+            .filter_map(|piece| {
+                let bounds = self.bounds(piece)?;
+                let target = own_target(piece, arrangement);
+                Some(self.real(piece, bounds, target, cx))
+            })
+            .collect()
     }
 }
 
@@ -1196,32 +1324,46 @@ impl Workspace {
         cx.notify();
     }
 
+    /// Once a frame, before the window is built: the editor draws from where the window drew
+    /// what it arranges in the last frame (`layout/marks.rs`), and its drag follows the
+    /// window's. Nothing while it is closed.
+    pub(super) fn begin_layout_frame(&self, cx: &App) {
+        if let Some(editor) = self.edit.as_ref() {
+            editor.marks.begin();
+            editor.reorder.frame(cx.has_active_drag());
+        }
+    }
+
+    /// What the editor's layer and its dock are drawn with this frame.
+    fn layout_paint(&self, window: &Window, cx: &Context<Self>) -> Option<(Paint, Arrangement)> {
+        let editor = self.edit.as_ref()?;
+        let paint = Paint {
+            cursor: editor.cursor,
+            ring: editor.focus.is_focused(window) && window.last_input_was_keyboard(),
+            reorder: Rc::clone(&editor.reorder),
+            ws: cx.entity().downgrade(),
+            drawn: editor.marks.seen(),
+        };
+        Some((paint, arrangement(cx)))
+    }
+
     /// The editor, while it is open, as a layer over the window drawn as it is (the window's own
-    /// controls take no pointer and no keys meanwhile): the places the navigation group and the
-    /// tab strip can go to, each region's dashed outline, a handle over each item where the
-    /// window draws it (from the last frame, `layout/marks.rs`), the list of the items it doesn't
-    /// draw now, and the bar with the tip, the tray, Cancel and Done.
+    /// controls take no pointer and no keys meanwhile): the content it doesn't arrange dimmed,
+    /// the places the navigation group and the tab strip can go to, each region's accent
+    /// outline with its name, and a handle over each item where the window draws it. The dock
+    /// is drawn apart, under the content ([`Self::render_layout_dock`]).
     pub(super) fn render_layout_editor(
         &self,
         window: &Window,
         cx: &Context<Self>,
     ) -> Option<AnyElement> {
         let editor = self.edit.as_ref()?;
-        editor.reorder.frame(cx.has_active_drag());
-        let paint = Paint {
-            cursor: editor.cursor,
-            ring: editor.focus.is_focused(window) && window.last_input_was_keyboard(),
-            reorder: Rc::clone(&editor.reorder),
-            ws: cx.entity().downgrade(),
-            drawn: editor.marks.begin(),
-        };
-        let arrangement = arrangement(cx);
+        let (paint, arrangement) = self.layout_paint(window, cx)?;
         let said = editor.said.clone();
+        let scrim = paint.scrim();
         let places = paint.places(&arrangement, cx);
         let outlines = paint.outlines(&arrangement, cx);
-        let (real, unshown) = paint.pieces(&arrangement, cx);
-        let unshown = Self::layout_unshown(&paint, &unshown, &arrangement, window, cx);
-        let bar = Self::layout_bar(&paint, &arrangement, editor.tip, cx);
+        let real = paint.pieces(&arrangement, cx);
         Some(
             div()
                 .id("layout-editor")
@@ -1234,78 +1376,84 @@ impl Workspace {
                 .inset_0()
                 // The window under it shows, but takes no pointer.
                 .occlude()
+                .children(scrim)
                 .children(places)
                 .children(outlines)
                 .children(real)
-                .children(unshown)
-                .child(bar)
                 .into_any_element(),
         )
     }
 
-    /// The items the window doesn't draw now, in a list under the pane bar's end (where "⋯"
-    /// opens its menu): what is folded into "⋯", the context buttons out of their state, and
-    /// whatever else isn't shown, each dragged as if it were drawn.
-    fn layout_unshown(
-        paint: &Paint,
-        unshown: &[Piece],
-        arrangement: &Arrangement,
+    /// The dock, while the editor is open: under the window's content, which it pushes up
+    /// rather than covers, and drawn over the editor's layer (deferred) so it takes the
+    /// pointer. Its head has what the editor is, the hint (the tip the first time, with the
+    /// accent and a close button) and Cancel and Done; under it, as chips like the bar's
+    /// buttons, what the window doesn't draw now and the tray of hidden items. It wraps at a
+    /// narrow width and scrolls in a short window.
+    pub(super) fn render_layout_dock(
+        &self,
         window: &Window,
         cx: &Context<Self>,
     ) -> Option<AnyElement> {
-        if unshown.is_empty() {
-            return None;
-        }
-        let (top, right) = paint.drawn.get(&Mark::PaneBar).map_or_else(
-            || (theme::h_bar() * 2., theme::s_16()),
-            |bar| {
-                let width = window.viewport_size().width;
-                (
-                    bar.bottom() + theme::s_4(),
-                    (width - bar.right()).max(px(0.)) + theme::s_8(),
-                )
-            },
-        );
-        Some(
-            dashed(
+        let editor = self.edit.as_ref()?;
+        let (paint, arrangement) = self.layout_paint(window, cx)?;
+        let unshown = paint.unshown_pieces(&arrangement);
+        let unshown = (!unshown.is_empty()).then(|| {
+            dock_row(
+                t!("layout.unshown").into(),
                 div()
                     .id("layout-unshown")
                     .debug_selector(|| "layout-unshown".to_owned())
-                    .a11y(gpui::Role::Group, t!("layout.unshown")),
+                    .a11y(gpui::Role::Group, t!("layout.unshown"))
+                    .flex()
+                    .flex_wrap()
+                    .gap(theme::s_4())
+                    .children(unshown.iter().map(|piece| {
+                        paint.unshown(*piece, own_target(*piece, &arrangement), cx)
+                    })),
             )
-            .absolute()
-            .top(top)
-            .right(right)
-            .max_w(theme::scaled_px(440.))
-            .p(theme::s_8())
+        });
+        let hidden = dock_row(
+            t!("layout.tray").into(),
+            Self::layout_tray(&paint, &arrangement, cx),
+        );
+        let dock = div()
+            .id("layout-dock")
+            .debug_selector(|| "layout-dock".to_owned())
+            .flex_none()
+            .mt(theme::paper_gap())
+            .mr(theme::paper_gap())
+            .mb(theme::paper_gap())
+            .max_h(theme::scaled_px(260.))
+            .overflow_y_scroll()
             .flex()
             .flex_col()
-            .gap(theme::s_6())
-            .rounded(theme::r_8())
-            .bg(theme::overlay())
-            .shadow(theme::elev_float())
-            .child(theme::type_panel_label(div()).child(t!("layout.unshown")))
-            .child(
-                div().flex().flex_wrap().gap(theme::s_4()).children(
-                    unshown
-                        .iter()
-                        .map(|piece| paint.unshown(*piece, own_target(*piece, arrangement), cx)),
-                ),
-            )
-            .into_any_element(),
-        )
+            .gap(theme::s_8())
+            .px(theme::s_16())
+            .py(theme::s_12())
+            .rounded(theme::r_paper())
+            .bg(theme::surface())
+            .shadow(theme::elev_2())
+            .text_size(theme::fs_13())
+            .text_color(theme::text())
+            .child(Self::layout_head(&paint, editor.tip, cx))
+            .children(unshown)
+            .child(hidden);
+        Some(gpui::deferred(marks::mark(dock, Mark::Dock)).into_any_element())
     }
 
-    /// The bar floating at the bottom of the window's content: the tip (`tip`, the first time),
-    /// what the editor is, the tray of hidden items, and Cancel and Done.
-    fn layout_bar(
-        paint: &Paint,
-        arrangement: &Arrangement,
-        tip: bool,
-        cx: &Context<Self>,
-    ) -> AnyElement {
-        let tip = tip.then(|| Self::layout_tip(cx));
-        let tray = Self::layout_tray(paint, arrangement, cx);
+    /// The dock's head: the pen and "Edit layout", the hint (the tip the first time, `tip`), and
+    /// Cancel and Done on the right; it wraps when narrow.
+    fn layout_head(paint: &Paint, tip: bool, cx: &Context<Self>) -> Div {
+        let hint = if tip {
+            Self::layout_tip(cx)
+        } else {
+            div()
+                .id("layout-hint")
+                .debug_selector(|| "layout-hint".to_owned())
+                .text_color(theme::text_muted())
+                .child(t!("layout.tip"))
+        };
         let cancel = crate::components::Button::new("layout-cancel", t!("confirm.cancel"))
             .size(crate::components::ButtonSize::Regular)
             .on_click(cx.listener(|this, _: &ClickEvent, window, cx| {
@@ -1320,49 +1468,46 @@ impl Workspace {
             }))
             .into_div();
         div()
-            .id("layout-bar")
-            .debug_selector(|| "layout-bar".to_owned())
-            .absolute()
-            .bottom(theme::s_16())
-            .left(theme::sidebar_width() + theme::s_16())
-            .right(theme::s_16())
             .flex()
-            .flex_col()
+            .flex_wrap()
+            .items_center()
             .gap(theme::s_8())
-            .p(theme::s_12())
-            .rounded(theme::r_12())
-            .bg(theme::overlay())
-            .shadow(theme::elev_float())
-            .text_size(theme::fs_13())
-            .children(tip)
             .child(
                 div()
                     .flex()
+                    .flex_none()
                     .items_center()
                     .gap(theme::s_8())
                     .child(
-                        div()
+                        svg()
+                            .path(Icon::Rename.path())
                             .flex_none()
-                            .flex()
-                            .flex_col()
-                            .child(theme::type_dialog_title(div()).child(t!("layout.edit")))
-                            .child(theme::type_panel_label(div()).child(t!("layout.tray"))),
+                            .size(theme::icon())
+                            .text_color(theme::signal()),
                     )
-                    .child(tray.flex_1().min_w_0())
+                    .child(theme::type_dialog_title(div()).child(t!("layout.edit"))),
+            )
+            .child(hint.flex_1().min_w(theme::scaled_px(160.)))
+            .child(
+                div()
+                    .flex()
+                    .flex_none()
+                    .items_center()
+                    .gap(theme::s_8())
                     .child(paint.mark(cancel, Stop::Cancel))
                     .child(paint.mark(done, Stop::Done)),
             )
-            .into_any_element()
     }
 
-    /// The tip the first time the editor opens, until closed.
+    /// The hint the first time the editor opens, until closed: with the accent and a close
+    /// button; then it reads as the plain hint.
     fn layout_tip(cx: &Context<Self>) -> Stateful<Div> {
         let close = crate::components::IconButton::new(
             "layout-tip-close",
             Icon::Close,
             t!("palette.hint_close"),
         )
-        .size(crate::components::IconButtonSize::Medium)
+        .size(crate::components::IconButtonSize::Small)
         .quiet()
         .into_div()
         .on_click(cx.listener(|this, _: &ClickEvent, _, cx| {
@@ -1376,19 +1521,17 @@ impl Workspace {
             .debug_selector(|| "layout-tip".to_owned())
             .a11y_live(gpui::Role::Status, t!("layout.tip"))
             .flex()
-            .items_start()
-            .gap(theme::s_12())
-            .p(theme::s_12())
-            .rounded(theme::r_8())
-            .border_1()
-            .border_color(theme::signal_line())
+            .items_center()
+            .gap(theme::s_6())
+            .pl(theme::s_8())
+            .pr(theme::s_2())
+            .py(theme::s_2())
+            .rounded(theme::r_4())
             .bg(theme::signal_wash())
-            .text_size(theme::fs_13())
             .child(
                 svg()
                     .path(Icon::Info.path())
                     .flex_none()
-                    .mt(theme::s_2())
                     .size(theme::icon())
                     .text_color(theme::signal()),
             )
