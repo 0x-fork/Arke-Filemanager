@@ -1040,8 +1040,14 @@ mod tests {
         };
         assert!(!at(500, 300, (240, 400)), "below the pointer");
         assert!(at(500, 900, (240, 400)), "flipped up near the bottom");
-        assert!(at(500, 900, (240, 960)), "kept inside, mostly above the pointer");
-        assert!(!at(500, 100, (240, 1000)), "kept inside, mostly below the pointer");
+        assert!(
+            at(500, 900, (240, 960)),
+            "kept inside, mostly above the pointer"
+        );
+        assert!(
+            !at(500, 100, (240, 1000)),
+            "kept inside, mostly below the pointer"
+        );
         let control = ScreenRect::new(300, 900, 120, 32);
         let above = place_below(control, (200, 300), WORK, false, 4);
         assert!(super::opens_up(

@@ -155,9 +155,7 @@ impl WhatsNewPage {
         // since the last run that has any, so an update past a feature release to a fix
         // release still shows that release's cards.
         let featured = match &mode {
-            Mode::Updated { .. } => {
-                whats_new::first_highlighted(versions.iter().map(|(r, _)| r))
-            }
+            Mode::Updated { .. } => whats_new::first_highlighted(versions.iter().map(|(r, _)| r)),
             Mode::Browse | Mode::Available(_) => versions
                 .first()
                 .filter(|(r, _)| whats_new::highlighted(r))
@@ -348,7 +346,6 @@ impl WhatsNewPage {
     /// The button that opens or folds the notes of version `ix`, read as `spoken`; the caller
     /// adds what it shows after the chevron.
     fn fold_header(
-        &self,
         ix: usize,
         open: bool,
         spoken: impl FnOnce() -> String,
@@ -415,8 +412,7 @@ impl WhatsNewPage {
             }
             name
         };
-        let header = self
-            .fold_header(ix, open, spoken, cx)
+        let header = Self::fold_header(ix, open, spoken, cx)
             .child(
                 div()
                     .font_weight(theme::FW_STRONG)
@@ -495,8 +491,7 @@ impl WhatsNewPage {
                 }
                 name
             };
-            let header = self
-                .fold_header(ix, open, spoken, cx)
+            let header = Self::fold_header(ix, open, spoken, cx)
                 .child(div().font_weight(theme::FW_STRONG).child(label.clone()))
                 .when(!counts.is_empty(), |d| {
                     d.child(

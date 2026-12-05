@@ -320,7 +320,7 @@ struct FakeShell {
     /// Items added at the end of the whole Windows menu.
     extra_menu: Mutex<Vec<crate::shell::ShellMenuEntry>>,
     /// Class ids blocked for File Explorer (`Shell Extensions\Blocked`, #731).
-    blocked: Mutex<Vec<String>>,
+    blocked_extensions: Mutex<Vec<String>>,
     /// The file types under "New" (#735), and how many times they were read.
     new_types: Mutex<crate::shell::NewTypes>,
     new_types_read: std::sync::atomic::AtomicUsize,
@@ -1254,7 +1254,7 @@ impl Shell for FakeShell {
 
     fn blocked_shell_extensions(&self) -> Arc<[String]> {
         assert!(!arke_core::fs::is_ui_thread());
-        self.blocked.lock().clone().into()
+        self.blocked_extensions.lock().clone().into()
     }
 
     fn new_file_types(&self) -> crate::shell::NewTypes {

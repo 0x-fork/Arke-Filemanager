@@ -146,7 +146,11 @@ fn read_type(src: &impl ClassesSource, ext: &str, at: &str) -> Option<NewType> {
         .into_iter()
         .find(|s| s.eq_ignore_ascii_case("Config"))
         .map(|c| format!(r"{at}\{c}"));
-    let flag = |name: &str| config.as_ref().is_some_and(|c| src.value(c, name).is_some());
+    let flag = |name: &str| {
+        config
+            .as_ref()
+            .is_some_and(|c| src.value(c, name).is_some())
+    };
     // A briefcase-like type makes a folder, which this can't.
     if flag("IsFolder") {
         return None;
@@ -275,8 +279,7 @@ mod tests {
         fn subkeys(&self, key: &str) -> Vec<String> {
             self.keys
                 .get(&key.to_lowercase())
-                .map(|k| k.0.clone())
-                .unwrap_or_default()
+                .map_or_else(Vec::new, |k| k.0.clone())
         }
 
         fn value(&self, key: &str, name: &str) -> Option<RegData> {
@@ -314,8 +317,11 @@ mod tests {
             .text(r".txt\ShellNew", "NullFile", "")
             .text(r".txt\ShellNew", "ItemName", "@notepad.exe,-470");
         // Word: under the extension's class, with a template.
-        f.text(".docx", "", "Word.Document.12")
-            .text(r".docx\Word.Document.12\ShellNew", "FileName", "winword12.docx");
+        f.text(".docx", "", "Word.Document.12").text(
+            r".docx\Word.Document.12\ShellNew",
+            "FileName",
+            "winword12.docx",
+        );
         f.templates.push("winword12.docx".into());
         // A zip: its bytes.
         f.text(".zip", "", "CompressedFolder").set(
@@ -336,7 +342,11 @@ mod tests {
             .text(r".lnk\ShellNew", "ItemName", "@shell32.dll,-30397")
             .text(r".lnk\ShellNew\Config", "DontRename", "");
         // Left out: a handler alone, a missing template, a folder type, no name, a wizard type.
-        f.text(r".contact\ShellNew", "Handler", "{11111111-2222-3333-4444-555555555555}");
+        f.text(
+            r".contact\ShellNew",
+            "Handler",
+            "{11111111-2222-3333-4444-555555555555}",
+        );
         f.text(r".gone\ShellNew", "FileName", "missing.gone");
         f.text(r".bfc\ShellNew", "NullFile", "")
             .text(r".bfc\ShellNew\Config", "IsFolder", "");
@@ -380,13 +390,21 @@ mod tests {
                     "Microsoft Word Document",
                     &NewFill::Template(PathBuf::from(r"C:\Windows\ShellNew\winword12.docx"))
                 ),
-                (".rtf", "Rich Text Format", &NewFill::Data(b"{\\rtf1}".to_vec())),
+                (
+                    ".rtf",
+                    "Rich Text Format",
+                    &NewFill::Data(b"{\\rtf1}".to_vec())
+                ),
                 (".txt", "Text Document", &NewFill::Empty),
             ]
         );
         assert!(found.types.iter().all(|t| t.rename));
         assert_eq!(
-            found.types.iter().find(|t| t.ext == ".txt").map(|t| t.item_name.clone()),
+            found
+                .types
+                .iter()
+                .find(|t| t.ext == ".txt")
+                .map(|t| t.item_name.clone()),
             Some(Some("@notepad.exe,-470".to_owned()))
         );
     }
@@ -421,7 +439,10 @@ mod tests {
             rename: true,
         };
         assert_eq!(file_stem(&kind(None), "New JPEG/JFIF"), "New JPEG-JFIF");
-        assert_eq!(file_stem(&kind(Some("Report: draft.")), "x"), "Report- draft");
+        assert_eq!(
+            file_stem(&kind(Some("Report: draft.")), "x"),
+            "Report- draft"
+        );
         assert_eq!(file_stem(&kind(Some("  ")), "New X"), "New X");
         assert_eq!(
             command_for(r#""C:\t.exe" "%1" %l"#, Path::new(r"C:\f.x")),

@@ -222,8 +222,16 @@ pub(super) static GROUPS: &[GroupDef] = &[
         PageId::Appearance,
         Some("settings.group_colors"),
     ),
-    GroupDef::boxed(GroupId::Type, PageId::Appearance, Some("settings.group_type")),
-    GroupDef::boxed(GroupId::Shown, PageId::Browsing, Some("settings.group_shown")),
+    GroupDef::boxed(
+        GroupId::Type,
+        PageId::Appearance,
+        Some("settings.group_type"),
+    ),
+    GroupDef::boxed(
+        GroupId::Shown,
+        PageId::Browsing,
+        Some("settings.group_shown"),
+    ),
     GroupDef::boxed(
         GroupId::Clicking,
         PageId::Browsing,
@@ -240,7 +248,11 @@ pub(super) static GROUPS: &[GroupDef] = &[
         PageId::Browsing,
         Some("settings.group_details"),
     ),
-    GroupDef::boxed(GroupId::Tabs, PageId::TabsWindows, Some("settings.group_tabs")),
+    GroupDef::boxed(
+        GroupId::Tabs,
+        PageId::TabsWindows,
+        Some("settings.group_tabs"),
+    ),
     GroupDef::boxed(
         GroupId::Windows,
         PageId::TabsWindows,
@@ -262,11 +274,19 @@ pub(super) static GROUPS: &[GroupDef] = &[
         Some("settings.group_delete"),
     ),
     GroupDef::boxed(GroupId::SearchTop, PageId::Search, None),
-    GroupDef::boxed(GroupId::Index, PageId::Search, Some("settings.search_index"))
-        .needs(global_search_on),
-    GroupDef::boxed(GroupId::Scope, PageId::Search, Some("settings.search_scope"))
-        .note("settings.search_scope_desc")
-        .needs(global_search_on),
+    GroupDef::boxed(
+        GroupId::Index,
+        PageId::Search,
+        Some("settings.search_index"),
+    )
+    .needs(global_search_on),
+    GroupDef::boxed(
+        GroupId::Scope,
+        PageId::Search,
+        Some("settings.search_scope"),
+    )
+    .note("settings.search_scope_desc")
+    .needs(global_search_on),
     GroupDef::boxed(
         GroupId::Network,
         PageId::Search,
@@ -564,8 +584,7 @@ pub(super) static ROWS: &[Row] = &[
     .words(&["wallpaper", "opacity"])
     .holds(Holds::Value(Value {
         differs: |s, d| {
-            s.background_image != d.background_image
-                || s.background_opacity != d.background_opacity
+            s.background_image != d.background_image || s.background_opacity != d.background_opacity
         },
         copy: |to, from| {
             to.background_image.clone_from(&from.background_image);
@@ -1221,8 +1240,7 @@ pub(super) fn draw_page(
 ) -> Vec<AnyElement> {
     let mut out = Vec::new();
     for group in GROUPS.iter().filter(|g| g.page == page) {
-        let mut members: Vec<&'static Row> =
-            ROWS.iter().filter(|r| r.group == group.id).collect();
+        let mut members: Vec<&'static Row> = ROWS.iter().filter(|r| r.group == group.id).collect();
         members.sort_by_key(|r| r.order);
         let mut cards: Vec<Vec<AnyElement>> = Vec::new();
         for row in members {
@@ -1242,11 +1260,7 @@ pub(super) fn draw_page(
             .map(|parts| div().flex().flex_col().children(parts).into_any_element())
             .collect();
         let section = match group.look {
-            Look::Boxed => group_with(
-                group.title.map(|k| t!(k)),
-                group.note.map(|k| t!(k)),
-                rows,
-            ),
+            Look::Boxed => group_with(group.title.map(|k| t!(k)), group.note.map(|k| t!(k)), rows),
             Look::Bare => div()
                 .flex()
                 .flex_col()
@@ -1399,7 +1413,11 @@ mod tests {
                 if let Some(value) = row.value() {
                     let words = (value.words)(d);
                     // The columns' and a background image's defaults are a list and "None".
-                    assert!(!words.is_empty(), "{} has no words for its default", row.key);
+                    assert!(
+                        !words.is_empty(),
+                        "{} has no words for its default",
+                        row.key
+                    );
                 }
             }
         });

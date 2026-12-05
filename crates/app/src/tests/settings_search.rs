@@ -170,6 +170,10 @@ fn the_pages_are_listed_in_order(cx: &mut TestAppContext) {
 /// Every row the pages had before they were rearranged is found by its name, on the page it
 /// moved to (each page notes its rows under its own index).
 #[gpui::test]
+#[expect(
+    clippy::too_many_lines,
+    reason = "one table with the rows of every page"
+)]
 fn every_page_is_searched(cx: &mut TestAppContext) {
     let (_ws, cx) = settings_window(cx);
     let cases: &[(usize, &[&str])] = &[
@@ -335,7 +339,11 @@ fn enter_shows_the_page_and_lights_the_setting(cx: &mut TestAppContext) {
 
     cx.simulate_keystrokes("enter");
     settle(cx);
-    assert_eq!(target(&ws, cx), (2, Some(title)), "Browsing, with the row lit");
+    assert_eq!(
+        target(&ws, cx),
+        (2, Some(title)),
+        "Browsing, with the row lit"
+    );
     assert_eq!(typed(cx), "", "the box empties");
     assert!(cx.debug_bounds("settings-search-results").is_none());
     let lit = cx

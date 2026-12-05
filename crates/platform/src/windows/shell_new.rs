@@ -28,8 +28,10 @@ impl ClassesSource for Classes {
         let (kind, data) = crate::windows::read_reg_raw(HKEY_CLASSES_ROOT, key, name)?;
         Some(if kind == REG_SZ || kind == REG_EXPAND_SZ {
             let units: Vec<u16> = data
-                .chunks_exact(2)
-                .map(|pair| u16::from_le_bytes([pair[0], pair[1]]))
+                .as_chunks::<2>()
+                .0
+                .iter()
+                .map(|pair| u16::from_le_bytes(*pair))
                 .collect();
             let end = units.iter().position(|&u| u == 0).unwrap_or(units.len());
             RegData::Text(String::from_utf16_lossy(&units[..end]))
@@ -90,11 +92,11 @@ pub fn fill(path: &Path, fill: &NewFill) -> std::io::Result<()> {
         NewFill::Data(bytes) => bytes.clone(),
         NewFill::Template(template) => std::fs::read(template)?,
     };
-    let mut file = std::fs::OpenOptions::new()
+    let mut out = std::fs::OpenOptions::new()
         .write(true)
         .truncate(true)
         .open(path)?;
-    file.write_all(&bytes)
+    out.write_all(&bytes)
 }
 
 /// Runs a `ShellNew` command line for the new file `path` (`%1`), its environment variables

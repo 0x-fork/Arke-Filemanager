@@ -75,8 +75,8 @@ pub(crate) struct CardMedia {
     seen: Rc<Cell<bool>>,
     /// Waiting because it wasn't on screen at its last tick (not paused by the button).
     away: bool,
-    _tick: Option<Task<()>>,
-    _decode: Option<Task<()>>,
+    frame_timer: Option<Task<()>>,
+    decode_task: Option<Task<()>>,
     _release: Subscription,
 }
 
@@ -97,11 +97,14 @@ impl CardMedia {
             broken: false,
             seen: Rc::new(Cell::new(false)),
             away: false,
-            _tick: None,
-            _decode: None,
+            frame_timer: None,
+            decode_task: None,
             // The page closed: out of memory and out of every window's GPU atlas.
             _release: cx.on_release(|this, cx| {
-                for image in [this.still.take(), this.frames.take()].into_iter().flatten() {
+                for image in [this.still.take(), this.frames.take()]
+                    .into_iter()
+                    .flatten()
+                {
                     crate::media::drop_image_later(image, cx);
                 }
             }),
@@ -161,7 +164,7 @@ impl CardMedia {
         match self.play {
             Play::Playing => {
                 self.play = Play::Paused;
-                self._tick = None;
+                self.frame_timer = None;
             }
             Play::Paused => {
                 self.play = Play::Playing;
@@ -192,7 +195,7 @@ impl CardMedia {
                 decode_still(&bytes)
             }
         });
-        self._decode = Some(cx.spawn(async move |this, cx| {
+        self.decode_task = Some(cx.spawn(async move |this, cx| {
             let image = task.await;
             let _ = this.update(cx, |media, cx| media.decoded(animation, image, cx));
         }));
@@ -232,9 +235,9 @@ impl CardMedia {
             return;
         };
         let delay = Duration::from(frames.delay(self.frame)).max(MIN_FRAME);
-        self._tick = Some(cx.spawn(async move |this, cx| {
+        self.frame_timer = Some(cx.spawn(async move |this, cx| {
             cx.background_executor().timer(delay).await;
-            let _ = this.update(cx, |media, cx| media.tick(cx));
+            let _ = this.update(cx, Self::tick);
         }));
     }
 
@@ -287,7 +290,7 @@ impl Render for CardMedia {
                     seen.set(true);
                     if wake {
                         cx.defer(move |cx| {
-                            let _ = this.update(cx, |media, cx| media.on_screen(cx));
+                            let _ = this.update(cx, Self::on_screen);
                         });
                     }
                 }
@@ -351,7 +354,7 @@ impl Render for CardMedia {
 
 /// `frame` in the BGRA order GPUI draws.
 fn bgra(mut frame: image::Frame) -> image::Frame {
-    for pixel in frame.buffer_mut().chunks_exact_mut(4) {
+    for pixel in frame.buffer_mut().as_chunks_mut::<4>().0 {
         pixel.swap(0, 2);
     }
     frame

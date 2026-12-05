@@ -8,7 +8,7 @@ use std::sync::Arc;
 use std::sync::atomic::Ordering;
 use std::time::{Duration, Instant, SystemTime};
 
-use super::{HOT_BUCKETS, HOT_FOLDERS_KEPT, HOT_WINDOW, IndexService, Shared};
+use super::{HOT_BUCKETS, HOT_FOLDERS_KEPT, IndexService, Shared};
 
 /// Changes of one folder, in [`HOT_BUCKETS`] slices of the window.
 #[derive(Clone, Copy, Debug)]
@@ -115,12 +115,7 @@ impl HotFolders {
 
     /// The folders with more than `threshold` changes in the window ending at `at`, the most
     /// changed first, at most `max`.
-    pub(super) fn busiest(
-        &self,
-        threshold: u32,
-        max: usize,
-        at: Instant,
-    ) -> Vec<(PathBuf, u32)> {
+    pub(super) fn busiest(&self, threshold: u32, max: usize, at: Instant) -> Vec<(PathBuf, u32)> {
         let now = self.slice_of(at);
         let mut over: Vec<(PathBuf, u32)> = self
             .folders

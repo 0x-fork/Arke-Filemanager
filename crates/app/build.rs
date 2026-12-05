@@ -104,7 +104,12 @@ fn whats_new_media(manifest: &Path, channel: &str) {
     let bytes = |path: Option<&PathBuf>| {
         path.map_or_else(
             || "None".to_owned(),
-            |p| format!("Some(include_bytes!({:?}) as &[u8])", p.display().to_string()),
+            |p| {
+                format!(
+                    "Some(include_bytes!({:?}) as &[u8])",
+                    p.display().to_string()
+                )
+            },
         )
     };
     let mut code = String::from("&[\n");

@@ -416,8 +416,8 @@ fn a_settings_dropdown_opened_with_the_mouse_shows_no_keyboard_cursor(cx: &mut T
             .flatten()
             .expect("open")
     };
-    // The current choice is Home, the first row.
-    assert_eq!(cursor(cx), (0, false), "no keyboard cursor shown");
+    // The current choice is Home, the second row (Home page is first).
+    assert_eq!(cursor(cx), (1, false), "no keyboard cursor shown");
     let popup = popups(cx)[0];
     let mut popup_cx = VisualTestContext::from_window(popup, &cx.cx);
     let row = popup_cx
@@ -427,13 +427,13 @@ fn a_settings_dropdown_opened_with_the_mouse_shows_no_keyboard_cursor(cx: &mut T
     popup_cx.run_until_parked();
     assert_eq!(
         cursor(cx),
-        (0, false),
+        (1, false),
         "hovering lights only the hovered row"
     );
     cx.simulate_keystrokes("down");
     assert_eq!(
         cursor(cx),
-        (1, true),
+        (2, true),
         "arrow keys start from the current choice"
     );
 }
@@ -1959,7 +1959,10 @@ fn the_arrow_keys_reach_the_icon_row_above_the_first_row(cx: &mut TestAppContext
     wait_until(cx, &view, "load", loaded(r"C:\m"));
     cx.simulate_keystrokes("down shift-f10");
     cx.run_until_parked();
-    assert!(icon_row_on_top(&view, cx), "opened down: the icon row on top");
+    assert!(
+        icon_row_on_top(&view, cx),
+        "opened down: the icon row on top"
+    );
     let first = after_keys(cx, "down");
     let [cut, copy, rename, delete] = icon_labels();
     let icons = [&cut, &copy, &rename, &delete];

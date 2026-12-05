@@ -662,13 +662,7 @@ impl Explorer {
     /// Windows menu, which leaves them out (#809); what it has anyway is dropped once it is in
     /// (`add_packaged`). Ones blocked for File Explorer are left out (#731). Background threads:
     /// the menu never waits for them.
-    fn request_packaged(
-        &self,
-        paths: &[PathBuf],
-        background: bool,
-        extended: bool,
-        request: u64,
-    ) {
+    fn request_packaged(&self, paths: &[PathBuf], background: bool, extended: bool, request: u64) {
         let shell = Arc::clone(&self.services.shell);
         let tx = self.events_tx.clone();
         let paths = paths.to_vec();
@@ -945,7 +939,10 @@ mod duplicate_tests {
             "9f156763-7844-4dc4-b2b1-901f640f5155".to_owned(),
             "{cb3b0003-8088-4ede-8769-8b354ab2ff8c}".to_owned(),
         ];
-        assert_eq!(labels(&without_blocked(menu.clone(), &blocked)), ["Properties"]);
+        assert_eq!(
+            labels(&without_blocked(menu.clone(), &blocked)),
+            ["Properties"]
+        );
         assert_eq!(labels(&without_blocked(menu, &[])).len(), 4);
         assert!(!is_blocked("properties", &blocked));
         assert!(is_blocked(WINDOWS_TERMINAL, &blocked));

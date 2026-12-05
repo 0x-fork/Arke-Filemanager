@@ -342,7 +342,7 @@ impl SettingsPanel {
                 .label(name.clone())
                 .min_w(rows::dropdown_min_w())
                 .child(
-                    crate::components::DropdownOption::new((ROW_MENU, 0), label.clone())
+                    crate::components::DropdownOption::new((ROW_MENU, 0_usize), label.clone())
                         .selector("settings-row-menu-reset")
                         .highlighted(cursor == Some(0))
                         .position(0, 1)
@@ -366,15 +366,18 @@ impl SettingsPanel {
     ) -> Option<AnyElement> {
         let count = registry::changed(s, Some(page)).len();
         (count > 0).then(|| {
-            Button::new("settings-reset-page", tn!("settings.reset_page", count).into_owned())
-                .variant(ButtonVariant::Quiet)
-                .icon(Icon::Restore)
-                .key_stop()
-                .track_focus(&self.page_reset_focus)
-                .on_click(cx.listener(move |this, _: &ClickEvent, window, cx| {
-                    this.ask_reset(Scope::Page(page), window, cx);
-                }))
-                .into_any_element()
+            Button::new(
+                "settings-reset-page",
+                tn!("settings.reset_page", count).into_owned(),
+            )
+            .variant(ButtonVariant::Quiet)
+            .icon(Icon::Restore)
+            .key_stop()
+            .track_focus(&self.page_reset_focus)
+            .on_click(cx.listener(move |this, _: &ClickEvent, window, cx| {
+                this.ask_reset(Scope::Page(page), window, cx);
+            }))
+            .into_any_element()
         })
     }
 
@@ -531,9 +534,11 @@ impl SettingsPanel {
                         "settings-reset-confirm",
                         t!("settings.reset_confirm").into_owned(),
                     )
-                    .on_click(cx.listener(|this, _: &ClickEvent, window, cx| {
-                        this.confirm_reset(window, cx);
-                    })),
+                    .on_click(cx.listener(
+                        |this, _: &ClickEvent, window, cx| {
+                            this.confirm_reset(window, cx);
+                        },
+                    )),
                 )
                 .child(
                     Button::new(
@@ -541,9 +546,11 @@ impl SettingsPanel {
                         t!("settings.reset_export_first").into_owned(),
                     )
                     .key_stop()
-                    .on_click(cx.listener(|this, _: &ClickEvent, window, cx| {
-                        this.export_before_reset(window, cx);
-                    })),
+                    .on_click(cx.listener(
+                        |this, _: &ClickEvent, window, cx| {
+                            this.export_before_reset(window, cx);
+                        },
+                    )),
                 ),
             );
         Some(dialog.into_any_element())

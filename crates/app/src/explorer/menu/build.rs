@@ -520,7 +520,8 @@ impl Explorer {
         use MenuCommand as C;
         if targets.is_empty() {
             // Folder, Shortcut and the file types programs register, as in File Explorer (#735).
-            let new = new_rows(new_list.unwrap_or(&NewList::default()));
+            let none = NewList::default();
+            let new = new_rows(new_list.unwrap_or(&none));
             let mut entries = vec![
                 Self::new_submenu(new),
                 item_if(

@@ -26,7 +26,7 @@ use crate::shell::{NewType, NewTypes};
 
 /// How long what was read is listed before a menu asks for it again (a program installed
 /// meanwhile shows from then on).
-const KEPT_FOR: Duration = Duration::from_secs(10 * 60);
+const KEPT_FOR: Duration = Duration::from_mins(10);
 
 /// The size the types' icons are asked for, in physical pixels (a menu icon at 200 %).
 const ICON_PX: u32 = 32;
@@ -91,7 +91,11 @@ pub(super) fn new_rows(list: &NewList) -> Vec<MenuEntry> {
     for (ix, row) in list.types.iter().enumerate() {
         let mut entry = if row.kind.ext == ".txt" {
             text = true;
-            item(lab("new_text", row.kind.label.clone()), None, C::NewTextFile)
+            item(
+                lab("new_text", row.kind.label.clone()),
+                None,
+                C::NewTextFile,
+            )
         } else {
             item(row.kind.label.clone(), None, C::NewOfType(ix))
         };
@@ -104,7 +108,11 @@ pub(super) fn new_rows(list: &NewList) -> Vec<MenuEntry> {
         let at = rows.len() - list.types.len();
         rows.insert(
             at,
-            item(lab("new_text", t!("menu.new_text_file")), None, C::NewTextFile),
+            item(
+                lab("new_text", t!("menu.new_text_file")),
+                None,
+                C::NewTextFile,
+            ),
         );
     }
     decorate(&mut rows);
@@ -161,7 +169,9 @@ impl Explorer {
                     .map(|t| shell.type_icon(t.ext.trim_start_matches('.'), ICON_PX))
                     .collect();
                 let read = NewRead { found, icons };
-                let _ = tx.send(AppEvent::ShellMenu(ShellMenuEvent::NewTypes(Box::new(read))));
+                let _ = tx.send(AppEvent::ShellMenu(ShellMenuEvent::NewTypes(Box::new(
+                    read,
+                ))));
             });
         }
         list
@@ -221,7 +231,10 @@ impl Explorer {
             return;
         };
         let kind = &row.kind;
-        let stem = file_stem(kind, &t!("ops.new_file_of_type", kind = kind.label.as_str()));
+        let stem = file_stem(
+            kind,
+            &t!("ops.new_file_of_type", kind = kind.label.as_str()),
+        );
         self.create_new_of_type(&stem, &kind.ext, kind.fill.clone(), kind.rename, cx);
     }
 }

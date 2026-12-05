@@ -3,8 +3,8 @@
 
 use super::*;
 use crate::fs::WatchEvent;
-use crate::index_service::hot::HotFolders;
 use crate::index_service::HOT_FOLDERS_KEPT;
+use crate::index_service::hot::HotFolders;
 
 /// A table counting over a 60 s window (slices of 5 s) from `start`.
 fn table(start: Instant) -> HotFolders {
@@ -109,22 +109,23 @@ fn the_service_counts_what_it_records_but_not_excluded_folders() {
             );
         }
     };
-    emit(&busy, 30);
+    // Fewer than the test build's OVERLAY_MAX (20) in all, or the batch becomes a rebuild.
+    emit(&busy, 12);
     emit(&quiet, 3);
-    emit(&skipped, 30);
+    emit(&skipped, 12);
     let total = || svc.hot_folders(0, 10).iter().map(|(_, n)| *n).sum::<u32>();
-    wait("changes counted", || total() == 33);
+    wait("changes counted", || total() == 15);
     assert_eq!(
         svc.hot_folders(0, 10),
-        [(busy.clone(), 30), (quiet.clone(), 3)],
+        [(busy.clone(), 12), (quiet, 3)],
         "nothing counted for the excluded folder"
     );
     // The threshold and the maximum, through the service.
-    assert_eq!(svc.hot_folders(3, 10), [(busy.clone(), 30)]);
-    assert_eq!(svc.hot_folders(0, 1), [(busy.clone(), 30)]);
-    assert!(svc.hot_folders(30, 10).is_empty());
+    assert_eq!(svc.hot_folders(3, 10), [(busy.clone(), 12)]);
+    assert_eq!(svc.hot_folders(0, 1), [(busy, 12)]);
+    assert!(svc.hot_folders(12, 10).is_empty());
     // Two hours later they're all gone.
-    let later = Instant::now() + Duration::from_secs(2 * 3600);
+    let later = Instant::now() + Duration::from_hours(2);
     assert!(svc.hot_folders_at(0, 10, later).is_empty());
 }
 
@@ -147,12 +148,17 @@ fn each_root_has_its_item_count_and_time_of_the_last_change() {
     let svc = IndexService::start(Arc::clone(&fs) as Arc<dyn Fs>, options, || {});
     wait("index built", || ready(&svc));
     // Counted in the background: first without the numbers, then with them.
-    wait("counted", || svc.root_status().iter().all(|r| r.items.is_some()));
+    wait("counted", || {
+        svc.root_status().iter().all(|r| r.items.is_some())
+    });
     let first = svc.root_status();
     assert_eq!(first[0].root, PathBuf::from(r"C:\"));
     assert_eq!(first[1].root, PathBuf::from(r"D:\"));
     let c_items = first[0].items.expect("counted");
-    assert!(c_items >= 4, "C:\\ holds Users, me and two files: {c_items}");
+    assert!(
+        c_items >= 4,
+        "C:\\ holds Users, me and two files: {c_items}"
+    );
     assert!(first[1].items.expect("counted") <= 1, "D:\\ is empty");
     let built = first[0].changed_at.expect("an index was built");
     assert_eq!(first[1].changed_at, Some(built), "nothing changed since");
@@ -164,11 +170,13 @@ fn each_root_has_its_item_count_and_time_of_the_last_change() {
         &WatchEvent::Changed(vec![me.join("c.txt")]),
     );
     wait("C changed", || {
-        svc.root_status()[0]
-            .changed_at
-            .is_some_and(|at| at > built)
+        svc.root_status()[0].changed_at.is_some_and(|at| at > built)
     });
     let after = svc.root_status();
     assert_eq!(after[1].changed_at, Some(built), "D:\\ didn't change");
-    assert_eq!(after[0].items, Some(c_items), "counted for the index as built");
+    assert_eq!(
+        after[0].items,
+        Some(c_items),
+        "counted for the index as built"
+    );
 }

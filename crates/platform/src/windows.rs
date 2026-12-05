@@ -741,7 +741,9 @@ pub fn read_reg_raw(
     key: &str,
     value: &str,
 ) -> Option<(u32, Vec<u8>)> {
-    use windows::Win32::System::Registry::{REG_VALUE_TYPE, RRF_NOEXPAND, RRF_RT_ANY, RegGetValueW};
+    use windows::Win32::System::Registry::{
+        REG_VALUE_TYPE, RRF_NOEXPAND, RRF_RT_ANY, RegGetValueW,
+    };
     let (key, value) = (wide(key), wide(value));
     let flags = RRF_RT_ANY | RRF_NOEXPAND;
     let mut kind = REG_VALUE_TYPE(0);

@@ -131,8 +131,8 @@ impl ChangeText {
         for (lang, text) in &mut texts {
             let trimmed = text.trim();
             *text = match trimmed.strip_prefix("# ") {
-                Some(titled) => {
-                    let (title, rest) = titled.split_once('\n').unwrap_or((titled, ""));
+                Some(after_hash) => {
+                    let (title, rest) = after_hash.split_once('\n').unwrap_or((after_hash, ""));
                     if !title.trim().is_empty() {
                         titles.push((lang.clone(), title.trim().to_string()));
                     }
@@ -257,7 +257,9 @@ pub fn highlights_heading(lang: &str) -> &'static str {
 /// Whether `heading` is the highlights' heading, in any language (the GitHub release is English
 /// whatever language Arke shows).
 pub fn is_highlights_heading(heading: &str) -> bool {
-    LANGS.iter().any(|l| highlights_heading(l) == heading.trim())
+    LANGS
+        .iter()
+        .any(|l| highlights_heading(l) == heading.trim())
 }
 
 /// What goes between a highlight's title and its text in `lang`.
@@ -708,7 +710,10 @@ mod tests {
         let c = ChangeText::parse(HIGHLIGHTED).unwrap();
         assert_eq!(c.title("en"), Some("Top layouts"));
         assert_eq!(c.title("zh-TW"), Some("三種頂部版面"));
-        assert_eq!(c.text("en"), "Choose how the top of the window looks (#388)");
+        assert_eq!(
+            c.text("en"),
+            "Choose how the top of the window looks (#388)"
+        );
         assert_eq!(c.text("zh-CN"), "窗口顶部可以选三种排法 (#388)");
         assert!(c.has_title("zh-CN"));
         let untitled = ChangeText::parse(
@@ -717,7 +722,11 @@ mod tests {
         .unwrap();
         assert!(!untitled.has_title("en") && untitled.has_title("zh-TW"));
         assert_eq!(untitled.text("zh-TW"), "一件事");
-        assert_eq!(untitled.title("zh-CN"), None, "no English title to fall back on");
+        assert_eq!(
+            untitled.title("zh-CN"),
+            None,
+            "no English title to fall back on"
+        );
         // A `#123` at the start is no title.
         let issue = ChangeText::parse("---\ndefault: patch\n---\n#123 is fixed\n").unwrap();
         assert_eq!(
@@ -739,7 +748,12 @@ mod tests {
                 again.title("en"),
                 again.text("en")
             ),
-            (Some(1), Some("cards"), Some("Cards"), "What's new has cards")
+            (
+                Some(1),
+                Some("cards"),
+                Some("Cards"),
+                "What's new has cards"
+            )
         );
     }
 

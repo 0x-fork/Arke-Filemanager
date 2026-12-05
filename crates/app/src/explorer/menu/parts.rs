@@ -352,9 +352,12 @@ impl Explorer {
         let Ok((part, took)) = result else {
             return;
         };
-        let Some(menu) = self.context_menu.open.as_mut().filter(|m| {
-            m.shell_request == Some(request) || m.whole_request == Some(request)
-        }) else {
+        let Some(menu) = self
+            .context_menu
+            .open
+            .as_mut()
+            .filter(|m| m.shell_request == Some(request) || m.whole_request == Some(request))
+        else {
             self.services.shell.release_shell_menu(part.session);
             return;
         };

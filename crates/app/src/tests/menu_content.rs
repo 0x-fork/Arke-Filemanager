@@ -38,6 +38,10 @@ fn shell_submenu(label: &str, children: Vec<ShellMenuEntry>) -> ShellMenuEntry {
 }
 
 /// The rows under "More options" of the open menu.
+#[expect(
+    clippy::redundant_closure_for_method_calls,
+    reason = "the menu type is private to the explorer module"
+)]
 fn more_options(view: &Entity<Explorer>, cx: &mut VisualTestContext) -> Vec<String> {
     view.update(cx, |v, _| {
         v.context_menu
@@ -202,7 +206,9 @@ fn new_lists_the_file_types_windows_registers(cx: &mut TestAppContext) {
     ];
     // The first menu asks for them and takes them as they come.
     right_click(&view, cx, None);
-    wait_until(cx, &view, "the open menu lists them", |v| new_labels(v) == all);
+    wait_until(cx, &view, "the open menu lists them", |v| {
+        new_labels(v) == all
+    });
     assert_eq!(shell.new_types_read.load(Ordering::Relaxed), 1);
 
     run_command(&view, cx, MenuCommand::NewOfType(1));
@@ -362,7 +368,7 @@ fn packaged_commands_come_once_and_blocked_ones_stay_out(cx: &mut TestAppContext
         shell_item(41, "Ask Copilot", Some(COPILOT)),
     ];
     // As the registry may have it: no braces, lower case.
-    *shell.blocked.lock() = vec![COPILOT.trim_matches(['{', '}']).to_lowercase()];
+    *shell.blocked_extensions.lock() = vec![COPILOT.trim_matches(['{', '}']).to_lowercase()];
     *shell.packaged_types.lock() = vec![
         (SCANNER.into(), vec![".txt".into()]),
         (TERMINAL.into(), vec![".txt".into(), "Directory".into()]),
@@ -407,7 +413,12 @@ fn packaged_commands_come_once_and_blocked_ones_stay_out(cx: &mut TestAppContext
     assert_eq!(count(&rows, "Open in Terminal"), 1, "{rows:?}");
     assert_eq!(count(&rows, "Ask Copilot"), 0, "{rows:?}");
     assert!(!shell.extensions_read.lock().contains(&COPILOT.to_owned()));
-    assert!(!shell.extensions_read.lock().contains(&EVERY_FILE.to_owned()));
+    assert!(
+        !shell
+            .extensions_read
+            .lock()
+            .contains(&EVERY_FILE.to_owned())
+    );
     assert_eq!(count(&rows, "For every file"), 0, "{rows:?}");
 
     let scan = view

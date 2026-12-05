@@ -289,6 +289,9 @@ const STAYS_LOCAL: &[&str] = &[
     "explorer/compare.rs render_dual_toggles",
     "explorer/view/context_bar.rs render_folder_buttons",
     "explorer/view/context_bar.rs add_selection_buttons",
+    // Named like a control, but only lays out a version's highlight cards in What's new (one
+    // large, two side by side); `highlight_view` draws each card.
+    "workspace/whats_new_page.rs cards",
     // Shorthands for `view::buttons::ghost_button_inked`, which draws an IconButton.
     "explorer/view/buttons.rs ghost_button",
     "explorer/view/buttons.rs ghost_button_turned",

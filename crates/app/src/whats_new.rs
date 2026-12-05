@@ -34,9 +34,11 @@ const CHANGELOGS: [(&str, &str); 3] = [
 /// Changesets of an RC or nightly build, separated by U+001E lines; empty otherwise.
 const PENDING: &str = include_str!(concat!(env!("OUT_DIR"), "/pending_changesets.txt"));
 
-/// The highlights' pictures built into the exe: `(name, animated WebP, first frame PNG)`.
-const MEDIA: &[(&str, Option<&[u8]>, Option<&[u8]>)] =
-    include!(concat!(env!("OUT_DIR"), "/whats_new_media.rs"));
+/// A highlight's picture built into the exe: `(name, animated WebP, first frame PNG)`.
+type BuiltMedia = (&'static str, Option<&'static [u8]>, Option<&'static [u8]>);
+
+/// The highlights' pictures built into the exe.
+const MEDIA: &[BuiltMedia] = include!(concat!(env!("OUT_DIR"), "/whats_new_media.rs"));
 
 /// A highlight's picture: the animation and its first frame, either of which may be missing.
 #[derive(Clone)]
@@ -71,8 +73,7 @@ pub(crate) fn media(name: &str) -> Option<Media> {
 }
 
 #[cfg(test)]
-static TEST_MEDIA: parking_lot::Mutex<Vec<(String, Media)>> =
-    parking_lot::Mutex::new(Vec::new());
+static TEST_MEDIA: parking_lot::Mutex<Vec<(String, Media)>> = parking_lot::Mutex::new(Vec::new());
 
 /// Tests: a picture named `name` (a build has only those of its own version).
 #[cfg(test)]
@@ -88,8 +89,7 @@ pub(crate) fn set_media_for_test(name: &str, animated: Option<Vec<u8>>, still: O
 
 /// Tests: the changelog every language reads, in place of the ones built in.
 #[cfg(test)]
-static TEST_CHANGELOG_BUILT_IN: parking_lot::Mutex<Option<String>> =
-    parking_lot::Mutex::new(None);
+static TEST_CHANGELOG_BUILT_IN: parking_lot::Mutex<Option<String>> = parking_lot::Mutex::new(None);
 
 /// Tests: makes `md` the changelog in every language, as if built in (`None`: the real ones).
 #[cfg(test)]

@@ -169,6 +169,9 @@ const RELIST_KEPT: usize = 10_000;
 
 /// How long a folder's changes are counted for the index status (#884).
 const HOT_WINDOW: Duration = Duration::from_secs(3600);
+
+/// Items under each root, with the index they were counted for (its address and length).
+type RootCounts = ((usize, usize), Vec<usize>);
 /// Slices the window is counted in (so a count is of the last 55 to 60 minutes).
 const HOT_BUCKETS: usize = 12;
 /// Folders the change counts are kept for; past that the quiet ones go.
@@ -379,7 +382,7 @@ struct Shared {
     /// until the first change).
     root_changed: Mutex<Vec<Option<std::time::SystemTime>>>,
     /// Items under each root of the index it was counted for (address and length of the index).
-    root_counts: Mutex<Option<((usize, usize), Vec<usize>)>>,
+    root_counts: Mutex<Option<RootCounts>>,
     /// A thread is counting items per root.
     root_counting: AtomicBool,
     on_change: Box<dyn Fn() + Send + Sync>,

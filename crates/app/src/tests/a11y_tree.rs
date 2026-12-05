@@ -1063,7 +1063,9 @@ fn tab_brings_the_control_into_view(cx: &mut TestAppContext) {
     // Browsing, whose last control is far down.
     settings_at(cx, 2);
     let view = cx.update(|window, _| window.viewport_size());
-    let out = cx.debug_bounds("details-tree").expect("the switch is drawn");
+    let out = cx
+        .debug_bounds("details-tree")
+        .expect("the switch is drawn");
     assert!(
         out.bottom() > view.height,
         "it starts below the view: {out:?}"
@@ -1079,7 +1081,9 @@ fn tab_brings_the_control_into_view(cx: &mut TestAppContext) {
         }
     }
     assert_eq!(path.last().map(String::as_str), Some(last), "{path:?}");
-    let now = cx.debug_bounds("details-tree").expect("the switch is drawn");
+    let now = cx
+        .debug_bounds("details-tree")
+        .expect("the switch is drawn");
     assert!(
         now.top() >= gpui::px(0.) && now.bottom() <= view.height,
         "in view: {now:?} in {view:?}"
@@ -1248,10 +1252,8 @@ fn the_settings_search_is_named(cx: &mut TestAppContext) {
         nodes(&found).any(|n| role(n) == "ListBox" && label(n) == t!("a11y.results")),
         "the hits are a named list"
     );
-    let item = crate::a11y::item_label(
-        &t!("settings.show_hidden"),
-        &[t!("settings.page_browsing")],
-    );
+    let item =
+        crate::a11y::item_label(&t!("settings.show_hidden"), &[t!("settings.page_browsing")]);
     assert!(
         nodes(&found).any(|n| role(n) == "ListBoxOption" && label(n) == item),
         "{item:?} is listed"

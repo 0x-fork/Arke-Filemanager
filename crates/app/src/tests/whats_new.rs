@@ -149,8 +149,14 @@ fn opens_once_after_an_update(cx: &mut TestAppContext) {
     restart_as(&ws, cx, "0.3.0", Some(Channel::Stable), false);
     assert_eq!(shown_page(cx), Some(t!("whats_new.title").into_owned()));
     assert_eq!(tab_names(cx).len(), 2, "a tab of its own");
-    assert!(cx.debug_bounds("whats-new-highlight-0").is_some(), "its card");
-    assert!(cx.debug_bounds("updated-notice").is_none(), "no notice beside it");
+    assert!(
+        cx.debug_bounds("whats-new-highlight-0").is_some(),
+        "its card"
+    );
+    assert!(
+        cx.debug_bounds("updated-notice").is_none(),
+        "no notice beside it"
+    );
     assert_eq!(settings(cx).whats_new_seen.as_deref(), Some("0.3.0"));
 
     // Esc closes it with its tab.
@@ -198,7 +204,10 @@ fn lists_every_version_since_the_last_one_run(cx: &mut TestAppContext) {
     screen::connect(cx);
     let screen = screen::Screen::read(cx);
     let lines: Vec<&str> = screen.with_role("Label").map(|n| n.value()).collect();
-    assert!(lines.contains(&"Tabs can be reordered by dragging"), "{lines:?}");
+    assert!(
+        lines.contains(&"Tabs can be reordered by dragging"),
+        "{lines:?}"
+    );
     assert!(lines.contains(&"An older fix"), "{lines:?}");
     assert!(
         !screen.with_role("Heading").any(|n| n.label() == "Tabs"),
@@ -244,9 +253,7 @@ fn cards_lead_and_the_other_changes_are_folded(cx: &mut TestAppContext) {
     let screen = screen::Screen::read(cx);
     for title in ["Cards", "Top layouts", "Marquee"] {
         assert!(
-            screen
-                .with_role("Heading")
-                .any(|n| n.label() == title),
+            screen.with_role("Heading").any(|n| n.label() == title),
             "{title} is a heading"
         );
         let group = screen
@@ -306,7 +313,10 @@ fn a_fix_release_only_shows_a_notice(cx: &mut TestAppContext) {
         Some(vec![("0.3.1".to_string(), false)]),
         "what changed since 0.3.0, folded"
     );
-    assert!(cx.debug_bounds("whats-new-highlight-0").is_none(), "no cards");
+    assert!(
+        cx.debug_bounds("whats-new-highlight-0").is_none(),
+        "no cards"
+    );
     // How many changes it has is in its header.
     let fixes = t!("whats_new.group_count", heading = "Fixes", count = "1").into_owned();
     let header = screen::Screen::read(cx)
@@ -318,7 +328,10 @@ fn a_fix_release_only_shows_a_notice(cx: &mut TestAppContext) {
     assert!(cx.debug_bounds("updated-notice").is_none(), "done");
 
     restart_as(&ws, cx, "0.3.1", Some(Channel::Stable), false);
-    assert!(cx.debug_bounds("updated-notice").is_none(), "once per version");
+    assert!(
+        cx.debug_bounds("updated-notice").is_none(),
+        "once per version"
+    );
 }
 
 /// An update past a feature release to a fix release (0.2.0 to 0.3.1, past 0.3.0) still opens

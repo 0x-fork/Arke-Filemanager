@@ -2443,10 +2443,7 @@ mod tests {
                 drops.iter().all(|s| s.blur_radius >= px(2.)),
                 "gray={gray}: every layer is soft"
             );
-            let edge = shadows
-                .iter()
-                .find(|s| s.inset)
-                .expect("a lit inner edge");
+            let edge = shadows.iter().find(|s| s.inset).expect("a lit inner edge");
             assert!(edge.color.a < 0.11, "gray={gray}: a faint edge");
             for (room, top) in [
                 (crate::popup::SHADOW_TOP, true),
