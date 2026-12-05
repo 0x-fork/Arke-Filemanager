@@ -174,7 +174,7 @@ impl Sidebar {
             ))
             .on_click(self.on_window(move |this, _: &ClickEvent, window, cx| {
                 cx.stop_propagation();
-                this.close_tab(ix, window, cx);
+                this.close_tab_with_mouse(ix, window, cx);
             }))
     }
 
@@ -284,7 +284,7 @@ impl Sidebar {
                 self.on_window(move |this, _: &MouseDownEvent, window, cx| {
                     // Pinned tabs don't close by accident; unpin first.
                     if !this.tabs.get(ix).is_some_and(|t| t.pinned) {
-                        this.close_tab(ix, window, cx);
+                        this.close_tab_with_mouse(ix, window, cx);
                     }
                 }),
             )
@@ -342,14 +342,18 @@ impl Sidebar {
                     .into_any_element(),
                 None => kind_icon(FileKind::Folder, theme::icon()),
             };
-            row.gap(theme::s_8()).child(icon).child(
-                div()
+            // A pinned tab being renamed: the title is the box it is typed in.
+            let title = match self.tab_rename_input(tab.id) {
+                Some(input) => crate::place_names::rename_box(input),
+                None => div()
                     .debug_selector(move || format!("tab-title-{ix}"))
                     .flex_1()
                     .min_w_0()
                     .truncate()
-                    .child(title),
-            )
+                    .child(title)
+                    .into_any_element(),
+            };
+            row.gap(theme::s_8()).child(icon).child(title)
         };
         let row = if tab.pinned {
             // Pinned: a pin instead of the close button, always shown; clicking it unpins.

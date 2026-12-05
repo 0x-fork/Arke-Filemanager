@@ -55,6 +55,7 @@ mod sidebar_edge;
 pub(crate) mod sidebar_keys;
 mod tabdrag;
 mod tabghost;
+mod tab_rename;
 mod tabmove;
 mod tabs;
 mod tabstrip;
@@ -201,6 +202,9 @@ struct Tab {
     /// Pinned tabs sit at the top of the list (always a prefix of `Workspace::tabs`), look
     /// compact, and middle click, "Close other tabs" and "Close all tabs" leave them open.
     pinned: bool,
+    /// A pinned tab's own name, shown instead of its folder's and saved with the pin. Only
+    /// meaningful while `pinned`; `None` shows the folder's name.
+    name: Option<String>,
     /// Dual pane: synchronized browsing.
     synced: bool,
     /// Dual pane: folder comparison is on (the marks live on each pane).
@@ -224,6 +228,7 @@ impl Tab {
             active_pane: 0,
             ratio: 0.5,
             pinned: false,
+            name: None,
             synced: false,
             compare: None,
         }

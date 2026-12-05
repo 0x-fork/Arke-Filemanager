@@ -64,6 +64,7 @@ impl Workspace {
                 active_pane: tab.active_pane.min(panes.len() - 1),
                 ratio: tab.ratio,
                 pinned: tab.pinned,
+                name: tab.name.clone().filter(|_| tab.pinned),
                 synced: tab.synced && panes.len() > 1,
                 home: self.tab_has_home(ix),
                 page: self.tab_page(ix),
@@ -133,7 +134,11 @@ impl Workspace {
                 saved_tab.home,
                 saved_tab.page,
             );
-            if saved_tab.panes.len() != panes || have != want {
+            let own_name = tab.name.as_deref().filter(|_| tab.pinned);
+            if saved_tab.panes.len() != panes
+                || have != want
+                || saved_tab.name.as_deref() != own_name
+            {
                 return false;
             }
             if shown.is_some_and(|s| s.has(tab.id)) {

@@ -422,6 +422,7 @@ impl Workspace {
             tab.synced = saved.synced;
         }
         tab.pinned = saved.pinned;
+        tab.name = saved.name.clone().filter(|_| saved.pinned);
         Some(tab.id)
     }
 }

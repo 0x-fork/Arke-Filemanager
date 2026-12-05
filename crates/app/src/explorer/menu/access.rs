@@ -322,13 +322,13 @@ mod access_tests {
         ("side_file", "open file_location copy_path props"),
         (
             "side_tab",
-            "pin_tab dup_tab fav_add close_tab close_others close_all reopen_tab unsplit \
-         close_side",
+            "pin_tab rename_tab dup_tab fav_add close_tab close_others close_right close_dups \
+         close_all reopen_tab unsplit close_side",
         ),
         (
             "side_tab_rm",
-            "pin_tab dup_tab fav_remove close_tab close_others close_all reopen_tab unsplit \
-         close_side",
+            "pin_tab rename_tab dup_tab fav_remove close_tab close_others close_right \
+         close_dups close_all reopen_tab unsplit close_side",
         ),
         (
             "side_window",
@@ -368,6 +368,8 @@ mod access_tests {
          forget=sidebar.forget_share secure=sidebar.require_secure pin_tab=sidebar.pin_tab \
          dup_tab=sidebar.duplicate_tab close_tab=sidebar.close_tab \
          close_others=sidebar.close_other_tabs close_all=sidebar.close_all_tabs \
+         close_right=sidebar.close_tabs_right close_dups=sidebar.close_duplicate_tabs \
+         rename_tab=menu.rename \
          reopen_tab=sidebar.reopen_closed_tab unsplit=sidebar.unsplit \
          close_side=sidebar.close_side win_min=window.minimize win_max=window.maximize \
          win_restore=window.restore win_close=window.close settings=settings.menu \

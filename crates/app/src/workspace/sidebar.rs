@@ -87,6 +87,12 @@ pub(super) enum SidebarAction {
     DuplicateTab(usize),
     CloseOtherTabs(usize),
     CloseAllTabs,
+    /// Closes the unpinned tabs after this one (to its right, or below it in the vertical list).
+    CloseTabsAfter(usize),
+    /// Closes the tabs showing a folder an earlier tab shows (#440).
+    CloseDuplicateTabs,
+    /// Names a pinned tab in place.
+    RenameTab(usize),
     TogglePinTab(usize),
     ReopenClosedTab,
     Unsplit(usize),
@@ -344,6 +350,8 @@ pub(crate) struct Sidebar {
     pub(super) place_rename: Option<super::place_rename::PlaceRename>,
     /// The favorite being renamed in place (#259).
     pub(super) favorite_rename: Option<FavoriteRename>,
+    /// The pinned tab being renamed in place.
+    pub(super) tab_rename: Option<super::tab_rename::TabRename>,
     /// Folders the tree expanded by itself to show the current folder (#241). They collapse again
     /// once the current folder moves elsewhere; folders the user expands are never in here.
     pub(super) tree_auto: std::collections::HashSet<PathBuf>,
@@ -427,6 +435,7 @@ impl Sidebar {
             rail_below_scroll: ScrollHandle::new(),
             place_rename: None,
             favorite_rename: None,
+            tab_rename: None,
             tree_auto: HashSet::new(),
             followed: None,
             follow_pending: std::cell::Cell::new(false),
@@ -455,6 +464,14 @@ impl Sidebar {
         self.place_rename
             .as_ref()
             .filter(|r| crate::place_names::key(&r.path) == crate::place_names::key(path))
+            .map(|r| r.input.clone())
+    }
+
+    /// The box of the rename in progress, if it is for the tab `id`.
+    pub(crate) fn tab_rename_input(&self, id: u64) -> Option<Entity<TextInput>> {
+        self.tab_rename
+            .as_ref()
+            .filter(|r| r.id == id)
             .map(|r| r.input.clone())
     }
 
@@ -804,6 +821,11 @@ impl Workspace {
 }
 
 impl Workspace {
+    /// The name a pinned tab was given (`tab_rename.rs`), if it has one.
+    pub(super) fn own_name(tab: &Tab) -> Option<&str> {
+        tab.name.as_deref().filter(|_| tab.pinned)
+    }
+
     /// What the sidebar draws from the window's state this frame: the pages over the active tab,
     /// the active pane, the tabs. The sidebar redraws only when it changed.
     pub(super) fn sidebar_props(&self, cx: &mut App) -> SidebarProps {
@@ -811,7 +833,7 @@ impl Workspace {
         for (ix, tab) in self.tabs.iter().enumerate() {
             // Tabs showing Home, Settings or the Recycle Bin use that page's name and icon.
             let pages = self.pane_pages(tab);
-            let titles: Vec<SharedString> = tab
+            let mut titles: Vec<SharedString> = tab
                 .panes
                 .iter()
                 .zip(&pages)
@@ -822,6 +844,13 @@ impl Workspace {
                     )
                 })
                 .collect();
+            // A pinned tab's own name takes the place of its folder's.
+            if let Some(name) = Self::own_name(tab)
+                && let [only] = titles.as_mut_slice()
+                && pages.first().is_some_and(Option::is_none)
+            {
+                *only = name.to_owned().into();
+            }
             rows.push(TabRow {
                 id: tab.id,
                 page: pages

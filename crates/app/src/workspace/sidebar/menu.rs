@@ -44,7 +44,7 @@ const fn menu_glyph(action: &SidebarAction) -> Option<Icon> {
         A::TogglePin(_) | A::SetRecyclePinned(_) | A::TogglePinTab(_) => Icon::Pin,
         A::MoveToList(_) => Icon::ViewList,
         A::MoveToTiles(_) => Icon::ViewGrid,
-        A::RenamePlace(_) | A::RenameFavorite(_) => Icon::Rename,
+        A::RenamePlace(_) | A::RenameFavorite(_) | A::RenameTab(_) => Icon::Rename,
         A::OpenTerminal(_) => Icon::Terminal,
         A::OpenInExplorer(_) => Icon::Explorer,
         A::CopyPath(_) => Icon::CopyPath,
@@ -83,7 +83,11 @@ const fn menu_glyph(action: &SidebarAction) -> Option<Icon> {
         A::SetSidebarPeek(_) => Icon::Sidebar,
         A::ToggleFollow(true) => Icon::Check,
         A::Layout(action) => return action.glyph(),
-        A::ToggleFollow(false) | A::CloseOtherTabs(_) | A::CloseAllTabs => return None,
+        A::ToggleFollow(false)
+        | A::CloseOtherTabs(_)
+        | A::CloseAllTabs
+        | A::CloseTabsAfter(_)
+        | A::CloseDuplicateTabs => return None,
     })
 }
 
@@ -117,6 +121,9 @@ fn access_name(label: &str, action: &SidebarAction) -> Option<&'static str> {
         A::CloseTab(_) => "close_tab",
         A::CloseOtherTabs(_) => "close_others",
         A::CloseAllTabs => "close_all",
+        A::CloseTabsAfter(_) => "close_right",
+        A::CloseDuplicateTabs => "close_dups",
+        A::RenameTab(_) => "rename_tab",
         A::ReopenClosedTab => "reopen_tab",
         A::Unsplit(_) => "unsplit",
         A::CloseSide(_) => "close_side",
@@ -187,8 +194,13 @@ const fn menu_group(action: &SidebarAction) -> u8 {
         | A::RequireSecure(_)
         | A::MapDrive => 2,
         A::OpenTerminal(_) | A::OpenInExplorer(_) | A::CopyPath(_) | A::Properties(..) => 3,
-        A::TogglePinTab(_) | A::DuplicateTab(_) => 4,
-        A::CloseTab(_) | A::CloseOtherTabs(_) | A::CloseAllTabs | A::ReopenClosedTab => 5,
+        A::TogglePinTab(_) | A::RenameTab(_) | A::DuplicateTab(_) => 4,
+        A::CloseTab(_)
+        | A::CloseOtherTabs(_)
+        | A::CloseTabsAfter(_)
+        | A::CloseDuplicateTabs
+        | A::CloseAllTabs
+        | A::ReopenClosedTab => 5,
         A::Unsplit(_) | A::CloseSide(_) => 6,
         A::WindowMinimize | A::WindowMaximize | A::WindowRestore | A::WindowClose => 7,
         A::OpenSettings => 8,
@@ -1157,11 +1169,21 @@ impl Workspace {
                 .into(),
                 SidebarAction::TogglePinTab(ix),
             ),
-            (
-                t!("sidebar.duplicate_tab").to_string().into(),
-                SidebarAction::DuplicateTab(ix),
-            ),
         ];
+        // Only a pinned tab with one folder can be named; the name goes with the pin.
+        let nameable = pinned
+            && !split
+            && self
+                .tabs
+                .get(ix)
+                .is_some_and(|t| self.page_title(t.view().entity_id()).is_none());
+        if nameable {
+            items.push(row(t!("menu.rename"), SidebarAction::RenameTab(ix)));
+        }
+        items.push((
+            t!("sidebar.duplicate_tab").to_string().into(),
+            SidebarAction::DuplicateTab(ix),
+        ));
         items.extend(folder);
         // Its key (Ctrl+W) is on the right of the row (`menu_shortcut`).
         items.push(row(t!("sidebar.close_tab"), SidebarAction::CloseTab(ix)));
@@ -1175,6 +1197,24 @@ impl Workspace {
             items.push((
                 t!("sidebar.close_other_tabs").to_string().into(),
                 SidebarAction::CloseOtherTabs(ix),
+            ));
+        }
+        if self.tabs.iter().skip(ix + 1).any(|t| !t.pinned) {
+            // The vertical list has them below the tab, the strip to its right.
+            let label = if Self::horizontal_tabs(cx) {
+                t!("sidebar.close_tabs_right")
+            } else {
+                t!("sidebar.close_tabs_below")
+            };
+            items.push((
+                label.to_string().into(),
+                SidebarAction::CloseTabsAfter(ix),
+            ));
+        }
+        if !self.duplicate_tabs(cx).is_empty() {
+            items.push((
+                t!("sidebar.close_duplicate_tabs").to_string().into(),
+                SidebarAction::CloseDuplicateTabs,
             ));
         }
         if self.tabs.iter().any(|t| !t.pinned) && self.tabs.len() > 1 {
