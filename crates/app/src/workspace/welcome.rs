@@ -171,17 +171,12 @@ fn mark_done(cx: &mut App) {
 }
 
 impl WelcomePage {
-    /// `first_run`: File Explorer's preset is picked, as most people come from it; opened again
-    /// later, no preset is (Get started then keeps the settings as they are).
-    fn new(
-        first_run: bool,
-        shell: Arc<dyn Shell>,
-        places: Arc<[Place]>,
-        cx: &mut Context<Self>,
-    ) -> Self {
+    /// No preset is picked, on the first run too: Get started keeps Arke's settings as they are,
+    /// and someone used to another program picks it under Customize.
+    fn new(shell: Arc<dyn Shell>, places: Arc<[Place]>, cx: &mut Context<Self>) -> Self {
         Self::read_pins(shell, Arc::clone(&places), cx);
         Self {
-            source: first_run.then_some(Source::Explorer),
+            source: None,
             tabs_picked: false,
             connect: None,
             pins: Pins::Reading,
@@ -1450,7 +1445,7 @@ impl Workspace {
         }
         let shell = Arc::clone(&self.services.shell);
         let places = Arc::clone(&self.active_view().read(cx).places);
-        let view = cx.new(|cx| WelcomePage::new(first_run, shell, places, cx));
+        let view = cx.new(|cx| WelcomePage::new(shell, places, cx));
         let events = cx.subscribe_in(&view, window, Self::on_welcome_event);
         if first_run {
             self.clear_pages_here();
