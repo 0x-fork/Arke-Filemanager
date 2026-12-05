@@ -265,8 +265,7 @@ fn move_media(root: &Path, changes: &[Change]) -> Result<()> {
             .extension()
             .is_some_and(|e| MEDIA_EXTENSIONS.iter().any(|m| e == *m));
         if picture {
-            std::fs::remove_file(&path)
-                .with_context(|| format!("removing {}", path.display()))?;
+            std::fs::remove_file(&path).with_context(|| format!("removing {}", path.display()))?;
         }
     }
     let source = root.join(CHANGESET_MEDIA);
@@ -281,8 +280,7 @@ fn move_media(root: &Path, changes: &[Change]) -> Result<()> {
             let to = dest.join(&file);
             std::fs::copy(&from, &to)
                 .with_context(|| format!("copying {} to {}", from.display(), to.display()))?;
-            std::fs::remove_file(&from)
-                .with_context(|| format!("removing {}", from.display()))?;
+            std::fs::remove_file(&from).with_context(|| format!("removing {}", from.display()))?;
         }
     }
     // Gone once nothing is left in it; a picture no highlight names stays, for someone to see.
@@ -550,9 +548,7 @@ fn cmd_change(args: &[String]) -> Result<()> {
     .with_context(|| format!("writing {}", path.display()))?;
     println!("recorded: {}", path.display());
     if highlight.is_some() {
-        println!(
-            "a highlight: start each language's text with its card title, a \"# Title\" line"
-        );
+        println!("a highlight: start each language's text with its card title, a \"# Title\" line");
     }
     if let Some(media) = &media {
         println!(
@@ -1300,7 +1296,8 @@ mod tests {
     }
 
     const CARDS: &str = "---\ndefault: minor\nhighlight: 1\nmedia: cards\n---\n\n# Cards\nWhat's new has cards\n\n<!-- zh-TW -->\n# 卡片\n新功能頁有卡片\n\n<!-- zh-CN -->\n# 卡片\n新功能页有卡片\n";
-    const FIX: &str = "---\ndefault: patch\n---\n\nA fix\n\n<!-- zh-TW -->\n修正\n\n<!-- zh-CN -->\n修复\n";
+    const FIX: &str =
+        "---\ndefault: patch\n---\n\nA fix\n\n<!-- zh-TW -->\n修正\n\n<!-- zh-CN -->\n修复\n";
 
     #[test]
     fn ready_highlights_pass_the_checks() {
@@ -1319,7 +1316,9 @@ mod tests {
     fn highlights_need_titles_pictures_and_room() {
         let untitled = "---\ndefault: minor\nhighlight: 2\nmedia: big\n---\n\n# Big\nBig one\n\n<!-- zh-TW -->\n大的\n";
         let many = |place: u8| {
-            format!("---\ndefault: minor\nhighlight: {place}\n---\n\n# T\nX\n<!-- zh-TW -->\n# T\nX\n<!-- zh-CN -->\n# T\nX\n")
+            format!(
+                "---\ndefault: minor\nhighlight: {place}\n---\n\n# T\nX\n<!-- zh-TW -->\n# T\nX\n<!-- zh-CN -->\n# T\nX\n"
+            )
         };
         let (three, four) = (many(3), many(3));
         let dir = checkout(
@@ -1330,16 +1329,29 @@ mod tests {
                 ("d.md", four.as_str()),
             ],
             // cards.png is missing, big.webp is over 500 KB.
-            &[("cards.webp", 10), ("big.webp", 600 * 1024), ("big.png", 10)],
+            &[
+                ("cards.webp", 10),
+                ("big.webp", 600 * 1024),
+                ("big.png", 10),
+            ],
         );
         let changes = changesets_in(dir.path());
         let (problems, _) = highlight_report(dir.path(), &changes, Bump::Minor);
         let all = problems.join("\n");
-        assert!(all.contains("4 highlights; a version has at most 3"), "{all}");
-        assert!(all.contains("b.md: no card title") && all.contains("zh-TW, zh-CN"), "{all}");
+        assert!(
+            all.contains("4 highlights; a version has at most 3"),
+            "{all}"
+        );
+        assert!(
+            all.contains("b.md: no card title") && all.contains("zh-TW, zh-CN"),
+            "{all}"
+        );
         assert!(all.contains("cards.png not found"), "{all}");
         assert!(all.contains("big.webp is 600 KB; at most 500 KB"), "{all}");
-        assert!(all.contains("d.md: another highlight is at place 3 too"), "{all}");
+        assert!(
+            all.contains("d.md: another highlight is at place 3 too"),
+            "{all}"
+        );
         assert_eq!(problems.len(), 5, "{all}");
     }
 
