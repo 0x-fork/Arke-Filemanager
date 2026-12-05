@@ -162,7 +162,7 @@ impl SectionRuns {
         };
         let first = order
             .iter()
-            .find(|i| shown(i) && (**i != Item::Tabs || !horizontal))
+            .find(|i| shown(*i) && (**i != Item::Tabs || !horizontal))
             .copied();
         let sticky_home = first == Some(Item::Home);
         if sticky_home {
@@ -199,16 +199,12 @@ impl Sidebar {
         places: &[crate::shell::Place],
         cx: &mut Context<Self>,
     ) -> Vec<AnyElement> {
-        let (this_pc_collapsed, this_pc_hidden, network_collapsed, network_hidden, shelf_hidden) = {
-            let settings = &SettingsStore::global(cx).read(cx).settings;
-            (
-                settings.is_collapsed(SidebarSection::ThisPc),
-                settings.is_hidden(SidebarSection::ThisPc),
-                settings.is_collapsed(SidebarSection::Network),
-                settings.is_hidden(SidebarSection::Network),
-                settings.is_hidden(SidebarSection::Shelf),
-            )
-        };
+        let settings = &SettingsStore::global(cx).read(cx).settings;
+        let this_pc_collapsed = settings.is_collapsed(SidebarSection::ThisPc);
+        let this_pc_hidden = settings.is_hidden(SidebarSection::ThisPc);
+        let network_collapsed = settings.is_collapsed(SidebarSection::Network);
+        let network_hidden = settings.is_hidden(SidebarSection::Network);
+        let shelf_hidden = settings.is_hidden(SidebarSection::Shelf);
         let mut items: Vec<AnyElement> = Vec::new();
         let mut pins_end = None;
         for section in sections {
