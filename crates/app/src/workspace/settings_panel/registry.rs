@@ -1212,8 +1212,8 @@ pub(super) fn copy_rows(rows: &[&'static Row], to: &mut Settings, from: &Setting
     }
 }
 
-/// Draws page `page`: each of its groups with its rows, in the table's order. A row marked as a
-/// sub-row joins the card of the row before it.
+/// Draws page `page`: each of its groups with its rows, in their declared order. A row marked as
+/// a sub-row joins the card of the row before it.
 pub(super) fn draw_page(
     page: PageId,
     p: &Page<'_>,
@@ -1221,8 +1221,11 @@ pub(super) fn draw_page(
 ) -> Vec<AnyElement> {
     let mut out = Vec::new();
     for group in GROUPS.iter().filter(|g| g.page == page) {
+        let mut members: Vec<&'static Row> =
+            ROWS.iter().filter(|r| r.group == group.id).collect();
+        members.sort_by_key(|r| r.order);
         let mut cards: Vec<Vec<AnyElement>> = Vec::new();
-        for row in ROWS.iter().filter(|r| r.group == group.id) {
+        for row in members {
             let Some(drawn) = draw_row(row, p, cx) else {
                 continue;
             };
