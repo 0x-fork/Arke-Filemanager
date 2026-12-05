@@ -1088,8 +1088,9 @@ fn preview_menu(s: &Settings) -> AnyElement {
         .shadow(theme::elev_2())
         .border_1()
         .border_color(theme::line())
-        .children(kept.into_iter().map(preview_item))
+        // As the menu opens down from the pointer, most of the time: the icon row on top (#671).
         .child(preview_actions())
+        .children(kept.into_iter().map(preview_item))
         .into_any_element()
 }
 
@@ -1144,7 +1145,7 @@ fn preview_item(row: Option<PreviewRow>) -> AnyElement {
         .into_any_element()
 }
 
-/// The icon button row at the bottom (new folder, cut, copy, rename, delete), always shown.
+/// The icon button row at the top (new folder, cut, copy, rename, delete), always shown.
 fn preview_actions() -> AnyElement {
     let icons = [
         Icon::FolderPlus,
@@ -1154,10 +1155,11 @@ fn preview_actions() -> AnyElement {
         Icon::Trash,
     ];
     div()
-        .mt(theme::s_4())
+        .debug_selector(|| "menu-preview actions".to_owned())
+        .mb(theme::s_4())
         .mx(theme::s_4())
-        .pt(theme::s_4())
-        .border_t_1()
+        .pb(theme::s_4())
+        .border_b_1()
         .border_color(theme::line())
         .flex()
         .justify_around()
