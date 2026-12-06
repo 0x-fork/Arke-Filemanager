@@ -291,9 +291,11 @@ impl Explorer {
                     .rounded(theme::r_photo())
                     .bg(theme::wash())
                     .opacity(1. - t)
+                    .overflow_hidden()
                     .children(image.map(|image| {
                         img(image)
-                            .size_full()
+                            .absolute()
+                            .inset_0()
                             .rounded(theme::r_photo())
                             .object_fit(ObjectFit::Cover)
                     }))
@@ -323,8 +325,13 @@ impl Explorer {
         let video = file_kind(entry) == FileKind::Video || maybe_transport_stream(entry);
         let pictured = picture.is_some() || file_kind(entry) == FileKind::Image;
         let body: AnyElement = match (picture, &image) {
+            // Pinned to the tile's four edges, not `size_full`: an image without an aspect ratio
+            // of its own takes the picture's, which would make it as tall as the picture's shape
+            // at the tile's width and spill over the tiles under it.
             (Some(picture), _) => img(Arc::clone(picture))
-                .size_full()
+                .debug_selector(move || format!("photo-{ix}-picture"))
+                .absolute()
+                .inset_0()
                 .rounded(radius)
                 .object_fit(if state.exact {
                     ObjectFit::Cover
@@ -379,6 +386,8 @@ impl Explorer {
             })
             .group(group.clone())
             .absolute()
+            // Nothing drawn in a tile reaches past it.
+            .overflow_hidden()
             .rounded(radius)
             .bg(theme::wash())
             .when(state.cut, |d| d.opacity(0.5))

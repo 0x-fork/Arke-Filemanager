@@ -316,13 +316,24 @@ impl Explorer {
         if self.search_move(Step::Prev, w, cx) {
             return;
         }
-        self.select_index(self.target(Step::Prev, w), cx);
+        self.select_index(self.target(self.vertical_step(Step::Prev), w), cx);
     }
     pub(super) fn select_next(&mut self, _: &SelectNext, w: &mut Window, cx: &mut Context<Self>) {
         if self.search_move(Step::Next, w, cx) {
             return;
         }
-        self.select_index(self.target(Step::Next, w), cx);
+        self.select_index(self.target(self.vertical_step(Step::Next), w), cx);
+    }
+
+    /// Up or Down (`step`): in Quick Look over the photo wall, the previous or next item in the
+    /// list, as its hint says. The wall can't be seen behind it, so the picture under in the
+    /// same column would only look like a jump to some other one.
+    fn vertical_step(&self, step: Step) -> Step {
+        match step {
+            Step::Prev if self.quick_look.open && self.photos_active() => Step::Left,
+            Step::Next if self.quick_look.open && self.photos_active() => Step::Right,
+            other => other,
+        }
     }
     pub(super) fn select_page_up(
         &mut self,

@@ -377,6 +377,58 @@ fn pictures_out_of_time_order_offer_to_sort_by_date(cx: &mut TestAppContext) {
     assert!(cx.debug_bounds("photo-period").is_some(), "the timeline");
 }
 
+/// A picture whose tile doesn't have its shape (a strip taller than a tile may be) is drawn
+/// inside its tile, letterboxed, not at its own shape spilling over the tiles under it.
+#[gpui::test]
+fn a_picture_stays_inside_its_tile(cx: &mut TestAppContext) {
+    let fs = FakeFs::new();
+    // 3:10, past the 1:3 a tile may take; its thumbnail still wide enough not to pass for an icon.
+    let bytes = png_bytes(600, 2000);
+    fs.set_content(r"C:\strip\strip.png", bytes.clone());
+    fs.insert_dir(r"C:\strip", vec![file("strip.png", bytes.len() as u64)]);
+    let (view, cx) = setup(cx, fs, Arc::new(FakeShell::default()), r"C:\strip");
+    wait_until(cx, &view, "load", loaded(r"C:\strip"));
+    cx.simulate_keystrokes("ctrl-shift-9");
+    wait_until(cx, &view, "header", |v| {
+        v.photo_headers_known_for_test() == 1
+    });
+    // The thumbnail is decoded in the background.
+    let deadline = std::time::Instant::now() + Duration::from_secs(20);
+    let picture = loop {
+        redraw(cx);
+        if let Some(bounds) = cx.debug_bounds("photo-0-picture") {
+            break bounds;
+        }
+        if std::time::Instant::now() >= deadline {
+            let tile = cx.debug_bounds("photo-0");
+            let cells = view.update(cx, |v, _| v.photo_cells_for_test());
+            panic!("the picture is drawn: tile {tile:?}, cells {cells:?}");
+        }
+        std::thread::sleep(Duration::from_millis(5));
+    };
+    let tile = cx.debug_bounds("photo-0").expect("the tile");
+    assert!(
+        picture.top() >= tile.top() - px(0.5) && picture.bottom() <= tile.bottom() + px(0.5),
+        "the picture {picture:?} stays in its tile {tile:?}"
+    );
+}
+
+/// In Quick Look over the wall, Up and Down go to the previous and next item in the list, as the
+/// hint says, not to the picture under in the same column.
+#[gpui::test]
+fn quick_look_on_the_wall_goes_through_the_list(cx: &mut TestAppContext) {
+    let (view, cx) = open_wall(cx);
+    let cursor = |cx: &mut VisualTestContext| view.update(cx, |v, _| v.cursor);
+    cx.simulate_keystrokes("home right right");
+    assert_eq!(cursor(cx), Some(2));
+    cx.simulate_keystrokes("space");
+    assert!(view.update(cx, |v, _| v.quick_look.open), "Quick Look");
+    cx.simulate_keystrokes("down");
+    assert_eq!(cursor(cx), Some(3), "the next one");
+    cx.simulate_keystrokes("up up");
+    assert_eq!(cursor(cx), Some(1), "back through the list");
+}
+
 /// Animations on for one test, off again after it (even if it fails).
 struct Motion;
 
