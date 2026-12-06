@@ -127,7 +127,7 @@ impl Workspace {
             .map(|c| Command {
                 id: c.id,
                 label: c.label(),
-                shortcut: crate::commands::shown_key(c, &settings.shortcuts),
+                shortcut: crate::commands::shown_key(c, &settings.shortcuts, cx),
             })
             .collect();
         let palette = cx.new(|cx| {

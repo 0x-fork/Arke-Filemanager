@@ -316,6 +316,74 @@ fn a_recorded_key_is_stored_and_works_at_once(cx: &mut TestAppContext) {
     assert_eq!(shown.first(), Some(&Some("Ctrl+Shift+U".to_owned())));
 }
 
+/// Waits for the folder to be `path` (folders load on their own thread).
+fn wait_for_folder(ws: &Entity<Workspace>, cx: &mut VisualTestContext, path: &str) {
+    let deadline = Instant::now() + Duration::from_secs(20);
+    while current(ws, cx) != Path::new(path) && Instant::now() < deadline {
+        cx.run_until_parked();
+        std::thread::sleep(Duration::from_millis(5));
+    }
+}
+
+/// #883: Windows reports Ctrl+Shift+- as the key `_` with no Shift. That is what is stored (the
+/// key map matches it that way) and it fires; what is shown is the keys pressed.
+#[gpui::test]
+fn a_recorded_shifted_symbol_is_stored_as_the_keyboard_reports_it_and_fires(
+    cx: &mut TestAppContext,
+) {
+    let (ws, cx) = start(cx);
+    open_shortcuts(cx, "up one");
+    click(cx, "shortcut-key-go_up");
+    cx.simulate_keystrokes("ctrl-_");
+    cx.run_until_parked();
+    assert_eq!(recording(cx), None);
+    assert_eq!(
+        shortcuts(cx),
+        Overrides::from([("go_up".to_owned(), vec!["ctrl-_".to_owned()])])
+    );
+    cx.simulate_keystrokes("ctrl-_");
+    wait_for_folder(&ws, cx, r"C:\a");
+    assert_eq!(current(&ws, cx), PathBuf::from(r"C:\a"));
+}
+
+/// #883: a letter with Ctrl+Shift is recorded and shown as before.
+#[gpui::test]
+fn a_recorded_shifted_letter_is_unchanged(cx: &mut TestAppContext) {
+    let (_ws, cx) = start(cx);
+    open_shortcuts(cx, "up one");
+    click(cx, "shortcut-key-go_up");
+    cx.simulate_keystrokes("ctrl-shift-n");
+    cx.run_until_parked();
+    assert_eq!(
+        shortcuts(cx),
+        Overrides::from([("go_up".to_owned(), vec!["ctrl-shift-n".to_owned()])])
+    );
+    let shown = cx.update(|_, cx| crate::commands::display("ctrl-shift-n", cx));
+    assert_eq!(shown, "Ctrl+Shift+N");
+}
+
+/// #883: a key saved before the fix, `ctrl-_`, is read as it was and still fires.
+#[gpui::test]
+fn a_saved_shifted_symbol_key_still_loads_and_fires(cx: &mut TestAppContext) {
+    let (ws, cx) = start(cx);
+    cx.update(|_, cx| {
+        SettingsStore::global(cx).update(cx, |store, cx| {
+            store.update(
+                |s| crate::commands::assign(&mut s.shortcuts, "go_up", "ctrl-_", false),
+                cx,
+            );
+        });
+    });
+    cx.run_until_parked();
+    assert_eq!(
+        crate::commands::canonical("ctrl-_").as_deref(),
+        Some("ctrl-_")
+    );
+    cx.simulate_keystrokes("ctrl-_");
+    wait_for_folder(&ws, cx, r"C:\a");
+    assert_eq!(current(&ws, cx), PathBuf::from(r"C:\a"));
+}
+
 #[gpui::test]
 fn a_command_is_found_by_its_second_key(cx: &mut TestAppContext) {
     let (_ws, cx) = start(cx);
@@ -377,7 +445,7 @@ fn backspace_clears_a_key_and_reset_brings_it_back(cx: &mut TestAppContext) {
             .settings
             .shortcuts
             .clone();
-        crate::commands::shown_key(crate::commands::find("go_up").unwrap(), &overrides)
+        crate::commands::shown_key(crate::commands::find("go_up").unwrap(), &overrides, cx)
     });
     assert_eq!(shown, None);
 

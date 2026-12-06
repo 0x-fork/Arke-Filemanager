@@ -892,7 +892,7 @@ impl Workspace {
                 .as_ref()
                 .map_or_else(Default::default, |s| s.read(cx).settings.shortcuts.clone());
             crate::commands::find(id)
-                .and_then(|c| crate::commands::shown_key(c, &overrides))
+                .and_then(|c| crate::commands::shown_key(c, &overrides, cx))
                 .map(SharedString::from)
         };
         match action {

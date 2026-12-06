@@ -165,7 +165,7 @@ pub(super) fn section(
                 // Every key the row shows, so a command is found by its second key too.
                 let keys: Vec<String> = commands::keys_of(c, overrides)
                     .iter()
-                    .map(|k| commands::display(k))
+                    .map(|k| commands::display(k, cx))
                     .collect();
                 format!("{} {}", c.label(), keys.join(" "))
             })
@@ -247,6 +247,8 @@ fn command_row(
     let mine = recording.filter(|r| r.id == id);
     let changed = overrides.contains_key(id);
     let keys = commands::keys_of(command, overrides);
+    // What is shown and what a screen reader says are the same text (#883).
+    let shown: Vec<String> = keys.iter().map(|k| commands::display(k, cx)).collect();
 
     let note = mine
         .and_then(|r| r.conflict.as_ref())
@@ -254,7 +256,7 @@ fn command_row(
             let other = commands::find(other).map_or_default(Command::label);
             t!(
                 "shortcuts.taken",
-                key = commands::display(chord),
+                key = commands::display(chord, cx),
                 command = other
             )
             .into_owned()
@@ -268,10 +270,10 @@ fn command_row(
                 .and_then(|k| crate::global_hotkey::failure(k, cx));
             match (failed, keys.first()) {
                 (Some(HotkeyError::Taken), Some(key)) => {
-                    t!("shortcuts.global_taken", key = commands::display(key)).into_owned()
+                    t!("shortcuts.global_taken", key = commands::display(key, cx)).into_owned()
                 }
                 (Some(_), Some(key)) => {
-                    t!("shortcuts.global_failed", key = commands::display(key)).into_owned()
+                    t!("shortcuts.global_failed", key = commands::display(key, cx)).into_owned()
                 }
                 _ => t!("shortcuts.global").into_owned(),
             }
@@ -291,10 +293,7 @@ fn command_row(
             } else if keys.is_empty() {
                 t!("shortcuts.none").into_owned()
             } else {
-                keys.iter()
-                    .map(|k| commands::display(k))
-                    .collect::<Vec<_>>()
-                    .join(", ")
+                shown.join(", ")
             };
             format!("{}, {keys}", command.label())
         })
@@ -324,8 +323,9 @@ fn command_row(
                     .child(t!("shortcuts.none").to_string())
             } else {
                 d.children(
-                    keys.iter()
-                        .map(|k| crate::components::Keycap::new(commands::display(k))),
+                    shown
+                        .iter()
+                        .map(|k| crate::components::Keycap::new(k.clone())),
                 )
             }
         })
