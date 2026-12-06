@@ -126,6 +126,8 @@ pub(crate) enum MenuCommand {
     DropCancel,
     Open,
     OpenInNewTab,
+    /// Folder: open it in the other side of a split tab, splitting the tab when it isn't.
+    OpenInSplit,
     ExtractToFolder,
     ExtractHere,
     Cut,
@@ -267,6 +269,7 @@ const fn glyph_for(command: MenuCommand) -> Option<Icon> {
     Some(match command {
         C::Open => Icon::Open,
         C::OpenInNewTab => Icon::TabOpen,
+        C::OpenInSplit => Icon::Split,
         C::OpenInNewWindow | C::DropShortcut | C::NewShortcut => Icon::External,
         C::Cut | C::DropMove | C::MoveToPeer => Icon::Cut,
         C::Copy | C::CopyAddress | C::DropCopy | C::CopyToPeer => Icon::Copy,

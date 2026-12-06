@@ -1404,6 +1404,12 @@ impl Shell for RemoteShell {
         }
         self.inner.reveal_in_explorer(path, select)
     }
+    fn is_namespace_path(&self, text: &str) -> bool {
+        self.inner.is_namespace_path(text)
+    }
+    fn open_namespace_in_explorer(&self, target: &str) -> Result<(), ShellError> {
+        self.inner.open_namespace_in_explorer(target)
+    }
     fn file_details(&self, path: &Path) -> crate::shell::FileDetails {
         if remote(path).is_some() {
             return crate::shell::FileDetails::default();

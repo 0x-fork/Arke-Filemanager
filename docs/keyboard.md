@@ -57,7 +57,7 @@ Opening and navigating:
 | Shift+Enter | Open file location (from search results, go to the folder that holds the item) |
 | Alt+Enter | Properties |
 | Backspace or Alt+Up | Go up to the parent folder |
-| Alt+Left, Alt+Right | Back, forward |
+| Alt+Left, Alt+Right · Browser Back, Browser Forward | Back, forward (the keys of a keyboard or gesture software) |
 | F5 or Ctrl+R | Refresh |
 | Space | Quick look (preview) of the selected item; press it again or Esc to close |
 | K | In Quick Look on a video: play or pause |

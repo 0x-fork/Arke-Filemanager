@@ -742,6 +742,7 @@ impl Explorer {
                 None,
                 C::OpenInNewWindow,
             ));
+            entries.push(item(t!("menu.open_in_split"), None, C::OpenInSplit));
         }
         // Apps the user added, single selection only.
         if single {

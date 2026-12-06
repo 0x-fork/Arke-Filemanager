@@ -88,6 +88,11 @@ impl Explorer {
                     });
                 }
             }
+            C::OpenInSplit => {
+                if let Some((path, true)) = targets.first().cloned() {
+                    cx.emit(ExplorerEvent::OpenInSplit { path });
+                }
+            }
             C::ExtractToFolder | C::ExtractHere => {
                 // Several selected: each in turn, in the order of the selection (#407).
                 for (path, dir) in &targets {

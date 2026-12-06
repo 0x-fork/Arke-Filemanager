@@ -195,6 +195,50 @@ fn typing_a_command_in_the_path_bar_runs_it_here(cx: &mut TestAppContext) {
     assert_eq!(ran(&shell).len(), 2);
 }
 
+/// #504: a place only File Explorer shows (a Control Panel page typed as Explorer shows it, a
+/// `shell:` folder, a `::{CLSID}` object) is handed to File Explorer as typed; the folder stays.
+/// Names that are in this folder never ask the shell.
+#[gpui::test]
+fn shell_places_typed_in_the_path_bar_open_in_file_explorer(cx: &mut TestAppContext) {
+    let fs = FakeFs::new();
+    fs.insert_dir(r"C:\p", vec![dir("docs")]);
+    fs.insert_dir(r"C:\p\docs", vec![]);
+    let shell = Arc::new(FakeShell::default());
+    let panel = r"Control Panel\Network and Internet\Network Connections";
+    shell.namespace_paths.lock().push(panel.to_owned());
+    let (view, cx) = setup(cx, fs, Arc::clone(&shell), r"C:\p");
+    wait_until(cx, &view, "load", loaded(r"C:\p"));
+    let opened = |shell: &FakeShell| shell.namespace_opened.lock().clone();
+
+    cx.dispatch_action(FocusPathBar);
+    cx.simulate_input(panel);
+    cx.simulate_keystrokes("enter");
+    wait_shell("control panel page", || opened(&shell).len() == 1);
+    assert_eq!(opened(&shell), [panel]);
+    assert!(!super::path_bar::editing_path(cx));
+
+    let games = "shell:::{ED228FDF-9EA8-4870-83B1-96B02CFE0D52}";
+    cx.dispatch_action(FocusPathBar);
+    cx.simulate_input(games);
+    cx.simulate_keystrokes("enter");
+    wait_shell("shell object", || opened(&shell).len() == 2);
+    assert_eq!(opened(&shell)[1], games);
+
+    // The bare object, as Explorer's address bar takes it, is opened as `shell:` + it.
+    cx.dispatch_action(FocusPathBar);
+    cx.simulate_input("::{ED228FDF-9EA8-4870-83B1-96B02CFE0D52}");
+    cx.simulate_keystrokes("enter");
+    wait_shell("bare object", || opened(&shell).len() == 3);
+    assert_eq!(opened(&shell)[2], games);
+
+    // A folder here is still opened here, and the shell is not asked.
+    cx.dispatch_action(FocusPathBar);
+    cx.simulate_input("docs");
+    cx.simulate_keystrokes("enter");
+    wait_until(cx, &view, "enter docs", loaded(r"C:\p\docs"));
+    assert_eq!(opened(&shell).len(), 3);
+}
+
 /// #479: Home has the path bar too, reading "Home". Ctrl+L there edits it with an empty box and
 /// Home stays; Esc gives the keyboard back to Home with nothing changed; a click on the bar's
 /// blank end edits it as on a folder; a path typed there and Enter opens it in this tab, Home

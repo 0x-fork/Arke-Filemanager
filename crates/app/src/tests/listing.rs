@@ -116,6 +116,13 @@ fn keyboard_navigation_typeahead_and_history(cx: &mut TestAppContext) {
     wait_until(cx, &view, "back to docs", loaded(r"C:\root\docs"));
     cx.simulate_keystrokes("alt-right");
     wait_until(cx, &view, "forward to root", loaded(r"C:\root"));
+
+    // The Browser Back and Forward keys (and what gesture software sends for them, which the
+    // window delivers as the same keys) go back and forward too (#472).
+    cx.simulate_keystrokes("back");
+    wait_until(cx, &view, "browser back to docs", loaded(r"C:\root\docs"));
+    cx.simulate_keystrokes("forward");
+    wait_until(cx, &view, "browser forward to root", loaded(r"C:\root"));
 }
 
 #[gpui::test]

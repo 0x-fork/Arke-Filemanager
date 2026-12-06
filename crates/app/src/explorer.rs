@@ -157,6 +157,9 @@ actions!(
         Escape,
         OpenSelected,
         OpenInNewTab,
+        /// The folder under the cursor opens in the other side of a split tab, splitting it first
+        /// when it isn't (no key by default).
+        OpenInSplit,
         /// Alt+Enter: the Properties window for the selection.
         ShowProperties,
         OpenLocation,
@@ -260,6 +263,9 @@ pub(crate) fn bind_keys(cx: &mut App) {
         KeyBinding::new("alt-up", GoUp, root),
         KeyBinding::new("alt-left", GoBack, root),
         KeyBinding::new("alt-right", GoForward, root),
+        // The Browser Back / Forward keys, and what gesture software sends for them (#472).
+        KeyBinding::new("back", GoBack, root),
+        KeyBinding::new("forward", GoForward, root),
         KeyBinding::new("f5", Refresh, root),
         KeyBinding::new("ctrl-r", Refresh, root),
         KeyBinding::new("ctrl-l", FocusPathBar, root),
@@ -514,6 +520,10 @@ pub(crate) enum ExplorerEvent {
     OpenInNewTab {
         path: PathBuf,
         activate: bool,
+    },
+    /// Open `path` in the other side of this tab's split, splitting the tab first when it isn't.
+    OpenInSplit {
+        path: PathBuf,
     },
     /// A pinned tab was asked to go to another folder: it stays, and `path` opens in a new tab
     /// with `select` selected there.
@@ -1189,7 +1199,7 @@ impl Explorer {
             .is_some_and(|b| b.mode() == crate::bench::BenchMode::ScrollGrid);
         let defaults = {
             let s = &settings.read(cx).settings;
-            (s.default_sort(), s.default_view)
+            (s.default_sort(), s.default_view, s.default_icon_size)
         };
 
         let mut this = Self {
@@ -1248,7 +1258,7 @@ impl Explorer {
             } else {
                 defaults.1
             },
-            icons: icons::IconZoom::default(),
+            icons: icons::IconZoom::at(defaults.2),
             view_options: viewopts::ViewOptions::new(),
             sort_options: sortopts::SortOptions::new(),
             tree: tree::Tree::new(settings.read(cx).settings.details_tree),
@@ -1404,8 +1414,12 @@ impl Explorer {
         // defaults follow and tabs changed by hand keep theirs.
         // Folder placement always follows the setting.
         let policy = self.folder_view_settings(settings.remember_folder_views);
-        let defaults = (settings.default_sort(), settings.default_view);
-        if let Some((old_sort, old_view)) = self.folder_view.new_defaults(defaults) {
+        let defaults = (
+            settings.default_sort(),
+            settings.default_view,
+            settings.default_icon_size,
+        );
+        if let Some((old_sort, old_view, old_icons)) = self.folder_view.new_defaults(defaults) {
             use folder_view::DefaultsPolicy;
             let follow_sort = match policy {
                 DefaultsPolicy::Follow => true,
@@ -1414,7 +1428,11 @@ impl Explorer {
             };
             let follow_view = match policy {
                 DefaultsPolicy::Follow | DefaultsPolicy::KeepSort => true,
-                DefaultsPolicy::FollowUnchanged => self.view_mode == old_view,
+                // Icons picked at another size by hand are the tab's own.
+                DefaultsPolicy::FollowUnchanged => {
+                    self.view_mode == old_view
+                        && (old_view != ViewMode::Icons || self.icons.size == old_icons)
+                }
                 DefaultsPolicy::Keep => false,
             };
             let mut sort = if follow_sort { defaults.0 } else { self.sort };
@@ -1423,8 +1441,11 @@ impl Explorer {
             if sort != self.sort {
                 self.apply_sort(sort, cx);
             }
-            if follow_view && defaults.1 != self.view_mode {
-                self.set_view_mode(defaults.1, cx);
+            if follow_view {
+                self.set_icon_size(defaults.2);
+                if defaults.1 != self.view_mode {
+                    self.set_view_mode(defaults.1, cx);
+                }
             }
         }
         let show_hidden = settings.show_hidden;
