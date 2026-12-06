@@ -2913,6 +2913,28 @@ preview.info:
   ru: "Сведения"
   fr: "Infos"
   ko: "정보"
+preview.hide_info:
+  en: Hide details
+  zh-TW: 隱藏詳細資料
+  zh-CN: 隐藏详细信息
+  de: Details ausblenden
+  es: Ocultar detalles
+  pt-BR: Ocultar detalhes
+  ja: 詳細を非表示
+  ru: "Скрыть сведения"
+  fr: "Masquer les détails"
+  ko: "세부 정보 숨기기"
+preview.show_info:
+  en: Show details
+  zh-TW: 顯示詳細資料
+  zh-CN: 显示详细信息
+  de: Details einblenden
+  es: Mostrar detalles
+  pt-BR: Mostrar detalhes
+  ja: 詳細を表示
+  ru: "Показать сведения"
+  fr: "Afficher les détails"
+  ko: "세부 정보 표시"
 preview.md_link_tip:
   en: "%{url}\nCtrl+click to open"
   zh-TW: "%{url}\nCtrl+點擊開啟"

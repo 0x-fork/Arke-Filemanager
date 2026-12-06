@@ -10,8 +10,9 @@ use rust_i18n::t;
 use super::archive::is_archive;
 use super::{MenuCommand, open_with_list};
 use crate::explorer::ops::{
-    CopyFiles, CutFiles, DeleteFiles, DeletePermanently, NewFolder, PasteFiles, RenameFile,
+    CutFiles, DeleteFiles, DeletePermanently, NewFolder, PasteFiles, RenameFile,
 };
+use crate::explorer::preview::PreviewPane;
 use crate::explorer::{AppEvent, Explorer, ExplorerEvent, Refresh, ViewDetails, spawn_thread};
 use crate::settings::SettingsStore;
 
@@ -97,7 +98,12 @@ impl Explorer {
                 }
             }
             C::Cut => self.cut_files(&CutFiles, window, cx),
-            C::Copy => self.copy_files(&CopyFiles, window, cx),
+            // The files' menu copies files, whatever text the preview has selected.
+            C::Copy => self.put_on_clipboard(false, cx),
+            C::CopyText => {
+                self.preview.read(cx).copy_text();
+            }
+            C::SelectAllText => self.preview.update(cx, PreviewPane::select_all_text),
             C::Paste => self.paste_files(&PasteFiles, window, cx),
             C::Rename => self.rename_file(&RenameFile, window, cx),
             C::Delete => self.delete_files(&DeleteFiles, window, cx),

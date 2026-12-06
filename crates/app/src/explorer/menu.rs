@@ -228,6 +228,10 @@ pub(crate) enum MenuCommand {
     ToggleSync,
     /// Split view, from the pane row's "⋯": compare the two folders, or stop.
     ToggleCompare,
+    /// The preview's text menu: copy the selected text (#273).
+    CopyText,
+    /// The preview's text menu: select all of the text.
+    SelectAllText,
 }
 
 /// An app listed under "Open with": one the user added in Settings › Context menu.
@@ -264,7 +268,7 @@ const fn glyph_for(command: MenuCommand) -> Option<Icon> {
         C::OpenInNewTab => Icon::TabOpen,
         C::OpenInNewWindow | C::DropShortcut | C::NewShortcut => Icon::External,
         C::Cut | C::DropMove | C::MoveToPeer => Icon::Cut,
-        C::Copy | C::CopyAddress | C::DropCopy | C::CopyToPeer => Icon::Copy,
+        C::Copy | C::CopyAddress | C::DropCopy | C::CopyToPeer | C::CopyText => Icon::Copy,
         C::Paste => Icon::Paste,
         C::Rename | C::EditAddress => Icon::Rename,
         C::Delete | C::DeleteForever | C::ClearHistory | C::DropRecycle | C::DropDelete => {

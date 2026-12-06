@@ -880,6 +880,36 @@ impl Explorer {
         self.show_menu(menu, window, cx);
     }
 
+    /// Right-click on the preview's text (#273): Copy (while some is selected) and Select all, as
+    /// in a document viewer. Nothing in it edits.
+    pub(crate) fn open_preview_text_menu(
+        &mut self,
+        position: Point<Pixels>,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        use MenuCommand as C;
+        let selected = self.preview.read(cx).has_text_selection();
+        let entries = vec![
+            item_if(
+                selected,
+                lab("copy", t!("menu.copy")),
+                Some("Ctrl+C"),
+                C::CopyText,
+            ),
+            item(
+                lab("select_all", t!("menu.select_all")),
+                None,
+                C::SelectAllText,
+            ),
+        ];
+        let focus = cx.focus_handle();
+        window.focus(&focus, cx);
+        self.release_shell_menu();
+        let menu = ContextMenu::new(position, entries, focus, Vec::new());
+        self.show_menu(menu, window, cx);
+    }
+
     /// Whether the menu target `path` is a symlink or junction (from the listing, no I/O).
     fn target_is_link(&self, path: &std::path::Path) -> bool {
         if self.search.mode {

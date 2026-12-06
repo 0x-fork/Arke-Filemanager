@@ -1564,8 +1564,8 @@ pub fn danger_wash(strong: bool) -> Rgba {
 pub fn danger_line() -> Rgba {
     alpha(danger(), 0.6)
 }
-/// Text selection.
-pub(crate) fn text_selection() -> Rgba {
+/// Text selection: behind selected text in a text box and in the app's previews.
+pub fn text_selection() -> Rgba {
     alpha(signal(), 0.28)
 }
 /// Text on the signal color.

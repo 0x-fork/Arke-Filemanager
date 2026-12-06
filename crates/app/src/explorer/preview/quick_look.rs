@@ -126,6 +126,14 @@ impl PreviewPane {
                 .into_any_element(),
             );
         }
+        // Where the card sits, in the middle of the window.
+        let card_at = Bounds::new(
+            point(
+                (viewport.width - size.width) / 2.,
+                (viewport.height - size.height) / 2.,
+            ),
+            size,
+        );
         // The veil covers the whole window (sidebar and title bar too) and occludes everything
         // under it, so neither the wheel nor clicks reach the list behind.
         let veil = div()
@@ -140,7 +148,16 @@ impl PreviewPane {
             // The wheel belongs to Quick Look (it scrolls documents and zooms images); the list
             // must not scroll underneath.
             .on_scroll(|_, _, cx| cx.stop_propagation())
-            .on_click(cx.listener(|_, _: &ClickEvent, _, cx| cx.emit(PreviewEvent::CloseLook)))
+            .on_click(cx.listener(move |_, e: &ClickEvent, _, cx| {
+                // A press on the card that let go on the veil (a drag selecting the card's text)
+                // is no click on the veil.
+                if let ClickEvent::Mouse(click) = e
+                    && card_at.contains(&click.down.position)
+                {
+                    return;
+                }
+                cx.emit(PreviewEvent::CloseLook);
+            }))
             .child(crate::motion::appear(
                 card,
                 "quick-look-card",
@@ -744,6 +761,9 @@ impl PreviewPane {
         window: &Window,
         cx: &mut Context<Self>,
     ) -> AnyElement {
+        // The text drawn below is placed anew.
+        let select = &self.previewer.look_select;
+        select.begin_frame();
         // A video Quick Look plays covers its poster frame once its first frame is in.
         if let Some(player) = self.video_player(preview, cx) {
             return player;
@@ -768,8 +788,15 @@ impl PreviewPane {
             PreviewBody::Pdf(view) => return self.pdf_look(view, cx),
             PreviewBody::Text { doc, .. } => {
                 let wrap = !Self::is_table_text(preview);
+                let text = super::text::code_view(
+                    doc,
+                    Some(zoom),
+                    wrap,
+                    &self.previewer.look_scroll,
+                    select,
+                );
                 return Self::with_preview_scrollbars(
-                    super::text::code_view(doc, Some(zoom), wrap, &self.previewer.look_scroll),
+                    self.selectable(text, true, cx),
                     &self.previewer.look_scroll,
                     &self.previewer.look_scrollbar,
                     (!wrap).then_some(&self.previewer.look_hscrollbar),
@@ -794,11 +821,13 @@ impl PreviewPane {
                             .py(theme::s_24())
                             .map(theme::preview_sheet)
                             .rounded(theme::r_12())
-                            .child(super::super::markdown_view::markdown_at(text, true, zoom)),
+                            .child(super::super::markdown_view::markdown_at(
+                                text, true, zoom, select,
+                            )),
                     )
                     .into_any_element();
                 return Self::with_preview_scrollbar(
-                    page,
+                    self.selectable(page, true, cx),
                     &self.previewer.look_scroll,
                     &self.previewer.look_scrollbar,
                 );
@@ -846,8 +875,14 @@ impl PreviewPane {
                 );
             }
             PreviewBody::Document(doc) => {
+                let text = super::office::document_at(
+                    doc,
+                    Some(zoom),
+                    &self.previewer.look_scroll,
+                    select,
+                );
                 return Self::with_preview_scrollbar(
-                    super::office::document_at(doc, Some(zoom), &self.previewer.look_scroll),
+                    self.selectable(text, true, cx),
                     &self.previewer.look_scroll,
                     &self.previewer.look_scrollbar,
                 );
@@ -859,7 +894,10 @@ impl PreviewPane {
                     .child(self.workbook_look(view, cx))
                     .into_any_element();
             }
-            PreviewBody::Slides(view) => return self.slides_look(view, cx),
+            PreviewBody::Slides(view) => {
+                let slides = self.slides_look(view, cx);
+                return self.selectable(slides, true, cx);
+            }
             // Pictures, video frames, PDFs and slides wait on the stage with the same pulsing
             // frame as the side pane: bars would flash where the picture lands.
             PreviewBody::Loading(since) if media_loading(&preview.path, &preview.entry) => {
@@ -890,6 +928,7 @@ impl PreviewPane {
                             Rc::clone(&self.previewer.look_hscrollbar),
                         ),
                         PANE_IMAGE_RATIO,
+                        select,
                     ),
                 };
                 let body = if Self::scrolls(&preview.body) {

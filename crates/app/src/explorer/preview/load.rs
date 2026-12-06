@@ -753,6 +753,7 @@ impl PreviewPane {
     /// Replace the preview and drop the old image from the GPU atlas so memory doesn't grow while
     /// browsing images.
     pub(super) fn set_preview(&mut self, preview: Option<Preview>, cx: &mut Context<Self>) {
+        self.reset_text_selection();
         match self.preview.take() {
             Some(Preview {
                 body: PreviewBody::Image { image, .. },
@@ -802,6 +803,8 @@ impl PreviewPane {
         let Some(data) = self.handle_sheet(data, cx) else {
             return;
         };
+        // Other text on screen: what was selected of the old is gone.
+        self.reset_text_selection();
         if let Some(preview) = self.preview.as_mut() {
             preview.body = match data {
                 PreviewData::Image {

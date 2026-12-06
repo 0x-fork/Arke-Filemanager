@@ -272,9 +272,11 @@ impl Render for Explorer {
             .ui_font()
             .text_size(theme::fs_14())
             .map(|d| Self::root_actions(d, cx))
-            // Split view: clicking a side makes it active.
-            .on_any_mouse_down(cx.listener(|this, _: &MouseDownEvent, _, cx| {
+            // Split view: clicking a side makes it active. A press anywhere but on the
+            // preview's text drops what is selected of it, so Ctrl+C copies files again (#273).
+            .on_any_mouse_down(cx.listener(|this, e: &MouseDownEvent, _, cx| {
                 this.activate_on_press(cx);
+                this.preview.update(cx, |p, cx| p.pressed_at(e.position, cx));
             }))
             .map(|d| Self::mouse_navigation(d, cx))
             // The layout editor arranges the active pane's bar; the other side of a split tab
@@ -356,6 +358,7 @@ impl Explorer {
             .on_action(cx.listener(Self::add_to_shelf))
             .on_action(cx.listener(Self::toggle_hidden))
             .on_action(cx.listener(Self::toggle_extensions))
+            .on_action(cx.listener(Self::toggle_preview_details))
             .on_action(cx.listener(Self::copy_files))
             .on_action(cx.listener(Self::cut_files))
             .on_action(cx.listener(Self::paste_files))

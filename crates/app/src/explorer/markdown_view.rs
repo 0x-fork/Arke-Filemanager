@@ -1,6 +1,7 @@
 //! Markdown preview layout: lays out the block tree from `arke_core::markdown` (parsed off the UI
 //! thread) the way GitHub shows a README: styled inline text, headings with rules, nested and task
-//! lists, quotes, tables and highlighted code. Links open with Ctrl+click.
+//! lists, quotes, tables and highlighted code. Links open with Ctrl+click. The text of each block
+//! can be selected and copied (`preview/select.rs`).
 
 use std::cell::Cell;
 
@@ -11,19 +12,21 @@ use gpui::{
 };
 use rust_i18n::t;
 
+use super::preview::{TextSelect, select_runs, text_piece};
 use crate::assets::Icon;
 use crate::theme::{self, UiFont as _};
 
 /// Code font (the text and code previews use the same).
 const MONO: &str = theme::MONO_FONT;
 
-/// One Markdown document. `large` is Quick Look: bigger text and more room between blocks.
-pub(super) fn markdown(doc: &Doc, large: bool) -> AnyElement {
-    markdown_at(doc, large, 1.)
+/// One Markdown document, its text selectable on `select`'s surface. `large` is Quick Look:
+/// bigger text and more room between blocks.
+pub(super) fn markdown(doc: &Doc, large: bool, select: &TextSelect) -> AnyElement {
+    markdown_at(doc, large, 1., select)
 }
 
 /// [`markdown`] with its text scaled by `zoom` (Quick Look's Ctrl+wheel).
-pub(super) fn markdown_at(doc: &Doc, large: bool, zoom: f32) -> AnyElement {
+pub(super) fn markdown_at(doc: &Doc, large: bool, zoom: f32, select: &TextSelect) -> AnyElement {
     let layout = Layout {
         large,
         zoom,
@@ -33,6 +36,7 @@ pub(super) fn markdown_at(doc: &Doc, large: bool, zoom: f32) -> AnyElement {
             theme::fs_13()
         } * zoom,
         next_id: Cell::new(0),
+        select,
     };
     div()
         .flex()
@@ -61,16 +65,18 @@ impl Tone {
     }
 }
 
-struct Layout {
+struct Layout<'a> {
     large: bool,
     /// Text scale; `body` already includes it
     zoom: f32,
     body: gpui::Pixels,
     /// Ids for text with links (each needs its own).
     next_id: Cell<usize>,
+    /// Where the text's pieces are kept for selecting and copying.
+    select: &'a TextSelect,
 }
 
-impl Layout {
+impl Layout<'_> {
     fn block_gap(&self) -> gpui::Pixels {
         if self.large {
             theme::s_16()
@@ -178,15 +184,18 @@ impl Layout {
         text: &str,
         marks: &[(std::ops::Range<usize>, arke_core::highlight::Token)],
     ) -> AnyElement {
-        let highlights = marks.iter().map(|(range, token)| {
-            (
-                range.clone(),
-                gpui::HighlightStyle {
-                    color: Some(theme::code_color(*token).into()),
-                    ..gpui::HighlightStyle::default()
-                },
-            )
-        });
+        let highlights = marks
+            .iter()
+            .map(|(range, token)| {
+                (
+                    range.clone(),
+                    gpui::HighlightStyle {
+                        color: Some(theme::code_color(*token).into()),
+                        ..gpui::HighlightStyle::default()
+                    },
+                )
+            })
+            .collect();
         div()
             .rounded(theme::r_8())
             .border_1()
@@ -214,7 +223,11 @@ impl Layout {
                             theme::fs_12()
                         } * self.zoom,
                     )
-                    .child(StyledText::new(text.to_owned()).with_highlights(highlights)),
+                    .child(text_piece(
+                        self.select,
+                        SharedString::from(text.to_owned()),
+                        highlights,
+                    )),
             )
             .into_any_element()
     }
@@ -262,7 +275,7 @@ impl Layout {
     }
 
     /// Inline text in runs: bold, italic, struck, code on a wash, links underlined in the accent
-    /// color (Ctrl+click opens them; a tooltip says so).
+    /// color (Ctrl+click opens them; a tooltip says so). A piece of the selectable text.
     fn text(&self, inline: &Inline, weight: FontWeight, tone: Tone) -> AnyElement {
         let mut runs = Vec::with_capacity(inline.runs.len());
         let mut link_ranges = Vec::new();
@@ -279,16 +292,24 @@ impl Layout {
             }
             at += run.len;
         }
-        let styled = StyledText::new(inline.text.clone()).with_runs(runs);
+        let text = SharedString::from(inline.text.clone());
+        let piece = self.select.piece(&text);
+        let selected = self.select.range_in(piece, &text);
+        let styled = StyledText::new(text.clone()).with_runs(select_runs(runs, selected));
+        let probe = self.select.probe(piece, text, styled.layout().clone());
         if link_ranges.is_empty() {
-            return styled.into_any_element();
+            return div()
+                .relative()
+                .child(styled)
+                .child(probe)
+                .into_any_element();
         }
         let id = self.next_id.get();
         self.next_id.set(id + 1);
         let targets = std::rc::Rc::new(link_targets);
         let ranges = link_ranges.clone();
         let tips = std::rc::Rc::clone(&targets);
-        InteractiveText::new(("md-text", id), styled)
+        let linked = InteractiveText::new(("md-text", id), styled)
             .on_click(link_ranges, move |ix, window, cx| {
                 if window.modifiers().control
                     && let Some(url) = targets.get(ix)
@@ -301,7 +322,11 @@ impl Layout {
                 let url = tips.get(ix)?;
                 let tip = t!("preview.md_link_tip", url = url).into_owned();
                 Some(cx.new(|_| crate::workspace::Tooltip(tip.into())).into())
-            })
+            });
+        div()
+            .relative()
+            .child(linked)
+            .child(probe)
             .into_any_element()
     }
 }

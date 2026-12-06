@@ -173,6 +173,9 @@ actions!(
         /// Shows or hides file name extensions, as the view options' switch does (no key by
         /// default, #880).
         ToggleExtensions,
+        /// Folds the preview pane's details away or brings them back, as the button over them
+        /// does (no key by default, #180).
+        TogglePreviewDetails,
         /// Ctrl+Shift+C: quoted paths of the selection, one per line, or the current folder if
         /// nothing is selected.
         CopyAsPath,

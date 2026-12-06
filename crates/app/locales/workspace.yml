@@ -1573,6 +1573,17 @@ cmd.toggle_extensions:
   ru: "Показать или скрыть расширения имён файлов"
   fr: "Afficher ou masquer les extensions de noms de fichiers"
   ko: "파일 확장명 표시 또는 숨기기"
+cmd.toggle_preview_details:
+  en: Show or hide the preview's details
+  zh-TW: 顯示或隱藏預覽的詳細資料
+  zh-CN: 显示或隐藏预览的详细信息
+  de: Details der Vorschau ein- oder ausblenden
+  es: Mostrar u ocultar los detalles de la vista previa
+  pt-BR: Mostrar ou ocultar os detalhes da visualização
+  ja: プレビューの詳細の表示 / 非表示
+  ru: "Показать или скрыть сведения в области просмотра"
+  fr: "Afficher ou masquer les détails de l'aperçu"
+  ko: "미리 보기 세부 정보 표시 또는 숨기기"
 cmd.copy_as_path:
   en: Copy as path
   zh-TW: 複製為路徑
