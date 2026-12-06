@@ -73,6 +73,37 @@ fn is_noise(line: &[u8]) -> bool {
     line.trim_end().ends_with(": window not found") && NOISE.iter().any(|n| line.contains(n))
 }
 
+/// Where a record comes from: its target, or, when the target is empty, the source file and line.
+/// GPUI's `log_err` names the target from a `crates/` folder in the caller's path, which the
+/// vendored and registry copies of GPUI don't have, so its lines had no origin at all (#909).
+fn origin(target: &str, file: Option<&str>, line: Option<u32>) -> String {
+    if !target.is_empty() {
+        return target.to_owned();
+    }
+    let Some(file) = file else {
+        return String::new();
+    };
+    let file = file.replace('\\', "/");
+    // `C:/x/gpui-pre-windows-0.3.14/src/window.rs` -> `gpui-pre-windows-0.3.14/src/window.rs`.
+    let short = file.rsplit_once("/src/").map_or_else(
+        || file.clone(),
+        |(head, tail)| format!("{}/src/{tail}", head.rsplit('/').next().unwrap_or(head)),
+    );
+    line.map_or_else(|| short.clone(), |line| format!("{short}:{line}"))
+}
+
+/// One log line in `env_logger`'s own layout (`[time LEVEL origin] message`), with [`origin`].
+fn format_line(
+    time: impl std::fmt::Display,
+    level: log::Level,
+    target: &str,
+    file: Option<&str>,
+    line: Option<u32>,
+    args: std::fmt::Arguments<'_>,
+) -> String {
+    format!("[{time} {level:<5} {}] {args}", origin(target, file, line))
+}
+
 /// Path of the log file, or `None` when logging to the console.
 pub(crate) fn log_path() -> Option<&'static std::path::Path> {
     LOG_PATH.get().map(PathBuf::as_path)
@@ -194,7 +225,17 @@ pub(crate) fn flush(wait: Duration) -> bool {
 pub(crate) fn init() {
     let mut builder =
         env_logger::Builder::from_env(env_logger::Env::default().default_filter_or("info"));
-    builder.format_timestamp_millis();
+    builder.format(|buf, record| {
+        let line = format_line(
+            buf.timestamp_millis(),
+            record.level(),
+            record.target(),
+            record.file(),
+            record.line(),
+            *record.args(),
+        );
+        writeln!(buf, "{line}")
+    });
     // The PDF parser logs every oddity of the files a content search reads.
     if std::env::var_os("RUST_LOG").is_none() {
         builder.filter_module("lopdf", log::LevelFilter::Off);
@@ -306,6 +347,41 @@ mod tests {
         assert!(text.ends_with("panic (thread main): boom\n"), "{text}");
         drop((lines, tx));
         writer.join().unwrap();
+    }
+
+    /// A record with no target (GPUI's `log_err` outside a `crates/` folder) says where it was
+    /// logged from instead of leaving the origin empty (#909).
+    #[test]
+    fn a_record_without_a_target_names_its_source_file_and_line() {
+        let line = format_line(
+            "T",
+            log::Level::Error,
+            "",
+            Some(r"C:\Users\x\.cargo\registry\src\index-abc\gpui-pre-windows-0.3.14\src\window.rs"),
+            Some(846),
+            format_args!("invalid window handle"),
+        );
+        assert_eq!(
+            line,
+            "[T ERROR gpui-pre-windows-0.3.14/src/window.rs:846] invalid window handle"
+        );
+        let vendored = origin("", Some("third_party/gpui-pre-windows/src/util.rs"), Some(7));
+        assert_eq!(vendored, "gpui-pre-windows/src/util.rs:7");
+        assert_eq!(origin("", None, Some(1)), "");
+    }
+
+    /// A record with a target keeps it, in `env_logger`'s own layout.
+    #[test]
+    fn a_record_with_a_target_keeps_it() {
+        let line = format_line(
+            "T",
+            log::Level::Warn,
+            "arke::explorer",
+            Some("crates/app/src/explorer.rs"),
+            Some(1),
+            format_args!("x"),
+        );
+        assert_eq!(line, "[T WARN  arke::explorer] x");
     }
 
     /// The child of the test below: logs, then panics where unwinding is impossible, which ends
