@@ -148,6 +148,44 @@ fn a_typed_letter_counts_once(cx: &mut TestAppContext) {
     );
 }
 
+/// Space arriving as a character, as remote desktop tools send typed keys: outside a name being
+/// typed it does what the Space key does (Quick Look); inside one it is a letter of the name.
+#[gpui::test]
+fn a_space_typed_as_a_character_opens_quick_look(cx: &mut TestAppContext) {
+    use gpui::EntityInputHandler as _;
+    let fs = FakeFs::new();
+    fs.insert_dir(
+        r"C:\remote",
+        vec![file("a b.txt", 1), file("a c.txt", 1), file("notes.txt", 1)],
+    );
+    let (view, cx) = setup(cx, fs, Arc::default(), r"C:\remote");
+    wait_until(cx, &view, "load", loaded(r"C:\remote"));
+    cx.simulate_keystrokes("down");
+    let space = |cx: &mut VisualTestContext| {
+        cx.update(|window, cx| {
+            view.update(cx, |v, cx| v.replace_text_in_range(None, " ", window, cx));
+        });
+        cx.run_until_parked();
+    };
+    // A remote desktop sends Space as the character: it is the Space key, Quick Look.
+    space(cx);
+    assert!(
+        view.update(cx, |v, _| v.quick_look.open),
+        "Quick Look opens"
+    );
+    cx.simulate_keystrokes("escape");
+    assert!(!view.update(cx, |v, _| v.quick_look.open));
+    // Inside a name being typed it is a letter of the name.
+    cx.simulate_keystrokes("a");
+    space(cx);
+    cx.simulate_keystrokes("c");
+    assert!(!view.update(cx, |v, _| v.quick_look.open), "no Quick Look");
+    assert_eq!(
+        view.update(cx, |v, _| selected_name(v)).as_deref(),
+        Some("a c.txt")
+    );
+}
+
 /// With an input method (Chinese, Japanese): nothing is selected while it composes, and what it
 /// composes shows in a box under the cursor item; the text it commits selects as typed letters do.
 #[gpui::test]

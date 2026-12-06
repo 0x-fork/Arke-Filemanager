@@ -210,7 +210,7 @@ impl EntityInputHandler for Explorer {
         &mut self,
         _range: Option<Range<usize>>,
         text: &str,
-        _window: &mut Window,
+        window: &mut Window,
         cx: &mut Context<Self>,
     ) {
         if self.list_ime.clear() {
@@ -219,6 +219,23 @@ impl EntityInputHandler for Explorer {
         // As for a key: none between the clicks and the rename (#89).
         self.press.rename_wait = None;
         if text.is_empty() || text.chars().any(char::is_control) || !self.takes_composed_text() {
+            return;
+        }
+        // A space that comes as a character rather than a key: remote desktop tools send what is
+        // typed as characters (VK_PACKET), so the Space key's binding (Quick Look) never saw it.
+        // Outside a name being typed it is the key, bound as the user set it.
+        if text == " " && !self.typeahead.is_typing(std::time::Instant::now()) {
+            // After this handler: the key's actions update this view again.
+            window.defer(cx, |window, cx| {
+                window.dispatch_keystroke(
+                    gpui::Keystroke {
+                        modifiers: gpui::Modifiers::default(),
+                        key: "space".into(),
+                        key_char: None,
+                    },
+                    cx,
+                );
+            });
             return;
         }
         self.type_ahead(text, cx);

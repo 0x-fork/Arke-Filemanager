@@ -30,7 +30,7 @@ use super::super::layout;
 use super::super::photos::Laid;
 use super::super::photos::dates::{Period, Timeline, short_month};
 use super::super::{DropPlace, Explorer, Look};
-use super::cells::{copy_flash, is_system_icon_image, kind_icon, name_cell};
+use super::cells::{copy_flash, kind_icon, name_cell};
 use super::list::{flash_at, sideways_is_not_down};
 use crate::a11y::A11yExt as _;
 use crate::assets::Icon;
@@ -163,7 +163,12 @@ impl Explorer {
             .filter(|ix| shown.binary_search(ix).is_err())
             .collect();
         let ghosts = self.photo_ghosts(&laid, top, bottom, cx);
+        let shapes = self.photo_thumb_revision();
         let tiles = self.photo_tiles(&laid, &shown, &ahead, top, focused, cx);
+        // A thumbnail gave a tile its shape: laid out again on the next frame.
+        if self.photo_thumb_revision() != shapes {
+            window.refresh();
+        }
         if self.photos.moves.borrow_mut().live(Instant::now()) {
             window.request_animation_frame();
         }
@@ -201,12 +206,25 @@ impl Explorer {
         let cut = self.cut_flags(&names, cx);
         let flash = self.copy_flash_flags(&names, cx);
         let images = self.photo_media(&entries, laid, shown, ahead, cx);
+        // Items with no header to read (videos, documents) take their thumbnail's shape.
+        let scale = self.measured.ui_scale;
+        let icon = tile_icon(laid.wall.col_w);
+        if let Some(dir) = self.current_path().map(Path::to_path_buf) {
+            for (k, &ix) in shown.iter().enumerate() {
+                if let (Some(entry), Some(Some(image))) = (entries.get(ix), images.get(k))
+                    && !entry.is_dir_like()
+                    && is_picture(image, icon, scale)
+                {
+                    let size = image.size(0);
+                    self.note_thumb_shape(&dir, entry, (size.width.0 as f32, size.height.0 as f32));
+                }
+            }
+        }
         let renaming = self
             .renaming
             .as_ref()
             .map(|r| (Arc::clone(&r.name), (r.input.clone(), r.problem)));
         let single = self.selection.len() <= 1;
-        let icon = tile_icon(laid.wall.col_w);
         let now = Instant::now();
         let moves = self.photos.moves.borrow();
         let mut tiles = shown
@@ -321,7 +339,7 @@ impl Explorer {
         // A picture fills the tile; an icon (no thumbnail, or a program's) sits in its middle.
         let picture = image
             .as_ref()
-            .filter(|image| !is_system_icon_image(image.size(0).width.0, icon, scale));
+            .filter(|image| is_picture(image, icon, scale));
         let video = file_kind(entry) == FileKind::Video || maybe_transport_stream(entry);
         let pictured = picture.is_some() || file_kind(entry) == FileKind::Image;
         let body: AnyElement = match (picture, &image) {
@@ -689,6 +707,16 @@ fn selection_layer(state: TileState, radius: Pixels, group: &SharedString) -> An
     layer
         .group_hover(group.clone(), |s| s.bg(theme::wash()))
         .into_any_element()
+}
+
+/// Whether `image` is a thumbnail rather than a system icon, which is asked for at the size the
+/// kind icon is drawn at: either side bigger than that. A tall strip's thumbnail can be as narrow
+/// as an icon, but not as short.
+fn is_picture(image: &RenderImage, icon: Pixels, scale: f32) -> bool {
+    let size = image.size(0);
+    let icon_px = crate::media::icon_source_px(f32::from(icon), scale);
+    let pixels = |v: i32| u32::try_from(v).unwrap_or(0);
+    pixels(size.width.0) > icon_px || pixels(size.height.0) > icon_px
 }
 
 /// An icon in the middle of its tile.

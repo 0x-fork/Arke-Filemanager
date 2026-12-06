@@ -70,7 +70,16 @@ pub(crate) struct PhotoWall {
     /// Pictures renamed in place, by their new name: what they were, so the old thumbnail shows
     /// until the new name's is loaded, and they don't fade in as if new.
     pub(super) renamed: RefCell<HashMap<Arc<str>, Entry>>,
+    /// The shapes of thumbnails of items with no header to read (videos, documents), once
+    /// loaded, for the folder they were seen in: their tiles take them, so a phone's upright
+    /// video gets an upright tile.
+    thumb_shapes: RefCell<ThumbShapes>,
+    /// Counts changes of `thumb_shapes`, so the wall is laid out again.
+    thumb_revision: Cell<u64>,
 }
+
+/// Thumbnails' shapes (width over height) by name, and the folder they are of.
+type ThumbShapes = (Option<std::path::PathBuf>, HashMap<Arc<str>, f32>);
 
 /// Where a picture was: its column, and the one over it (`None`: at the top).
 type GoneFrom = (usize, Option<Arc<str>>);
@@ -212,7 +221,7 @@ impl Explorer {
             frame.width.to_bits(),
             frame.column.to_bits(),
             frame.gap.to_bits(),
-            self.photos.headers.revision,
+            self.photos.headers.revision + self.photos.thumb_revision.get(),
         );
         if let Some(laid) = self
             .photos
@@ -548,6 +557,16 @@ impl Explorer {
             let shape = layout::tile_aspect(Some(aspect), UNKNOWN_PICTURE);
             return (shape, (shape - aspect).abs() < 1e-3);
         }
+        let thumb = {
+            let shapes = self.photos.thumb_shapes.borrow();
+            (shapes.0.as_deref() == self.current_path())
+                .then(|| shapes.1.get(&entry.name).copied())
+                .flatten()
+        };
+        if let Some(aspect) = thumb {
+            let shape = layout::tile_aspect(Some(aspect), UNKNOWN_PICTURE);
+            return (shape, (shape - aspect).abs() < 1e-3);
+        }
         let shape = if can_read_photo_header(entry) {
             UNKNOWN_PICTURE
         } else if file_kind(entry) == FileKind::Video || maybe_transport_stream(entry) {
@@ -556,6 +575,40 @@ impl Explorer {
             1.
         };
         (shape, false)
+    }
+
+    /// Counts the thumbnails' shapes noted so far (see [`Self::note_thumb_shape`]).
+    pub(crate) fn photo_thumb_revision(&self) -> u64 {
+        self.photos.thumb_revision.get()
+    }
+
+    /// Notes the shape of `entry`'s thumbnail (`width` × `height`) in folder `dir` when its tile
+    /// can't get one from a header (a video, a document): true when that changes the wall, which
+    /// is then laid out again (in place: only the tile's column moves).
+    pub(crate) fn note_thumb_shape(
+        &self,
+        dir: &std::path::Path,
+        entry: &Entry,
+        (width, height): (f32, f32),
+    ) -> bool {
+        if width <= 0. || height <= 0. || self.photo_meta(entry).and_then(|m| m.aspect()).is_some()
+        {
+            return false;
+        }
+        let aspect = width / height;
+        let mut shapes = self.photos.thumb_shapes.borrow_mut();
+        if shapes.0.as_deref() != Some(dir) {
+            *shapes = (Some(dir.to_path_buf()), HashMap::new());
+        }
+        let known = shapes.1.get(&entry.name).copied();
+        if known.is_some_and(|k| (k - aspect).abs() <= k * 0.01) {
+            return false;
+        }
+        shapes.1.insert(Arc::clone(&entry.name), aspect);
+        self.photos
+            .thumb_revision
+            .set(self.photos.thumb_revision.get() + 1);
+        true
     }
 
     /// What is known of `entry`'s picture; for one just renamed in place, what its old name's
