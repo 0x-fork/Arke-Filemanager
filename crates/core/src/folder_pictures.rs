@@ -70,8 +70,8 @@ type Slot = [f32; 4];
 
 /// One picture, centered.
 const ONE: [Slot; 1] = [[3.6, 2.8, 12.4, 9.6]];
-/// Two pictures: the first behind and to the left, the second in front and to the right.
-const TWO: [Slot; 2] = [[2.9, 2.5, 10.3, 9.3], [5.7, 3.3, 13.1, 10.1]];
+/// Two pictures: the first in front and to the right, the second behind and to the left.
+const TWO: [Slot; 2] = [[5.7, 3.3, 13.1, 10.1], [2.9, 2.5, 10.3, 9.3]];
 
 /// The white edge of a print and the rounding of its corners, in sixteenths of the icon's side.
 const EDGE: f32 = 0.25;

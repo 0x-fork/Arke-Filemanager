@@ -1021,8 +1021,10 @@ fn folder_pictures_follow_the_thumbnail_setting_and_the_icon_size(cx: &mut TestA
         "thumbnails are off"
     );
 
-    thumbnails(cx, true);
+    // Small icons first, then thumbnails on: a frame drawn at large icons with them on would read.
     cx.simulate_keystrokes("ctrl-shift-4");
+    draw_frames(cx, 5);
+    thumbnails(cx, true);
     draw_frames(cx, 30);
     assert!(picture_reads("C:\\gate324").is_empty(), "small icons");
 
