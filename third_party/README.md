@@ -274,6 +274,11 @@ Zed's Windows platform crate (Apache-2.0), unchanged except for:
   focused element pastes through its Ctrl+V binding: text in a text box, files in the file list.
   Upstream left it to `DefWindowProc`, which drops it for a window without an edit control, so a
   clipboard manager that pastes with `WM_PASTE` did nothing. Worth offering upstream.
+- `src/events.rs` `WM_APPCOMMAND`, `handle_appcommand_msg`: `APPCOMMAND_BROWSER_BACKWARD` /
+  `FORWARD` that came from a mouse or other software (gesture tools send these instead of a key)
+  reach the app as the `back` / `forward` key, what `VK_BROWSER_BACK` / `FORWARD` already are;
+  one that came from the keyboard is left alone, since its key press was delivered already.
+  Upstream left the message to `DefWindowProc`, so those tools' Back did nothing. (#472)
 - `src/events.rs` `handle_mouse_leave_msg`: `WM_MOUSELEAVE` also reaches the app as
   `PlatformInput::MouseExited` at the last pointer position. Upstream only updated the window's
   hovered status, and since Windows sends no move once the pointer is out, whatever was resting
