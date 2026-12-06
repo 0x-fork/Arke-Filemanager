@@ -619,6 +619,19 @@ pub(crate) enum ExplorerEvent {
     /// An operation changed this remote folder (servers send no change notifications; panes
     /// showing it relist).
     RemoteChanged(PathBuf),
+    /// The watcher of the folder `dir` shown here reported entries that left it (`gone`) and
+    /// entries that arrived or changed (`new`: folders only): the sidebar's tree follows (#914).
+    FoldersChanged {
+        dir: PathBuf,
+        gone: Vec<Arc<str>>,
+        new: Vec<Arc<str>>,
+    },
+    /// An operation here took these paths away (deleted, or moved elsewhere): the sidebar's tree
+    /// drops them (#914).
+    PathsGone(Vec<PathBuf>),
+    /// The watcher of the folder shown lost changes and the list reads it again: the sidebar's
+    /// tree reads it again too (#914).
+    FolderRescanned(PathBuf),
     /// Right-click on the empty part of the top bar (window drag area): window menu, owned by
     /// Workspace.
     WindowMenu(gpui::Point<gpui::Pixels>),
