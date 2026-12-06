@@ -1095,6 +1095,9 @@ pub(crate) struct Settings {
     /// Share of the preview pane's height the dragged preview content takes above its details, in
     /// thousandths (`None`: automatic, from the content's shape).
     pub(crate) preview_split: Option<u16>,
+    /// Size Quick Look's card was dragged to, app-wide (`None`: follows the window).
+    pub(crate) look_width: Option<u16>,
+    pub(crate) look_height: Option<u16>,
     /// Column view: the parent and current folder columns' widths.
     pub(crate) column_view_widths: ColumnViewWidths,
     pub(crate) show_type: bool,
@@ -1304,6 +1307,8 @@ impl Default for Settings {
             column_widths: ColumnWidths::default(),
             preview_width: None,
             preview_split: None,
+            look_width: None,
+            look_height: None,
             column_view_widths: ColumnViewWidths::default(),
             show_type: true,
             show_size: true,

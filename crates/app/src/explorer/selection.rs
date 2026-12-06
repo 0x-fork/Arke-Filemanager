@@ -177,8 +177,16 @@ impl Explorer {
         // collapses.
         if self.video_seek_by(-preview::SEEK_STEP, cx)
             || self.turn_pdf_page(preview::PageTurn::Prev, cx)
-            || self.tree_left(cx)
         {
+            return;
+        }
+        // Otherwise, in Quick Look, to the previous item in every view (as in Windows Photos);
+        // Up and Down keep moving by row in the icons grid (#546).
+        if self.quick_look.open {
+            self.select_index(self.target(Step::Left, w), cx);
+            return;
+        }
+        if self.tree_left(cx) {
             return;
         }
         if self.grid_active() {
@@ -192,8 +200,14 @@ impl Explorer {
     pub(super) fn move_right(&mut self, _: &MoveRight, w: &mut Window, cx: &mut Context<Self>) {
         if self.video_seek_by(preview::SEEK_STEP, cx)
             || self.turn_pdf_page(preview::PageTurn::Next, cx)
-            || self.tree_right(cx)
         {
+            return;
+        }
+        if self.quick_look.open {
+            self.select_index(self.target(Step::Right, w), cx);
+            return;
+        }
+        if self.tree_right(cx) {
             return;
         }
         if self.grid_active() {

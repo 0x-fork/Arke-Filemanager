@@ -207,16 +207,19 @@ impl FakeVideoHost {
                     text: "no codec (test)".into(),
                 });
             } else {
+                // An audio file: the host answers with no picture size, and never sends frames.
+                let audio = name.ends_with(".mp3") || name.ends_with(".flac");
+                let (width, height) = if audio { (0, 0) } else { (64, 36) };
                 send(Report::Opened {
                     session: id,
-                    width: 64,
-                    height: 36,
+                    width,
+                    height,
                     duration: Some(60.),
                     has_audio: true,
                     handles: Vec::new(),
                     adapter: 0,
                 });
-                if !name.starts_with("slow") {
+                if !audio && !name.starts_with("slow") {
                     send(Report::Frame {
                         session: id,
                         index: 0,
