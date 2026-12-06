@@ -448,6 +448,10 @@ fn a_previewed_folder_lists_its_total_size(cx: &mut TestAppContext) {
         r"C:\p\docs\sub",
         vec![Entry::new("b.bin", EntryKind::File, 1000, None, 0)],
     );
+    // Hung before the window opens: the list's own walk (on by default until it is turned off
+    // below) would otherwise have measured "docs" at once and left its size in the cache, which
+    // the pane's walk then takes without reading anything.
+    fs.hang(r"C:\p\docs\sub");
     let (view, cx) = setup(cx, Arc::clone(&fs), Arc::new(FakeShell::default()), r"C:\p");
     wait_until(cx, &view, "load", loaded(r"C:\p"));
     cx.simulate_resize(gpui::size(px(1200.), px(900.)));
@@ -462,7 +466,6 @@ fn a_previewed_folder_lists_its_total_size(cx: &mut TestAppContext) {
     });
     let size = t!("col.size").to_string();
     // The walk waits inside the subfolder.
-    fs.hang(r"C:\p\docs\sub");
     cx.simulate_keystrokes("down");
     wait_until_app(cx, &view, "previewed", previewed);
     wait_info(cx, &size, &t!("props.calculating"));
