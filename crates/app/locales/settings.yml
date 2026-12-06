@@ -1709,6 +1709,28 @@ settings.external_preview_desc:
   ru: "Либо канал: pipe:\\\\.\\pipe\\name message {file} || команда для запуска"
   fr: "Ou un tube : pipe:\\\\.\\pipe\\nom message {file} || commande à lancer"
   ko: "또는 파이프: pipe:\\\\.\\pipe\\name 메시지 {file} || 시작 명령"
+settings.external_preview_switch:
+  en: Message on selection change
+  zh-TW: 選取改變時送出的訊息
+  zh-CN: 选择改变时发送的消息
+  de: Nachricht bei Auswahländerung
+  es: Mensaje al cambiar la selección
+  pt-BR: Mensagem ao mudar a seleção
+  ja: 選択が変わったときのメッセージ
+  ru: "Сообщение при смене выбора"
+  fr: "Message au changement de sélection"
+  ko: "선택이 바뀔 때 보낼 메시지"
+settings.external_preview_switch_desc:
+  en: "Sent to the pipe while its preview is open; empty: off"
+  zh-TW: "預覽開著時送到管道；留空：不送"
+  zh-CN: "预览打开时发送到管道；留空：不发送"
+  de: "Wird an die Pipe gesendet, solange die Vorschau offen ist; leer: aus"
+  es: "Se envía a la canalización mientras la vista previa está abierta; vacío: desactivado"
+  pt-BR: "Enviada ao pipe enquanto a visualização está aberta; vazio: desativado"
+  ja: "プレビューが開いている間、パイプに送ります。空：オフ"
+  ru: "Отправляется в канал, пока открыт просмотр; пусто — выключено"
+  fr: "Envoyé au tube tant que l'aperçu est ouvert ; vide : désactivé"
+  ko: "미리 보기가 열려 있는 동안 파이프로 보냅니다. 비어 있으면 끔"
 settings.start:
   en: "New windows open to"
   zh-TW: "新視窗開啟位置"
