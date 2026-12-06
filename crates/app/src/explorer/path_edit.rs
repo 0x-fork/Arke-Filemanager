@@ -282,7 +282,11 @@ impl Explorer {
             if shell.is_namespace_path(&typed) {
                 hand_to_explorer(shell.as_ref(), &typed, &tx);
             } else if let Err(e) = shell.run_in(&typed, &dir) {
-                let program = typed.split_whitespace().next().unwrap_or_default().to_string();
+                let program = typed
+                    .split_whitespace()
+                    .next()
+                    .unwrap_or_default()
+                    .to_string();
                 let _ = tx.send(AppEvent::Notice(Err(t!(
                     "error.command_failed",
                     name = program,
