@@ -5956,6 +5956,14 @@ fail.access_denied:
   es: Sin permiso para “%{name}” (acceso denegado)
   pt-BR: Sem permissão para “%{name}” (acesso negado)
   ja: "「%{name}」へのアクセス許可がありません（アクセスが拒否されました）"
+fail.still_busy:
+  en: "“%{name}” is still in use; try again in a moment"
+  zh-TW: "「%{name}」仍在使用中，請稍後再試一次"
+  zh-CN: "“%{name}”仍在使用中，请稍后再试一次"
+  de: „%{name}“ ist noch in Gebrauch; versuchen Sie es gleich noch einmal
+  es: "“%{name}” sigue en uso; vuelva a intentarlo en un momento"
+  pt-BR: "“%{name}” ainda está em uso; tente novamente em instantes"
+  ja: "「%{name}」はまだ使用中です。しばらくしてからもう一度お試しください"
 fail.read_only:
   en: "“%{name}” is read-only"
   zh-TW: "「%{name}」是唯讀的"
@@ -6108,6 +6116,14 @@ fail.why_denied:
   es: sin permiso
   pt-BR: sem permissão
   ja: アクセス許可がありません
+fail.why_still_busy:
+  en: still in use, try again in a moment
+  zh-TW: 仍在使用中，請稍後再試
+  zh-CN: 仍在使用中，请稍后再试
+  de: noch in Gebrauch, gleich noch einmal versuchen
+  es: sigue en uso, vuelva a intentarlo en un momento
+  pt-BR: ainda em uso, tente novamente em instantes
+  ja: まだ使用中です。しばらくしてからお試しください
 fail.why_read_only:
   en: read-only
   zh-TW: 唯讀
@@ -8449,6 +8465,22 @@ recycle.purged_other:
   es: "%{count} elementos eliminados permanentemente"
   pt-BR: "%{count} itens excluídos permanentemente"
   ja: "%{count} 個の項目を完全に削除しました"
+recycle.purged_partial_one:
+  en: "Permanently deleted 1 item; %{failed} couldn't be deleted"
+  zh-TW: "已永久刪除 %{count} 個項目；%{failed} 個無法刪除"
+  zh-CN: "已永久删除 %{count} 个项目；%{failed} 个无法删除"
+  de: "1 Element endgültig gelöscht; %{failed} konnten nicht gelöscht werden"
+  es: "1 elemento eliminado permanentemente; %{failed} no se pudieron eliminar"
+  pt-BR: "1 item excluído permanentemente; %{failed} não puderam ser excluídos"
+  ja: "1 個の項目を完全に削除しました。%{failed} 個は削除できませんでした"
+recycle.purged_partial_other:
+  en: "Permanently deleted %{count} items; %{failed} couldn't be deleted"
+  zh-TW: "已永久刪除 %{count} 個項目；%{failed} 個無法刪除"
+  zh-CN: "已永久删除 %{count} 个项目；%{failed} 个无法删除"
+  de: "%{count} Elemente endgültig gelöscht; %{failed} konnten nicht gelöscht werden"
+  es: "%{count} elementos eliminados permanentemente; %{failed} no se pudieron eliminar"
+  pt-BR: "%{count} itens excluídos permanentemente; %{failed} não puderam ser excluídos"
+  ja: "%{count} 個の項目を完全に削除しました。%{failed} 個は削除できませんでした"
 recycle.confirm_purge_title:
   en: "Delete permanently?"
   zh-TW: "永久刪除？"
