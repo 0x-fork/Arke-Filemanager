@@ -501,7 +501,7 @@ pub(crate) struct MediaStore {
     local_pending: HashSet<PathBuf>,
     /// Folders whose `desktop.ini` says they are one of Windows' own (#915), by path, as the
     /// latest read of it found. Only folders Windows made hold such a file, six per profile, so
-    /// it stays small; it goes with the decoded images ([`Self::drop_decoded`]).
+    /// it stays small; it goes with the decoded images ([`MediaStore::drop_decoded`]).
     known: HashMap<PathBuf, KnownFolder>,
     tx: flume::Sender<MediaEvent>,
     _task: Task<()>,
