@@ -1951,6 +1951,14 @@ impl Shell for WinShell {
         crate::platform::windows::takeover::hand_drive_to_explorer(root);
     }
 
+    fn is_namespace_path(&self, text: &str) -> bool {
+        crate::platform::windows::takeover::is_shell_namespace_path(text)
+    }
+
+    fn open_namespace_in_explorer(&self, target: &str) -> Result<(), ShellError> {
+        Ok(crate::platform::windows::takeover::open_namespace_in_explorer(target)?)
+    }
+
     fn net_probe(&self) -> Option<std::sync::Arc<dyn arke_core::net::NetProbe>> {
         Some(std::sync::Arc::new(
             crate::platform::windows::net::WinNetProbe,

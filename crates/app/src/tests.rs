@@ -19,7 +19,7 @@ use rust_i18n::t;
 use crate::explorer::MenuCommand;
 use crate::explorer::{
     DeleteFiles, Explorer, ExplorerEvent, FocusFilter, FocusPathBar, FocusSearch, OpenInNewTab,
-    Services, StartClock,
+    OpenInSplit, Services, StartClock,
 };
 use crate::media::{MediaKey, MediaKind};
 use crate::shell::WindowRef;
@@ -471,6 +471,10 @@ struct FakeShell {
     blank_discs: Mutex<Vec<PathBuf>>,
     /// Drives handed to File Explorer (`hand_drive_to_explorer`).
     pub(crate) handed_drives: Mutex<Vec<PathBuf>>,
+    /// Texts the fake shell knows as places that aren't file-system folders (`is_namespace_path`).
+    pub(crate) namespace_paths: Mutex<Vec<String>>,
+    /// What was handed to File Explorer as typed (`open_namespace_in_explorer`).
+    pub(crate) namespace_opened: Mutex<Vec<String>>,
     /// Operations run as administrator ("Continue as administrator", #586).
     elevated: Mutex<Vec<crate::shell::SettledOp>>,
     /// Copies and moves run as settled with the user (`Shell::file_op_settled`).
@@ -1494,6 +1498,23 @@ impl Shell for FakeShell {
 
     fn hand_drive_to_explorer(&self, root: &Path) {
         self.handed_drives.lock().push(root.to_path_buf());
+    }
+
+    fn is_namespace_path(&self, text: &str) -> bool {
+        assert!(
+            !arke_core::fs::is_ui_thread(),
+            "is_namespace_path called on the UI thread"
+        );
+        self.namespace_paths.lock().iter().any(|p| p == text)
+    }
+
+    fn open_namespace_in_explorer(&self, target: &str) -> Result<(), ShellError> {
+        assert!(
+            !arke_core::fs::is_ui_thread(),
+            "open_namespace_in_explorer called on the UI thread"
+        );
+        self.namespace_opened.lock().push(target.to_owned());
+        Ok(())
     }
 
     fn is_optical(&self, root: &Path) -> bool {

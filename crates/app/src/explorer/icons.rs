@@ -58,6 +58,17 @@ pub(crate) struct IconZoom {
     wheel: f32,
 }
 
+impl IconZoom {
+    /// The Icons view at `size`, which a tab with no view of its own starts at (the default in
+    /// Settings).
+    pub(super) fn at(size: IconSize) -> Self {
+        Self {
+            size,
+            ..Self::default()
+        }
+    }
+}
+
 impl Default for IconSize {
     /// The size the Icons view always had; what new folders get.
     fn default() -> Self {

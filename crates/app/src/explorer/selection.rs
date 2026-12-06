@@ -10,8 +10,8 @@ use gpui::{App, Context, KeyDownEvent, MouseDownEvent, Pixels, ScrollStrategy, W
 
 use super::{
     AppEvent, Escape, Explorer, ExplorerEvent, ExtendFirst, ExtendLast, ExtendNext, ExtendPageDown,
-    ExtendPageUp, ExtendPrev, GoUp, MoveLeft, MoveRight, OpenInNewTab, OpenLocation, OpenSelected,
-    SelectAll, SelectFirst, SelectLast, SelectNext, SelectPageDown, SelectPageUp, SelectPrev,
+    ExtendPageUp, ExtendPrev, GoUp, MoveLeft, MoveRight, OpenInNewTab, OpenInSplit, OpenLocation,
+    OpenSelected, SelectAll, SelectFirst, SelectLast, SelectNext, SelectPageDown, SelectPageUp, SelectPrev,
     ShowProperties, SpacePreview, Step, ToggleCursor, ViewColumns, ViewDetails, ViewMode, preview,
     spawn_thread,
 };
@@ -487,6 +487,20 @@ impl Explorer {
                 path,
                 activate: true,
             });
+        }
+    }
+
+    /// "Open in split pane": the folder under the cursor opens beside this one.
+    pub(super) fn open_in_split(
+        &mut self,
+        _: &OpenInSplit,
+        _: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        if let Some(ix) = self.current_cursor()
+            && let Some((path, true)) = self.path_at(ix)
+        {
+            cx.emit(ExplorerEvent::OpenInSplit { path });
         }
     }
 

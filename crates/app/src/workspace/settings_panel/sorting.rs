@@ -10,17 +10,67 @@ use super::rows::{card, choice, set, sub_row, switch, text_button, wrapping_card
 use super::{Page, SettingsPanel};
 use crate::a11y::A11yExt as _;
 use crate::assets::Icon;
-use crate::explorer::ViewMode;
+use crate::explorer::{IconSize, ViewMode};
 use crate::keynav::KeyStop as _;
 use crate::settings::{FolderOrder, Settings, SortBy};
 use crate::theme;
 
+/// What a folder can open in, as the default view offers it: the view, and for icons their size
+/// (#477). Stored as the two settings `default_view` and `default_icon_size`, so a file written
+/// before the sizes were offered reads the same.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(in crate::workspace) enum DefaultView {
+    Details,
+    Icons(IconSize),
+    Columns,
+}
+
+impl DefaultView {
+    /// What `s` holds: icons at a size that isn't one of the four named ones (a file edited by
+    /// hand) matches no option.
+    pub(in crate::workspace) const fn of(s: &Settings) -> Self {
+        match s.default_view {
+            ViewMode::Details => Self::Details,
+            ViewMode::Icons => Self::Icons(s.default_icon_size),
+            ViewMode::Columns => Self::Columns,
+        }
+    }
+
+    /// Stores the pick. Details and Columns leave the icon size as it was, so it comes back when
+    /// icons are picked again.
+    pub(in crate::workspace) const fn store(self, s: &mut Settings) {
+        match self {
+            Self::Details => s.default_view = ViewMode::Details,
+            Self::Icons(size) => {
+                s.default_view = ViewMode::Icons;
+                s.default_icon_size = size;
+            }
+            Self::Columns => s.default_view = ViewMode::Columns,
+        }
+    }
+}
+
 /// The views a folder can open in.
-pub(super) fn default_view_options() -> [(ViewMode, Cow<'static, str>); 3] {
+pub(super) fn default_view_options() -> [(DefaultView, Cow<'static, str>); 6] {
     [
-        (ViewMode::Details, t!("settings.view_details")),
-        (ViewMode::Icons, t!("settings.view_icons")),
-        (ViewMode::Columns, t!("settings.view_columns")),
+        (DefaultView::Details, t!("settings.view_details")),
+        (
+            DefaultView::Icons(IconSize::EXTRA_LARGE),
+            t!("menu.view_icons_xl"),
+        ),
+        (
+            DefaultView::Icons(IconSize::LARGE),
+            t!("settings.view_icons"),
+        ),
+        (
+            DefaultView::Icons(IconSize::MEDIUM),
+            t!("menu.view_icons_medium"),
+        ),
+        (
+            DefaultView::Icons(IconSize::SMALL),
+            t!("menu.view_icons_small"),
+        ),
+        (DefaultView::Columns, t!("settings.view_columns")),
     ]
 }
 
@@ -32,8 +82,8 @@ pub(super) fn default_view(p: &Page<'_>, _: &mut Context<SettingsPanel>) -> AnyE
         choice(
             "default-view",
             &default_view_options(),
-            p.s.default_view,
-            |st, v| st.default_view = v,
+            DefaultView::of(p.s),
+            |st, v| v.store(st),
             p.ui,
         ),
     )
@@ -308,5 +358,57 @@ mod folder_order_tests {
         labels.sort();
         labels.dedup();
         assert_eq!(labels.len(), 3, "three different labels");
+    }
+}
+
+#[cfg(test)]
+mod default_view_tests {
+    use super::*;
+
+    /// #477: the default view offers Details, the four icon sizes and Columns, and stores a pick
+    /// in the two settings the file always had room for.
+    #[test]
+    fn the_default_view_offers_every_icon_size_and_stores_in_two_settings() {
+        let options = default_view_options();
+        let values: Vec<DefaultView> = options.iter().map(|(v, _)| *v).collect();
+        assert_eq!(
+            values,
+            [
+                DefaultView::Details,
+                DefaultView::Icons(IconSize::EXTRA_LARGE),
+                DefaultView::Icons(IconSize::LARGE),
+                DefaultView::Icons(IconSize::MEDIUM),
+                DefaultView::Icons(IconSize::SMALL),
+                DefaultView::Columns,
+            ]
+        );
+        let mut labels: Vec<String> = options.iter().map(|(_, l)| l.to_string()).collect();
+        assert!(labels.iter().all(|l| !l.is_empty()));
+        labels.sort();
+        labels.dedup();
+        assert_eq!(labels.len(), 6, "six different labels");
+
+        let mut s = Settings::default();
+        DefaultView::Icons(IconSize::MEDIUM).store(&mut s);
+        assert_eq!(
+            (s.default_view, s.default_icon_size),
+            (ViewMode::Icons, IconSize::MEDIUM)
+        );
+        assert_eq!(DefaultView::of(&s), DefaultView::Icons(IconSize::MEDIUM));
+        // Columns leaves the size, so it is there again when icons are picked.
+        DefaultView::Columns.store(&mut s);
+        assert_eq!(s.default_icon_size, IconSize::MEDIUM);
+        assert_eq!(DefaultView::of(&s), DefaultView::Columns);
+    }
+
+    /// A settings file from before the sizes were offered holds the view only: icons open at the
+    /// size they always had.
+    #[test]
+    fn a_file_without_a_size_keeps_large_icons() {
+        let old = serde_json::json!({
+            "default_view": serde_json::to_value(ViewMode::Icons).expect("a view serializes"),
+        });
+        let s: Settings = serde_json::from_value(old).expect("an older file reads");
+        assert_eq!(DefaultView::of(&s), DefaultView::Icons(IconSize::LARGE));
     }
 }

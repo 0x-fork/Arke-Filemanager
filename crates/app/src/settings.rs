@@ -14,7 +14,7 @@ use arke_core::sort::{SortColumn, SortSpec};
 use gpui::{App, AppContext, Context, Entity, Global, Subscription, Task};
 use serde::{Deserialize, Serialize};
 
-use crate::explorer::ViewMode;
+use crate::explorer::{IconSize, ViewMode};
 
 /// Debounce for coalescing consecutive changes into one write.
 const SAVE_DELAY: Duration = Duration::from_millis(500);
@@ -1014,6 +1014,9 @@ pub(crate) struct Settings {
     /// View mode for new tabs.
     #[serde(deserialize_with = "lenient::default_view")]
     pub(crate) default_view: ViewMode,
+    /// Icon size of the Icons view for new tabs and folders with no view of their own (#477).
+    /// Older files and older versions have none: it stays the size Icons always had.
+    pub(crate) default_icon_size: IconSize,
     /// Remember the view and sort for each folder (`folder_views.rs`), like Windows File Explorer.
     /// Off: every tab keeps its own view and sort, following the defaults until changed.
     pub(crate) remember_folder_views: bool,
@@ -1276,6 +1279,7 @@ impl Default for Settings {
             sort_descending: false,
             folders: FolderOrder::default(),
             default_view: ViewMode::default(),
+            default_icon_size: IconSize::default(),
             remember_folder_views: true,
             keep_running: true,
             open_folders_in_arke: false,

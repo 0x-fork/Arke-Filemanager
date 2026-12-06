@@ -1201,6 +1201,19 @@ pub(crate) trait Shell: Send + Sync + 'static {
     fn set_clipboard_text(&self, text: &str) -> Result<(), ShellError>;
     /// Opens in Windows Explorer, selecting the item when `select` is set. Background thread.
     fn reveal_in_explorer(&self, path: &Path, select: bool) -> Result<(), ShellError>;
+    /// Whether `text` names a place that isn't a file-system folder (a Control Panel page, a
+    /// virtual `shell:` folder, a `::{CLSID}` object), which only File Explorer shows (#504).
+    /// Background thread.
+    fn is_namespace_path(&self, text: &str) -> bool {
+        let _ = text;
+        false
+    }
+    /// Opens `target`, a place from [`Self::is_namespace_path`] as it was typed, in File Explorer
+    /// (#504). Background thread.
+    fn open_namespace_in_explorer(&self, target: &str) -> Result<(), ShellError> {
+        let _ = target;
+        Err(ShellError::Unsupported)
+    }
     /// Hands the drive at `root` to File Explorer (a blank disc to burn, #470): while File
     /// Explorer keeps opening folders on it, "Open folders in Arke" leaves them to it.
     fn hand_drive_to_explorer(&self, root: &Path) {

@@ -798,11 +798,28 @@ pub(super) static ROWS: &[Row] = &[
         "settings.default_view",
         sorting::default_view,
     )
-    .words(&["details", "icons", "columns"])
-    .holds(plain!(default_view, |s| label_of(
-        &sorting::default_view_options(),
-        &s.default_view
-    ))),
+    .words(&[
+        "details",
+        "icons",
+        "columns",
+        "extra large",
+        "medium",
+        "small",
+    ])
+    .holds(Holds::Value(Value {
+        // The size only counts with icons: Details leaves it where it was.
+        differs: |s, d| sorting::DefaultView::of(s) != sorting::DefaultView::of(d),
+        copy: |to, from| {
+            to.default_view = from.default_view;
+            to.default_icon_size = from.default_icon_size;
+        },
+        words: |s| {
+            label_of(
+                &sorting::default_view_options(),
+                &sorting::DefaultView::of(s),
+            )
+        },
+    })),
     Row::new(
         (P::Browsing, G::ViewSort, 20),
         "sort-by",
