@@ -156,9 +156,9 @@ fn a_folder_opens_in_the_other_pane_from_its_command_and_menu(cx: &mut TestAppCo
     );
     cx.simulate_keystrokes("escape");
 
-    // Not split yet, the cursor on "one": the tab splits and the new side shows it.
-    cx.simulate_keystrokes("down");
-    cx.dispatch_action(OpenInSplit);
+    // Not split yet, the menu on "one": the tab splits and the new side shows it.
+    right_click(&first, cx, Some(0));
+    run_command(&first, cx, MenuCommand::OpenInSplit);
     cx.run_until_parked();
     ws.update(cx, |ws, cx| {
         let panes = ws.pane_views();

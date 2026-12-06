@@ -19,7 +19,7 @@ use rust_i18n::t;
 use crate::explorer::MenuCommand;
 use crate::explorer::{
     DeleteFiles, Explorer, ExplorerEvent, FocusFilter, FocusPathBar, FocusSearch, OpenInNewTab,
-    OpenInSplit, Services, StartClock,
+    Services, StartClock,
 };
 use crate::media::{MediaKey, MediaKind};
 use crate::shell::WindowRef;
