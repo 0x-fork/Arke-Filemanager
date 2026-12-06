@@ -124,6 +124,13 @@ Zed's Windows platform crate (Apache-2.0), unchanged except for:
   `GetWindowPlacement` is logged only while the window still exists (it fails for every window
   being closed), and a failed `GetCursorPos` (the screen is locked) is a debug line, not an
   error.
+- Quieter log on older Windows 10 (`src/util.rs` `configure_dwm_dark_mode`, `dark_mode_attribute`,
+  `windows_build_number`; `src/window.rs` `mouse_position`): the dark frame attribute is 20 only
+  from build 18985; 1809 to 1909 know it as 19 (`DWMWA_USE_IMMERSIVE_DARK_MODE_BEFORE_20H1`, not
+  in the windows crate) and earlier builds have none, so asking for 20 there failed with an
+  invalid parameter error for every window opened. It is now asked with the attribute the build
+  has, and not at all before 1809. A failed `ScreenToClient` in `mouse_position` is logged only
+  while the window still exists. Test: `dark_mode_attribute_follows_the_build`. (#909)
 - Touchpad gestures over an idle window (`src/events.rs` `handle_dm_pointer_hit_test` and
   `draw_window`, `src/direct_manipulation.rs` `interacting`): Direct Manipulation's updates are
   only read in `draw_window`, and an idle window doesn't draw (see Idle vsync above). A touchpad

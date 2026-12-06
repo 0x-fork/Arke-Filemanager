@@ -843,7 +843,13 @@ impl PlatformWindow for WindowsWindow {
             if let Err(err) = GetCursorPos(&mut point) {
                 log::debug!("no cursor position: {err}");
             }
-            ScreenToClient(self.0.hwnd, &mut point).ok().log_err();
+            // Arke: a window that is already destroyed (GPUI asks for the pointer while it
+            // closes) fails with "invalid window handle"; only a live window is worth an error.
+            if let Err(err) = ScreenToClient(self.0.hwnd, &mut point).ok()
+                && IsWindow(Some(self.0.hwnd)).as_bool()
+            {
+                log::error!("failed to convert the pointer to client coordinates: {err}");
+            }
             point
         };
         logical_point(point.x as f32, point.y as f32, scale_factor)
