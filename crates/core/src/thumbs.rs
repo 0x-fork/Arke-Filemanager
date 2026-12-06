@@ -88,6 +88,62 @@ pub struct Thumbnail {
     pub rgba: Vec<u8>,
 }
 
+impl Thumbnail {
+    /// Whether the pixel buffer is as long as the size says.
+    fn is_whole(&self) -> bool {
+        self.width > 0
+            && self.height > 0
+            && self.rgba.len() as u64 == u64::from(self.width) * u64::from(self.height) * 4
+    }
+
+    /// Draws `overlay` (RGBA, straight alpha) over this picture, stretched or shrunk to its size:
+    /// each pixel takes the average of the overlay pixels it covers, weighted by their alpha, so
+    /// the edges of a 256 px overlay stay smooth at 64 px. For the shortcut arrow on a link's icon.
+    /// Does nothing when either picture is empty or its buffer is the wrong length.
+    pub fn draw_overlay(&mut self, overlay: &Self) {
+        if !self.is_whole() || !overlay.is_whole() {
+            return;
+        }
+        let (w, h) = (self.width as usize, self.height as usize);
+        let (ow, oh) = (overlay.width as usize, overlay.height as usize);
+        for y in 0..h {
+            let (y0, y1) = (y * oh / h, ((y + 1) * oh / h).max(y * oh / h + 1).min(oh));
+            for x in 0..w {
+                let (x0, x1) = (x * ow / w, ((x + 1) * ow / w).max(x * ow / w + 1).min(ow));
+                // Sums of alpha and of colour times alpha over the covered overlay pixels.
+                let (mut alpha, mut red, mut green, mut blue) = (0u64, 0u64, 0u64, 0u64);
+                for oy in y0..y1 {
+                    for p in overlay.rgba[(oy * ow + x0) * 4..(oy * ow + x1) * 4].chunks_exact(4) {
+                        let a = u64::from(p[3]);
+                        alpha += a;
+                        red += u64::from(p[0]) * a;
+                        green += u64::from(p[1]) * a;
+                        blue += u64::from(p[2]) * a;
+                    }
+                }
+                let count = ((y1 - y0) * (x1 - x0)) as u64;
+                let top_a = alpha / count;
+                if top_a == 0 {
+                    continue;
+                }
+                // The overlay's colour times its alpha, 0 to 255 * 255.
+                let top = [red, green, blue].map(|c| c / count);
+                let at = (y * w + x) * 4;
+                let px = &mut self.rgba[at..at + 4];
+                let base_a = u64::from(px[3]);
+                let keep = 255 - top_a;
+                let out_a = top_a + base_a * keep / 255;
+                for (c, over) in px[..3].iter_mut().zip(top) {
+                    let under = u64::from(*c) * base_a;
+                    let weighted = over + under * keep / 255;
+                    *c = u8::try_from((weighted / out_a).min(255)).unwrap_or(255);
+                }
+                px[3] = u8::try_from(out_a.min(255)).unwrap_or(255);
+            }
+        }
+    }
+}
+
 /// Photo for the preview: downscaled image, original size (after EXIF rotation), capture info.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Photo {
@@ -296,6 +352,64 @@ mod tests {
 
     /// Tests that decode big images take turns, so the allocation peak measured is one test's.
     static BIG: parking_lot::Mutex<()> = parking_lot::Mutex::new(());
+
+    fn solid(side: u32, rgba: [u8; 4]) -> Thumbnail {
+        Thumbnail {
+            width: side,
+            height: side,
+            rgba: rgba.repeat((side * side) as usize),
+        }
+    }
+
+    #[test]
+    fn an_overlay_covers_only_its_own_corner_at_any_size() {
+        // An 8 px overlay, opaque blue in its bottom-left quarter, over a 4 px red icon.
+        let mut arrow = solid(8, [0; 4]);
+        for y in 4..8usize {
+            for x in 0..4usize {
+                let at = (y * 8 + x) * 4;
+                arrow.rgba[at..at + 4].copy_from_slice(&[0, 0, 255, 255]);
+            }
+        }
+        let mut icon = solid(4, [255, 0, 0, 255]);
+        icon.draw_overlay(&arrow);
+        let pixel = |x: usize, y: usize| icon.rgba[(y * 4 + x) * 4..(y * 4 + x) * 4 + 4].to_vec();
+        for (x, y) in [(0, 2), (1, 2), (0, 3), (1, 3)] {
+            assert_eq!(pixel(x, y), [0, 0, 255, 255], "arrow at {x},{y}");
+        }
+        for (x, y) in [(0, 0), (3, 0), (2, 2), (3, 3), (1, 1)] {
+            assert_eq!(pixel(x, y), [255, 0, 0, 255], "icon at {x},{y}");
+        }
+    }
+
+    #[test]
+    fn a_half_clear_overlay_blends_and_a_clear_one_changes_nothing() {
+        let mut icon = solid(2, [200, 200, 200, 255]);
+        icon.draw_overlay(&solid(2, [0, 0, 0, 0]));
+        assert_eq!(icon, solid(2, [200, 200, 200, 255]));
+        icon.draw_overlay(&solid(2, [0, 0, 0, 128]));
+        let [r, g, b, a] = [icon.rgba[0], icon.rgba[1], icon.rgba[2], icon.rgba[3]];
+        assert_eq!((r, g, b, a), (r, r, r, 255));
+        assert!((98..=102).contains(&r), "about half as dark: {r}");
+    }
+
+    #[test]
+    fn an_overlay_over_a_clear_icon_keeps_its_colour() {
+        let mut icon = solid(2, [0; 4]);
+        icon.draw_overlay(&solid(2, [10, 20, 30, 128]));
+        assert_eq!(&icon.rgba[..4], &[10, 20, 30, 128]);
+    }
+
+    #[test]
+    fn a_broken_overlay_is_ignored() {
+        let mut icon = solid(2, [1, 2, 3, 255]);
+        icon.draw_overlay(&Thumbnail {
+            width: 4,
+            height: 4,
+            rgba: vec![9; 8],
+        });
+        assert_eq!(icon, solid(2, [1, 2, 3, 255]));
+    }
 
     /// A `w`×`h` JPEG of a gradient, with an EXIF orientation when given.
     fn jpeg_bytes(w: u32, h: u32, orientation: Option<u16>) -> Vec<u8> {

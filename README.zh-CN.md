@@ -14,6 +14,17 @@ GPU 渲染，用 Rust 写成，只有一个小小的 exe。</p>
 
 <p align="center"><a href="README.md">English</a> · <b>简体中文</b> · <a href="README.zh-TW.md">繁體中文</a> · <a href="README.ja.md">日本語</a> · <a href="README.de.md">Deutsch</a> · <a href="README.es.md">Español</a> · <a href="README.pt-BR.md">Português (Brasil)</a> · <a href="README.ru.md">Русский</a> · <a href="README.fr.md">Français</a> · <a href="README.ko.md">한국어</a></p>
 
+<p><b>下载</b>（Windows 10 和 11）· <a href="https://github.com/Koimsurai/Arke/releases">所有版本</a></p>
+
+| | x64 | ARM64 |
+| --- | --- | --- |
+| **安装版** | [arke-setup.exe](https://github.com/Koimsurai/Arke/releases/latest/download/arke-setup.exe) | [arke-arm64-setup.exe](https://github.com/Koimsurai/Arke/releases/latest/download/arke-arm64-setup.exe) |
+| **便携版** | [arke.exe](https://github.com/Koimsurai/Arke/releases/latest/download/arke.exe) | [arke-arm64.exe](https://github.com/Koimsurai/Arke/releases/latest/download/arke-arm64.exe) |
+
+- **不会卡住。** 列出、排序、缩略图、搜索和文件操作都不会阻塞窗口。
+- **秒找任何文件。** 为你的驱动器建立文件名索引，一打开就是最新的。
+- **大批量文件操作很快。** 2 万个文件 0.2 秒进回收站，有进度、可暂停、可撤销。
+
 <p align="center"><img src=".github/assets/preview.png" alt="Arke 打开预览窗格的文件夹"></p>
 
 ## 为什么用 Arke

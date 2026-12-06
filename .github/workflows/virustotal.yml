@@ -33,7 +33,11 @@ jobs:
       TAG: ${{ inputs.tag || github.event.workflow_run.head_branch }}
     steps:
       - name: download the exes
-        run: gh release download "$TAG" --pattern '*.exe' --dir dist
+        run: |
+          gh release download "$TAG" --pattern '*.exe' --dir dist
+          # A stable release also has these files under names without the version (the README's
+          # download links): the same bytes, scanned once under their own names.
+          rm -f dist/arke.exe dist/arke-arm64.exe dist/arke-setup.exe dist/arke-arm64-setup.exe
       # Files under 32 MB go to /files; larger ones (the x64 exe) need a one-time upload URL.
       # Links point at the file's SHA-256 page, which shows the result once the engines finish.
       - name: upload to VirusTotal

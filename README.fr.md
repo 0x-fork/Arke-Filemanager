@@ -14,6 +14,17 @@ Rendu par GPU, écrit en Rust, un seul petit exe.</p>
 
 <p align="center"><a href="README.md">English</a> · <a href="README.zh-CN.md">简体中文</a> · <a href="README.zh-TW.md">繁體中文</a> · <a href="README.ja.md">日本語</a> · <a href="README.de.md">Deutsch</a> · <a href="README.es.md">Español</a> · <a href="README.pt-BR.md">Português (Brasil)</a> · <a href="README.ru.md">Русский</a> · <b>Français</b> · <a href="README.ko.md">한국어</a></p>
 
+<p><b>Télécharger</b> pour Windows 10 et 11 · <a href="https://github.com/Koimsurai/Arke/releases">Toutes les versions</a></p>
+
+| | x64 | ARM64 |
+| --- | --- | --- |
+| **Installateur** | [arke-setup.exe](https://github.com/Koimsurai/Arke/releases/latest/download/arke-setup.exe) | [arke-arm64-setup.exe](https://github.com/Koimsurai/Arke/releases/latest/download/arke-arm64-setup.exe) |
+| **Portable** | [arke.exe](https://github.com/Koimsurai/Arke/releases/latest/download/arke.exe) | [arke-arm64.exe](https://github.com/Koimsurai/Arke/releases/latest/download/arke-arm64.exe) |
+
+- **Toujours réactif.** Liste, tri, miniatures, recherche et opérations sur les fichiers ne bloquent jamais la fenêtre.
+- **Trouve tout instantanément.** Un index des noms de fichiers de vos lecteurs, à jour dès l'ouverture.
+- **Les grosses opérations sont rapides.** 20 000 fichiers vers la Corbeille en 0,2 s, avec progression, pause et annulation.
+
 <p align="center"><img src=".github/assets/preview.png" alt="Arke affichant un dossier avec le volet d'aperçu ouvert"></p>
 
 ## Pourquoi Arke
