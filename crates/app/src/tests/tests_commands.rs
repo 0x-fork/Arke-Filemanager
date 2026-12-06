@@ -354,14 +354,15 @@ fn a_recorded_shifted_letter_is_unchanged(cx: &mut TestAppContext) {
     let (_ws, cx) = start(cx);
     open_shortcuts(cx, "up one");
     click(cx, "shortcut-key-go_up");
-    cx.simulate_keystrokes("ctrl-shift-n");
+    // A free letter (Ctrl+Shift+N is New folder's, which would ask about the clash instead).
+    cx.simulate_keystrokes("ctrl-shift-u");
     cx.run_until_parked();
     assert_eq!(
         shortcuts(cx),
-        Overrides::from([("go_up".to_owned(), vec!["ctrl-shift-n".to_owned()])])
+        Overrides::from([("go_up".to_owned(), vec!["ctrl-shift-u".to_owned()])])
     );
-    let shown = cx.update(|_, cx| crate::commands::display("ctrl-shift-n", cx));
-    assert_eq!(shown, "Ctrl+Shift+N");
+    let shown = cx.update(|_, cx| crate::commands::display("ctrl-shift-u", cx));
+    assert_eq!(shown, "Ctrl+Shift+U");
 }
 
 /// #883: a key saved before the fix, `ctrl-_`, is read as it was and still fires.

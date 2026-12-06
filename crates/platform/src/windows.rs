@@ -841,7 +841,8 @@ mod locale_tests {
     fn display_language_without_a_translation_is_none() {
         assert_eq!(display_locale_for("en-US"), Some("en"));
         assert_eq!(display_locale_for("zh-TW"), Some("zh-TW"));
-        assert_eq!(display_locale_for("fr-FR"), None);
+        assert_eq!(display_locale_for("fr-FR"), Some("fr"));
+        assert_eq!(display_locale_for("it-IT"), None);
     }
 
     /// A CJK UI language lays text out in its own locale, unless the system's is already of that
