@@ -742,6 +742,43 @@ fn setup_name(version: &str, arch: Arch) -> String {
     format!("arke-{version}{}-setup.exe", arch.suffix)
 }
 
+/// The exes and installers of a stable release by the name without a version that the README's
+/// `https://github.com/<repo>/releases/latest/download/<name>` links use: (name with the version,
+/// name without it), `arke-0.12.0-setup.exe` and `arke-setup.exe`, `arke-0.12.0-arm64.exe` and
+/// `arke-arm64.exe`. GitHub's `latest` link needs one name that stays the same from release to
+/// release.
+fn latest_names(version: &str) -> Vec<(String, String)> {
+    ARCHES
+        .iter()
+        .flat_map(|arch| {
+            [
+                (setup_name(version, *arch), format!("arke{}-setup.exe", arch.suffix)),
+                (exe_name(version, *arch), format!("arke{}.exe", arch.suffix)),
+            ]
+        })
+        .collect()
+}
+
+/// The table that opens the release page: the installer and the portable exe for each
+/// architecture, linked to this release's files (`repo` is `owner/name`).
+fn download_table(repo: &str, version: &str) -> String {
+    let row = |label: &str, name: fn(&str, Arch) -> String| {
+        let cells: Vec<String> = ARCHES
+            .iter()
+            .map(|arch| {
+                let file = name(version, *arch);
+                format!("[{file}](https://github.com/{repo}/releases/download/v{version}/{file})")
+            })
+            .collect();
+        format!("| **{label}** | {} |", cells.join(" | "))
+    };
+    format!(
+        "| | x64 | ARM64 |\n| --- | --- | --- |\n{}\n{}",
+        row("Installer", setup_name),
+        row("Portable", exe_name)
+    )
+}
+
 /// Inno Setup's compiler: `ISCC`, or where its installer puts it.
 fn iscc() -> Option<PathBuf> {
     if let Some(path) = std::env::var_os("ISCC") {
@@ -1044,7 +1081,9 @@ fn prebuilt(args: &[String]) -> Result<(String, Vec<PathBuf>)> {
 }
 
 /// Publishes to GitHub Releases: creates the v<version> release (RC and nightly marked as
-/// pre-release) and uploads each exe with its .sha256, then the license texts.
+/// pre-release) and uploads each exe with its .sha256, then the license texts. The page opens on
+/// the download table ([`download_table`]); a stable release also has the exes and installers
+/// under names without a version ([`latest_names`]), for the README's links.
 fn cmd_publish(args: &[String]) -> Result<()> {
     let repo = releases_repo();
     ensure!(
@@ -1097,10 +1136,25 @@ fn cmd_publish(args: &[String]) -> Result<()> {
         uploads.push((sig, format!("{name}.minisig")));
     }
     uploads.push((root().join("dist").join(LICENSES), LICENSES.to_owned()));
+    // The README's `latest/download` links: the same files under names without the version. Only
+    // a stable release is "latest". Nothing downloads them to update (no signature, no checksum):
+    // Arke takes the files with the version in their name.
+    if channel == "stable" {
+        for (versioned, fixed) in latest_names(&version) {
+            let made = packaged
+                .iter()
+                .find(|f| f.file_name().is_some_and(|n| n.to_string_lossy() == versioned));
+            if let Some(file) = made {
+                uploads.push((file.clone(), fixed));
+            }
+        }
+    }
+    // The release page opens on the download table; Arke's own notes file (above) stays the list.
+    let page = format!("{}\n\n{notes}", download_table(&repo, &version));
     let body = serde_json::json!({
         "tag_name": format!("v{version}"),
         "name": format!("Arke {version}"),
-        "body": notes,
+        "body": page,
         "prerelease": channel != "stable",
     });
     let created = curl(&[
@@ -1218,6 +1272,42 @@ mod tests {
         let targets: Vec<&str> = arm.iter().map(|a| a.target).collect();
         assert_eq!(targets, ["aarch64-pc-windows-msvc"]);
         assert!(arches(&args(&["stable", "--arch", "x86"])).is_err());
+    }
+
+    /// The README's `latest/download` links name these files; each is the versioned file of
+    /// the release under a name that stays the same.
+    #[test]
+    fn the_latest_release_has_fixed_names_for_its_downloads() {
+        assert_eq!(
+            latest_names("0.12.0"),
+            [
+                ("arke-0.12.0-setup.exe".to_owned(), "arke-setup.exe".to_owned()),
+                ("arke-0.12.0.exe".to_owned(), "arke.exe".to_owned()),
+                (
+                    "arke-0.12.0-arm64-setup.exe".to_owned(),
+                    "arke-arm64-setup.exe".to_owned()
+                ),
+                ("arke-0.12.0-arm64.exe".to_owned(), "arke-arm64.exe".to_owned()),
+            ]
+        );
+    }
+
+    #[test]
+    fn the_release_page_opens_on_a_download_table() {
+        let table = download_table("Koimsurai/Arke", "0.12.0");
+        let lines: Vec<&str> = table.lines().collect();
+        assert_eq!(lines.len(), 4);
+        assert_eq!(lines[0], "| | x64 | ARM64 |");
+        let base = "https://github.com/Koimsurai/Arke/releases/download/v0.12.0";
+        assert_eq!(
+            lines[2],
+            format!(
+                "| **Installer** | [arke-0.12.0-setup.exe]({base}/arke-0.12.0-setup.exe) | \
+                 [arke-0.12.0-arm64-setup.exe]({base}/arke-0.12.0-arm64-setup.exe) |"
+            )
+        );
+        assert!(lines[3].starts_with("| **Portable** | [arke-0.12.0.exe]("));
+        assert!(lines[3].contains("[arke-0.12.0-arm64.exe]("));
     }
 
     #[test]

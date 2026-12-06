@@ -14,6 +14,17 @@ GPU-rendered, written in Rust, one small exe.</p>
 
 <p align="center"><b>English</b> · <a href="README.zh-CN.md">简体中文</a> · <a href="README.zh-TW.md">繁體中文</a> · <a href="README.ja.md">日本語</a> · <a href="README.de.md">Deutsch</a> · <a href="README.es.md">Español</a> · <a href="README.pt-BR.md">Português (Brasil)</a> · <a href="README.ru.md">Русский</a> · <a href="README.fr.md">Français</a> · <a href="README.ko.md">한국어</a></p>
 
+<p><b>Download</b> for Windows 10 and 11 · <a href="https://github.com/Koimsurai/Arke/releases">All releases</a></p>
+
+| | x64 | ARM64 |
+| --- | --- | --- |
+| **Installer** | [arke-setup.exe](https://github.com/Koimsurai/Arke/releases/latest/download/arke-setup.exe) | [arke-arm64-setup.exe](https://github.com/Koimsurai/Arke/releases/latest/download/arke-arm64-setup.exe) |
+| **Portable** | [arke.exe](https://github.com/Koimsurai/Arke/releases/latest/download/arke.exe) | [arke-arm64.exe](https://github.com/Koimsurai/Arke/releases/latest/download/arke-arm64.exe) |
+
+- **It stays responsive.** Listing, sorting, thumbnails, search and file operations never block the window.
+- **It finds anything, instantly.** A file name index of your drives, current the moment you open it.
+- **Big file operations are quick.** 20,000 files to the Recycle Bin in 0.2 s, with progress, pause and undo.
+
 <p align="center"><img src=".github/assets/preview.png" alt="Arke showing a folder with the preview pane open"></p>
 
 ## Why Arke

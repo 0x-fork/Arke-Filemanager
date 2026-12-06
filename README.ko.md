@@ -14,6 +14,17 @@ GPU 렌더링, Rust로 작성, 작은 exe 하나.</p>
 
 <p align="center"><a href="README.md">English</a> · <a href="README.zh-CN.md">简体中文</a> · <a href="README.zh-TW.md">繁體中文</a> · <a href="README.ja.md">日本語</a> · <a href="README.de.md">Deutsch</a> · <a href="README.es.md">Español</a> · <a href="README.pt-BR.md">Português (Brasil)</a> · <a href="README.ru.md">Русский</a> · <a href="README.fr.md">Français</a> · <b>한국어</b></p>
 
+<p><b>다운로드</b> (Windows 10 및 11) · <a href="https://github.com/Koimsurai/Arke/releases">모든 릴리스</a></p>
+
+| | x64 | ARM64 |
+| --- | --- | --- |
+| **설치 프로그램** | [arke-setup.exe](https://github.com/Koimsurai/Arke/releases/latest/download/arke-setup.exe) | [arke-arm64-setup.exe](https://github.com/Koimsurai/Arke/releases/latest/download/arke-arm64-setup.exe) |
+| **휴대용** | [arke.exe](https://github.com/Koimsurai/Arke/releases/latest/download/arke.exe) | [arke-arm64.exe](https://github.com/Koimsurai/Arke/releases/latest/download/arke-arm64.exe) |
+
+- **멈추지 않습니다.** 목록 표시, 정렬, 미리 보기 이미지, 검색, 파일 작업이 창을 막지 않습니다.
+- **무엇이든 즉시 찾습니다.** 드라이브의 파일 이름 인덱스가 열자마자 최신 상태입니다.
+- **대량 파일 작업도 빠릅니다.** 파일 2만 개를 0.2초 만에 휴지통으로 보내며, 진행률 표시·일시 중지·실행 취소를 지원합니다.
+
 <p align="center"><img src=".github/assets/preview.png" alt="미리 보기 창이 열린 상태로 폴더를 표시하는 Arke"></p>
 
 ## Arke를 선택하는 이유
