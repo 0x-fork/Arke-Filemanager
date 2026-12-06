@@ -563,8 +563,12 @@ impl Explorer {
                 } else {
                     self.icons.size.smaller()
                 };
-                if let Some(size) = size {
-                    self.pick_icon_size(size, cx);
+                match size {
+                    Some(size) if self.view_mode == ViewMode::Photos => {
+                        self.pick_photo_size(size, cx);
+                    }
+                    Some(size) => self.pick_icon_size(size, cx),
+                    None => {}
                 }
                 at
             }
@@ -606,6 +610,9 @@ impl Explorer {
             Choice::Layout(ViewMode::Icons) => self.show_icons(cx),
             Choice::Layout(ViewMode::Columns) => {
                 self.view_columns(&super::ViewColumns, window, cx);
+            }
+            Choice::Layout(ViewMode::Photos) => {
+                self.view_photos(&super::ViewPhotos, window, cx);
             }
             // The arrows move it.
             Choice::IconSize => {}

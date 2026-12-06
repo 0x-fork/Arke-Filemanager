@@ -401,6 +401,12 @@ pub(crate) static COMMANDS: &[Command] = &[
         crate::explorer::ViewIconsSmall
     ),
     command!("view_columns", EXPLORER, [], crate::explorer::ViewColumns),
+    command!(
+        "view_photos",
+        EXPLORER,
+        ["ctrl-shift-9"],
+        crate::explorer::ViewPhotos
+    ),
     command!("toggle_tree", EXPLORER, [], crate::explorer::ToggleTree),
     command!("select_all", LIST, ["ctrl-a"], crate::explorer::SelectAll),
     command!(

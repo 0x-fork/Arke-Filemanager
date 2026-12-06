@@ -1907,6 +1907,17 @@ settings.view_columns:
   ru: "Столбцы"
   fr: "Colonnes"
   ko: "열"
+settings.view_photos:
+  en: "Photos"
+  zh-TW: "相片"
+  zh-CN: "照片"
+  de: "Fotos"
+  es: "Fotos"
+  pt-BR: "Fotos"
+  ja: "写真"
+  ru: "Фото"
+  fr: "Photos"
+  ko: "사진"
 settings.sort_by:
   en: "Sort by"
   zh-TW: "排序方式"

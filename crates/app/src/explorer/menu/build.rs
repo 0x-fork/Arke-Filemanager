@@ -423,6 +423,12 @@ impl Explorer {
                     C::ViewColumns,
                     mode == ViewMode::Columns,
                 ),
+                checked_item(
+                    lab("view_photos", t!("view.photos")),
+                    Some("Ctrl+Shift+9"),
+                    C::ViewPhotos,
+                    mode == ViewMode::Photos,
+                ),
             ],
             shell: false,
             lazy: None,
@@ -1079,6 +1085,7 @@ fn pref_key(entry: &MenuEntry) -> Option<&'static str> {
             C::ViewDetails
             | C::ViewIcons
             | C::ViewColumns
+            | C::ViewPhotos
             | C::SortBy(_)
             | C::SortDirection(_)
             | C::Refresh => Some("view"),

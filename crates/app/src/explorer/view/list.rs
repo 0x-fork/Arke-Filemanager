@@ -173,7 +173,7 @@ impl Explorer {
 impl Explorer {
     /// Screen reader name of an item: name, type, size and date modified, and where a link
     /// points while the Link target column shows it.
-    fn item_a11y_label(&self, entry: &Entry) -> String {
+    pub(super) fn item_a11y_label(&self, entry: &Entry) -> String {
         use super::super::sizes::FolderSize;
         let size = if entry.is_dir_like() {
             match self.folder_size(&entry.name) {
@@ -326,7 +326,7 @@ impl Explorer {
 
     /// Shared by rows and tiles: mouse events, dragging and drops. `place` is the folder the item
     /// takes drops into, if any.
-    fn item_events(
+    pub(super) fn item_events(
         ix: usize,
         place: Option<DropPlace>,
         cx: &mut Context<Self>,
@@ -662,7 +662,12 @@ impl Explorer {
     }
 
     /// The check box in a tile's top-left, when check boxes are on.
-    fn tile_check(&self, ix: usize, is_selected: bool, cx: &mut Context<Self>) -> Option<Div> {
+    pub(super) fn tile_check(
+        &self,
+        ix: usize,
+        is_selected: bool,
+        cx: &mut Context<Self>,
+    ) -> Option<Div> {
         self.display.show_checkboxes.then(|| {
             div()
                 .absolute()
@@ -903,7 +908,7 @@ impl Explorer {
     }
 
     /// List with an overlay scrollbar (drawn only when content exceeds one page).
-    fn with_scrollbar(
+    pub(super) fn with_scrollbar(
         &self,
         list: impl IntoElement,
         handle: &gpui::UniformListScrollHandle,
@@ -1335,6 +1340,7 @@ impl Explorer {
                     Some(t!("list.empty_hint").into_owned()),
                 ),
                 Some(_) if view_len == Some(0) => message(t!("info.loading").to_string().into()),
+                Some(_) if self.view_mode == ViewMode::Photos => self.photos_list(focused, cx),
                 Some(_) if self.view_mode == ViewMode::Icons => {
                     self.grid_list(view_len.unwrap_or(0), focused, cx)
                 }
@@ -1495,14 +1501,14 @@ fn outline_button(
 /// Scrolls the list only along the axis of the gesture: a sideways swipe on a touchpad is back
 /// or forward (#70), and without this GPUI turns it into a scroll down a list that only scrolls
 /// vertically.
-fn sideways_is_not_down(mut list: gpui::UniformList) -> gpui::UniformList {
+pub(super) fn sideways_is_not_down(mut list: gpui::UniformList) -> gpui::UniformList {
     list.style().restrict_scroll_to_axis = Some(true);
     list
 }
 
 /// The copy flash's serial for the `k`th item drawn, if it is one of the items just copied
 /// ([`Explorer::copy_flash_flags`]).
-fn flash_at(flash: Option<&(u64, Vec<bool>)>, k: usize) -> Option<u64> {
+pub(super) fn flash_at(flash: Option<&(u64, Vec<bool>)>, k: usize) -> Option<u64> {
     let (serial, flags) = flash?;
     flags.get(k).copied().unwrap_or(false).then_some(*serial)
 }

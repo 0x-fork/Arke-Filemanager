@@ -288,7 +288,7 @@ mod access_tests {
             "new paste redo_op view sort_by refresh copy_path open_explorer terminal fav_remove \
          props more undo",
         ),
-        ("view_sub", "view_details view_icons view_columns"),
+        ("view_sub", "view_details view_icons view_columns view_photos"),
         // The folder's "New": Folder, Shortcut and the text document (the other file types
         // Windows registers come with their own names, without a key).
         ("new_bg", "new_sub_folder new_shortcut new_text"),
@@ -358,7 +358,8 @@ mod access_tests {
          rename=menu.rename delete=menu.delete paste=menu.paste undo=menu.undo \
          undo_op=menu.undo_op redo_op=menu.redo_op refresh=menu.refresh \
          open_explorer=menu.open_in_explorer view=menu.view view_details=menu.view_details \
-         view_icons=view.icons view_columns=settings.view_columns sort_by=settings.sort_by \
+         view_icons=view.icons view_columns=settings.view_columns view_photos=view.photos \
+         sort_by=settings.sort_by \
          asc=settings.ascending desc=settings.descending copy_address=menu.copy_address \
          copy_as_path=menu.copy_as_path edit_address=menu.edit_address \
          clear_history=menu.clear_history reset_cols=menu.reset_column_order \
