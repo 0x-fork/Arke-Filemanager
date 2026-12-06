@@ -62,6 +62,7 @@ const fn menu_glyph(action: &SidebarAction) -> Option<Icon> {
         A::RequireSecure(_) => Icon::Globe,
         A::ForgetShare(_)
         | A::ForgetRemote(_)
+        | A::RemoveRecent(_)
         | A::ShelfRemove(_)
         | A::ShelfClear
         | A::CloseTab(_)
@@ -133,6 +134,7 @@ fn access_name(label: &str, action: &SidebarAction) -> Option<&'static str> {
         A::WindowClose => "win_close",
         A::OpenSettings => "settings",
         A::MapDrive
+        | A::RemoveRecent(_)
         | A::SetSidebarPeek(_)
         | A::ToggleFollow(_)
         | A::ShelfToHere { .. }
@@ -209,6 +211,8 @@ const fn menu_group(action: &SidebarAction) -> u8 {
         A::HistoryJump { .. } | A::TimelineStep { .. } => 11,
         A::SetSidebarPeek(_) => 12,
         A::ToggleFollow(_) => 14,
+        // A recent file's own row, after its properties.
+        A::RemoveRecent(_) => 13,
         // The "All tabs" list: the tabs, then what the title row had no room for.
         A::SwitchToTab(_) => 16,
         A::NewTab | A::OpenWorkspaces => 17,
@@ -240,8 +244,9 @@ pub(in crate::workspace) fn file_menu(path: &Path) -> Vec<SidebarRow> {
         row(t!("menu.copy_path"), SidebarAction::CopyPath(path.clone())),
         row(
             t!("menu.properties"),
-            SidebarAction::Properties(path, false),
+            SidebarAction::Properties(path.clone(), false),
         ),
+        row(t!("menu.remove_recent"), SidebarAction::RemoveRecent(path)),
     ]
 }
 

@@ -939,6 +939,8 @@ pub(crate) struct Settings {
     /// only opens where the user opens it (#299). Off for new installs, as in File Explorer
     /// (#416); a settings file that stores a value keeps it.
     pub(crate) sidebar_follow: bool,
+    /// Home lists the recent files (#710). Off, Home doesn't read the Recent folder at all.
+    pub(crate) home_recent: bool,
     /// Sidebar sections collapsed to their heading. Before 0.8 only This PC could collapse
     /// (`this_pc_collapsed`, see [`Settings::migrate_this_pc_collapsed`]).
     #[serde(deserialize_with = "known_sections")]
@@ -1252,6 +1254,7 @@ impl Default for Settings {
             sidebar_collapsed: false,
             sidebar_peek: false,
             sidebar_follow: false,
+            home_recent: true,
             collapsed_sections: Vec::new(),
             hidden_sections: Vec::new(),
             sidebar_order: Vec::new(),
@@ -2725,6 +2728,15 @@ mod tests {
             read(&bytes).sidebar_follow,
             "written, so stored from then on"
         );
+    }
+
+    /// #710: Home lists the recent files unless the file says otherwise.
+    #[test]
+    fn home_lists_recent_files_unless_turned_off() {
+        let read = |json: &[u8]| parse_settings(json, Path::new("settings.json")).unwrap();
+        assert!(Settings::default().home_recent);
+        assert!(read(b"{}").home_recent, "no value stored");
+        assert!(!read(br#"{"home_recent": false}"#).home_recent);
     }
 
     #[test]

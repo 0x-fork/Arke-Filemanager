@@ -1241,6 +1241,13 @@ pub(crate) trait Shell: Send + Sync + 'static {
         let _ = limit;
         Vec::new()
     }
+    /// Takes `path` off the Windows recent list: deletes its shortcut(s) from the user's Recent
+    /// folder, as File Explorer's "Remove from recent files" does. The file itself is not
+    /// touched. Background thread.
+    fn remove_recent_file(&self, path: &Path) -> Result<(), ShellError> {
+        let _ = path;
+        Err(ShellError::Unsupported)
+    }
     /// Which physical drive `path` is on, for the operation queue: jobs on the same key run one
     /// after another. The default is the volume (`E:`, or `\\server\share` for network shares). Background thread.
     fn drive_key(&self, path: &Path) -> String {

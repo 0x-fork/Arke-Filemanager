@@ -993,6 +993,14 @@ pub(super) static ROWS: &[Row] = &[
     )
     .words(&["recycle bin", "favorites"])
     .holds(on_off!(recycle_pinned)),
+    Row::new(
+        (P::SidebarHome, G::Sidebar, 50),
+        "home-recent",
+        "settings.home_recent",
+        tabs_sidebar::home_recent,
+    )
+    .words(&["recent files", "history"])
+    .holds(on_off!(home_recent)),
     // File operations.
     Row::new(
         (P::FileOps, G::Copy, 10),

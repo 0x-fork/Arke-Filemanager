@@ -416,6 +416,8 @@ struct FakeShell {
     /// Windows' recent files list, newest first, and the limit Arke asked for.
     recent: Mutex<Vec<crate::home::RecentFile>>,
     recent_limit: Mutex<Option<usize>>,
+    /// The files taken off the recent list (`remove_recent_file`).
+    recent_removed: Mutex<Vec<PathBuf>>,
     /// Windows' "Show recently used files" is off.
     recent_off: std::sync::atomic::AtomicBool,
     /// What the next file dialogs return (`None` is Cancel), and the requests they got.
@@ -1698,6 +1700,16 @@ impl Shell for FakeShell {
         );
         *self.recent_limit.lock() = Some(limit);
         self.recent.lock().clone()
+    }
+
+    fn remove_recent_file(&self, path: &Path) -> Result<(), ShellError> {
+        assert!(
+            !arke_core::fs::is_ui_thread(),
+            "recent file removed on the UI thread"
+        );
+        self.recent.lock().retain(|r| r.path != path);
+        self.recent_removed.lock().push(path.to_path_buf());
+        Ok(())
     }
 
     fn pick_file(

@@ -153,6 +153,8 @@ pub(super) enum SidebarAction {
     /// properties.
     OpenFile(PathBuf),
     RevealFile(PathBuf),
+    /// Takes a recent file off Windows' recent list and off Home at once (#696).
+    RemoveRecent(PathBuf),
     CopyPath(PathBuf),
     /// Properties of a folder (`true`: no need to ask the disk) or a file.
     Properties(PathBuf, bool),

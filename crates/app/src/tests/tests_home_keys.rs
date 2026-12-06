@@ -138,6 +138,35 @@ const DRIVE_D: &str = "Local Disk (D:)";
 const RECENT_A: &str = "a.txt";
 const RECENT_B: &str = "b.txt";
 
+/// #696: a recent file's menu has "Remove from recent files": the row goes at once, its shortcut
+/// is taken off the list through the shell, and the other file stays.
+#[gpui::test]
+fn a_recent_file_is_removed_from_the_recent_files(cx: &mut TestAppContext) {
+    let (ws, shell, cx) = window(cx);
+    key(cx, "end");
+    assert_eq!(cursor(&ws, cx).as_deref(), Some(RECENT_B));
+    key(cx, "shift-f10");
+    let labels = ws
+        .update(cx, |ws, _| ws.menu_labels())
+        .expect("the file's menu is open");
+    assert_eq!(
+        labels.last().cloned(),
+        Some(t!("menu.remove_recent").into_owned())
+    );
+    key(cx, "end");
+    key(cx, "enter");
+    settle(cx, "the row goes", |cx| recent_rows(cx) == [RECENT_A]);
+    assert_eq!(
+        *shell.recent_removed.lock(),
+        [PathBuf::from(r"C:\work\b.txt")]
+    );
+    assert_eq!(
+        shell.recent.lock().len(),
+        1,
+        "the file stays off the list when it is read again"
+    );
+}
+
 /// Tab brings the keyboard to Home with a ring on the first card; the arrows walk the grid of
 /// cards (Left and Right inside a section, Up and Down to the nearest card above or below, into
 /// the next section at an edge) and the recent files as a column; Tab still goes to the sidebar
