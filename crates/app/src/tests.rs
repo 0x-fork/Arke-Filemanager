@@ -75,6 +75,7 @@ mod popup_menus;
 mod preview_info;
 mod preview_media;
 mod preview_resave;
+mod preview_select;
 mod preview_shelf;
 mod preview_text;
 mod properties_card;
