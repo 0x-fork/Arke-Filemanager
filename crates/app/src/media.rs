@@ -33,8 +33,8 @@ use arke_core::Entry;
 use arke_core::filetype::{
     FileKind, MAX_THUMBNAIL_SOURCE, can_audio_thumbnail, can_design_thumbnail,
     can_handler_thumbnail, can_office_thumbnail, can_oversized_image_thumbnail, can_pdf_thumbnail,
-    can_thumbnail, can_video_thumbnail, design_file, maybe_transport_stream, sniffed_kind,
-    wants_system_icon, wants_type_icon,
+    can_raw_thumbnail, can_thumbnail, can_video_thumbnail, design_file, maybe_transport_stream,
+    sniffed_kind, wants_system_icon, wants_type_icon,
 };
 use arke_core::loader::Loader;
 use arke_core::thumb_cache::{ThumbCache, ThumbKey};
@@ -267,6 +267,20 @@ impl MediaKey {
         // icon, below. Without thumbnails (Details) that icon at once.
         if let Some(px) = thumbnail_px
             && can_design_thumbnail(entry)
+            && !has_no_preview(&path, entry)
+        {
+            return Some(Self {
+                path,
+                modified: entry.modified,
+                size: entry.size,
+                kind: MediaKind::Thumbnail,
+                px,
+            });
+        }
+        // A camera raw file's own preview (#333), until it turns out to carry none this can show:
+        // then its type's icon, below.
+        if let Some(px) = thumbnail_px
+            && can_raw_thumbnail(entry)
             && !has_no_preview(&path, entry)
         {
             return Some(Self {
@@ -709,11 +723,14 @@ impl MediaStore {
             Loader::new("thumbnail", 3, move |key: &MediaKey| {
                 #[cfg(test)]
                 THUMBNAIL_LOADS.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
-                let design = key
+                let ext = key
                     .path
                     .extension()
                     .and_then(|ext| ext.to_str())
-                    .and_then(|ext| design_file(&ext.to_ascii_lowercase()));
+                    .map(str::to_ascii_lowercase)
+                    .unwrap_or_default();
+                let design = design_file(&ext);
+                let raw = arke_core::raw::is_raw_extension(&ext);
                 let thumb = thumb_cache().load(&key.thumb_key(), || match design {
                     // Only the part that holds the picture is read, however big the file is.
                     Some(design) => arke_core::thumbs::design_thumbnail(
@@ -722,6 +739,10 @@ impl MediaStore {
                         design,
                         key.px.max(1),
                     ),
+                    // A camera raw file: the preview it carries (#333), the same way.
+                    None if raw => {
+                        arke_core::thumbs::raw_thumbnail(fs.as_ref(), &key.path, key.px.max(1))
+                    }
                     None => match fs
                         .read(&key.path, MAX_THUMBNAIL_SOURCE)
                         .map(|bytes| decode_thumbnail(&bytes, key.px.max(1)))
@@ -736,7 +757,7 @@ impl MediaStore {
                         _ => None,
                     },
                 });
-                if design.is_some() && thumb.is_none() {
+                if (design.is_some() || raw) && thumb.is_none() {
                     remember_no_preview(key);
                 }
                 let _ = tx.send(MediaEvent::Loaded(key.clone(), thumb));

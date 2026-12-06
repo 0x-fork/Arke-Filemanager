@@ -338,6 +338,25 @@ pub fn r_row() -> Pixels {
     by_room(6., 8., 8.)
 }
 
+// --- The photo wall (#289) ---
+
+/// Space between the pictures of the photo wall, across and down: narrow, so the pictures make one
+/// surface (Windows Photos and Google Photos keep 2 to 4 px), opening up a little with the density.
+pub fn photo_gap() -> Pixels {
+    by_room(2., 4., 6.)
+}
+
+/// Corner radius of a picture on the photo wall: small enough that a narrow gap still reads as a
+/// seam, not as rounded cards.
+pub fn r_photo() -> Pixels {
+    by_room(3., 4., 6.)
+}
+
+/// Height of the photo wall's timeline bar (the month shown and the years to jump to).
+pub fn h_photo_timeline() -> Pixels {
+    by_room(34., 40., 44.)
+}
+
 static SIDEBAR_COLLAPSED: AtomicBool = AtomicBool::new(false);
 
 /// Collapses or expands the sidebar. Returns whether it changed; windows must repaint if so.

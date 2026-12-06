@@ -114,6 +114,16 @@ pub fn decode_thumbnail(bytes: &[u8], max_side: u32) -> Result<Thumbnail, Decode
 /// second full-size copy is made. What must be decoded at full size and is big takes turns with
 /// other such decodes (thumbnail threads run side by side).
 pub fn decode_photo(bytes: &[u8], max_side: u32) -> Result<Photo, DecodeError> {
+    decode_photo_with(bytes, max_side, None)
+}
+
+/// [`decode_photo`], turned by `fallback` (an EXIF orientation, 1 to 8) when the picture doesn't
+/// say how itself: a camera's raw file says how its preview is to be turned (#333).
+pub fn decode_photo_with(
+    bytes: &[u8],
+    max_side: u32,
+    fallback: Option<u16>,
+) -> Result<Photo, DecodeError> {
     let mut reader = ImageReader::new(Cursor::new(bytes))
         .with_guessed_format()
         .map_err(|source| DecodeError::Sniff { source })?;
@@ -124,7 +134,15 @@ pub fn decode_photo(bytes: &[u8], max_side: u32) -> Result<Photo, DecodeError> {
     let mut decoder = reader
         .into_decoder()
         .map_err(|source| DecodeError::Format { source })?;
-    let orientation = decoder.orientation().ok();
+    let orientation = decoder
+        .orientation()
+        .ok()
+        .filter(|o| *o != Orientation::NoTransforms)
+        .or_else(|| {
+            fallback
+                .and_then(|v| u8::try_from(v).ok())
+                .and_then(Orientation::from_exif)
+        });
     let info = decoder
         .exif_metadata()
         .ok()
@@ -197,6 +215,33 @@ pub fn design_thumbnail(
         }
     };
     embedded_thumbnail(&embedded, max_side)
+}
+
+/// A camera raw file's own preview (#333) as a photo for the preview pane and Quick Look: the
+/// JPEG it carries ([`crate::raw`]), fitted within `max_side` and turned as the raw file says,
+/// with the raw file's size and capture info where it gives them. Reads only the file's start
+/// and the preview itself. `None` when it carries none this can show. Background thread.
+pub fn raw_photo(fs: &dyn crate::Fs, path: &std::path::Path, max_side: u32) -> Option<Photo> {
+    let mut file = fs.open(path).ok()?;
+    let preview = crate::raw::embedded_preview(&mut *file)?;
+    let mut photo = decode_photo_with(&preview.jpeg, max_side, preview.orientation).ok()?;
+    let sideways = matches!(preview.orientation, Some(5..=8));
+    if let Some((w, h)) = preview.size {
+        (photo.width, photo.height) = if sideways { (h, w) } else { (w, h) };
+    }
+    if preview.info.is_some() {
+        photo.info = preview.info;
+    }
+    Some(photo)
+}
+
+/// A camera raw file's thumbnail: [`raw_photo`]'s picture. Background thread.
+pub fn raw_thumbnail(
+    fs: &dyn crate::Fs,
+    path: &std::path::Path,
+    max_side: u32,
+) -> Option<Thumbnail> {
+    raw_photo(fs, path, max_side).map(|photo| photo.image)
 }
 
 /// An embedded JPEG decoded and fitted within `max_side`, red and blue put back where they were
@@ -535,6 +580,28 @@ mod tests {
         }
         out.extend_from_slice(&tiff[exif_at + 2 + usize::from(count) * 12..]);
         out
+    }
+
+    /// A camera raw file (#333) shows the JPEG it carries, turned as the raw file says (its
+    /// preview is stored the way the sensor was), with the raw picture's size.
+    #[test]
+    fn a_raw_file_shows_its_own_preview_turned_upright() {
+        let fs = crate::fake::FakeFs::new();
+        let jpeg = jpeg_bytes(300, 200, None);
+        // A lossless "sensor" JPEG beside it, which must not be taken.
+        let mut sensor = jpeg_bytes(64, 64, None);
+        let sof = sensor.windows(2).position(|w| w == [0xFF, 0xC0]).unwrap();
+        sensor[sof + 1] = 0xC3;
+        let raw = crate::raw::fixtures::tiff_raw(6, &[], &jpeg, &sensor);
+        fs.set_content(r"C:\shots\a.nef", raw);
+        let photo = raw_photo(fs.as_ref(), std::path::Path::new(r"C:\shots\a.nef"), 120).unwrap();
+        assert_eq!(
+            (photo.image.width, photo.image.height),
+            (80, 120),
+            "upright"
+        );
+        assert_eq!((photo.width, photo.height), (200, 300));
+        assert!(raw_thumbnail(fs.as_ref(), std::path::Path::new(r"C:\shots\none.nef"), 96).is_none());
     }
 
     /// A design file's embedded JPEG decodes like any thumbnail; Photoshop 4's has red and blue
