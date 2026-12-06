@@ -406,6 +406,11 @@ pub(crate) enum AppEvent {
         generation: u64,
         details: arke_core::media_info::MediaDetails,
     },
+    /// The pictures a previewed Markdown file shows from its folder (#554), by source as written.
+    PreviewImages {
+        generation: u64,
+        images: Vec<(String, preview::MdImage)>,
+    },
     /// High-resolution image for Quick Look's actual-size mode.
     ZoomImage {
         generation: u64,

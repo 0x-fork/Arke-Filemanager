@@ -775,7 +775,7 @@ impl PreviewPane {
                     (!wrap).then_some(&self.previewer.look_hscrollbar),
                 );
             }
-            PreviewBody::Markdown(text) => {
+            PreviewBody::Markdown(text, images) => {
                 let page = div()
                     .id("preview-markdown")
                     .size_full()
@@ -794,7 +794,9 @@ impl PreviewPane {
                             .py(theme::s_24())
                             .map(theme::preview_sheet)
                             .rounded(theme::r_12())
-                            .child(super::super::markdown_view::markdown_at(text, true, zoom)),
+                            .child(super::super::markdown_view::markdown_at(
+                                text, images, true, zoom,
+                            )),
                     )
                     .into_any_element();
                 return Self::with_preview_scrollbar(
@@ -1031,7 +1033,7 @@ pub(super) fn look_backdrop(preview: &Preview) -> gpui::Rgba {
         PreviewBody::Image { .. }
         | PreviewBody::Pdf(_)
         | PreviewBody::Slides(_)
-        | PreviewBody::Markdown(_)
+        | PreviewBody::Markdown(..)
         | PreviewBody::Document(_) => theme::stage(),
         PreviewBody::Loading(_) if media_loading(&preview.path, &preview.entry) => theme::stage(),
         PreviewBody::Text { .. } => theme::surface(),
