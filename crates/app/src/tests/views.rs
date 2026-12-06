@@ -1322,3 +1322,64 @@ fn sections_follow_a_rename(cx: &mut TestAppContext) {
     });
     assert_eq!(headers(cx), names(&[("A", 1), ("B", 2)]));
 }
+
+/// The grid sits centered in the list: the space left of the first column of icons equals the
+/// space right of the last, at several pane widths and icon sizes, and a click on a tile selects
+/// that tile (#854).
+#[gpui::test]
+fn the_icon_grid_has_equal_margins_and_clicks_still_hit_tiles(cx: &mut TestAppContext) {
+    let fs = FakeFs::new();
+    fs.insert_many(r"C:\many", 60);
+    let (view, cx) = setup(cx, fs, Arc::default(), r"C:\many");
+    wait_until(cx, &view, "load", loaded(r"C:\many"));
+    for width in [700., 913., 1100., 1337.] {
+        cx.simulate_resize(gpui::size(px(width), px(800.)));
+        for keys in ["ctrl-shift-4", "ctrl-shift-3", "ctrl-shift-2", "ctrl-shift-1"] {
+            cx.simulate_keystrokes(keys);
+            cx.update(|window, _| window.refresh());
+            cx.run_until_parked();
+            let (list, cols) =
+                view.update(cx, |v, _| (v.list_bounds_for_test(), v.measured.grid_cols));
+            let first = cx.debug_bounds("tile-visual-0").expect("first tile drawn");
+            let last = cx
+                .debug_bounds(&format!("tile-visual-{}", cols - 1))
+                .expect("last tile of the first row drawn");
+            let (left, right) = (first.left() - list.left(), list.right() - last.right());
+            assert!(
+                (f32::from(left) - f32::from(right)).abs() <= 1.,
+                "{width} px, {keys}: {cols} columns, left margin {left:?}, right margin {right:?}"
+            );
+            // Room for the scrollbar on the right.
+            assert!(
+                right >= px(12.),
+                "{width} px, {keys}: right margin {right:?}"
+            );
+            // A click in the middle of a tile in the last column selects exactly that item.
+            cx.simulate_click(last.center(), Modifiers::none());
+            cx.run_until_parked();
+            assert_eq!(
+                view.update(cx, |v, _| (v.cursor, selected_names(v).len())),
+                (Some(cols - 1), 1),
+                "{width} px, {keys}: the click hit the last tile of the row"
+            );
+        }
+    }
+}
+
+/// A pane too narrow for two columns keeps one column, still reachable by a click.
+#[gpui::test]
+fn a_narrow_icon_grid_keeps_one_clickable_column(cx: &mut TestAppContext) {
+    let fs = FakeFs::new();
+    fs.insert_many(r"C:\many", 10);
+    let (view, cx) = setup(cx, fs, Arc::default(), r"C:\many");
+    wait_until(cx, &view, "load", loaded(r"C:\many"));
+    cx.simulate_keystrokes("ctrl-shift-1");
+    cx.simulate_resize(gpui::size(px(520.), px(800.)));
+    cx.update(|window, _| window.refresh());
+    cx.run_until_parked();
+    assert_eq!(view.update(cx, |v, _| v.measured.grid_cols), 1);
+    let second = cx.debug_bounds("tile-visual-1").expect("second tile drawn");
+    cx.simulate_click(second.center(), Modifiers::none());
+    cx.run_until_parked();
+    assert_eq!(view.update(cx, |v, _| v.cursor), Some(1));
+}

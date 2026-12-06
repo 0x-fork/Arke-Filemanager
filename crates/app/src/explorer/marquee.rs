@@ -184,7 +184,7 @@ impl Explorer {
         let (x0, x1, y0, y1) = (area.left(), area.right(), area.top(), area.bottom());
         let cols = self.measured.grid_cols.max(1);
         let top = theme::s_4();
-        let left = theme::s_8();
+        let left = self.measured.grid_left;
         let tile = self.tile();
         let row = |y: Pixels| ((y - top) / tile.h).floor();
         let col = |x: Pixels| ((x - left) / tile.w).floor();
