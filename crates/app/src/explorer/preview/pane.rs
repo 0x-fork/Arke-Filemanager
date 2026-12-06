@@ -247,6 +247,8 @@ pub(crate) struct Previewer {
     pub(crate) look_scroll: gpui::ScrollHandle,
     pub(super) look_scrollbar: ScrollbarDrag,
     pub(super) look_hscrollbar: ScrollbarDrag,
+    /// A drag of one of the Quick Look card's edges, which sizes it.
+    pub(super) look_drag: Option<super::quick_look::LookDrag>,
 }
 
 impl Previewer {
@@ -269,6 +271,7 @@ impl Previewer {
             look_scroll: gpui::ScrollHandle::new(),
             look_scrollbar: ScrollbarDrag::default(),
             look_hscrollbar: ScrollbarDrag::default(),
+            look_drag: None,
         }
     }
 
@@ -918,6 +921,7 @@ impl PreviewPane {
             .map(|(ix, entry)| {
                 let row = div()
                     .id(("preview-row", ix))
+                    .debug_selector(|| format!("preview-row-{ix}"))
                     .h((theme::s_24() + theme::s_4()) * scale)
                     .px(theme::s_8())
                     .flex()

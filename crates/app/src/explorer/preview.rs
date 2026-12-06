@@ -527,6 +527,8 @@ impl Explorer {
                 self.open_properties(vec![(path.clone(), *is_dir)], cx);
             }
             PreviewEvent::EnterSelecting { dir, name } => {
+                // From Quick Look's folder list: it closes, the pane shows the folder.
+                self.close_quick_look(cx);
                 self.navigate_selecting(
                     dir.clone(),
                     arke_core::NavKind::New,
