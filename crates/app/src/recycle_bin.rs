@@ -49,7 +49,7 @@ use crate::op_center::OpCenter;
 use crate::page_filter::{FilterItems, FilterPage, FilterTarget, ItemFilter, SearchBox};
 use crate::scrollbar::ScrollbarDrag;
 use crate::shell::WindowRef;
-use crate::shell::{Access, OpOutcome, OpProgress, RecycledItem, Shell, ShellError};
+use crate::shell::{Access, ItemFailure, OpOutcome, OpProgress, RecycledItem, Shell, ShellError};
 use crate::theme::{self, UiFont as _};
 
 /// Permanent delete's name in the operation center and its toast (locale key)
@@ -1258,6 +1258,8 @@ impl RecycleBin {
         let shell = Arc::clone(&self.shell);
         let owner = self.owner;
         let count = items.len();
+        // Where each item was deleted from, to tell which of them a failed purge still holds.
+        let origins: Vec<PathBuf> = items.iter().map(|i| i.from.join(&i.name)).collect();
         let (center_job, progress) = if job == Job::Purge {
             let subject = items.first().map(|item| (item.name.clone(), count));
             let (id, progress) = OpCenter::begin(cx, PURGE_VERB, subject);
@@ -1279,6 +1281,13 @@ impl RecycleBin {
             let result = rx.recv_async().await;
             // Cancelled after some items failed or with one half deleted: both are said.
             let stopped = matches!(result, Ok(Err(ShellError::Stopped { .. })));
+            // Some items deleted and some not: both counts are said (#899).
+            let tally = match &result {
+                Ok(Err(ShellError::Items { failed })) if job == Job::Purge => {
+                    Some(purge_tally(&origins, failed))
+                }
+                _ => None,
+            };
             let result = match result {
                 Ok(result) => result.map_err(|e| e.to_string()),
                 // The thread died without an answer.
@@ -1311,7 +1320,11 @@ impl RecycleBin {
                     Err(_) if stopped => {
                         Some(t!("ops.cancelled", op = t!(PURGE_VERB)).into_owned().into())
                     }
-                    Err(_) => None,
+                    Err(_) => tally.filter(|&(deleted, _)| deleted > 0).map(|(deleted, failed)| {
+                        tn!("recycle.purged_partial", deleted, failed = failed)
+                            .into_owned()
+                            .into()
+                    }),
                 };
                 this.failure_keys.take = result.is_err();
                 this.failure = result.err().map(|why| {
@@ -1333,6 +1346,21 @@ impl RecycleBin {
         })
         .detach();
     }
+}
+
+/// How a permanent delete of `origins` (each item's original path) ended when some items failed:
+/// the items that went, and the items with at least one failure at or inside their path. A folder
+/// that failed on one file inside counts once.
+fn purge_tally(origins: &[PathBuf], failed: &[ItemFailure]) -> (usize, usize) {
+    let held = origins
+        .iter()
+        .filter(|origin| {
+            failed
+                .iter()
+                .any(|f| arke_core::path::is_within(&f.path, origin))
+        })
+        .count();
+    (origins.len() - held, held)
 }
 
 impl Render for RecycleBin {
@@ -2195,6 +2223,30 @@ mod tests {
             size: 1,
             is_dir: false,
         }
+    }
+
+    /// #899: a purge that left some items says how many went and how many stayed; a folder with
+    /// two failed files inside counts once.
+    #[test]
+    fn a_partly_failed_purge_counts_items_that_went_and_items_that_stayed() {
+        let origins: Vec<PathBuf> = ["a.txt", "dir", "b.txt", "c.txt"]
+            .iter()
+            .map(|n| PathBuf::from(r"C:\o").join(n))
+            .collect();
+        let failure = |path: &str| {
+            ItemFailure::new(
+                PathBuf::from(path),
+                arke_core::failure::FailReason::StillBusy,
+                String::new(),
+            )
+        };
+        let failed = [
+            failure(r"C:\o\b.txt"),
+            failure(r"C:\o\dir\x.txt"),
+            failure(r"C:\o\dir\y.txt"),
+        ];
+        assert_eq!(purge_tally(&origins, &failed), (2, 2));
+        assert_eq!(purge_tally(&origins, &[]), (4, 0));
     }
 
     /// #660: the first batch goes at once, so the page shows it; then a few a second, and what

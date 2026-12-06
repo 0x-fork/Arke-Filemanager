@@ -269,6 +269,7 @@ pub(crate) fn failure_text(failure: &ItemFailure) -> String {
         }
         FailReason::InUse => t!("fail.in_use", name = name),
         FailReason::AccessDenied => t!("fail.access_denied", name = name),
+        FailReason::StillBusy => t!("fail.still_busy", name = name),
         FailReason::ReadOnly => t!("fail.read_only", name = name),
         FailReason::PathTooLong => t!("fail.too_long", name = name),
         FailReason::NoRecycleBin => t!("fail.no_recycle_bin", name = name),
@@ -449,6 +450,7 @@ fn failures_summary_text(summary: &FailureSummary) -> String {
     let why = match summary.reason {
         FailReason::InUse => t!("fail.why_in_use").into_owned(),
         FailReason::AccessDenied => t!("fail.why_denied").into_owned(),
+        FailReason::StillBusy => t!("fail.why_still_busy").into_owned(),
         FailReason::ReadOnly => t!("fail.why_read_only").into_owned(),
         FailReason::PathTooLong => t!("fail.why_too_long").into_owned(),
         FailReason::NoRecycleBin | FailReason::TooBigForBin => t!("fail.why_no_bin").into_owned(),
