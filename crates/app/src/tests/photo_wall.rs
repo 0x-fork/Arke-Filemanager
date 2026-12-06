@@ -120,17 +120,27 @@ fn the_keyboard_and_clicks_select_on_the_wall(cx: &mut TestAppContext) {
     let (view, cx) = open_wall(cx);
     let cells = cells(&view, cx);
     let cursor = |cx: &mut VisualTestContext| view.update(cx, |v, _| v.cursor);
+    // The first picture with another under it, however many columns the window fits.
+    let from = (0..cells.len())
+        .find(|&i| {
+            cells
+                .iter()
+                .any(|c| (c.x - cells[i].x).abs() < 0.5 && c.y > cells[i].y)
+        })
+        .expect("a column with two pictures");
     cx.simulate_keystrokes("home");
     assert_eq!(cursor(cx), Some(0));
-    cx.simulate_keystrokes("right right");
-    assert_eq!(cursor(cx), Some(2));
+    for _ in 0..from {
+        cx.simulate_keystrokes("right");
+    }
+    assert_eq!(cursor(cx), Some(from));
     cx.simulate_keystrokes("down");
     let below = cursor(cx).unwrap();
-    assert_ne!(below, 2, "a picture under it");
-    assert_eq!(cells[below].x, cells[2].x, "in the same column");
-    assert!(cells[below].y > cells[2].y);
+    assert_ne!(below, from, "a picture under it: {cells:?}");
+    assert_eq!(cells[below].x, cells[from].x, "in the same column");
+    assert!(cells[below].y > cells[from].y);
     cx.simulate_keystrokes("up");
-    assert_eq!(cursor(cx), Some(2), "and back up");
+    assert_eq!(cursor(cx), Some(from), "and back up");
     cx.simulate_keystrokes("end");
     assert_eq!(cursor(cx), Some(SHAPES.len()));
     // From the last up to the picture above it, in the folder's order.
@@ -185,7 +195,10 @@ fn the_timeline_opens_its_jump_list(cx: &mut TestAppContext) {
         .expect("December has pictures");
     cx.simulate_click(december.center(), Modifiers::none());
     redraw(cx);
-    assert!(cx.debug_bounds("photo-jump").is_none(), "closed by the jump");
+    assert!(
+        cx.debug_bounds("photo-jump").is_none(),
+        "closed by the jump"
+    );
     cx.simulate_click(period.center(), Modifiers::none());
     redraw(cx);
     cx.simulate_keystrokes("escape");

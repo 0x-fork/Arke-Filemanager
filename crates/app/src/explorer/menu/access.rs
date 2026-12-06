@@ -288,7 +288,10 @@ mod access_tests {
             "new paste redo_op view sort_by refresh copy_path open_explorer terminal fav_remove \
          props more undo",
         ),
-        ("view_sub", "view_details view_icons view_columns view_photos"),
+        (
+            "view_sub",
+            "view_details view_icons view_columns view_photos",
+        ),
         // A file's "Open with" (#821): the apps come with their own names, without a key.
         ("open_with_sub", "choose_other"),
         // The folder's "New": Folder, Shortcut and the text document (the other file types

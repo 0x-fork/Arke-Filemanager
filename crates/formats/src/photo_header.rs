@@ -79,7 +79,21 @@ pub fn read<R: Read + Seek + ?Sized>(r: &mut R) -> Option<PhotoHeader> {
         [0x89, b'P', b'N', b'G', ..] => png(r, &first, len),
         [b'G', b'I', b'F', b'8', ..] => gif(&first),
         [b'B', b'M', ..] => bmp(&first),
-        [b'R', b'I', b'F', b'F', _, _, _, _, b'W', b'E', b'B', b'P', ..] => webp(r, len),
+        [
+            b'R',
+            b'I',
+            b'F',
+            b'F',
+            _,
+            _,
+            _,
+            _,
+            b'W',
+            b'E',
+            b'B',
+            b'P',
+            ..,
+        ] => webp(r, len),
         _ if first.starts_with(b"FUJIFILMCCD-RAW") => raf(r, &first, len),
         [_, _, _, _, b'f', b't', b'y', b'p', ..] => cr3(r, len),
         _ => {
@@ -219,8 +233,16 @@ fn png<R: Read + Seek + ?Sized>(r: &mut R, first: &[u8], len: u64) -> Option<Pho
         at += 12 + size;
     }
     Some(PhotoHeader {
-        width: if summary.turns_sideways() { height } else { width },
-        height: if summary.turns_sideways() { width } else { height },
+        width: if summary.turns_sideways() {
+            height
+        } else {
+            width
+        },
+        height: if summary.turns_sideways() {
+            width
+        } else {
+            height
+        },
         taken: summary.taken,
     })
 }
@@ -433,7 +455,11 @@ mod tests {
     fn a_jpeg_gives_its_size_turned_by_its_orientation_and_its_day() {
         let tiff = tiff_block(4000, 3000, 6, "2026:12:24 18:30:00");
         let got = header(jpeg_head(4000, 3000, Some(&tiff))).unwrap();
-        assert_eq!((got.width, got.height), (3000, 4000), "portrait after rotation");
+        assert_eq!(
+            (got.width, got.height),
+            (3000, 4000),
+            "portrait after rotation"
+        );
         assert_eq!(
             got.taken,
             Some(CaptureDate {
@@ -490,7 +516,10 @@ mod tests {
     fn a_tiff_structured_raw_file_gives_its_size_and_day() {
         let got = header(tiff_block(6000, 4000, 1, "2025:01:02 03:04:05")).unwrap();
         assert_eq!((got.width, got.height), (6000, 4000));
-        assert_eq!(got.taken.map(|t| (t.year, t.month, t.day)), Some((2025, 1, 2)));
+        assert_eq!(
+            got.taken.map(|t| (t.year, t.month, t.day)),
+            Some((2025, 1, 2))
+        );
     }
 
     #[test]

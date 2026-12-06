@@ -718,7 +718,9 @@ mod tests {
             "upright"
         );
         assert_eq!((photo.width, photo.height), (200, 300));
-        assert!(raw_thumbnail(fs.as_ref(), std::path::Path::new(r"C:\shots\none.nef"), 96).is_none());
+        assert!(
+            raw_thumbnail(fs.as_ref(), std::path::Path::new(r"C:\shots\none.nef"), 96).is_none()
+        );
     }
 
     /// A design file's embedded JPEG decodes like any thumbnail; Photoshop 4's has red and blue

@@ -11,6 +11,10 @@ use rust_i18n::t;
 
 /// A day of the calendar.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
+#[expect(
+    clippy::struct_field_names,
+    reason = "a date's parts: year, month and day"
+)]
 pub(crate) struct Day {
     pub(crate) year: u16,
     pub(crate) month: u8,
@@ -183,7 +187,9 @@ impl Timeline {
 
     /// The run list item `ix` is in (items before the first picture: the first run).
     pub(crate) fn run_at(&self, ix: usize) -> usize {
-        self.runs.partition_point(|r| r.first <= ix).saturating_sub(1)
+        self.runs
+            .partition_point(|r| r.first <= ix)
+            .saturating_sub(1)
     }
 
     /// Each year, where it first comes up in the list, in the list's order.
@@ -208,15 +214,12 @@ impl Timeline {
                 continue;
             };
             let slot = usize::from(month.clamp(1, 12) - 1);
-            match out.iter_mut().find(|(y, _)| *y == year) {
-                Some((_, months)) => {
-                    months[slot].get_or_insert(run.first);
-                }
-                None => {
-                    let mut months = [None; 12];
-                    months[slot] = Some(run.first);
-                    out.push((year, months));
-                }
+            if let Some((_, months)) = out.iter_mut().find(|(y, _)| *y == year) {
+                months[slot].get_or_insert(run.first);
+            } else {
+                let mut months = [None; 12];
+                months[slot] = Some(run.first);
+                out.push((year, months));
             }
         }
         out

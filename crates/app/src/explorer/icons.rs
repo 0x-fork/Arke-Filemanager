@@ -466,10 +466,7 @@ mod tests {
         assert_eq!(zoom(ViewMode::Columns, S::LARGE, 1), None);
         // The photo wall stays the wall: it stops at the ends instead of going to Details.
         let photos = ViewMode::Photos;
-        assert_eq!(
-            zoom(photos, S::LARGE, 1),
-            Some(Z::Photos(S::from_px(104.)))
-        );
+        assert_eq!(zoom(photos, S::LARGE, 1), Some(Z::Photos(S::from_px(104.))));
         assert_eq!(zoom(photos, S::SMALL, -1), None, "smallest already");
         assert_eq!(zoom(photos, S::MEDIUM, -9), Some(Z::Photos(S::SMALL)));
         assert_eq!(zoom(photos, S::LARGEST, 3), None);

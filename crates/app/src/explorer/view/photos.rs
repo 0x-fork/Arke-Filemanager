@@ -216,10 +216,6 @@ impl Explorer {
     }
 
     /// One tile, not placed yet.
-    #[expect(
-        clippy::too_many_arguments,
-        reason = "the item, its picture and its state, each from another part of the frame"
-    )]
     fn photo_tile(
         &self,
         ix: usize,
@@ -277,15 +273,14 @@ impl Explorer {
             None => Some(tile_name(name)),
         };
         let play = (video && picture.is_some()).then(play_mark);
-        let badge = super::super::compare::compare_badge(self.compare_mark(&entry.name)).map(
-            |badge| {
+        let badge =
+            super::super::compare::compare_badge(self.compare_mark(&entry.name)).map(|badge| {
                 div()
                     .absolute()
                     .top(theme::s_4())
                     .right(theme::s_4())
                     .child(badge)
-            },
-        );
+            });
         let check = self.tile_check(ix, state.selected, cx);
         let ime_anchor =
             (state.focused && self.cursor == Some(ix)).then(|| self.ime_anchor_probe());
@@ -342,8 +337,7 @@ impl Explorer {
         let allowed = self.media_ok(&dir, cx);
         let thumbnails = self.display.show_thumbnails;
         let scale = self.measured.ui_scale;
-        let icon_px =
-            crate::media::icon_source_px(f32::from(tile_icon(laid.wall.col_w)), scale);
+        let icon_px = crate::media::icon_source_px(f32::from(tile_icon(laid.wall.col_w)), scale);
         let key = |ix: usize| -> Option<MediaKey> {
             let entry = entries.get(ix)?;
             let cell = laid.wall.cells.get(ix)?;
@@ -378,10 +372,7 @@ impl Explorer {
         run: usize,
         cx: &mut Context<Self>,
     ) -> AnyElement {
-        let period = timeline
-            .runs
-            .get(run)
-            .map_or(Period::Undated, |r| r.period);
+        let period = timeline.runs.get(run).map_or(Period::Undated, |r| r.period);
         let label = period.label();
         let open = self.photos.jump_open;
         let current_year = period.year();
@@ -727,10 +718,7 @@ fn month_cell(
     match first {
         Some(first) => cell
             .debug_selector(move || format!("photo-month-{year}-{month}"))
-            .a11y_button(
-                Period::Month { year, month }
-                    .label(),
-            )
+            .a11y_button(Period::Month { year, month }.label())
             .cursor_pointer()
             .text_color(theme::text())
             .when(current, |d| d.bg(theme::signal_wash()))

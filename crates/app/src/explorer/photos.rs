@@ -254,9 +254,8 @@ impl Explorer {
         // A picture taller than the screen shows its top.
         let tall = cell.h + 2. * margin > view;
         let target = match strategy {
-            ScrollStrategy::Top => cell.y - margin,
             ScrollStrategy::Center if !tall => cell.y + cell.h / 2. - view / 2.,
-            ScrollStrategy::Center => cell.y - margin,
+            ScrollStrategy::Top | ScrollStrategy::Center => cell.y - margin,
             ScrollStrategy::Bottom => cell.bottom() - view + margin,
             ScrollStrategy::Nearest => {
                 if cell.y < top + margin || tall {
@@ -377,7 +376,7 @@ impl Explorer {
     #[cfg(test)]
     pub(crate) fn photo_cells_for_test(&self) -> Option<(usize, Vec<layout::Cell>)> {
         let laid = self.photos.laid.borrow().clone()?;
-        Some((laid.wall.cols, laid.wall.cells.clone()))
+        Some((laid.wall.cols(), laid.wall.cells.clone()))
     }
 
     /// Tests: how many pictures' headers are known.

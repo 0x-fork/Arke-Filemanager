@@ -79,8 +79,13 @@ fn tiff<R: Read + Seek + ?Sized>(r: &mut R, head: &[u8], len: u64) -> Option<Raw
         })
         .filter_map(|(offset, length)| {
             let info = jpeg_info(r, offset, offset + length)?;
-            info.viewable()
-                .then(|| (u64::from(info.width) * u64::from(info.height), offset, length))
+            info.viewable().then(|| {
+                (
+                    u64::from(info.width) * u64::from(info.height),
+                    offset,
+                    length,
+                )
+            })
         })
         .max_by_key(|&(area, _, length)| (area, length))
         .map(|(_, offset, length)| (offset, length))?;
@@ -99,7 +104,7 @@ fn raf<R: Read + Seek + ?Sized>(r: &mut R, head: &[u8], len: u64) -> Option<RawP
     if !(MIN_PREVIEW..=MAX_PREVIEW).contains(&length) || offset.checked_add(length)? > len {
         return None;
     }
-    jpeg_info(r, offset, offset + length).filter(|i| i.viewable())?;
+    jpeg_info(r, offset, offset + length).filter(super::photo_header::JpegInfo::viewable)?;
     Some(RawPreview {
         jpeg: read_at(r, offset, length, len)?,
         // The JPEG carries its own EXIF, orientation included.
@@ -119,7 +124,7 @@ fn cr3<R: Read + Seek + ?Sized>(r: &mut R, head: &[u8], len: u64) -> Option<RawP
     if !(MIN_PREVIEW..=MAX_PREVIEW).contains(&length) || offset.checked_add(length)? > len {
         return None;
     }
-    jpeg_info(r, offset, offset + length).filter(|i| i.viewable())?;
+    jpeg_info(r, offset, offset + length).filter(super::photo_header::JpegInfo::viewable)?;
     let main = box_body(head, *b"CMT1");
     let exif_fields = box_body(head, *b"CMT2");
     let summary = main.and_then(exif::summary).unwrap_or_default();

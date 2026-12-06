@@ -194,7 +194,7 @@ fn read_all(
     let mut cursor = 0;
     let mut seen_focus = usize::MAX;
     let mut batch: Vec<Found> = Vec::new();
-    let mut sent = Instant::now();
+    let mut last_batch = Instant::now();
     while left > 0 {
         if cancel.load(Ordering::Relaxed) {
             return;
@@ -213,14 +213,13 @@ fn read_all(
         left -= 1;
         cursor = k + 1;
         let (_, name, modified, size) = &items[k];
-        let meta =
-            arke_core::photo_meta::load(cache, fs, &dir.join(&**name), *modified, *size);
+        let meta = arke_core::photo_meta::load(cache, fs, &dir.join(&**name), *modified, *size);
         batch.push((Arc::clone(name), *modified, *size, meta));
-        if batch.len() >= BATCH_MAX || sent.elapsed() >= BATCH_EVERY {
+        if batch.len() >= BATCH_MAX || last_batch.elapsed() >= BATCH_EVERY {
             if !send(std::mem::take(&mut batch)) {
                 return;
             }
-            sent = Instant::now();
+            last_batch = Instant::now();
         }
     }
     if !batch.is_empty() {

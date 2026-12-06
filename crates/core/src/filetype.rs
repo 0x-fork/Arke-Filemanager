@@ -395,7 +395,9 @@ mod tests {
     /// wall reads the header of raw files and of the formats Arke decodes (#289).
     #[test]
     fn raw_files_are_pictures_with_their_own_preview() {
-        for name in ["a.CR3", "b.nef", "c.arw", "d.dng", "e.raf", "f.rw2", "g.orf"] {
+        for name in [
+            "a.CR3", "b.nef", "c.arw", "d.dng", "e.raf", "f.rw2", "g.orf",
+        ] {
             let entry = file(name, 1000);
             assert_eq!(file_kind(&entry), FileKind::Image, "{name}");
             assert!(can_raw_thumbnail(&entry), "{name}");

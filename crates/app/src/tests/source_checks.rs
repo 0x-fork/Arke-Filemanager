@@ -1530,7 +1530,10 @@ const TEST_HOOKS: &[(&str, &str)] = &[
     ("app/explorer/path_bar.rs path_popup_rows_for_test", DRAWN),
     ("app/explorer/path_bar.rs path_popup_scroll_for_test", DRAWN),
     ("app/explorer/photos.rs photo_cells_for_test", DRAWN),
-    ("app/explorer/photos.rs photo_headers_known_for_test", INSIDE),
+    (
+        "app/explorer/photos.rs photo_headers_known_for_test",
+        INSIDE,
+    ),
     ("app/explorer/preview.rs divider_drag_for_test", INSIDE),
     ("app/explorer/preview.rs preview_landed_for_test", OUTSIDE),
     ("app/explorer/preview/load.rs show_loading_for_test", INSIDE),

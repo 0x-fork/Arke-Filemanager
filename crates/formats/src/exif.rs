@@ -375,7 +375,11 @@ pub fn jpeg_candidates(head: &[u8]) -> Vec<(u64, u64)> {
         }
         seen.push(at);
         let fields = tiff.ifd(at);
-        let value = |tag: u16| find(&fields, tag).and_then(|f| tiff.short(f)).map(u64::from);
+        let value = |tag: u16| {
+            find(&fields, tag)
+                .and_then(|f| tiff.short(f))
+                .map(u64::from)
+        };
         if let (Some(offset), Some(len)) = (value(JPEG_OFFSET), value(JPEG_LENGTH)) {
             out.push((offset, len));
         }

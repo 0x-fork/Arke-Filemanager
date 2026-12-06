@@ -447,6 +447,18 @@ pub(super) fn picture_data(picture: arke_core::thumbs::Thumbnail) -> PreviewData
     })
 }
 
+/// A decoded photo with its own size and capture info.
+fn photo_data(photo: arke_core::thumbs::Photo) -> PreviewData {
+    crate::media::to_render_image(photo.image).map_or(PreviewData::Nothing, |image| {
+        PreviewData::Image {
+            image,
+            width: photo.width,
+            height: photo.height,
+            info: photo.info,
+        }
+    })
+}
+
 /// Whether an image preview's size is the file's own, to show as its dimensions: not for the
 /// picture that stands for a video, an audio file or a design file, nor for a drawing (SVG), which
 /// has no pixel size of its own.
@@ -561,19 +573,8 @@ pub(super) fn load(
     // A camera raw file: the preview it carries (#333), as in the icons view, with the raw
     // file's size and capture info. Not on a server, where opening it could fetch all of it.
     if arke_core::filetype::can_raw_thumbnail(entry) && !arke_core::remote::is_remote(path) {
-        return arke_core::thumbs::raw_photo(fs, path, IMAGE_SIDE).map_or(
-            PreviewData::Nothing,
-            |photo| {
-                crate::media::to_render_image(photo.image).map_or(PreviewData::Nothing, |image| {
-                    PreviewData::Image {
-                        image,
-                        width: photo.width,
-                        height: photo.height,
-                        info: photo.info,
-                    }
-                })
-            },
-        );
+        return arke_core::thumbs::raw_photo(fs, path, IMAGE_SIDE)
+            .map_or(PreviewData::Nothing, photo_data);
     }
     match kind {
         FileKind::Image if entry.extension() == "svg" => load_svg(fs, svg, path, size),
@@ -581,18 +582,8 @@ pub(super) fn load(
             let Ok(bytes) = fs.read(path, arke_core::filetype::MAX_THUMBNAIL_SOURCE) else {
                 return PreviewData::Nothing;
             };
-            match arke_core::thumbs::decode_photo(&bytes, IMAGE_SIDE) {
-                Ok(photo) => crate::media::to_render_image(photo.image).map_or(
-                    PreviewData::Nothing,
-                    |image| PreviewData::Image {
-                        image,
-                        width: photo.width,
-                        height: photo.height,
-                        info: photo.info,
-                    },
-                ),
-                Err(_) => PreviewData::Nothing,
-            }
+            arke_core::thumbs::decode_photo(&bytes, IMAGE_SIDE)
+                .map_or(PreviewData::Nothing, photo_data)
         }
         FileKind::Pdf => load_pdf(shell, path, 0, pdf_target),
         // A frame, or an audio file's cover art, as in the icons view (made by Windows in the

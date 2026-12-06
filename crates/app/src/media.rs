@@ -799,8 +799,7 @@ impl MediaStore {
                     .path
                     .extension()
                     .and_then(|ext| ext.to_str())
-                    .map(str::to_ascii_lowercase)
-                    .unwrap_or_default();
+                    .map_or_else(String::new, str::to_ascii_lowercase);
                 let design = design_file(&ext);
                 let raw = arke_core::raw::is_raw_extension(&ext);
                 let thumb = thumb_cache().load(&key.thumb_key(), || match design {

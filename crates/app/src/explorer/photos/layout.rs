@@ -59,7 +59,6 @@ pub(crate) struct Frame {
 /// The wall as laid out: each item's cell, in list order, and each column's items top down.
 #[derive(Debug, Default)]
 pub(crate) struct Wall {
-    pub(crate) cols: usize,
     pub(crate) col_w: f32,
     pub(crate) cells: Vec<Cell>,
     columns: Vec<Vec<u32>>,
@@ -79,7 +78,9 @@ pub(crate) enum Vertical {
 /// The shape a picture is drawn in: its own (width over height), kept between [`MIN_ASPECT`] and
 /// [`MAX_ASPECT`]; `fallback` when it isn't known (yet).
 pub(crate) fn tile_aspect(aspect: Option<f32>, fallback: f32) -> f32 {
-    let aspect = aspect.filter(|a| a.is_finite() && *a > 0.).unwrap_or(fallback);
+    let aspect = aspect
+        .filter(|a| a.is_finite() && *a > 0.)
+        .unwrap_or(fallback);
     aspect.clamp(MIN_ASPECT, MAX_ASPECT)
 }
 
@@ -118,7 +119,6 @@ pub(crate) fn masonry(aspects: &[f32], frame: &Frame) -> Wall {
         tallest - frame.gap + frame.bottom
     };
     Wall {
-        cols,
         col_w,
         cells,
         columns,
@@ -128,6 +128,11 @@ pub(crate) fn masonry(aspects: &[f32], frame: &Frame) -> Wall {
 }
 
 impl Wall {
+    #[cfg(test)]
+    pub(crate) fn cols(&self) -> usize {
+        self.columns.len()
+    }
+
     pub(crate) fn len(&self) -> usize {
         self.cells.len()
     }
@@ -244,7 +249,7 @@ mod tests {
     fn pictures_go_into_the_shortest_column_at_their_own_shape() {
         // Portrait, landscape, square, landscape, then one more.
         let wall = masonry(&[0.5, 2., 1., 2., 1.], &frame(412., 100.));
-        assert_eq!(wall.cols, 4);
+        assert_eq!(wall.cols(), 4);
         assert!((wall.col_w - 100.).abs() < 0.01);
         let at = |i: usize| (wall.cells[i].x, wall.cells[i].y, wall.cells[i].h);
         assert_eq!(at(0), (0., 0., 200.));
@@ -261,9 +266,9 @@ mod tests {
     #[test]
     fn the_columns_fill_the_width() {
         let one = masonry(&[1.], &frame(80., 200.));
-        assert_eq!((one.cols, one.col_w), (1, 80.));
+        assert_eq!((one.cols(), one.col_w), (1, 80.));
         let wide = masonry(&[1.; 3], &frame(500., 160.));
-        assert_eq!(wide.cols, 3);
+        assert_eq!(wide.cols(), 3);
         let used = wide.col_w * 3. + 4. * 2.;
         assert!((used - 500.).abs() < 0.01);
         assert!(wide.col_w >= 160.);
@@ -299,7 +304,7 @@ mod tests {
     fn up_and_down_go_to_the_nearest_picture_that_way() {
         // Column 0: a tall one (0); column 1: two short ones (1, 2) stacked.
         let wall = masonry(&[0.5, 2., 2.], &frame(204., 100.));
-        assert_eq!(wall.cols, 2);
+        assert_eq!(wall.cols(), 2);
         assert_eq!(wall.step(1, Vertical::Down), Some(2));
         assert_eq!(wall.step(2, Vertical::Up), Some(1));
         assert_eq!(wall.step(1, Vertical::Up), None, "the top");

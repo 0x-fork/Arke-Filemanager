@@ -450,8 +450,7 @@ impl Explorer {
 
     /// Esc: clears the filter first, then the selection.
     pub(super) fn escape(&mut self, _: &Escape, _: &mut Window, cx: &mut Context<Self>) {
-        if self.close_view_options(cx) || self.close_sort_options(cx) || self.close_photo_jump(cx)
-        {
+        if self.close_view_options(cx) || self.close_sort_options(cx) || self.close_photo_jump(cx) {
             return;
         }
         // A video in fullscreen leaves fullscreen first, as players do; Esc again closes Quick Look.

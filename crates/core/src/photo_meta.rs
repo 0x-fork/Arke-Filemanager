@@ -145,7 +145,11 @@ mod tests {
         assert_eq!((first.width, first.height), (3000, 4000));
         assert_eq!(first.taken.map(|t| t.day), Some(24));
         fs.set_content(path, Vec::new());
-        assert_eq!(load(&cache, fs.as_ref(), path, None, 100), first, "from the cache");
+        assert_eq!(
+            load(&cache, fs.as_ref(), path, None, 100),
+            first,
+            "from the cache"
+        );
         assert_eq!(
             load(&cache, fs.as_ref(), path, None, 101),
             PhotoMeta::UNKNOWN,
