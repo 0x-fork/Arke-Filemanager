@@ -3,7 +3,7 @@
 //! when; after other updates a notice in the corner opens it), from Settings › About, and for an
 //! update that isn't installed yet (from its notice, the Updates card or the tray).
 //!
-//! The first version on the page leads with its highlights as cards, one large and up to two
+//! The first version on the page leads with its highlights as cards, one large and up to three
 //! side by side, each with its picture (`media.rs`) when this build has it; the rest of its notes
 //! ("other new features and fixes") are folded under them, their counts in the header. Without
 //! highlights its list starts folded too, the counts beside its version. After an update past a
@@ -438,8 +438,11 @@ impl WhatsNewPage {
         )
     }
 
-    /// `section`'s highlights as cards: the first large, the next two side by side.
+    /// `section`'s highlights as cards: the first large, the others side by side under it, as many
+    /// to a row as fit at a readable width (three on a wide page, wrapping when it is narrow).
     fn cards(&self, section: &Section) -> AnyElement {
+        /// The narrowest a small card is drawn before the row wraps.
+        const SMALL_CARD_MIN: f32 = 200.;
         let mut cards = section
             .highlights
             .iter()
@@ -448,7 +451,13 @@ impl WhatsNewPage {
             .map(|(i, h)| highlight_view(i, h, self.players.get(i).cloned().flatten(), i == 0));
         let large = cards.next();
         let mut small: Vec<AnyElement> = cards
-            .map(|card| div().flex_1().min_w_0().child(card).into_any_element())
+            .map(|card| {
+                div()
+                    .flex_1()
+                    .min_w(gpui::px(SMALL_CARD_MIN))
+                    .child(card)
+                    .into_any_element()
+            })
             .collect();
         if small.len() == 1 {
             // A second card alone keeps the size it has beside a third.
@@ -463,6 +472,7 @@ impl WhatsNewPage {
                 d.child(
                     div()
                         .flex()
+                        .flex_wrap()
                         .items_start()
                         .gap(theme::s_12())
                         .children(small),

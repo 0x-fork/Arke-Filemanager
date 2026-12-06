@@ -25,8 +25,9 @@ still missing a translation, and `cargo xtask version` (which needs them all) wr
 
 ## Highlights
 
-Up to three changes of a feature release are its highlights: cards at the top of What's new, the
-first one large. `highlight` is the card's place (1 to 3), `media` the name of its picture, and
+Up to four changes of a feature release are its highlights: cards at the top of What's new, the
+first one large and the others side by side under it. `highlight` is the card's place (1 to 4),
+`media` the name of its picture, and
 each language starts with the card's title as a `# Title` line (the changelog lists the text
 alone, as usual):
 
@@ -53,7 +54,7 @@ The picture is two files in `.changeset/media/`: `top-layout.webp`, an animated 
 640 px wide, 4 seconds and 12 frames a second, played three times) and `top-layout.png`, its
 first frame (shown while animations are off in Windows), each at most 500 KB. `media` is
 optional. `cargo xtask change minor "..." --highlight 1 --media top-layout` writes the front
-matter; `cargo xtask status` checks the titles, the pictures and that there are at most three,
+matter; `cargo xtask status` checks the titles, the pictures and that there are at most four,
 and `cargo xtask version` adds a `### Highlights` section to the version in the changelogs and
 moves the pictures into `crates/app/assets/whats_new/` in place of the last ones. A version
 without highlights keeps them: someone who updates past the feature release to a fix release

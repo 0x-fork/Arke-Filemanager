@@ -217,6 +217,54 @@ fn lists_every_version_since_the_last_one_run(cx: &mut TestAppContext) {
     );
 }
 
+/// Four highlights: the first large, the other three in one row under it on a wide page; on a
+/// narrow one the row wraps rather than squeezing them below a readable width.
+#[gpui::test]
+fn four_cards_fit_and_wrap_when_narrow(cx: &mut TestAppContext) {
+    crate::whats_new::set_changelog_for_test(Some(
+        "# Changelog\n\n## 0.5.0 (2026-12-10)\n\n### Highlights\n\n- **One**: First\n- **Two**: Second\n- **Three**: Third\n- **Four**: Fourth\n\n### Features\n\n- First\n- Second\n- Third\n- Fourth\n",
+    ));
+    let fs = FakeFs::new();
+    fs.insert_dir(r"C:\o", vec![file("a.txt", 1)]);
+    let (ws, cx) = setup_workspace(cx, fs, r"C:\o");
+    cx.simulate_resize(gpui::size(gpui::px(1400.), gpui::px(3000.)));
+    ws.update_in(cx, |ws, window, cx| {
+        ws.open_whats_new(crate::workspace::whats_new_page::Mode::Browse, window, cx);
+    });
+    cx.run_until_parked();
+    let cards = |cx: &mut VisualTestContext| {
+        [
+            "whats-new-highlight-0",
+            "whats-new-highlight-1",
+            "whats-new-highlight-2",
+            "whats-new-highlight-3",
+        ]
+        .map(|card| {
+            cx.debug_bounds(card)
+                .unwrap_or_else(|| panic!("{card} is drawn"))
+        })
+    };
+    let [large, second, third, fourth] = cards(cx);
+    assert!(second.origin.y > large.origin.y, "under the large one");
+    assert_eq!(second.origin.y, third.origin.y, "one row");
+    assert_eq!(third.origin.y, fourth.origin.y, "one row");
+    assert!(fourth.origin.x > third.origin.x && third.origin.x > second.origin.x);
+    assert!(
+        large.size.width > second.size.width * 2.5,
+        "{large:?} {second:?}"
+    );
+
+    cx.simulate_resize(gpui::size(gpui::px(720.), gpui::px(3000.)));
+    cx.run_until_parked();
+    let [_, second, _, fourth] = cards(cx);
+    assert!(
+        fourth.origin.y > second.origin.y,
+        "the row wraps when narrow"
+    );
+    assert!(second.size.width >= gpui::px(200.), "{second:?}");
+    crate::whats_new::set_changelog_for_test(None);
+}
+
 /// The newest version's highlights lead as cards (the first large, the next two side by side,
 /// each a group with its title as a heading); the rest of its changes are folded under them,
 /// how many of each kind in the header, without what the cards already say.

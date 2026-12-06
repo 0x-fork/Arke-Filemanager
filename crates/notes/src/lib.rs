@@ -80,7 +80,7 @@ pub const HIGHLIGHT_KEY: &str = "highlight";
 /// Front matter key of a highlight's picture (`media: top-layout`).
 pub const MEDIA_KEY: &str = "media";
 /// The most highlights a version has.
-pub const MAX_HIGHLIGHTS: u8 = 3;
+pub const MAX_HIGHLIGHTS: u8 = 4;
 
 /// One changeset: its bump and its text in each language it was written in.
 #[derive(Clone, Debug, PartialEq, Eq)]

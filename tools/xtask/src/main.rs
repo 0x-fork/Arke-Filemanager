@@ -2,7 +2,7 @@
 //!
 //! ```text
 //! cargo xtask change <patch|minor|major> <text> --zh-TW <text> --zh-CN <text>
-//!                    [--highlight <1-3> [--media <name>]]
+//!                    [--highlight <1-4> [--media <name>]]
 //!                                                 record a change (.changeset/*.md, knope format,
 //!                                                 with the translations; see crates/notes); a
 //!                                                 highlight is a card on What's new, its picture
@@ -159,7 +159,7 @@ fn valid_media_name(name: &str) -> bool {
 }
 
 /// What is wrong with the highlights of `changes` (a release refuses them) and what only looks
-/// wrong (`status` says so): at most three, each place once, a card title in every language,
+/// wrong (`status` says so): at most four, each place once, a card title in every language,
 /// and each picture's two files in `root`'s `.changeset/media`, none over 500 KB. A feature
 /// release (`bump` minor or more) without any highlight is only a warning.
 fn highlight_report(root: &Path, changes: &[Change], bump: Bump) -> (Vec<String>, Vec<String>) {
@@ -178,7 +178,7 @@ fn highlight_report(root: &Path, changes: &[Change], bump: Bump) -> (Vec<String>
     }
     if highlighted.is_empty() && bump >= Bump::Minor {
         warnings.push(
-            "a feature release without highlights: mark up to three changes with highlight: N \
+            "a feature release without highlights: mark up to four changes with highlight: N \
              (cargo xtask change ... --highlight N --media NAME)"
                 .to_owned(),
         );
@@ -475,7 +475,7 @@ fn section(changes: &[Change], lang: &str) -> String {
 
 fn cmd_change(args: &[String]) -> Result<()> {
     const USAGE: &str = "usage: cargo xtask change <patch|minor|major> <summary> --zh-TW <text> \
-                         --zh-CN <text> [--highlight <1-3> [--media <name>]]";
+                         --zh-CN <text> [--highlight <1-4> [--media <name>]]";
     let bump = args.first().and_then(|b| Bump::parse(b)).context(USAGE)?;
     // English words until the first --lang option; each option takes the next argument.
     let mut english = Vec::new();
@@ -486,12 +486,19 @@ fn cmd_change(args: &[String]) -> Result<()> {
     while let Some(arg) = rest.next() {
         match arg.strip_prefix("--") {
             Some("highlight") => {
-                let place = rest.next().context("--highlight needs a place, 1 to 3")?;
+                let place = rest.next().with_context(|| {
+                    format!("--highlight needs a place, 1 to {}", notes::MAX_HIGHLIGHTS)
+                })?;
                 let place = place
                     .parse::<u8>()
                     .ok()
                     .filter(|p| (1..=notes::MAX_HIGHLIGHTS).contains(p))
-                    .with_context(|| format!("--highlight {place}: the places are 1 to 3"))?;
+                    .with_context(|| {
+                        format!(
+                            "--highlight {place}: the places are 1 to {}",
+                            notes::MAX_HIGHLIGHTS
+                        )
+                    })?;
                 highlight = Some(place);
             }
             Some("media") => {
@@ -1474,13 +1481,14 @@ mod tests {
                 "---\ndefault: minor\nhighlight: {place}\n---\n\n# T\nX\n<!-- zh-TW -->\n# T\nX\n<!-- zh-CN -->\n# T\nX\n"
             )
         };
-        let (three, four) = (many(3), many(3));
+        let (three, again, four) = (many(3), many(3), many(4));
         let dir = checkout(
             &[
                 ("a.md", CARDS),
                 ("b.md", untitled),
                 ("c.md", three.as_str()),
-                ("d.md", four.as_str()),
+                ("d.md", again.as_str()),
+                ("e.md", four.as_str()),
             ],
             // cards.png is missing, big.webp is over 500 KB.
             &[
@@ -1493,7 +1501,7 @@ mod tests {
         let (problems, _) = highlight_report(dir.path(), &changes, Bump::Minor);
         let all = problems.join("\n");
         assert!(
-            all.contains("4 highlights; a version has at most 3"),
+            all.contains("5 highlights; a version has at most 4"),
             "{all}"
         );
         assert!(
