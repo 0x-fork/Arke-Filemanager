@@ -723,7 +723,7 @@ impl PreviewPane {
         matches!(
             body,
             PreviewBody::Text { .. }
-                | PreviewBody::Markdown(_)
+                | PreviewBody::Markdown(..)
                 | PreviewBody::Archive(_)
                 | PreviewBody::Folder { .. }
                 | PreviewBody::Document(_)
@@ -811,14 +811,14 @@ impl PreviewPane {
                 ))
                 .child(div().text_center().child(gzip_summary(inner)))
                 .into_any_element(),
-            PreviewBody::Markdown(text) => div()
+            PreviewBody::Markdown(text, images) => div()
                 .id("preview-markdown")
                 .size_full()
                 .overflow_y_scroll()
                 .track_scroll(scroll)
                 .p(theme::s_12())
                 .map(theme::preview_sheet)
-                .child(super::super::markdown_view::markdown(text, false))
+                .child(super::super::markdown_view::markdown(text, images, false))
                 .into_any_element(),
             PreviewBody::Folder { entries, total } => {
                 Self::folder_list(&preview.path, entries, *total, scroll, None)
