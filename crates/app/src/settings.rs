@@ -891,6 +891,10 @@ pub(crate) struct Settings {
     /// Arke's Quick Look (`external.rs`). Empty: off. Before 0.10 `space_quicklook` (see
     /// `legacy_tools::migrate`).
     pub(crate) external_preview: String,
+    /// What the external preview program is sent when the selection moves to another item while
+    /// its preview is open: a line for the pipe of `external_preview`, with `{file}` and `{sid}`
+    /// (`external.rs`). Empty: nothing is sent (#145).
+    pub(crate) external_preview_switch: String,
     /// Where the search box searches when Ctrl+F opens it (#513).
     #[serde(deserialize_with = "lenient::search_default")]
     pub(crate) search_default: crate::explorer::scope::Scope,
@@ -1231,6 +1235,7 @@ impl Default for Settings {
             density: Density::default(),
             preview_pane: false,
             external_preview: String::new(),
+            external_preview_switch: String::new(),
             search_default: crate::explorer::scope::Scope::default(),
             global_search: false,
             search_network: Vec::new(),

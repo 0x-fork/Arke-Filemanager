@@ -1199,6 +1199,16 @@ pub(super) static ROWS: &[Row] = &[
         &s.external_preview
     ))),
     Row::new(
+        (P::Integration, G::Programs, 15),
+        "external-preview-switch",
+        "settings.external_preview_switch",
+        files::external_preview_switch,
+    )
+    .sub()
+    .holds(plain!(external_preview_switch, |s| command_words(
+        &s.external_preview_switch
+    ))),
+    Row::new(
         (P::Integration, G::Programs, 20),
         "external-copy",
         "settings.external_copy",
