@@ -12,7 +12,7 @@ GPU 繪製，用 Rust 寫成，只有一個小小的執行檔。</p>
   <a href="LICENSE"><img src="https://img.shields.io/badge/license-AGPL--3.0-blue" alt="AGPL-3.0"></a>
 </p>
 
-<p align="center"><a href="README.md">English</a> · <a href="README.zh-CN.md">简体中文</a> · <b>繁體中文</b> · <a href="README.ja.md">日本語</a> · <a href="README.de.md">Deutsch</a> · <a href="README.es.md">Español</a> · <a href="README.pt-BR.md">Português (Brasil)</a></p>
+<p align="center"><a href="README.md">English</a> · <a href="README.zh-CN.md">简体中文</a> · <b>繁體中文</b> · <a href="README.ja.md">日本語</a> · <a href="README.de.md">Deutsch</a> · <a href="README.es.md">Español</a> · <a href="README.pt-BR.md">Português (Brasil)</a> · <a href="README.ru.md">Русский</a> · <a href="README.fr.md">Français</a> · <a href="README.ko.md">한국어</a></p>
 
 <p align="center"><img src=".github/assets/preview.png" alt="Arke 開著預覽窗格的資料夾"></p>
 
@@ -135,7 +135,7 @@ Arke 登上了[阮一峰《科技愛好者週刊》第 420 期](https://www.ruan
   程式，關掉設定就還原。自己開的檔案總管（Win+E、工作列、開始功能表）仍是檔案總管，除非另外打開
   「Win+E 和檔案總管圖示也開 Arke」。
 - 支援螢幕閱讀器，提供 x64 與 ARM64 版本（都在實機上測過）；工作列的捷徑清單、
-  安全退出 USB 磁碟、通知區域圖示、設定備份。介面有英文、簡體中文、繁體中文、日文、德文、西班牙文與巴西葡萄牙文（翻譯用詞
+  安全退出 USB 磁碟、通知區域圖示、設定備份。介面有英文、簡體中文、繁體中文、日文、德文、西班牙文、巴西葡萄牙文、俄文、法文與韓文（翻譯用詞
   歡迎在 issue 指正）。
 
 標示「實驗性」的功能已有自動化測試和本機測試伺服器驗證，但還沒有很多人實際使用，詳見

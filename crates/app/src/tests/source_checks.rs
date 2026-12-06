@@ -167,10 +167,12 @@ fn ui_text_comes_from_locales() {
         "UI text hard-coded in source:\n{}",
         hardcoded.join("\n")
     );
-    let languages: BTreeSet<String> = ["en", "zh-TW", "zh-CN", "ja", "de", "es", "pt-BR"]
-        .iter()
-        .map(|s| (*s).to_owned())
-        .collect();
+    let languages: BTreeSet<String> = [
+        "en", "zh-TW", "zh-CN", "ja", "de", "es", "pt-BR", "ru", "fr", "ko",
+    ]
+    .iter()
+    .map(|s| (*s).to_owned())
+    .collect();
     let missing: Vec<String> = used
         .iter()
         .filter(|k| {
