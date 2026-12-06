@@ -1549,6 +1549,12 @@ pub fn signal_line() -> Rgba {
 pub fn signal_tint() -> Rgba {
     alpha(signal(), if is_dark() { 0.10 } else { 0.07 })
 }
+/// The paper of a split tab's active pane, under its accent edge: the faintest wash of the
+/// accent, behind the rows, so which side the keys go to shows at a glance without reading as a
+/// selection (half of [`signal_tint`]).
+pub fn active_paper_tint() -> Rgba {
+    alpha(signal(), if is_dark() { 0.05 } else { 0.035 })
+}
 /// A wash of the danger color for a place that takes things away (the layout editor's bin);
 /// `strong` while something it takes is over it.
 pub fn danger_wash(strong: bool) -> Rgba {
