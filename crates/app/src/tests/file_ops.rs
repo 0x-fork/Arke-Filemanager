@@ -712,6 +712,40 @@ fn extract_zip_from_context_menu(cx: &mut TestAppContext) {
     );
 }
 
+/// An archive that is one folder named like itself doesn't end up as `album\album\` (#450).
+#[gpui::test]
+fn extract_single_top_level_folder_is_not_wrapped_again(cx: &mut TestAppContext) {
+    use std::io::Write as _;
+    let tmp_dir = tempfile::tempdir().unwrap();
+    let sandbox = tmp_dir.path().to_path_buf();
+    let zip_path = sandbox.join("album.zip");
+    {
+        let mut zip = zip::ZipWriter::new(std::fs::File::create(&zip_path).unwrap());
+        let opts = zip::write::SimpleFileOptions::default();
+        zip.start_file("album/photo.txt", opts).unwrap();
+        zip.write_all(b"one").unwrap();
+        zip.finish().unwrap();
+    }
+    let fs = FakeFs::new();
+    let dir_str = sandbox.to_string_lossy().into_owned();
+    fs.insert_dir(&sandbox, vec![file("album.zip", 100)]);
+    let (view, cx) = setup(cx, fs, Arc::default(), &dir_str);
+    let sb = sandbox.clone();
+    wait_until(cx, &view, "load", move |v| {
+        v.current_path() == Some(sb.as_path()) && v.model.as_ref().is_some_and(|m| m.complete)
+    });
+    right_click(&view, cx, Some(0));
+    run_command(&view, cx, MenuCommand::ExtractToFolder);
+    wait_until(cx, &view, "extract done", |v| {
+        v.archives.jobs.is_empty() && v.selection.contains("album")
+    });
+    assert_eq!(
+        std::fs::read_to_string(sandbox.join("album").join("photo.txt")).unwrap(),
+        "one"
+    );
+    assert!(!sandbox.join("album").join("album").exists());
+}
+
 #[test]
 fn shortcut_names_follow_windows_and_never_overwrite() {
     let label = |name: &str| format!("{name} - Shortcut");
