@@ -26,8 +26,8 @@ use super::super::{
 };
 use super::accept_drops_into;
 use super::cells::{
-    NamePress, cloud_badge, copy_flash, date_cell, entry_visual, hit_location, kind_icon,
-    folder_with_pictures, listed_visual, lists_shares, location_box, name_cell, names_in,
+    NamePress, cloud_badge, copy_flash, date_cell, entry_visual, folder_with_pictures,
+    hit_location, kind_icon, listed_visual, lists_shares, location_box, name_cell, names_in,
     rename_box_h, row_wash, size_cell, video_badge,
 };
 use crate::a11y::A11yExt as _;
@@ -695,6 +695,10 @@ impl Explorer {
             .and_then(|frame| video_badge(frame, tile.image, tile.icon, self.measured.ui_scale))
     }
 
+    #[expect(
+        clippy::too_many_lines,
+        reason = "one tile's parts in order: picture, check box, badges, name, rename box"
+    )]
     pub(in crate::explorer) fn render_tile_rows(
         &mut self,
         rows: Vec<Range<usize>>,

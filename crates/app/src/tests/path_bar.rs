@@ -1,6 +1,7 @@
 //! GPUI tests: the path bar: typed paths, suggestions, its menu and commands.
 
 use super::*;
+use crate::settings::SettingsStore;
 
 /// Whether a path is being typed: the address bar holds a text field in place of the folder's
 /// levels, as a screen reader finds it.
@@ -82,7 +83,6 @@ fn path_bar_suggests_folders(cx: &mut TestAppContext) {
 /// as path, edit address and clear history.
 #[gpui::test]
 fn copy_as_path_and_the_path_bar_menu(cx: &mut TestAppContext) {
-    use crate::settings::SettingsStore;
     let fs = FakeFs::new();
     fs.insert_dir(r"\\nas\share", vec![file("a.txt", 1), file("b.txt", 1)]);
     let shell = Arc::new(FakeShell::default());
@@ -298,7 +298,13 @@ fn the_path_bar_lists_recent_locations(cx: &mut TestAppContext) {
     cx.simulate_keystrokes("up enter");
     cx.run_until_parked();
     cx.update(|_, cx| {
-        assert!(SettingsStore::global(cx).read(cx).settings.recent.is_empty());
+        assert!(
+            SettingsStore::global(cx)
+                .read(cx)
+                .settings
+                .recent
+                .is_empty()
+        );
     });
     cx.dispatch_action(FocusPathBar);
     cx.simulate_keystrokes("alt-down");

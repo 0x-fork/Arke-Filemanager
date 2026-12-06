@@ -570,8 +570,7 @@ fn custom_open_with_programs_show_in_the_menu(cx: &mut TestAppContext) {
             v.context_menu
                 .open
                 .as_ref()
-                .map(|m| m.labels_at(1))
-                .unwrap_or_default()
+                .map_or_else(Vec::new, |m| m.labels_at(1))
         })
     };
     set(cx, vec![PathBuf::from(r"C:\Tools\Notepad++\notepad++.exe")]);
@@ -609,7 +608,10 @@ fn open_with_lists_the_types_apps_when_it_opens(cx: &mut TestAppContext) {
     let shell = Arc::new(FakeShell::default());
     shell.type_apps.lock().extend([
         (r"C:\Windows\notepad.exe".to_owned(), "Notepad".to_owned()),
-        ("AppX43hnxtbyyps62jhe9sqpdzxn1790zetc".to_owned(), "Photos".to_owned()),
+        (
+            "AppX43hnxtbyyps62jhe9sqpdzxn1790zetc".to_owned(),
+            "Photos".to_owned(),
+        ),
     ]);
     let (view, cx) = setup(cx, fs, Arc::clone(&shell), r"C:\ow");
     wait_until(cx, &view, "load", loaded(r"C:\ow"));
@@ -626,7 +628,11 @@ fn open_with_lists_the_types_apps_when_it_opens(cx: &mut TestAppContext) {
         "{labels:?}"
     );
     cx.run_until_parked();
-    assert_eq!(reads(), 0, "the menu doesn't wait for the apps, nor read them");
+    assert_eq!(
+        reads(),
+        0,
+        "the menu doesn't wait for the apps, nor read them"
+    );
 
     // Its access key, as "Open with…" had (H, as in File Explorer), opens it.
     cx.simulate_keystrokes(&t!("access.choose_app").to_lowercase());
@@ -644,10 +650,15 @@ fn open_with_lists_the_types_apps_when_it_opens(cx: &mut TestAppContext) {
     });
     assert_eq!(reads(), 1);
     cx.simulate_keystrokes("enter");
-    wait_shell("opened with Notepad", || !shell.opened_with.lock().is_empty());
+    wait_shell("opened with Notepad", || {
+        !shell.opened_with.lock().is_empty()
+    });
     assert_eq!(
         *shell.opened_with.lock(),
-        [(PathBuf::from(r"C:\ow\a.txt"), r"C:\Windows\notepad.exe".to_owned())]
+        [(
+            PathBuf::from(r"C:\ow\a.txt"),
+            r"C:\Windows\notepad.exe".to_owned()
+        )]
     );
     assert!(shell.chose_app.lock().is_empty());
     assert!(view.update(cx, |v, _| v.context_menu.open.is_none()));

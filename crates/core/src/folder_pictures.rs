@@ -96,8 +96,8 @@ pub fn compose(photos: &[Thumbnail], side: u32) -> Option<Thumbnail> {
         }
     }
     let rgba = canvas
-        .chunks_exact(4)
-        .flat_map(|p| p.iter().map(|v| v.round().clamp(0., 255.) as u8))
+        .iter()
+        .map(|v| v.round().clamp(0., 255.) as u8)
         .collect();
     Some(Thumbnail {
         width: side,
@@ -230,6 +230,10 @@ mod tests {
     use super::*;
     use crate::entry::EntryKind;
 
+    #[expect(
+        clippy::unnecessary_wraps,
+        reason = "an entry as a directory listing yields it, to feed `pick` as the listing does"
+    )]
     fn file(name: &str, size: u64, attributes: u32) -> io::Result<Entry> {
         Ok(Entry::new(name, EntryKind::File, size, None, attributes))
     }
@@ -314,16 +318,25 @@ mod tests {
         // Inside the first picture (in front, right): its color, opaque.
         let at = ((30 * 96 + 70) * 4) as usize;
         assert_eq!(icon.rgba[at + 3], 255);
-        assert!(icon.rgba[at + 2] > 150, "the front print is the first picture");
+        assert!(
+            icon.rgba[at + 2] > 150,
+            "the front print is the first picture"
+        );
         // Inside the second picture, left of the first: the other color.
         let at = ((30 * 96 + 22) * 4) as usize;
-        assert!(icon.rgba[at] > 150, "the print behind is the second picture");
+        assert!(
+            icon.rgba[at] > 150,
+            "the print behind is the second picture"
+        );
     }
 
     #[test]
     fn one_picture_is_centered_and_none_gives_nothing() {
         assert!(compose(&[], 96).is_none());
-        assert!(compose(&[solid(8, 8, [0; 3])], 8).is_none(), "too small to draw");
+        assert!(
+            compose(&[solid(8, 8, [0; 3])], 8).is_none(),
+            "too small to draw"
+        );
         let icon = compose(&[solid(64, 64, [10, 120, 10])], 96).expect("one picture");
         assert_eq!(alpha_at(&icon, 48, 30), 255);
         assert_eq!(alpha_at(&icon, 4, 30), 0);
@@ -338,6 +351,6 @@ mod tests {
             rgba: vec![0; 3],
         };
         let icon = compose(&[broken, solid(16, 16, [1, 2, 3])], 96).expect("the other one");
-        assert!(icon.rgba.chunks_exact(4).any(|p| p[3] == 255));
+        assert!(icon.rgba.as_chunks::<4>().0.iter().any(|p| p[3] == 255));
     }
 }

@@ -802,7 +802,9 @@ fn query_indexes(
             names,
             ..iq::Query::parse(query, clock)
         };
-        Some(arke_core::rank::merge(hits, extra, &parsed, &signals, limit))
+        Some(arke_core::rank::merge(
+            hits, extra, &parsed, &signals, limit,
+        ))
     };
     let exact = pass(NameMatch::Exact)?;
     let wanted =
@@ -846,10 +848,7 @@ pub(crate) fn search_published(
     limit: usize,
     cancel: &AtomicBool,
 ) -> Result<Vec<IndexHit>, NotSearchable> {
-    let local = LOCAL_SERVICE
-        .read()
-        .upgrade()
-        .ok_or(NotSearchable::Off)?;
+    let local = LOCAL_SERVICE.read().upgrade().ok_or(NotSearchable::Off)?;
     if local.status().count.is_none() {
         return Err(NotSearchable::Building);
     }

@@ -694,9 +694,9 @@ fn without_duplicates(shell: Vec<ShellMenuEntry>, ours: &[MenuEntry]) -> Vec<She
             ShellMenuEntry::Item {
                 verb: Some(verb), ..
             } => !verbs.iter().any(|v| v.eq_ignore_ascii_case(verb)) && !is_open_as(verb),
-            ShellMenuEntry::Submenu { children, .. } => !children.iter().any(|c| {
-                matches!(c, ShellMenuEntry::Item { verb: Some(verb), .. } if is_open_as(verb))
-            }),
+            ShellMenuEntry::Submenu { children, .. } => !children.iter().any(
+                |c| matches!(c, ShellMenuEntry::Item { verb: Some(verb), .. } if is_open_as(verb)),
+            ),
             _ => true,
         })
         .collect();

@@ -113,7 +113,10 @@ impl Thumbnail {
                 // Sums of alpha and of colour times alpha over the covered overlay pixels.
                 let (mut alpha, mut red, mut green, mut blue) = (0u64, 0u64, 0u64, 0u64);
                 for oy in y0..y1 {
-                    for p in overlay.rgba[(oy * ow + x0) * 4..(oy * ow + x1) * 4].chunks_exact(4) {
+                    for p in overlay.rgba[(oy * ow + x0) * 4..(oy * ow + x1) * 4]
+                        .as_chunks::<4>()
+                        .0
+                    {
                         let a = u64::from(p[3]);
                         alpha += a;
                         red += u64::from(p[0]) * a;

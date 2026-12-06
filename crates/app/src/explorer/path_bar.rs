@@ -2065,7 +2065,9 @@ mod tests {
             recent_locations(&paths(&[r"C:\a", r"c:\A\", r"C:\b", r"C:\a"])),
             paths(&[r"C:\a", r"C:\b"])
         );
-        let many: Vec<PathBuf> = (0..50).map(|n| PathBuf::from(format!(r"D:\f{n}"))).collect();
+        let many: Vec<PathBuf> = (0..50)
+            .map(|n| PathBuf::from(format!(r"D:\f{n}")))
+            .collect();
         let shown = recent_locations(&many);
         assert_eq!(shown.len(), RECENT_SHOWN);
         assert_eq!(shown[0], many[0], "newest first, as kept");

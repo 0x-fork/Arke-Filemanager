@@ -752,7 +752,10 @@ fn latest_names(version: &str) -> Vec<(String, String)> {
         .iter()
         .flat_map(|arch| {
             [
-                (setup_name(version, *arch), format!("arke{}-setup.exe", arch.suffix)),
+                (
+                    setup_name(version, *arch),
+                    format!("arke{}-setup.exe", arch.suffix),
+                ),
                 (exe_name(version, *arch), format!("arke{}.exe", arch.suffix)),
             ]
         })
@@ -1084,6 +1087,10 @@ fn prebuilt(args: &[String]) -> Result<(String, Vec<PathBuf>)> {
 /// pre-release) and uploads each exe with its .sha256, then the license texts. The page opens on
 /// the download table ([`download_table`]); a stable release also has the exes and installers
 /// under names without a version ([`latest_names`]), for the README's links.
+#[expect(
+    clippy::too_many_lines,
+    reason = "the release's steps in order: create, upload, the unversioned copies, the page"
+)]
 fn cmd_publish(args: &[String]) -> Result<()> {
     let repo = releases_repo();
     ensure!(
@@ -1141,9 +1148,10 @@ fn cmd_publish(args: &[String]) -> Result<()> {
     // Arke takes the files with the version in their name.
     if channel == "stable" {
         for (versioned, fixed) in latest_names(&version) {
-            let made = packaged
-                .iter()
-                .find(|f| f.file_name().is_some_and(|n| n.to_string_lossy() == versioned));
+            let made = packaged.iter().find(|f| {
+                f.file_name()
+                    .is_some_and(|n| n.to_string_lossy() == versioned)
+            });
             if let Some(file) = made {
                 uploads.push((file.clone(), fixed));
             }
@@ -1281,13 +1289,19 @@ mod tests {
         assert_eq!(
             latest_names("0.12.0"),
             [
-                ("arke-0.12.0-setup.exe".to_owned(), "arke-setup.exe".to_owned()),
+                (
+                    "arke-0.12.0-setup.exe".to_owned(),
+                    "arke-setup.exe".to_owned()
+                ),
                 ("arke-0.12.0.exe".to_owned(), "arke.exe".to_owned()),
                 (
                     "arke-0.12.0-arm64-setup.exe".to_owned(),
                     "arke-arm64-setup.exe".to_owned()
                 ),
-                ("arke-0.12.0-arm64.exe".to_owned(), "arke-arm64.exe".to_owned()),
+                (
+                    "arke-0.12.0-arm64.exe".to_owned(),
+                    "arke-arm64.exe".to_owned()
+                ),
             ]
         );
     }

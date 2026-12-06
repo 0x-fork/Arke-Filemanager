@@ -210,7 +210,10 @@ impl Explorer {
             let result = match shell.open_with_type_app(&path, &id) {
                 Ok(true) => Ok(()),
                 Ok(false) => {
-                    log::info!("{id} no longer opens {}: choosing another app", path.display());
+                    log::info!(
+                        "{id} no longer opens {}: choosing another app",
+                        path.display()
+                    );
                     shell.choose_app(&path, owner)
                 }
                 Err(e) => Err(e),
@@ -252,10 +255,7 @@ mod tests {
             app(r"C:\Windows\notepad.exe"),
             app(r"c:\tools\notepad++\NOTEPAD++.EXE"),
         ];
-        let kept: Vec<String> = not_added(apps, &added)
-            .into_iter()
-            .map(|a| a.id)
-            .collect();
+        let kept: Vec<String> = not_added(apps, &added).into_iter().map(|a| a.id).collect();
         assert_eq!(kept, [r"C:\Windows\notepad.exe"]);
     }
 }

@@ -194,7 +194,10 @@ pub(crate) fn published_for_search() -> Option<Arc<FrecencySnapshot>> {
     if !USED.load(Ordering::Relaxed) {
         return None;
     }
-    PUBLISHED.read().clone().filter(|snapshot| !snapshot.is_empty())
+    PUBLISHED
+        .read()
+        .clone()
+        .filter(|snapshot| !snapshot.is_empty())
 }
 
 /// Settings changed: whether history is used.

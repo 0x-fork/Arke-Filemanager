@@ -386,7 +386,8 @@ impl MediaKey {
             return None;
         }
         let path = dir.join(&*entry.name);
-        (!has_no_preview(&path, entry)).then(|| Self {
+        let pictures = !has_no_preview(&path, entry);
+        pictures.then_some(Self {
             path,
             modified: entry.modified,
             size: 0,
@@ -1208,13 +1209,8 @@ impl MediaStore {
 
     fn apply_wanted(&mut self) {
         let keys = self.pins.wanted();
-        let (mut thumbs, mut icons, mut videos, mut pdfs, mut folders) = (
-            Vec::new(),
-            Vec::new(),
-            Vec::new(),
-            Vec::new(),
-            Vec::new(),
-        );
+        let (mut thumbs, mut icons, mut videos, mut pdfs, mut folders) =
+            (Vec::new(), Vec::new(), Vec::new(), Vec::new(), Vec::new());
         for key in &keys {
             if self.decoded.contains(key) {
                 continue;

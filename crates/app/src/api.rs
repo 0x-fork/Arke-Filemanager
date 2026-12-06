@@ -242,9 +242,9 @@ fn parse_search(object: &Map<String, Value>) -> Result<Request, ApiError> {
         // A larger one is cut, not refused.
         Some(Value::Number(n)) => match (n.as_u64(), n.as_i64()) {
             (Some(0), _) | (None, Some(_)) => return Err(bad("\"limit\" is less than 1")),
-            (Some(limit), _) => usize::try_from(limit).map_or(MAX_SEARCH_LIMIT, |l| {
-                l.min(MAX_SEARCH_LIMIT)
-            }),
+            (Some(limit), _) => {
+                usize::try_from(limit).map_or(MAX_SEARCH_LIMIT, |l| l.min(MAX_SEARCH_LIMIT))
+            }
             (None, None) => return Err(bad("\"limit\" is not a whole number")),
         },
         Some(_) => return Err(bad("\"limit\" is not a number")),
@@ -639,7 +639,7 @@ impl Env for Live {
             .spawn(move || {
                 let _ = tx.send(crate::global_search::search_published(&owned, limit, &flag));
             })
-            .map_err(|_| unavailable("could not start the search"))?;
+            .map_err(|e| unavailable(&format!("could not start the search: {e}")))?;
         let Ok(found) = rx.recv_timeout(SEARCH_TIMEOUT) else {
             cancel.store(true, Ordering::Relaxed);
             return Err(unavailable("the search did not finish in time"));
@@ -1652,7 +1652,12 @@ mod tests {
         );
         let value: Value = serde_json::from_slice(&answer.reply).unwrap();
         assert_eq!(value["error"]["code"], "unavailable");
-        assert!(value["error"]["message"].as_str().unwrap().contains("--api"));
+        assert!(
+            value["error"]["message"]
+                .as_str()
+                .unwrap()
+                .contains("--api")
+        );
         assert!(index.asked.lock().is_empty(), "the index was not asked");
     }
 

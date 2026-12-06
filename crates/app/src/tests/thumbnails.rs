@@ -952,8 +952,14 @@ fn folders_show_the_pictures_they_hold(cx: &mut TestAppContext) {
 
     cx.simulate_keystrokes("ctrl-shift-2");
     let expected = vec![
-        (PathBuf::from(r"C:\album324\Trip"), MediaKind::FolderPictures),
-        (PathBuf::from(r"C:\album324\Tune"), MediaKind::FolderPictures),
+        (
+            PathBuf::from(r"C:\album324\Trip"),
+            MediaKind::FolderPictures,
+        ),
+        (
+            PathBuf::from(r"C:\album324\Tune"),
+            MediaKind::FolderPictures,
+        ),
     ];
     draw_until(cx, "the folders' pictures", |cx| {
         view.update(cx, |v, cx| v.media.read(cx).loaded()) == expected
@@ -1010,7 +1016,10 @@ fn folder_pictures_follow_the_thumbnail_setting_and_the_icon_size(cx: &mut TestA
     thumbnails(cx, false);
     cx.simulate_keystrokes("ctrl-shift-2");
     draw_frames(cx, 30);
-    assert!(picture_reads("C:\\gate324").is_empty(), "thumbnails are off");
+    assert!(
+        picture_reads("C:\\gate324").is_empty(),
+        "thumbnails are off"
+    );
 
     thumbnails(cx, true);
     cx.simulate_keystrokes("ctrl-shift-4");
@@ -1116,7 +1125,8 @@ fn a_changed_folder_gets_its_picture(cx: &mut TestAppContext) {
     });
     draw_frames(cx, 20);
     assert!(
-        view.update(cx, |v, cx| v.media.read(cx).loaded()).is_empty(),
+        view.update(cx, |v, cx| v.media.read(cx).loaded())
+            .is_empty(),
         "no picture yet"
     );
 
