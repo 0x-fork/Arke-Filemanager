@@ -255,6 +255,8 @@ impl GlobalSearch {
         let settings = &SettingsStore::global(cx).read(cx).settings;
         let want = settings.global_search;
         let skip = settings.search_skip_build_dirs;
+        // The history's use is read from other threads too (the integration API's `search`).
+        crate::search_history::publish_used(settings.search_history);
         let scope = (
             settings.search_skipped_drives.clone(),
             settings.search_excluded.clone(),
@@ -601,7 +603,6 @@ impl GlobalSearch {
         let net: Vec<Arc<IndexService>> =
             self.net.iter().filter_map(|n| n.service.clone()).collect();
         let history = crate::search_history::SearchHistory::snapshot_for_search(cx);
-        let signals = rank_signals(history.clone());
         // Set when the returned task is dropped: the caller replaced it with a newer query, so
         // this one stops scanning instead of finishing for nobody.
         let cancel = Arc::new(AtomicBool::new(false));
@@ -609,45 +610,19 @@ impl GlobalSearch {
         let (tx, rx) = flume::bounded(1);
         let flag = Arc::clone(&cancel);
         crate::explorer::spawn_thread("global-search", move || {
-            let cancel = flag.as_ref();
-            let clock = crate::platform::sys::clock();
-            // Top hits from each index, merged and ordered by match quality, then by what the
-            // user opens and where it is (`arke_core::rank`).
-            let pass = |names: NameMatch| -> Option<Vec<IndexHit>> {
-                let mut hits = service.search_until(&query, clock, names, limit, false, cancel)?;
-                for service in &net {
-                    hits.extend(service.search_until(&query, clock, names, limit, false, cancel)?);
-                }
-                if cancel.load(Ordering::Relaxed) {
-                    return None;
-                }
-                // Visited items the local index matched but didn't rank high enough to return.
-                // Not for network locations: reading an item there can hang on a sleeping NAS.
-                let extra = history.as_ref().map_or_else(Vec::new, |history| {
-                    service.frecent_hits(&query, clock, names, false, history, FRECENT_MAX)
-                });
-                let parsed = iq::Query {
-                    names,
-                    ..iq::Query::parse(&query, clock)
-                };
-                Some(arke_core::rank::merge(
-                    hits, extra, &parsed, &signals, limit,
-                ))
-            };
-            let Some(exact) = pass(NameMatch::Exact) else {
-                return;
-            };
-            let wanted = (similar || exact.is_empty())
-                && iq::has_similar(&iq::Query::parse(&query, clock).text);
-            let similar = if wanted {
-                let Some(similar) = pass(NameMatch::Similar) else {
-                    return;
-                };
-                Some(similar)
-            } else {
-                None
-            };
-            let _ = tx.send(Found { exact, similar });
+            if let Some(found) = query_indexes(
+                &Indexes {
+                    local: &service,
+                    net: &net,
+                    history,
+                },
+                &query,
+                limit,
+                similar,
+                flag.as_ref(),
+            ) {
+                let _ = tx.send(found);
+            }
         });
         Some(cx.background_executor().spawn(async move {
             let _cancel_on_drop = CancelOnDrop(cancel);
@@ -781,6 +756,118 @@ pub(crate) struct Found {
     pub(crate) exact: Vec<IndexHit>,
     /// `None` when similar names weren't looked for.
     pub(crate) similar: Option<Vec<IndexHit>>,
+}
+
+/// What a query looks through: the local drives' index, the network locations', and what the
+/// user visits (for ranking).
+struct Indexes<'a> {
+    local: &'a IndexService,
+    net: &'a [Arc<IndexService>],
+    history: Option<Arc<arke_core::frecency::FrecencySnapshot>>,
+}
+
+/// Runs one "this PC" query: the one both the search box ([`GlobalSearch::search`]) and the
+/// integration API ([`search_published`]) use, so they find the same items in the same order.
+/// `None` when `cancel` was set. Blocks: call it from a background thread.
+fn query_indexes(
+    indexes: &Indexes<'_>,
+    query: &str,
+    limit: usize,
+    similar: bool,
+    cancel: &AtomicBool,
+) -> Option<Found> {
+    let Indexes {
+        local: service,
+        net,
+        history,
+    } = indexes;
+    let signals = rank_signals(history.clone());
+    let clock = crate::platform::sys::clock();
+    // Top hits from each index, merged and ordered by match quality, then by what the user opens
+    // and where it is (`arke_core::rank`).
+    let pass = |names: NameMatch| -> Option<Vec<IndexHit>> {
+        let mut hits = service.search_until(query, clock, names, limit, false, cancel)?;
+        for service in *net {
+            hits.extend(service.search_until(query, clock, names, limit, false, cancel)?);
+        }
+        if cancel.load(Ordering::Relaxed) {
+            return None;
+        }
+        // Visited items the local index matched but didn't rank high enough to return. Not for
+        // network locations: reading an item there can hang on a sleeping NAS.
+        let extra = history.as_ref().map_or_else(Vec::new, |history| {
+            service.frecent_hits(query, clock, names, false, history, FRECENT_MAX)
+        });
+        let parsed = iq::Query {
+            names,
+            ..iq::Query::parse(query, clock)
+        };
+        Some(arke_core::rank::merge(hits, extra, &parsed, &signals, limit))
+    };
+    let exact = pass(NameMatch::Exact)?;
+    let wanted =
+        (similar || exact.is_empty()) && iq::has_similar(&iq::Query::parse(query, clock).text);
+    let similar = if wanted {
+        Some(pass(NameMatch::Similar)?)
+    } else {
+        None
+    };
+    Some(Found { exact, similar })
+}
+
+/// Why [`search_published`] has nothing to search.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum NotSearchable {
+    /// "This PC" search is off (or just switched on and not started).
+    Off,
+    /// The first index is still being built.
+    Building,
+    /// Stopped by the caller.
+    Cancelled,
+}
+
+impl NotSearchable {
+    /// English text for the integration API's error message.
+    pub(crate) const fn message(self) -> &'static str {
+        match self {
+            Self::Off => "the computer index is off",
+            Self::Building => "the computer index is still being built",
+            Self::Cancelled => "the search was stopped",
+        }
+    }
+}
+
+/// The names of the whole computer matching `query`, from the indexes the app published
+/// ([`indexed_tree`] reads them too): what the integration API (`api.rs`) answers `search` from,
+/// on a thread that isn't the UI thread's and has no GPUI context. The best `limit` exact matches
+/// in the order the This PC search lists them (similar names are left out). Blocks.
+pub(crate) fn search_published(
+    query: &str,
+    limit: usize,
+    cancel: &AtomicBool,
+) -> Result<Vec<IndexHit>, NotSearchable> {
+    let local = LOCAL_SERVICE
+        .read()
+        .upgrade()
+        .ok_or(NotSearchable::Off)?;
+    if local.status().count.is_none() {
+        return Err(NotSearchable::Building);
+    }
+    // The index has names only: `content:` is left out, as in the search box.
+    let query = iq::without_content(query);
+    let query = query.trim();
+    if query.is_empty() {
+        return Ok(Vec::new());
+    }
+    let net = NET_SERVICES.read().clone();
+    let indexes = Indexes {
+        local: &local,
+        net: &net,
+        history: crate::search_history::published_for_search(),
+    };
+    query_indexes(&indexes, query, limit, false, cancel)
+        .map(|found| found.exact)
+        .ok_or(NotSearchable::Cancelled)
 }
 
 /// Sets the flag when dropped (a search task dropped before its result arrived).
