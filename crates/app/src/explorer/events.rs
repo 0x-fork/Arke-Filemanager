@@ -252,6 +252,7 @@ impl Explorer {
             }
             IoEvent::NeedsRescan { generation } if generation == current => {
                 self.folder_contents_changed(cx);
+                self.announce_rescan(cx);
                 self.reload(cx);
             }
             // Stale results are dropped.
@@ -277,6 +278,7 @@ impl Explorer {
             merge.backlog.push(delta);
             return;
         }
+        self.announce_folders(&delta, cx);
         // With folders expanded, rows above the screen may come and go: keep the view.
         let anchor = self.scroll_anchor(None);
         let Some(model) = self.model.as_mut().filter(|m| m.generation == generation) else {
@@ -288,6 +290,7 @@ impl Explorer {
         }
         let removed = delta.removed.clone();
         if model.apply_delta(delta) == DeltaOutcome::NeedsRescan {
+            self.announce_rescan(cx);
             self.reload(cx);
             return;
         }
@@ -296,6 +299,37 @@ impl Explorer {
         self.after_content_change(cx);
         self.reselect_returned(back);
         self.restore_scroll_anchor(anchor);
+    }
+
+    /// Tells the window which entries `delta` took out of the folder shown and which folders it
+    /// brought, so the sidebar's tree follows (#914). Only names are collected: the window looks
+    /// at them only if its tree lists this folder.
+    fn announce_folders(&self, delta: &arke_core::Delta, cx: &mut Context<Self>) {
+        let Some(dir) = self.current_path() else {
+            return;
+        };
+        let new: Vec<Arc<str>> = delta
+            .upserts
+            .iter()
+            .filter(|e| e.is_dir_like() && !e.is_hidden())
+            .map(|e| Arc::clone(&e.name))
+            .collect();
+        if delta.removed.is_empty() && new.is_empty() {
+            return;
+        }
+        cx.emit(ExplorerEvent::FoldersChanged {
+            dir: dir.to_path_buf(),
+            gone: delta.removed.clone(),
+            new,
+        });
+    }
+
+    /// The watcher lost changes and the folder shown is listed again: so is its node in the
+    /// sidebar's tree (#914).
+    fn announce_rescan(&self, cx: &mut Context<Self>) {
+        if let Some(dir) = self.current_path() {
+            cx.emit(ExplorerEvent::FolderRescanned(dir.to_path_buf()));
+        }
     }
 
     /// The selected item named in `delta`'s upserts after it was deleted a moment ago (Word saves

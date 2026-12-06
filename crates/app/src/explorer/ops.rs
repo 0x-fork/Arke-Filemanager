@@ -2981,7 +2981,12 @@ impl Explorer {
             }
         }
         if let Some(op) = follow.op.as_deref() {
-            self.forget_search_hits(&removed_paths(op, &result), cx);
+            let gone = removed_paths(op, &result);
+            self.forget_search_hits(&gone, cx);
+            // The sidebar's tree drops them now, not when a watcher gets round to it (#914).
+            if !gone.is_empty() {
+                cx.emit(super::ExplorerEvent::PathsGone(gone));
+            }
         }
         let recycled = matches!(
             follow.op.as_deref(),

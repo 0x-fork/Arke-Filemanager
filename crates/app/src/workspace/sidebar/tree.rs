@@ -149,6 +149,53 @@ impl Tree {
         self.leaf.extend(leaves);
         self.children.insert(dir, Some(dirs.into()));
     }
+
+    /// `path` is gone (deleted, or moved or renamed away): it leaves its parent's subfolders, and
+    /// nothing is remembered of it or of what was under it. Returns whether the tree changed.
+    fn forget(&mut self, path: &Path) -> bool {
+        let mut changed = false;
+        if let Some(Some(list)) = path.parent().and_then(|parent| self.children.get_mut(parent))
+            && list.iter().any(|d| d == path)
+        {
+            *list = list.iter().filter(|d| *d != path).cloned().collect();
+            changed = true;
+        }
+        let before = self.open.len() + self.fav_open.len() + self.children.len() + self.leaf.len();
+        self.open.retain(|p| !p.starts_with(path));
+        self.fav_open.retain(|p| !p.starts_with(path));
+        self.children.retain(|p, _| !p.starts_with(path));
+        self.leaf.retain(|p| !p.starts_with(path));
+        if self.cue.0.as_deref().is_some_and(|p| p.starts_with(path)) {
+            self.cue.0 = None;
+        }
+        changed
+            || before
+                != self.open.len() + self.fav_open.len() + self.children.len() + self.leaf.len()
+    }
+
+    /// A folder `path` appeared in `dir`: it joins the subfolders listed for `dir`, in the tree's
+    /// order, and `dir` gets its chevron if it had none. Returns whether the tree changed.
+    fn appeared(&mut self, dir: &Path, path: PathBuf) -> bool {
+        let mut changed = self.leaf.remove(dir);
+        if let Some(Some(list)) = self.children.get_mut(dir)
+            && list.len() < TREE_MAX_CHILDREN
+            && !list.iter().any(|d| *d == path)
+        {
+            let key = |p: &Path| display_name(p).to_lowercase();
+            let name = key(&path);
+            let at = list
+                .iter()
+                .position(|d| {
+                    arke_core::sort::natural_cmp(&key(d), &name) == std::cmp::Ordering::Greater
+                })
+                .unwrap_or(list.len());
+            let mut next: Vec<PathBuf> = list.to_vec();
+            next.insert(at, path);
+            *list = next.into();
+            changed = true;
+        }
+        changed
+    }
 }
 
 impl Sidebar {
@@ -160,6 +207,44 @@ impl Sidebar {
             self.tree_auto.remove(path);
         }
         self.tree.toggle(path, favorite)
+    }
+
+    /// These folders are gone and these have appeared (`new`, each with its parent's path
+    /// listed): the tree drops and adds their nodes without reading anything. A folder that was
+    /// open or under the keyboard cursor is forgotten with what was under it, and the cursor
+    /// moves to its parent's row (#914). Returns whether anything changed.
+    pub(crate) fn folders_changed(&mut self, gone: &[PathBuf], new: &[PathBuf]) -> bool {
+        let mut changed = false;
+        for path in gone {
+            if self.tree.forget(path) {
+                changed = true;
+                self.tree_auto.retain(|p| !p.starts_with(path));
+            }
+            self.cursor_leaves(path);
+        }
+        for path in new {
+            if let Some(parent) = path.parent() {
+                changed |= self.tree.appeared(parent, path.clone());
+            }
+        }
+        changed
+    }
+
+    /// The keyboard cursor was on a tree row of `gone` or under it: it goes to the row of the
+    /// folder's parent, or nowhere for a favorite on the list's top level.
+    fn cursor_leaves(&self, gone: &Path) {
+        let mut cursor = self.keys.cursor.borrow_mut();
+        let Some((favorite, depth, at)) = cursor.as_deref().and_then(parse_tree_key) else {
+            return;
+        };
+        if !at.starts_with(gone) {
+            return;
+        }
+        let below = at.components().count() - gone.components().count();
+        *cursor = depth
+            .checked_sub(below + 1)
+            .zip(gone.parent())
+            .map(|(depth, parent)| tree_key(favorite, depth, parent));
     }
 
     /// Opens the tree under This PC down to `here` and closes what an earlier folder opened that
@@ -700,6 +785,16 @@ pub(super) fn tree_key(favorite: bool, depth: usize, path: &Path) -> SharedStrin
     SharedString::from(format!("{side}tree-{depth}-{}", path.display()))
 }
 
+/// What [`tree_key`] made a key of: whether it is under the favorites, its depth and the path.
+fn parse_tree_key(key: &str) -> Option<(bool, usize, PathBuf)> {
+    let (favorite, rest) = match key.strip_prefix("ftree-") {
+        Some(rest) => (true, rest),
+        None => (false, key.strip_prefix("tree-")?),
+    };
+    let (depth, path) = rest.split_once('-')?;
+    Some((favorite, depth.parse().ok()?, PathBuf::from(path)))
+}
+
 fn has_subfolder(fs: &dyn arke_core::Fs, dir: &Path) -> bool {
     fs.read_dir(dir).is_ok_and(|iter| {
         iter.filter_map(Result::ok)
@@ -903,6 +998,70 @@ impl Workspace {
             cx.notify();
             return;
         }
+        self.list_tree_node(path, cx);
+    }
+
+    /// Folders came or went in the folder a pane shows, or an operation took paths away: the
+    /// sidebar's tree follows at once (#914), without listing anything.
+    pub(crate) fn tree_folders_changed(
+        &mut self,
+        gone: &[PathBuf],
+        new: &[PathBuf],
+        cx: &mut Context<Self>,
+    ) {
+        if self
+            .sidebar
+            .update(cx, |s, _| s.folders_changed(gone, new))
+        {
+            cx.notify();
+        }
+    }
+
+    /// A pane's watcher reported that the entries `gone` left `dir` and the folders `new` arrived
+    /// or changed in it (#914). Only what the tree draws is looked at: nothing happens for a
+    /// folder it doesn't list, and a big batch of removals is matched against the listed
+    /// subfolders, not walked one by one.
+    pub(crate) fn tree_names_changed(
+        &mut self,
+        dir: &Path,
+        gone: &[Arc<str>],
+        new: &[Arc<str>],
+        cx: &mut Context<Self>,
+    ) {
+        let tree = &self.sidebar.read(cx).tree;
+        let list = match tree.children(dir) {
+            Some(Some(list)) => Some(Rc::clone(list)),
+            _ if tree.is_leaf(dir) => None,
+            _ => return,
+        };
+        let names: HashSet<&str> = gone.iter().map(|n| &**n).collect();
+        let gone: Vec<PathBuf> = list
+            .iter()
+            .flat_map(|list| list.iter())
+            .filter(|p| {
+                p.file_name()
+                    .and_then(std::ffi::OsStr::to_str)
+                    .is_some_and(|n| names.contains(n))
+            })
+            .cloned()
+            .collect();
+        let new: Vec<PathBuf> = new
+            .iter()
+            .map(|n| arke_core::remote::canonical(dir.join(&**n)))
+            .collect();
+        self.tree_folders_changed(&gone, &new, cx);
+    }
+
+    /// A pane lost changes to `dir` (the watcher overflowed): if the tree lists it, it lists it
+    /// again in the background.
+    pub(crate) fn tree_folder_rescanned(&mut self, dir: &Path, cx: &mut Context<Self>) {
+        if matches!(self.sidebar.read(cx).tree.children(dir), Some(Some(_))) {
+            self.list_tree_node(dir.to_path_buf(), cx);
+        }
+    }
+
+    /// Lists the subfolders of the node `path` on a background thread.
+    fn list_tree_node(&mut self, path: PathBuf, cx: &mut Context<Self>) {
         let fs = Arc::clone(&self.services.fs);
         let shell = Arc::clone(&self.services.shell);
         let (tx, rx) = flume::bounded::<(Vec<PathBuf>, Vec<PathBuf>)>(1);
@@ -1197,5 +1356,60 @@ mod tests {
             [r"Z:\", r"Z:\docs"]
         );
         assert!(follow_chain(&places, Path::new(r"\nas\docs\a"), false).is_empty());
+    }
+
+    fn listed_tree() -> Tree {
+        let mut tree = Tree::default();
+        let p = PathBuf::from;
+        tree.listed(
+            p(r"C:\w"),
+            vec![p(r"C:\w\a"), p(r"C:\w\r")],
+            vec![p(r"C:\w\a")],
+        );
+        tree.listed(p(r"C:\w\r"), vec![p(r"C:\w\r\y")], Vec::new());
+        tree.open.insert(p(r"C:\w\r"));
+        tree.fav_open.insert(p(r"C:\w\r\y"));
+        tree
+    }
+
+    #[test]
+    fn a_forgotten_folder_leaves_its_parent_and_takes_what_was_under_it() {
+        let mut tree = listed_tree();
+        assert!(tree.forget(Path::new(r"C:\w\r")));
+        let listed = tree.children(Path::new(r"C:\w")).cloned().flatten();
+        assert_eq!(listed.as_deref(), Some(&[PathBuf::from(r"C:\w\a")][..]));
+        assert!(tree.children(Path::new(r"C:\w\r")).is_none());
+        assert!(!tree.is_open(Path::new(r"C:\w\r"), false));
+        assert!(!tree.is_open(Path::new(r"C:\w\r\y"), true));
+        assert!(!tree.forget(Path::new(r"C:\w\r")), "nothing left to forget");
+        assert!(!tree.forget(Path::new(r"C:\w\a.txt")), "a file isn't in it");
+    }
+
+    #[test]
+    fn a_new_folder_joins_the_listed_ones_in_order() {
+        let mut tree = listed_tree();
+        assert!(tree.appeared(Path::new(r"C:\w"), PathBuf::from(r"C:\w\B")));
+        let listed = tree.children(Path::new(r"C:\w")).cloned().flatten().unwrap();
+        assert_eq!(
+            *listed,
+            [r"C:\w\a", r"C:\w\B", r"C:\w\r"].map(PathBuf::from)
+        );
+        assert!(!tree.appeared(Path::new(r"C:\w"), PathBuf::from(r"C:\w\B")));
+        // A folder that was a leaf has a subfolder now, so it gets its chevron.
+        assert!(tree.is_leaf(Path::new(r"C:\w\a")));
+        assert!(tree.appeared(Path::new(r"C:\w\a"), PathBuf::from(r"C:\w\a\n")));
+        assert!(!tree.is_leaf(Path::new(r"C:\w\a")));
+    }
+
+    #[test]
+    fn tree_keys_read_back() {
+        for (favorite, depth, path) in [(false, 2, r"C:\a-b\c"), (true, 0, r"C:\x")] {
+            let key = tree_key(favorite, depth, Path::new(path));
+            assert_eq!(
+                parse_tree_key(&key),
+                Some((favorite, depth, PathBuf::from(path)))
+            );
+        }
+        assert_eq!(parse_tree_key("sidebar-home"), None);
     }
 }
