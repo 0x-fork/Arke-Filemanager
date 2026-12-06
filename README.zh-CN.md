@@ -12,7 +12,7 @@ GPU 渲染，用 Rust 写成，只有一个小小的 exe。</p>
   <a href="LICENSE"><img src="https://img.shields.io/badge/license-AGPL--3.0-blue" alt="AGPL-3.0"></a>
 </p>
 
-<p align="center"><a href="README.md">English</a> · <b>简体中文</b> · <a href="README.zh-TW.md">繁體中文</a> · <a href="README.ja.md">日本語</a> · <a href="README.de.md">Deutsch</a> · <a href="README.es.md">Español</a> · <a href="README.pt-BR.md">Português (Brasil)</a></p>
+<p align="center"><a href="README.md">English</a> · <b>简体中文</b> · <a href="README.zh-TW.md">繁體中文</a> · <a href="README.ja.md">日本語</a> · <a href="README.de.md">Deutsch</a> · <a href="README.es.md">Español</a> · <a href="README.pt-BR.md">Português (Brasil)</a> · <a href="README.ru.md">Русский</a> · <a href="README.fr.md">Français</a> · <a href="README.ko.md">한국어</a></p>
 
 <p align="center"><img src=".github/assets/preview.png" alt="Arke 打开预览窗格的文件夹"></p>
 
@@ -135,7 +135,7 @@ Arke 登上了[阮一峰《科技爱好者周刊》第 420 期](https://www.ruan
   程序，关掉设置就还原。自己打开的文件资源管理器（Win+E、任务栏、开始菜单）仍是文件资源管理器，除非另外
   打开“Win+E 和文件资源管理器图标也打开 Arke”。
 - 支持屏幕阅读器，提供 x64 和 ARM64 版本（都在真机上测试过）；任务栏的跳转列表、
-  安全弹出 U 盘、通知区域图标、设置备份。界面有英文、简体中文、繁体中文、日语、德语、西班牙语和巴西葡萄牙语（翻译用词
+  安全弹出 U 盘、通知区域图标、设置备份。界面有英文、简体中文、繁体中文、日语、德语、西班牙语、巴西葡萄牙语、俄语、法语和韩语（翻译用词
   欢迎在 issue 里指正）。
 
 标为“实验性”的功能已有自动化测试和本地测试服务器验证，但还没有很多人实际使用，详见

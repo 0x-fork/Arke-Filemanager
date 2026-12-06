@@ -9,7 +9,7 @@ use crate::shell::Access;
 
 /// Whether `locale` writes the key after the text, as `(C)`, not under a letter of it.
 fn writes_key_after(locale: &str) -> bool {
-    locale.starts_with("zh") || locale.starts_with("ja")
+    locale.starts_with("zh") || locale.starts_with("ja") || locale.starts_with("ko")
 }
 
 /// The access key for `letter` in `label`: its first occurrence there, compared without case and
@@ -158,8 +158,8 @@ pub(super) const fn shift_hit(hit: AccessHit, shift: bool) -> AccessHit {
 /// beside a folder's Open loses its O. Sharing with a top-row button is fine, as everywhere.
 pub(super) fn add_rows(entries: &mut Vec<MenuEntry>, added: Vec<MenuEntry>) {
     let key = |entry: &MenuEntry| match entry {
-        MenuEntry::Item(row) => row.access.map(|a| a.key.to_ascii_lowercase()),
-        MenuEntry::Submenu { access, .. } => access.map(|a| a.key.to_ascii_lowercase()),
+        MenuEntry::Item(row) => row.access.and_then(|a| a.key.to_lowercase().next()),
+        MenuEntry::Submenu { access, .. } => access.and_then(|a| a.key.to_lowercase().next()),
         MenuEntry::Actions(_) | MenuEntry::Separator => None,
     };
     for mut entry in added {
@@ -220,7 +220,9 @@ mod access_tests {
     use super::super::{MenuItem, action, decorate, item};
     use super::*;
 
-    const LOCALES: [&str; 7] = ["en", "zh-TW", "zh-CN", "de", "es", "pt-BR", "ja"];
+    const LOCALES: [&str; 10] = [
+        "en", "zh-TW", "zh-CN", "de", "es", "pt-BR", "ja", "ru", "fr", "ko",
+    ];
 
     /// No key for these: every letter of their words was taken by something they share a menu
     /// with.
@@ -429,7 +431,8 @@ mod access_tests {
                         );
                         continue;
                     };
-                    let letter = letter.to_ascii_lowercase();
+                    // Unicode lower case: a Russian letter is Cyrillic, not ASCII.
+                    let letter = letter.to_lowercase().next().unwrap_or(letter);
                     // A row may share its letter with a top-row button: the letter only
                     // highlights the row (`access_hit`). Two rows or two buttons may not.
                     let is_button = |n: &str| BUTTONS.contains(&n);
@@ -454,7 +457,9 @@ mod access_tests {
     /// but not what our own languages are meant to do: every Western letter is in its word.
     #[test]
     fn every_letter_of_a_western_language_is_in_its_label() {
-        for locale in ["en", "de", "es", "pt-BR"] {
+        // Russian is one too: its keys are Cyrillic letters of its words, not Latin ones after
+        // the text. Korean is written after the text, as Japanese is.
+        for locale in ["en", "de", "es", "pt-BR", "ru", "fr"] {
             for pair in LABELS.split_whitespace() {
                 let (name, label_key) = pair.split_once('=').expect("name=key");
                 let Some(letter) = letter(locale, name) else {
@@ -506,8 +511,8 @@ mod access_tests {
     }
 
     #[test]
-    fn chinese_and_japanese_write_the_key_after_the_text() {
-        for locale in ["zh-TW", "zh-CN", "ja"] {
+    fn chinese_japanese_and_korean_write_the_key_after_the_text() {
+        for locale in ["zh-TW", "zh-CN", "ja", "ko"] {
             for pair in LABELS.split_whitespace() {
                 let (name, label_key) = pair.split_once('=').expect("name=key");
                 let label = t!(label_key, locale = locale, name = "", dest = "", op = "");

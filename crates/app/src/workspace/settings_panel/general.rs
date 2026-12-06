@@ -15,7 +15,7 @@ use crate::theme;
 
 /// The languages, the system's first. Language names are written in their own language, so every
 /// locale uses the same strings.
-pub(super) fn language_options() -> [(Language, Cow<'static, str>); 8] {
+pub(super) fn language_options() -> [(Language, Cow<'static, str>); 11] {
     [
         (Language::System, t!("settings.language_system")),
         (Language::ZhTw, t!("settings.language_zh")),
@@ -25,6 +25,9 @@ pub(super) fn language_options() -> [(Language, Cow<'static, str>); 8] {
         (Language::De, t!("settings.language_de")),
         (Language::Es, t!("settings.language_es")),
         (Language::PtBr, t!("settings.language_pt_br")),
+        (Language::Ru, t!("settings.language_ru")),
+        (Language::Fr, t!("settings.language_fr")),
+        (Language::Ko, t!("settings.language_ko")),
     ]
 }
 

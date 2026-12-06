@@ -12,7 +12,7 @@ GPU レンダリング、Rust 製、小さな exe 1 つ。</p>
   <a href="LICENSE"><img src="https://img.shields.io/badge/license-AGPL--3.0-blue" alt="AGPL-3.0"></a>
 </p>
 
-<p align="center"><a href="README.md">English</a> · <a href="README.zh-CN.md">简体中文</a> · <a href="README.zh-TW.md">繁體中文</a> · <b>日本語</b> · <a href="README.de.md">Deutsch</a> · <a href="README.es.md">Español</a> · <a href="README.pt-BR.md">Português (Brasil)</a></p>
+<p align="center"><a href="README.md">English</a> · <a href="README.zh-CN.md">简体中文</a> · <a href="README.zh-TW.md">繁體中文</a> · <b>日本語</b> · <a href="README.de.md">Deutsch</a> · <a href="README.es.md">Español</a> · <a href="README.pt-BR.md">Português (Brasil)</a> · <a href="README.ru.md">Русский</a> · <a href="README.fr.md">Français</a> · <a href="README.ko.md">한국어</a></p>
 
 <p align="center"><img src=".github/assets/preview.png" alt="プレビュー ウィンドウを開いた状態でフォルダーを表示する Arke"></p>
 
@@ -173,7 +173,7 @@ Arke は [阮一峰のテック週刊 #420](https://www.ruanyifeng.com/blog/2026
   Arke を開く」もオンにしない限りエクスプローラーのままです。
 - スクリーン リーダー対応、x64 と ARM64 のビルド（どちらも実機でテスト済み）、タスク バーのジャンプ
   リスト、USB の安全な取り外し、システム トレイ、設定のバックアップ。英語、簡体字中国語、繁体字中国語、
-  日本語、ドイツ語、スペイン語、ブラジル ポルトガル語に対応（表現の修正は
+  日本語、ドイツ語、スペイン語、ブラジル ポルトガル語、ロシア語、フランス語、韓国語に対応（表現の修正は
   issue で歓迎します）。
 
 *試験的* な機能は自動テストとローカルのテスト サーバーで検証していますが、まだ広くは使われていません。

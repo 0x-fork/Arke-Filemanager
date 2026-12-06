@@ -3740,6 +3740,9 @@ settings.language_zh:
   es: 繁體中文
   pt-BR: 繁體中文
   ja: 繁體中文
+  ru: 繁體中文
+  fr: 繁體中文
+  ko: 繁體中文
 settings.language_zh_cn:
   en: "简体中文"
   zh-TW: "简体中文"
@@ -3748,6 +3751,9 @@ settings.language_zh_cn:
   es: 简体中文
   pt-BR: 简体中文
   ja: 简体中文
+  ru: 简体中文
+  fr: 简体中文
+  ko: 简体中文
 settings.language_en:
   en: "English"
   zh-TW: "English"
@@ -3756,6 +3762,9 @@ settings.language_en:
   es: English
   pt-BR: English
   ja: English
+  ru: English
+  fr: English
+  ko: English
 settings.language_ja:
   en: "日本語"
   zh-TW: "日本語"
@@ -3764,6 +3773,9 @@ settings.language_ja:
   de: "日本語"
   es: "日本語"
   pt-BR: "日本語"
+  ru: "日本語"
+  fr: "日本語"
+  ko: "日本語"
 settings.language_de:
   en: "Deutsch"
   zh-TW: "Deutsch"
@@ -3772,6 +3784,9 @@ settings.language_de:
   de: "Deutsch"
   es: "Deutsch"
   pt-BR: "Deutsch"
+  ru: "Deutsch"
+  fr: "Deutsch"
+  ko: "Deutsch"
 settings.language_es:
   en: "Español"
   zh-TW: "Español"
@@ -3780,6 +3795,9 @@ settings.language_es:
   de: "Español"
   es: "Español"
   pt-BR: "Español"
+  ru: "Español"
+  fr: "Español"
+  ko: "Español"
 settings.language_pt_br:
   en: "Português (Brasil)"
   zh-TW: "Português (Brasil)"
@@ -3788,6 +3806,42 @@ settings.language_pt_br:
   de: "Português (Brasil)"
   es: "Português (Brasil)"
   pt-BR: "Português (Brasil)"
+  ru: "Português (Brasil)"
+  fr: "Português (Brasil)"
+  ko: "Português (Brasil)"
+settings.language_ru:
+  en: "Русский"
+  zh-TW: "Русский"
+  zh-CN: "Русский"
+  ja: "Русский"
+  de: "Русский"
+  es: "Русский"
+  pt-BR: "Русский"
+  ru: "Русский"
+  fr: "Русский"
+  ko: "Русский"
+settings.language_fr:
+  en: "Français"
+  zh-TW: "Français"
+  zh-CN: "Français"
+  ja: "Français"
+  de: "Français"
+  es: "Français"
+  pt-BR: "Français"
+  ru: "Français"
+  fr: "Français"
+  ko: "Français"
+settings.language_ko:
+  en: "한국어"
+  zh-TW: "한국어"
+  zh-CN: "한국어"
+  ja: "한국어"
+  de: "한국어"
+  es: "한국어"
+  pt-BR: "한국어"
+  ru: "한국어"
+  fr: "한국어"
+  ko: "한국어"
 settings.start_session:
   en: "Last tabs"
   zh-TW: "上次的分頁"

@@ -12,7 +12,7 @@ Renderizado pela GPU, escrito em Rust, um único exe pequeno.</p>
   <a href="LICENSE"><img src="https://img.shields.io/badge/license-AGPL--3.0-blue" alt="AGPL-3.0"></a>
 </p>
 
-<p align="center"><a href="README.md">English</a> · <a href="README.zh-CN.md">简体中文</a> · <a href="README.zh-TW.md">繁體中文</a> · <a href="README.ja.md">日本語</a> · <a href="README.de.md">Deutsch</a> · <a href="README.es.md">Español</a> · <b>Português (Brasil)</b></p>
+<p align="center"><a href="README.md">English</a> · <a href="README.zh-CN.md">简体中文</a> · <a href="README.zh-TW.md">繁體中文</a> · <a href="README.ja.md">日本語</a> · <a href="README.de.md">Deutsch</a> · <a href="README.es.md">Español</a> · <b>Português (Brasil)</b> · <a href="README.ru.md">Русский</a> · <a href="README.fr.md">Français</a> · <a href="README.ko.md">한국어</a></p>
 
 <p align="center"><img src=".github/assets/preview.png" alt="Arke exibindo uma pasta com o painel de visualização aberto"></p>
 
@@ -187,7 +187,7 @@ O Arke foi destaque no [boletim semanal de tecnologia de Ruan Yifeng, edição 4
   você também ative "Win+E e o ícone do Explorador de Arquivos também abrem o Arke".
 - Suporte a leitores de tela, versões x64 e ARM64 (ambas testadas em hardware real), lista de
   atalhos da barra de tarefas, ejeção segura de USB, bandeja do sistema, backup das configurações.
-  Inglês, chinês simplificado e tradicional, japonês, alemão, espanhol e português do Brasil
+  Inglês, chinês simplificado e tradicional, japonês, alemão, espanhol, português do Brasil, russo, francês e coreano
   (correções no texto são bem-vindas nas issues).
 
 Os recursos *experimentais* são cobertos por testes automatizados e servidores de teste locais, mas
