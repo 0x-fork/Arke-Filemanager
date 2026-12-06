@@ -48,8 +48,10 @@ fn column(view: &Entity<Explorer>, cx: &mut VisualTestContext, col: Col) -> (Pix
     view.update(cx, |v, _| v.header_columns_for_test())
         .into_iter()
         .find(|(c, _, _)| *c == col)
-        .map(|(_, left, width)| (left, width))
-        .unwrap_or_else(|| panic!("{col:?} should be shown"))
+        .map_or_else(
+            || panic!("{col:?} should be shown"),
+            |(_, left, width)| (left, width),
+        )
 }
 
 /// Presses at `from` and moves two rows down with the button held (not released).
