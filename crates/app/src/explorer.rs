@@ -71,6 +71,7 @@ mod sizes;
 mod sort_filter;
 mod sortopts;
 mod status_chip;
+mod status_total;
 mod toolbar;
 mod top_bar;
 mod tree;
@@ -410,6 +411,18 @@ pub(crate) enum AppEvent {
     PreviewImages {
         generation: u64,
         images: Vec<(String, preview::MdImage)>,
+    },
+    /// The total size of the previewed folder (`None`: it couldn't be read), worked out in the
+    /// background (`explorer/preview/folder_total.rs`).
+    PreviewFolderTotal {
+        generation: u64,
+        bytes: Option<u64>,
+    },
+    /// The total size of the folder the status row asked about, with everything below it (`None`:
+    /// it couldn't be read); `request` tells it from an earlier ask's.
+    StatusFolderTotal {
+        request: u64,
+        bytes: Option<u64>,
     },
     /// High-resolution image for Quick Look's actual-size mode.
     ZoomImage {
@@ -939,6 +952,8 @@ pub(crate) struct Explorer {
     pub(crate) properties_ask: Vec<ops::PropertiesAsk>,
     /// Subfolder sizes, computed in the background.
     folder_sizes: sizes::FolderSizes,
+    /// The folder's own size in the status row, once the item count was clicked (#775).
+    status_total: status_total::StatusTotal,
     /// The selection's totals, kept until the list or the selection changes
     /// (`selection_totals.rs`).
     sel_totals: selection_totals::TotalsCache,
@@ -1263,6 +1278,7 @@ impl Explorer {
             admin_ask: None,
             properties_ask: Vec::new(),
             folder_sizes: sizes::FolderSizes::default(),
+            status_total: status_total::StatusTotal::default(),
             sel_totals: selection_totals::TotalsCache::default(),
             preview,
             preview_edge: preview::PaneEdge::default(),

@@ -820,6 +820,8 @@ impl PreviewPane {
     /// Replace the preview and drop the old image from the GPU atlas so memory doesn't grow while
     /// browsing images.
     pub(super) fn set_preview(&mut self, preview: Option<Preview>, cx: &mut Context<Self>) {
+        // A folder's size being worked out belongs to the item that goes.
+        self.previewer.stop_folder_total();
         match self.preview.take() {
             Some(Preview {
                 body: PreviewBody::Image { image, .. },
@@ -877,6 +879,7 @@ impl PreviewPane {
         let Some(data) = self.handle_sheet(data, cx) else {
             return;
         };
+        let folder = matches!(data, PreviewData::Folder { .. });
         if let Some(preview) = self.preview.as_mut() {
             preview.body = match data {
                 PreviewData::Image {
@@ -953,6 +956,10 @@ impl PreviewPane {
                 PreviewData::Nothing => PreviewBody::Nothing,
             };
             cx.notify();
+        }
+        // The folder's contents are in: its total size, which takes longer, is worked out now.
+        if folder {
+            self.start_folder_total(cx);
         }
     }
 
