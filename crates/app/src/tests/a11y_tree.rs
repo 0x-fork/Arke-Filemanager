@@ -2197,6 +2197,65 @@ fn quick_look_tells_the_details_of_the_next_file(cx: &mut TestAppContext) {
     cx.simulate_keystrokes("escape");
 }
 
+/// Every node under `key` (itself included), by walking the tree's `children`.
+fn subtree<'a>(t: &'a Value, key: &str, out: &mut Vec<&'a Value>) {
+    let node = &t["nodes"][key];
+    out.push(node);
+    for child in node["children"].as_array().into_iter().flatten() {
+        if let Some(k) = child.as_str() {
+            subtree(t, k, out);
+        }
+    }
+}
+
+/// Nothing inside Quick Look's card is a document, dialog, scroll area or text field: those are
+/// what make NVDA switch to browse mode (or move into a field) and eat Up/Down, so the arrows
+/// stop changing files. The card is the one thing read as focused, an application, and the
+/// arrows still change the file (#795).
+#[gpui::test]
+fn quick_look_exposes_nothing_that_makes_nvda_browse(cx: &mut TestAppContext) {
+    let (_ws, cx) = window(cx);
+    cx.simulate_keystrokes("down space");
+    for _ in 0..2 {
+        let t = tree(cx);
+        let (role_is, name) = focused(&t);
+        assert_eq!(role_is, "Application", "{name:?} has the keys");
+        let card = nodes(&t)
+            .find(|n| role(n) == "Application" && label(n) == name)
+            .expect("the card");
+        let key = t["nodes"]
+            .as_object()
+            .unwrap()
+            .iter()
+            .find(|(_, n)| std::ptr::eq(*n, card))
+            .map(|(k, _)| k.clone())
+            .expect("the card's key");
+        let mut under = Vec::new();
+        subtree(&t, &key, &mut under);
+        let browsable: Vec<_> = under
+            .iter()
+            .map(|n| role(n))
+            .filter(|r| {
+                matches!(
+                    *r,
+                    "Document"
+                        | "Terminal"
+                        | "Dialog"
+                        | "AlertDialog"
+                        | "ScrollView"
+                        | "TextInput"
+                        | "MultilineTextInput"
+                        | "Article"
+                )
+            })
+            .collect();
+        assert!(browsable.is_empty(), "{name:?} holds {browsable:?}");
+        cx.simulate_keystrokes("down");
+        assert_ne!(focused(&tree(cx)).1, name, "the arrow changed the file");
+    }
+    cx.simulate_keystrokes("escape");
+}
+
 /// The rows of the file list's menu tell their key and their access key, as a Windows menu's
 /// rows do (UI Automation's AcceleratorKey and AccessKey, #795).
 #[gpui::test]
