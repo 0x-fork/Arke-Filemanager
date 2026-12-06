@@ -46,6 +46,27 @@ fn the_same_notice_closes_every_time_it_is_shown(cx: &mut TestAppContext) {
     }
 }
 
+/// A second notice with the same words while the first still counts down (two deletes a few
+/// seconds apart) counts down from the start: its Undo gets its whole time, not what the first one
+/// left.
+#[gpui::test]
+fn a_second_notice_with_the_same_words_counts_from_the_start(cx: &mut TestAppContext) {
+    let fs = FakeFs::new();
+    fs.insert_dir(r"C:\nt", vec![file("a.txt", 1)]);
+    let (view, cx) = setup(cx, fs, Arc::default(), r"C:\nt");
+    wait_until(cx, &view, "load", loaded(r"C:\nt"));
+    show(&view, cx);
+    wait(cx, 4);
+    show(&view, cx);
+    wait(cx, 4);
+    assert!(
+        shown(&view, cx),
+        "8 s after the first, 4 s after the second: still up"
+    );
+    wait(cx, 2);
+    assert!(!shown(&view, cx), "closed 5 s after the second");
+}
+
 /// With animations off (Windows' "Show animations" off) the notice still closes.
 #[gpui::test]
 fn the_notice_closes_with_animations_off(cx: &mut TestAppContext) {

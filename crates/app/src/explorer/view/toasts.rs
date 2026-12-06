@@ -106,12 +106,16 @@ impl Explorer {
             self.notice.toast.timer = None;
             return;
         }
+        // The same notice still counting down: let it. A notice set again, even with the same
+        // words (a second delete within the time: "Moved to Recycle Bin"), is a new string, and
+        // counts down from the start, so its Undo gets its whole time (#887).
+        let id = Self::notice_id(self.notice.text.as_ref());
         if self
             .notice
             .toast
             .timer
             .as_ref()
-            .is_some_and(|(n, _)| *n == notice)
+            .is_some_and(|(shown_id, _)| *shown_id == id)
         {
             return;
         }
@@ -144,7 +148,14 @@ impl Explorer {
                 }
             });
         });
-        self.notice.toast.timer = Some((notice, task));
+        self.notice.toast.timer = Some((id, task));
+    }
+
+    /// Which notice `text` is: where its string lives. Every notice is set as a new `String`
+    /// (`notice.text = Some(..)`), made while the one it replaces still exists, so a notice set
+    /// again with the same words is told apart from the one counting down.
+    fn notice_id(text: Option<&String>) -> usize {
+        text.map_or(0, |text| text.as_ptr() as usize)
     }
 
     /// Running file operation: current item, progress bar, cancel. Also drawn by other views
@@ -1070,8 +1081,8 @@ impl Notice {
 /// The notice toast's own state: the timer that closes it, what was drawn last frame and the
 /// toast fading out. Only this module changes it; tests read the fading toast.
 pub(crate) struct NoticeToast {
-    /// The notice counting down to close, and its timer.
-    timer: Option<(String, gpui::Task<()>)>,
+    /// The notice counting down to close (`Explorer::notice_id`), and its timer.
+    timer: Option<(usize, gpui::Task<()>)>,
     /// The pointer is on the toast: the countdown waits.
     hovered: bool,
     /// The toast drawn last frame (text, offers Undo), to notice it going away.
