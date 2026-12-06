@@ -154,6 +154,7 @@ mod lenient {
         update_channel_choice,
         page,
         drag_default,
+        expanded,
     );
 }
 
@@ -424,6 +425,15 @@ pub(crate) struct SessionTab {
         deserialize_with = "lenient::page"
     )]
     pub(crate) page: Option<SessionPage>,
+    /// The folders expanded in each pane's Details list, by their path below the pane's folder
+    /// (`sub\deeper`), so a saved workspace opens them again (#760). Only saved workspaces fill
+    /// it; the last session leaves it empty. Older files have none.
+    #[serde(
+        default,
+        skip_serializing_if = "Vec::is_empty",
+        deserialize_with = "lenient::expanded"
+    )]
+    pub(crate) expanded: Vec<Vec<String>>,
     /// Keys this version doesn't know, such as a later version's: kept and written back as they
     /// were, as [`Settings::other`] is.
     #[serde(flatten)]
@@ -2524,6 +2534,7 @@ mod tests {
             synced: false,
             home: false,
             page: None,
+            expanded: Vec::new(),
             other: serde_json::Map::new(),
         };
         let window = |path: &str| SessionWindow {
@@ -2770,6 +2781,7 @@ mod tests {
             synced: false,
             home: false,
             page: None,
+            expanded: Vec::new(),
             other: serde_json::Map::new(),
         });
         mine.session_windows.push(SessionWindow {
@@ -3346,6 +3358,7 @@ mod tests {
                         synced: false,
                         home: false,
                         page: None,
+                        expanded: Vec::new(),
                         other: object(serde_json::json!({"color": "red"})),
                     }],
                     active: 0,
@@ -3504,6 +3517,7 @@ mod tests {
                 synced: true,
                 home: false,
                 page: Some(SessionPage::Recycle),
+                expanded: vec![vec!["src".to_owned(), r"src\app".to_owned()], Vec::new()],
                 other: serde_json::Map::new(),
             }],
             active: 0,
@@ -3571,9 +3585,11 @@ mod tests {
             keys.sort();
             keys
         };
-        // A pinned tab's name (written only when it has one, as here).
+        // A pinned tab's name and the folders expanded in its panes (written only when it has
+        // them, as here).
         let tab = [
             "active_pane",
+            "expanded",
             "name",
             "page",
             "panes",
@@ -3757,6 +3773,7 @@ mod tests {
                 synced: false,
                 home: false,
                 page: Some(SessionPage::Settings),
+                expanded: Vec::new(),
                 other: serde_json::Map::new(),
             }],
             active: 0,

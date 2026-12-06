@@ -23,6 +23,9 @@ use crate::shell::{Access, PlaceKind};
 use crate::theme::{self, UiFont as _};
 use crate::workspace::{Tab, Workspace};
 
+/// How many saved workspaces a tab's menu lists by name; the rest are in the Workspaces panel.
+const MENU_WORKSPACES: usize = 8;
+
 /// Where a folder's menu was opened, for [`Workspace::folder_menu`].
 #[derive(Clone, Copy, PartialEq, Eq)]
 pub(in crate::workspace) enum MenuFor {
@@ -69,7 +72,7 @@ const fn menu_glyph(action: &SidebarAction) -> Option<Icon> {
         | A::CloseSide(_) => Icon::Close,
         A::DuplicateTab(_) => Icon::TabNew,
         A::NewTab => Icon::Plus,
-        A::OpenWorkspaces => Icon::Workspaces,
+        A::OpenWorkspaces | A::SaveWorkspace => Icon::Workspaces,
         A::OpenCommandPalette => Icon::Bolt,
         A::TabsToSide => Icon::TabsSide,
         A::ReopenClosedTab => Icon::Restore,
@@ -84,11 +87,15 @@ const fn menu_glyph(action: &SidebarAction) -> Option<Icon> {
         A::SetSidebarPeek(_) => Icon::Sidebar,
         A::ToggleFollow(true) => Icon::Check,
         A::Layout(action) => return action.glyph(),
+        // The saved workspaces under "Save tabs as workspace…" are a list of names, set in under
+        // its icon.
         A::ToggleFollow(false)
         | A::CloseOtherTabs(_)
         | A::CloseAllTabs
         | A::CloseTabsAfter(_)
-        | A::CloseDuplicateTabs => return None,
+        | A::CloseDuplicateTabs
+        | A::OpenWorkspace { .. }
+        | A::MoreWorkspaces => return None,
     })
 }
 
@@ -128,6 +135,7 @@ fn access_name(label: &str, action: &SidebarAction) -> Option<&'static str> {
         A::ReopenClosedTab => "reopen_tab",
         A::Unsplit(_) => "unsplit",
         A::CloseSide(_) => "close_side",
+        A::SaveWorkspace => "save_ws",
         A::WindowMinimize => "win_min",
         A::WindowMaximize => "win_max",
         A::WindowRestore => "win_restore",
@@ -146,6 +154,8 @@ fn access_name(label: &str, action: &SidebarAction) -> Option<&'static str> {
         | A::SwitchToTab(_)
         | A::NewTab
         | A::OpenWorkspaces
+        | A::OpenWorkspace { .. }
+        | A::MoreWorkspaces
         | A::OpenCommandPalette
         | A::TabsToSide
         | A::Layout(_)
@@ -218,6 +228,8 @@ const fn menu_group(action: &SidebarAction) -> u8 {
         A::NewTab | A::OpenWorkspaces => 17,
         // A tab's menu with the tabs in the title bar: what the strip's own row has buttons for.
         A::OpenCommandPalette | A::TabsToSide => 18,
+        // Saving the tabs as a workspace, and the saved ones to open.
+        A::SaveWorkspace | A::OpenWorkspace { .. } | A::MoreWorkspaces => 19,
         A::Layout(action) => 20 + action.group(),
     }
 }
@@ -280,6 +292,10 @@ fn menu_detail(action: &SidebarAction) -> Option<SharedString> {
             .as_folder()
             .and_then(arke_core::path::parent)
             .map(|p| p.display().to_string().into()),
+        // How many tabs a saved workspace opens, as its row in the Workspaces panel says.
+        SidebarAction::OpenWorkspace { tabs, .. } => {
+            Some(tn!("workspaces.tabs", *tabs).into_owned().into())
+        }
         _ => None,
     }
 }
@@ -1155,6 +1171,37 @@ impl Workspace {
 
     // --- Tabs ---
 
+    /// The Tabs heading's menu in the sidebar: saving the tabs as a workspace and the saved ones
+    /// to open, then where the heading goes and the sidebar's own rows.
+    pub(super) fn tabs_heading_menu(cx: &App) -> Vec<SidebarRow> {
+        let mut items = Self::workspace_menu_rows(cx);
+        items.extend(super::sections::item_menu(crate::layout::Item::Tabs, cx));
+        items
+    }
+
+    /// "Save tabs as workspace…", then the saved workspaces by name, each opened with one click
+    /// (#829): the first [`MENU_WORKSPACES`] of them, and "More workspaces…" for the rest.
+    fn workspace_menu_rows(cx: &App) -> Vec<SidebarRow> {
+        let mut items = vec![row(t!("workspaces.save_tabs"), SidebarAction::SaveWorkspace)];
+        let Some(store) = crate::saved_workspaces::WorkspaceStore::try_global(cx) else {
+            return items;
+        };
+        let list = store.read(cx).workspaces().list();
+        items.extend(list.iter().take(MENU_WORKSPACES).map(|saved| {
+            (
+                SharedString::from(saved.name.clone()),
+                SidebarAction::OpenWorkspace {
+                    name: saved.name.clone(),
+                    tabs: saved.tabs.len(),
+                },
+            )
+        }));
+        if list.len() > MENU_WORKSPACES {
+            items.push(row(t!("workspaces.more"), SidebarAction::MoreWorkspaces));
+        }
+        items
+    }
+
     #[expect(
         clippy::too_many_lines,
         reason = "a tab's menu rows in order, each with when it shows"
@@ -1261,6 +1308,8 @@ impl Workspace {
                 SidebarAction::CloseSide(ix),
             ));
         }
+        // Saving the tabs as a workspace, then the saved ones, each opened in one step.
+        items.extend(Self::workspace_menu_rows(cx));
         // Tabs in the title bar: what the strip's own row has buttons for (U-2-2).
         if crate::explorer::tabs_in_title_bar(cx) {
             items.push((

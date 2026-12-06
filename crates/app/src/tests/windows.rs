@@ -98,6 +98,7 @@ fn tab(path: &str) -> SessionTab {
         synced: false,
         home: false,
         page: None,
+        expanded: Vec::new(),
         other: serde_json::Map::new(),
     }
 }

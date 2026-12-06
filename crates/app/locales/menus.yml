@@ -2238,6 +2238,17 @@ access.close_side:
   ru: "А"
   fr: "C"
   ko: "S"
+access.save_ws:
+  en: "W"
+  zh-TW: "W"
+  zh-CN: "W"
+  de: "B"
+  es: "G"
+  pt-BR: "S"
+  ja: "W"
+  ru: "Р"
+  fr: "E"
+  ko: "W"
 access.win_min:
   en: "M"
   zh-TW: "M"

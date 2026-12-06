@@ -235,7 +235,12 @@ impl Workspace {
             SidebarAction::NewTab => {
                 self.open_palette(&super::super::OpenPalette, window, cx);
             }
-            SidebarAction::OpenWorkspaces => self.open_workspaces(window, cx),
+            SidebarAction::OpenWorkspaces
+            | SidebarAction::SaveWorkspace
+            | SidebarAction::MoreWorkspaces => self.open_workspaces(window, cx),
+            SidebarAction::OpenWorkspace { name, .. } => {
+                self.open_saved_workspace(&name, window, cx);
+            }
             SidebarAction::OpenCommandPalette => {
                 self.open_command_palette(&super::super::OpenCommandPalette, window, cx);
             }
