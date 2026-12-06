@@ -421,7 +421,10 @@ impl Explorer {
                     ))),
             )
             .on_click(cx.listener(|this, _: &ClickEvent, _, cx| this.toggle_photo_jump(cx)))
-            .tooltip(crate::workspace::tooltip(t!("photos.jump").into_owned()));
+            // Not over its own open list.
+            .when(!open, |d| {
+                d.tooltip(crate::workspace::tooltip(t!("photos.jump").into_owned()))
+            });
         let mut period_slot = div().relative().flex_none().child(button);
         if open {
             period_slot = period_slot.children(self.photo_jump_list(timeline, run, cx));
@@ -564,25 +567,33 @@ struct TileState {
 }
 
 /// Over the picture: the selection's ring and wash, the keyboard's ring, or the hover's wash.
+///
+/// A ring is kept off the picture by a line of the list's own color inside it, so it reads on any
+/// picture, one in the accent's own colors too.
 fn selection_layer(state: TileState, radius: Pixels, group: &SharedString) -> AnyElement {
     let layer = div().absolute().inset_0().rounded(radius);
+    let ring = |layer: gpui::Div, color| {
+        layer.border_2().border_color(color).child(
+            div()
+                .absolute()
+                .inset_0()
+                .rounded(radius - px(2.))
+                .border_2()
+                .border_color(theme::surface()),
+        )
+    };
     if state.selected {
-        let ring = if state.focused {
+        let color = if state.focused {
             theme::signal()
         } else {
             theme::line_strong()
         };
-        return layer
-            .border_2()
-            .border_color(ring)
+        return ring(layer, color)
             .bg(theme::list_selection(state.focused))
             .into_any_element();
     }
     if state.cursor && state.focused {
-        return layer
-            .border_2()
-            .border_color(theme::signal_line())
-            .into_any_element();
+        return ring(layer, theme::signal_line()).into_any_element();
     }
     layer
         .group_hover(group.clone(), |s| s.bg(theme::wash()))
