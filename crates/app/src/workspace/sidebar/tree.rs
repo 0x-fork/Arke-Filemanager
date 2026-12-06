@@ -154,7 +154,9 @@ impl Tree {
     /// nothing is remembered of it or of what was under it. Returns whether the tree changed.
     fn forget(&mut self, path: &Path) -> bool {
         let mut changed = false;
-        if let Some(Some(list)) = path.parent().and_then(|parent| self.children.get_mut(parent))
+        if let Some(Some(list)) = path
+            .parent()
+            .and_then(|parent| self.children.get_mut(parent))
             && list.iter().any(|d| d == path)
         {
             *list = list.iter().filter(|d| *d != path).cloned().collect();
@@ -179,7 +181,7 @@ impl Tree {
         let mut changed = self.leaf.remove(dir);
         if let Some(Some(list)) = self.children.get_mut(dir)
             && list.len() < TREE_MAX_CHILDREN
-            && !list.iter().any(|d| *d == path)
+            && !list.contains(&path)
         {
             let key = |p: &Path| display_name(p).to_lowercase();
             let name = key(&path);
@@ -1009,10 +1011,7 @@ impl Workspace {
         new: &[PathBuf],
         cx: &mut Context<Self>,
     ) {
-        if self
-            .sidebar
-            .update(cx, |s, _| s.folders_changed(gone, new))
-        {
+        if self.sidebar.update(cx, |s, _| s.folders_changed(gone, new)) {
             cx.notify();
         }
     }
@@ -1389,7 +1388,11 @@ mod tests {
     fn a_new_folder_joins_the_listed_ones_in_order() {
         let mut tree = listed_tree();
         assert!(tree.appeared(Path::new(r"C:\w"), PathBuf::from(r"C:\w\B")));
-        let listed = tree.children(Path::new(r"C:\w")).cloned().flatten().unwrap();
+        let listed = tree
+            .children(Path::new(r"C:\w"))
+            .cloned()
+            .flatten()
+            .unwrap();
         assert_eq!(
             *listed,
             [r"C:\w\a", r"C:\w\B", r"C:\w\r"].map(PathBuf::from)

@@ -1144,6 +1144,10 @@ fn shared_state_is_listed() {
 /// refreshed anyway. Keys are `path Type`.
 const NOT_DRAWN: &[(&str, &str)] = &[
     (
+        "open_request.rs RecentRequests",
+        "counts open requests that keep coming back (#913); nothing draws from it",
+    ),
+    (
         "explorer/dnd.rs RecycledDragStart",
         "Recycle Bin items a drag is starting with, read once when the drag begins and removed \
          when it ends; nothing draws from it",

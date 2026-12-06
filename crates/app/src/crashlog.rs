@@ -365,7 +365,11 @@ mod tests {
             line,
             "[T ERROR gpui-pre-windows-0.3.14/src/window.rs:846] invalid window handle"
         );
-        let vendored = origin("", Some("third_party/gpui-pre-windows/src/util.rs"), Some(7));
+        let vendored = origin(
+            "",
+            Some("third_party/gpui-pre-windows/src/util.rs"),
+            Some(7),
+        );
         assert_eq!(vendored, "gpui-pre-windows/src/util.rs:7");
         assert_eq!(origin("", None, Some(1)), "");
     }

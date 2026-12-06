@@ -286,6 +286,11 @@ Zed's Windows platform crate (Apache-2.0), unchanged except for:
   reach the app as the `back` / `forward` key, what `VK_BROWSER_BACK` / `FORWARD` already are;
   one that came from the keyboard is left alone, since its key press was delivered already.
   Upstream left the message to `DefWindowProc`, so those tools' Back did nothing. (#472)
+- `src/util.rs` `configure_dwm_dark_mode`, `dark_mode_attribute`, and `src/window.rs` pointer
+  conversion: the dark frame is asked for with the attribute the Windows build has (19 from
+  1809, 20 from 20H1) and not at all before 1809, and converting the pointer of a window that is
+  already destroyed is not logged. Upstream logged an error for every window opened on those
+  builds and for every window closed. (#909)
 - `src/events.rs` `handle_mouse_leave_msg`: `WM_MOUSELEAVE` also reaches the app as
   `PlatformInput::MouseExited` at the last pointer position. Upstream only updated the window's
   hovered status, and since Windows sends no move once the pointer is out, whatever was resting

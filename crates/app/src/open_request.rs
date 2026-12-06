@@ -81,12 +81,10 @@ pub(crate) fn hand_back(target: &str) -> Repeat {
     };
     let file = dir.join(HAND_BACKS_FILE);
     let mut repeats = std::fs::read_to_string(&file)
-        .map(|text| Repeats::from_text(&text))
-        .unwrap_or_default();
+        .map_or_else(|_| Repeats::default(), |text| Repeats::from_text(&text));
     let verdict = repeats.note(target, unix_ms_now());
     // Ignored: without the file each process counts alone, and nothing else changes.
-    let _ = std::fs::create_dir_all(&dir)
-        .and_then(|()| std::fs::write(&file, repeats.to_text()));
+    let _ = std::fs::create_dir_all(&dir).and_then(|()| std::fs::write(&file, repeats.to_text()));
     verdict
 }
 

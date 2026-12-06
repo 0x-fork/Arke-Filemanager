@@ -697,9 +697,11 @@ impl Repeats {
     pub fn note(&mut self, target: &str, now_ms: u64) -> Repeat {
         let window = u64::try_from(REPEAT_WINDOW.as_millis()).unwrap_or(u64::MAX);
         let key = repeat_key(target);
-        self.seen.retain(|(_, at)| *at <= now_ms && now_ms - *at < window);
+        self.seen
+            .retain(|(_, at)| *at <= now_ms && now_ms - *at < window);
         let seen = &self.seen;
-        self.stopped.retain(|key| seen.iter().any(|(k, _)| k == key));
+        self.stopped
+            .retain(|key| seen.iter().any(|(k, _)| k == key));
         let before = self.seen.iter().filter(|(k, _)| *k == key).count();
         self.seen.push((key.clone(), now_ms));
         if before < REPEAT_LIMIT {
