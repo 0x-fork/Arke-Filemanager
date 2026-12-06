@@ -439,10 +439,34 @@ impl Explorer {
             .is_focused(window);
         if in_box && self.scope() != scope::Scope::Here {
             self.set_scope(scope::Scope::Here, cx);
-        } else if !in_box && self.scope() == scope::Scope::Here {
-            // Opening the box: where the setting says to search (#513). A search already
-            // running stays where it is.
-            let wanted = SettingsStore::global(cx).read(cx).settings.search_default;
+        }
+        self.enter_search_box(in_box, window, cx);
+    }
+
+    /// Which scope an empty search box opens on, the one decision every way into the box shares
+    /// (Ctrl+F, F6, the magnifier, a click on the box): the setting's (#513, #896), unless the box
+    /// is being typed in already (`in_box`) or holds a query or a scope, which stay.
+    pub(crate) fn scope_on_entering(&self, in_box: bool, cx: &gpui::App) -> Option<scope::Scope> {
+        if in_box
+            || self.scope() != scope::Scope::Here
+            || !self.query.is_empty()
+            || !self.filter_terms.is_empty()
+        {
+            return None;
+        }
+        let wanted = SettingsStore::global(cx).read(cx).settings.search_default;
+        (wanted != scope::Scope::Here).then_some(wanted)
+    }
+
+    /// Puts the keyboard in the search box, on the scope [`Self::scope_on_entering`] picks.
+    /// `in_box`: the box was being typed in before this.
+    pub(crate) fn enter_search_box(
+        &mut self,
+        in_box: bool,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        if let Some(wanted) = self.scope_on_entering(in_box, cx) {
             self.set_scope(wanted, cx);
         }
         self.focus_filter_input(window, cx);

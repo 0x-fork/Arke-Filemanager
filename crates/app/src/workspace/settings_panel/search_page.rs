@@ -1,4 +1,4 @@
-//! Settings › Search: the whole-PC search and where Ctrl+F searches, the index, which drives,
+//! Settings › Search: the whole-PC search and where the search box starts, the index, which drives,
 //! folders and network locations it covers, and the ranking. Everything after the first group
 //! only matters while the whole-PC search is on (`registry.rs` dims it otherwise).
 
@@ -12,7 +12,7 @@ use gpui::{AnyElement, App, ClickEvent, Context, SharedString, div, prelude::*};
 use rust_i18n::t;
 
 use super::rows::{
-    card, card_min_h, choice, needs, row, row_desc, row_icon, row_text, set, sub_row, switch,
+    card, card_min_h, choice, needs, row, row_desc, row_icon, row_text, set, sub_row_with, switch,
     text_button,
 };
 use super::{Page, SettingsPanel};
@@ -31,11 +31,12 @@ pub(super) fn global_search(p: &Page<'_>, _: &mut Context<SettingsPanel>) -> Any
     )
 }
 
-/// Where Ctrl+F searches (#513).
+/// Where an empty search box starts: Ctrl+F, a click into it, its magnifier (#513, #896).
 pub(super) fn search_default(p: &Page<'_>, _: &mut Context<SettingsPanel>) -> AnyElement {
     use crate::explorer::scope::Scope;
-    sub_row(
+    sub_row_with(
         t!("settings.search_default"),
+        Some(t!("settings.search_default_desc")),
         choice(
             "search-default",
             &[
