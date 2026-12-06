@@ -306,6 +306,13 @@ pub(crate) static COMMANDS: &[Command] = &[
         [],
         crate::explorer::ToggleExtensions
     ),
+    // No key by default (#180): the button over the preview pane's details does the same.
+    command!(
+        "toggle_preview_details",
+        EXPLORER,
+        [],
+        crate::explorer::TogglePreviewDetails
+    ),
     command!(
         "copy_as_path",
         EXPLORER,

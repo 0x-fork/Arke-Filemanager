@@ -820,6 +820,7 @@ impl PreviewPane {
     /// Replace the preview and drop the old image from the GPU atlas so memory doesn't grow while
     /// browsing images.
     pub(super) fn set_preview(&mut self, preview: Option<Preview>, cx: &mut Context<Self>) {
+        self.reset_text_selection();
         // A folder's size being worked out belongs to the item that goes.
         self.previewer.stop_folder_total();
         match self.preview.take() {
@@ -879,6 +880,8 @@ impl PreviewPane {
         let Some(data) = self.handle_sheet(data, cx) else {
             return;
         };
+        // Other text on screen: what was selected of the old is gone.
+        self.reset_text_selection();
         let folder = matches!(data, PreviewData::Folder { .. });
         if let Some(preview) = self.preview.as_mut() {
             preview.body = match data {
@@ -977,6 +980,9 @@ impl PreviewPane {
             }) = self.preview.as_mut()
         {
             *shown = Arc::new(images.into_iter().collect());
+            // The pictures cut the text into other pieces: a selection made before would
+            // point into the wrong ones.
+            self.reset_text_selection();
             cx.notify();
             return;
         }

@@ -25,6 +25,7 @@ use super::super::sizes::Total;
 use super::super::{AppEvent, Services, kind_icon};
 use super::load::{PdfCache, gzip_summary, shows_pixel_size};
 use super::quick_look::media_loading;
+use super::select::TextSelect;
 use super::zoom::{DOC_ZOOM_NORMAL, Zoom, fit_rect};
 use super::{LOADING_GRACE, PdfPage, Preview, PreviewBody, SKELETON_PULSE};
 use crate::a11y::A11yExt as _;
@@ -88,6 +89,9 @@ pub(crate) enum PreviewEvent {
     Pressed,
     /// The boundary under the frame was dragged or reset: its share is to be saved.
     SplitMoved,
+    /// A right click on the previewed text, at `position` (window coordinates): the menu with
+    /// Copy and Select all.
+    TextMenu { position: Point<Pixels> },
 }
 
 /// The preview of one pane: the item on screen, its reads, scrolling, zoom and video. It redraws
@@ -186,6 +190,7 @@ impl PreviewPane {
     /// Quick Look is closed (and done fading): back to normal zoom, and the item goes unless the
     /// side preview shows it (`keep`).
     pub(in crate::explorer) fn after_look(&mut self, keep: bool, cx: &mut Context<Self>) {
+        self.previewer.look_select.clear();
         self.reset_zoom(cx);
         self.previewer.zoom.doc = DOC_ZOOM_NORMAL;
         self.previewer.zoom.wheel = 0.;
@@ -248,8 +253,13 @@ pub(crate) struct Previewer {
     pub(crate) look_scroll: gpui::ScrollHandle,
     pub(super) look_scrollbar: ScrollbarDrag,
     pub(super) look_hscrollbar: ScrollbarDrag,
+    /// The text selected in the pane and in Quick Look (#273).
+    pub(super) pane_select: TextSelect,
+    pub(super) look_select: TextSelect,
     /// A drag of one of the Quick Look card's edges, which sizes it.
     pub(super) look_drag: Option<super::quick_look::LookDrag>,
+    /// The last press in Quick Look was on its card: letting go on the veil doesn't close it.
+    pub(super) look_card_press: bool,
     /// The size of everything in the folder on screen, worked out in the background.
     pub(super) folder_total: super::folder_total::FolderTotal,
 }
@@ -274,7 +284,10 @@ impl Previewer {
             look_scroll: gpui::ScrollHandle::new(),
             look_scrollbar: ScrollbarDrag::default(),
             look_hscrollbar: ScrollbarDrag::default(),
+            pane_select: TextSelect::default(),
+            look_select: TextSelect::default(),
             look_drag: None,
+            look_card_press: false,
             folder_total: super::folder_total::FolderTotal::default(),
         }
     }
@@ -551,12 +564,6 @@ impl PreviewPane {
             .flex_col()
             .text_size(theme::fs_12())
             .gap(theme::s_6())
-            .child(
-                div()
-                    .pb(theme::s_2())
-                    .text_color(subtle)
-                    .child(t!("preview.info").into_owned()),
-            )
             .children(rows.into_iter().enumerate().map(|(ix, (key, value))| {
                 // A screen reader reads each row as one line, label and value.
                 let spoken = crate::a11y::active().then(|| format!("{key}: {value}"));
@@ -761,6 +768,18 @@ impl PreviewPane {
         )
     }
 
+    /// Text that can be selected and copied (#273): text and code, Markdown, Word documents and
+    /// slides' text. (A sheet's cells are a grid, not running text.)
+    pub(super) const fn has_text(body: &PreviewBody) -> bool {
+        matches!(
+            body,
+            PreviewBody::Text { .. }
+                | PreviewBody::Markdown(..)
+                | PreviewBody::Document(_)
+                | PreviewBody::Slides(_)
+        )
+    }
+
     /// Text that is a table (CSV, TSV): lines stay whole and the preview scrolls sideways instead
     /// of wrapping, so the columns stay lined up.
     pub(super) fn is_table_text(preview: &Preview) -> bool {
@@ -801,12 +820,14 @@ impl PreviewPane {
             .into_any_element()
     }
 
-    /// `frame_ratio`: width over height of the frame the body is drawn in.
+    /// `frame_ratio`: width over height of the frame the body is drawn in. Text is selectable on
+    /// `select`'s surface.
     pub(super) fn preview_body(
         preview: &Preview,
         scroll: &gpui::ScrollHandle,
         bars: super::office::SheetBars,
         frame_ratio: f32,
+        select: &TextSelect,
     ) -> AnyElement {
         match &preview.body {
             // Give the element the frame's aspect ratio; otherwise GPUI sizes by the image's own
@@ -823,7 +844,7 @@ impl PreviewPane {
                 .object_fit(ObjectFit::Contain)
                 .into_any_element(),
             PreviewBody::Text { doc, .. } => {
-                super::text::code_view(doc, None, !Self::is_table_text(preview), scroll)
+                super::text::code_view(doc, None, !Self::is_table_text(preview), scroll, select)
             }
             PreviewBody::Archive(listing) => Self::archive_list(listing, scroll),
             PreviewBody::Gzip(inner) => div()
@@ -849,16 +870,18 @@ impl PreviewPane {
                 .track_scroll(scroll)
                 .p(theme::s_12())
                 .map(theme::preview_sheet)
-                .child(super::super::markdown_view::markdown(text, images, false))
+                .child(super::super::markdown_view::markdown(
+                    text, images, false, select,
+                ))
                 .into_any_element(),
             PreviewBody::Folder { entries, total } => {
                 Self::folder_list(&preview.path, entries, *total, scroll, None)
             }
-            PreviewBody::Document(doc) => super::office::document_body(doc, false, scroll),
+            PreviewBody::Document(doc) => super::office::document_body(doc, false, scroll, select),
             PreviewBody::Workbook(view) => {
                 super::office::sheet_grid(view, false, scroll, Some(bars))
             }
-            PreviewBody::Slides(view) => super::office::slides_pane(view),
+            PreviewBody::Slides(view) => super::office::slides_pane(view, select),
             PreviewBody::Loading(since) if media_loading(&preview.path, &preview.entry) => {
                 media_placeholder(*since, &preview.path, &preview.entry)
             }
@@ -1243,6 +1266,8 @@ impl PreviewPane {
         reason = "Layouts for each kind (no selection, archive, folder, other) are kept together for easy comparison"
     )]
     fn preview_column(&self, pane: gpui::Div, cx: &mut Context<Self>) -> AnyElement {
+        // The text drawn below is placed anew.
+        self.previewer.pane_select.begin_frame();
         let Some(preview) = &self.preview else {
             return pane
                 .items_center()
@@ -1336,15 +1361,26 @@ impl PreviewPane {
         } else {
             self.image_frame_h(frame_w)
         };
+        // With the details folded away (#180) the frame takes all the height the column has, and
+        // there is no boundary to drag.
+        let info_hidden = crate::prefs::preview_info_hidden();
         // The height the user dragged the boundary to replaces the automatic one.
-        let dragged = self.dragged_frame_h();
+        let dragged = if info_hidden {
+            None
+        } else {
+            self.dragged_frame_h()
+        };
         // A picture with a known shape doesn't get a frame taller than it is at this width, so
         // the boundary handle sits right under it.
-        let frame_h = hugged_frame_h(
-            dragged.unwrap_or(auto_h),
-            frame_w,
-            Self::content_size(&preview.body),
-        );
+        let frame_h = if info_hidden {
+            self.props.screen.0.height
+        } else {
+            hugged_frame_h(
+                dragged.unwrap_or(auto_h),
+                frame_w,
+                Self::content_size(&preview.body),
+            )
+        };
         // The frame takes up to `frame_h` and gives height back in a short window, so the name and
         // details below it stay on screen. PDF pages fit the height it got (measured at the last
         // layout; drawn once more when that changes).
@@ -1422,8 +1458,14 @@ impl PreviewPane {
                         } else if let PreviewBody::Slides(view) = &preview.body
                             && view.deck.slides.len() > 1
                         {
+                            let list = super::office::slides_list(
+                                view,
+                                frame_w,
+                                &self.previewer.scroll,
+                                &self.previewer.pane_select,
+                            );
                             Self::with_preview_scrollbar(
-                                super::office::slides_list(view, frame_w, &self.previewer.scroll),
+                                self.selectable(list, false, cx),
                                 &self.previewer.scroll,
                                 &self.previewer.scrollbar,
                             )
@@ -1436,7 +1478,18 @@ impl PreviewPane {
                                     Rc::clone(&self.previewer.hscrollbar),
                                 ),
                                 f32::from(shown.width) / f32::from(shown.height).max(1.),
+                                &self.previewer.pane_select,
                             );
+                            // A single slide with a thumbnail shows the picture.
+                            let picture = matches!(
+                                &preview.body,
+                                PreviewBody::Slides(view) if view.has_thumb()
+                            );
+                            let body = if Self::has_text(&preview.body) && !picture {
+                                self.selectable(body, false, cx)
+                            } else {
+                                body
+                            };
                             if Self::scrolls(&preview.body) {
                                 // A table reaches past the frame sideways: its own bar.
                                 Self::with_preview_scrollbars(
@@ -1452,35 +1505,99 @@ impl PreviewPane {
                         }
                     }),
             )
-            .child(self.preview_split_handle(cx))
+            .children((!info_hidden).then(|| self.preview_split_handle(cx)))
             .child(div().flex_none().child(Self::pane_title(preview, cx)))
             .child(self.pane_info_block(preview, cx))
             .into_any_element()
     }
 
-    /// The details under the preview. Only in a window too short for the rest: they scroll.
+    /// The details under the preview, under their heading. Only in a window too short for the
+    /// rest: they scroll. The heading's button folds them away, and the preview takes their room
+    /// (#180); the choice is kept for every pane and window.
     pub(super) fn pane_info_block(&self, preview: &Preview, cx: &mut Context<Self>) -> AnyElement {
+        let hidden = crate::prefs::preview_info_hidden();
         div()
-            .relative()
             .flex()
             .flex_col()
             .flex_shrink(1.)
             .min_h_0()
-            .child(
-                div()
-                    .id("pane-info-scroll")
-                    .flex_initial()
-                    .min_h_0()
-                    .overflow_y_scroll()
-                    .track_scroll(&self.previewer.info_scroll.0)
-                    .child(self.pane_info(preview, false, cx)),
-            )
-            .child(crate::scrollbar::scrollbar(
-                self.previewer.info_scroll.0.clone(),
-                Rc::clone(&self.previewer.info_scroll.1),
-            ))
+            .gap(theme::s_6())
+            .child(Self::info_heading(hidden))
+            .when(!hidden, |d| {
+                d.child(
+                    div()
+                        .relative()
+                        .flex()
+                        .flex_col()
+                        .flex_shrink(1.)
+                        .min_h_0()
+                        .child(
+                            div()
+                                .id("pane-info-scroll")
+                                .flex_initial()
+                                .min_h_0()
+                                .overflow_y_scroll()
+                                .track_scroll(&self.previewer.info_scroll.0)
+                                .child(self.pane_info(preview, false, cx)),
+                        )
+                        .child(crate::scrollbar::scrollbar(
+                            self.previewer.info_scroll.0.clone(),
+                            Rc::clone(&self.previewer.info_scroll.1),
+                        )),
+                )
+            })
             .into_any_element()
     }
+
+    /// "Info" over the details, with the button that folds them away or brings them back. Screen
+    /// readers read it as a button that expands the details; the command palette has the same
+    /// switch ("Show or hide the preview's details").
+    fn info_heading(hidden: bool) -> impl IntoElement {
+        use crate::workspace::TooltipBelowExt as _;
+        let label = SharedString::from(if hidden {
+            t!("preview.show_info").into_owned()
+        } else {
+            t!("preview.hide_info").into_owned()
+        });
+        div()
+            .flex()
+            .flex_none()
+            .items_center()
+            .justify_between()
+            .gap(theme::s_8())
+            .text_size(theme::fs_12())
+            .text_color(theme::text_subtle())
+            .child(t!("preview.info").into_owned())
+            .child(
+                crate::components::IconButton::new(
+                    "pane-info-toggle",
+                    crate::assets::Icon::ChevronRight,
+                    label.clone(),
+                )
+                .size(crate::components::IconButtonSize::Small)
+                .quiet()
+                .expanded(!hidden)
+                // Down while the details show; up, toward where they come back, while folded.
+                .turn(if hidden {
+                    -std::f32::consts::FRAC_PI_2
+                } else {
+                    std::f32::consts::FRAC_PI_2
+                })
+                .on_click(|_, _, cx| toggle_info(cx))
+                .into_div()
+                .tooltip_below(label),
+            )
+    }
+}
+
+/// Folds the preview pane's details away, or brings them back (#180): the button over them and
+/// the command. Kept in the settings, so every pane and window follows, and the next start too.
+pub(in crate::explorer) fn toggle_info(cx: &mut gpui::App) {
+    let hidden = !crate::prefs::preview_info_hidden();
+    crate::prefs::set_preview_info_hidden(hidden, cx);
+    crate::settings::SettingsStore::global(cx).update(cx, |store, cx| {
+        store.update(|st| st.preview_info_hidden = hidden, cx);
+    });
 }
 
 /// The side preview draws itself, so a read that lands redraws it and not the pane around it.

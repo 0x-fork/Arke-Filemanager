@@ -1710,6 +1710,17 @@ access.copy:
   ru: "К"
   fr: "C"
   ko: "C"
+access.select_all:
+  en: "A"
+  zh-TW: "A"
+  zh-CN: "A"
+  de: "A"
+  es: "T"
+  pt-BR: "T"
+  ja: "A"
+  ru: "В"
+  fr: "T"
+  ko: "A"
 access.rename:
   en: "M"
   zh-TW: "M"

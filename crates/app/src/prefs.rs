@@ -32,6 +32,8 @@ static WIDTHS: [AtomicU32; Col::ALL.len()] = [const { AtomicU32::new(0) }; Col::
 static PREVIEW_W: AtomicU32 = AtomicU32::new(0);
 /// Dragged share of the preview pane's height for its content (thousandths, 0 = automatic).
 static PREVIEW_SPLIT: AtomicU32 = AtomicU32::new(0);
+/// The preview pane's details are folded away, so the preview takes their room (#180).
+static PREVIEW_INFO_HIDDEN: AtomicBool = AtomicBool::new(false);
 /// Dragged width of Quick Look's card (px, 0 = automatic, from the window).
 static LOOK_W: AtomicU32 = AtomicU32::new(0);
 /// Dragged height of Quick Look's card (px, 0 = automatic).
@@ -299,6 +301,19 @@ pub(crate) fn set_preview_split(share: Option<f32>, cx: &mut App) {
     }
 }
 
+/// Whether the preview pane's details are folded away (#180).
+pub(crate) fn preview_info_hidden() -> bool {
+    PREVIEW_INFO_HIDDEN.load(Ordering::Relaxed)
+}
+
+/// Folds the preview pane's details away or brings them back; every window redraws it. Saved by
+/// the caller.
+pub(crate) fn set_preview_info_hidden(hidden: bool, cx: &mut App) {
+    if PREVIEW_INFO_HIDDEN.swap(hidden, Ordering::Relaxed) != hidden {
+        note_change(cx);
+    }
+}
+
 /// Current share for saving (`None` if automatic).
 pub(crate) fn stored_preview_split() -> Option<u16> {
     u16::try_from(PREVIEW_SPLIT.load(Ordering::Relaxed))
@@ -473,6 +488,8 @@ pub(crate) fn apply(settings: &Settings, cx: &mut App) {
         u32::from(v).clamp(PREVIEW_SPLIT_RANGE.0, PREVIEW_SPLIT_RANGE.1)
     });
     changed |= PREVIEW_SPLIT.swap(split, Ordering::Relaxed) != split;
+    let info_hidden = settings.preview_info_hidden;
+    changed |= PREVIEW_INFO_HIDDEN.swap(info_hidden, Ordering::Relaxed) != info_hidden;
     for (slot, value) in [
         (&LOOK_W, settings.look_width),
         (&LOOK_H, settings.look_height),

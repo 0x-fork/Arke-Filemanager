@@ -1114,6 +1114,9 @@ pub(crate) struct Settings {
     /// Share of the preview pane's height the dragged preview content takes above its details, in
     /// thousandths (`None`: automatic, from the content's shape).
     pub(crate) preview_split: Option<u16>,
+    /// The preview pane's details under the preview are folded away, so the preview takes their
+    /// room (#180).
+    pub(crate) preview_info_hidden: bool,
     /// Size Quick Look's card was dragged to, app-wide (`None`: follows the window).
     pub(crate) look_width: Option<u16>,
     pub(crate) look_height: Option<u16>,
@@ -1329,6 +1332,7 @@ impl Default for Settings {
             column_widths: ColumnWidths::default(),
             preview_width: None,
             preview_split: None,
+            preview_info_hidden: false,
             look_width: None,
             look_height: None,
             column_view_widths: ColumnViewWidths::default(),

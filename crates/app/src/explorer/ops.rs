@@ -1198,7 +1198,11 @@ impl Explorer {
 
     // ───────────────────────── Clipboard ─────────────────────────
 
+    /// Ctrl+C: the text selected in the preview while there is some (#273), else the files.
     pub(super) fn copy_files(&mut self, _: &CopyFiles, _: &mut Window, cx: &mut Context<Self>) {
+        if self.copy_preview_text(cx) {
+            return;
+        }
         self.put_on_clipboard(false, cx);
     }
 
@@ -1206,7 +1210,8 @@ impl Explorer {
         self.put_on_clipboard(true, cx);
     }
 
-    fn put_on_clipboard(&mut self, cut: bool, cx: &mut Context<Self>) {
+    /// Puts the selected files on the clipboard, to be moved (`cut`) or copied.
+    pub(super) fn put_on_clipboard(&mut self, cut: bool, cx: &mut Context<Self>) {
         let targets = self.selected_targets();
         if targets.is_empty() {
             return;

@@ -864,6 +864,10 @@ const SHARED_STATE: &[(&str, &str)] = &[
         "display preference: set only through its setter, which bumps prefs::Revision",
     ),
     (
+        "prefs.rs PREVIEW_INFO_HIDDEN",
+        "display preference: set only by its setter and prefs::apply, which bump prefs::Revision",
+    ),
+    (
         "prefs.rs PREVIEW_SPLIT",
         "display preference: set only through its setter, which bumps prefs::Revision",
     ),

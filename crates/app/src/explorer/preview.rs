@@ -33,6 +33,10 @@
 //! Reading and decoding run on background threads. Fast cursor movement is debounced and stale
 //! results dropped.
 //!
+//! The text of text files, Markdown, Word documents and slides can be selected with the mouse and
+//! copied with Ctrl+C or a right click (`preview/select.rs`, #273). The pane's details can be
+//! folded away so the preview takes their room (#180).
+//!
 //! The preview is an entity of its own (`preview/pane.rs`), which each pane (`Explorer`) holds:
 //! it keeps the item on screen and its reads (`preview/load.rs`), draws the side pane and Quick
 //! Look (`preview/quick_look.rs`, zoom in `preview/zoom.rs`), and redraws on its own when a read
@@ -65,12 +69,14 @@ mod office;
 mod pane;
 mod pdf_pane;
 mod quick_look;
+mod select;
 mod text;
 mod video;
 mod zoom;
 use crate::splitter::{DragEnd, Splitter};
 use crate::theme;
 pub(super) use pane::preview_frame;
+pub(super) use select::{TextSelect, select_runs, text_piece};
 pub(crate) use pane::{PreviewEvent, PreviewPane, PreviewProps};
 pub(crate) use pdf_pane::RenderedPage;
 use text::TextHead;
@@ -541,7 +547,26 @@ impl Explorer {
             PreviewEvent::CloseLook => self.close_quick_look(cx),
             PreviewEvent::Pressed => self.pressed_preview(window, cx),
             PreviewEvent::SplitMoved => Self::save_preview_split(cx),
+            PreviewEvent::TextMenu { position } => {
+                self.open_preview_text_menu(*position, window, cx);
+            }
         }
+    }
+
+    /// Ctrl+C: the text selected in the preview, while there is some (#273); `false` leaves the
+    /// key to the files.
+    pub(super) fn copy_preview_text(&self, cx: &gpui::App) -> bool {
+        self.preview.read(cx).copy_text()
+    }
+
+    /// The "Show or hide the preview's details" command (#180).
+    pub(super) fn toggle_preview_details(
+        &mut self,
+        _: &super::TogglePreviewDetails,
+        _: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        pane::toggle_info(cx);
     }
 
     /// Quick Look's previous / next buttons: the item before or after the cursor, as ↑ and ↓ do

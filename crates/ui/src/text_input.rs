@@ -17,10 +17,10 @@ use std::sync::OnceLock;
 use gpui::{
     AnimationExt as _, AnyElement, App, Bounds, ClickEvent, ClipboardItem, Context, CursorStyle,
     DispatchPhase, ElementId, ElementInputHandler, Entity, EntityInputHandler, EventEmitter,
-    FocusHandle, Focusable, GlobalElementId, KeyBinding, LayoutId, MouseButton, MouseDownEvent,
-    MouseMoveEvent, MouseUpEvent, PaintQuad, Pixels, Point, ShapedLine, SharedString, Style,
-    TextRun, UTF16Selection, UnderlineStyle, Window, actions, anchored, deferred, div, fill, point,
-    prelude::*, px, relative, size, svg,
+    FocusHandle, Focusable, GlobalElementId, KeyBinding, LayoutId, LineLayout, MouseButton,
+    MouseDownEvent, MouseMoveEvent, MouseUpEvent, PaintQuad, Pixels, Point, ShapedLine,
+    SharedString, Style, TextRun, UTF16Selection, UnderlineStyle, Window, actions, anchored,
+    deferred, div, fill, point, prelude::*, px, relative, size, svg,
 };
 use unicode_segmentation::UnicodeSegmentation;
 
@@ -1339,6 +1339,22 @@ pub fn offset_for_x(line: &ShapedLine, x: Pixels) -> (usize, CaretSide) {
         return (line.closest_index_for_x(x), CaretSide::default());
     }
     offset_at_x(&clusters(glyph_edges(line), line.width(), &line.text), x)
+}
+
+/// [`offset_for_x`] for a line laid out by a text element rather than shaped here (a preview's
+/// text): the offset in `text`, which `line` draws, closest to `x` from the line's left edge.
+/// Right-to-left text is placed by its clusters as in a text box.
+pub fn offset_in_layout(line: &LineLayout, text: &str, x: Pixels) -> usize {
+    let edges = || {
+        line.runs
+            .iter()
+            .flat_map(|run| &run.glyphs)
+            .map(|glyph| (glyph.position.x, glyph.index))
+    };
+    if in_text_order(edges()) {
+        return line.closest_index_for_x(x);
+    }
+    offset_at_x(&clusters(edges(), line.width, text), x).0
 }
 
 /// Whether glyphs given as (left edge, text offset) are drawn in text order: left to right, each
