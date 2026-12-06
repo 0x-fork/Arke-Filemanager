@@ -167,11 +167,14 @@ pub fn can_office_thumbnail(entry: &Entry) -> bool {
 
 /// A file of a type the theme has no icon for may still have a thumbnail: Windows (or a program
 /// installed on it) registers a thumbnail provider for many types, such as macro-enabled Office
-/// documents, Visio drawings and fonts. Whether one is registered for the extension is looked up
+/// documents and Visio drawings. Fonts too, though the theme has an icon for them: File Explorer
+/// shows a font's own letters (#777). Whether one is registered for the extension is looked up
 /// in the background (`media::has_thumbnail_handler`); this is the part that needs no lookup. Not
 /// cloud placeholders: making a thumbnail reads the file.
 pub fn can_handler_thumbnail(entry: &Entry) -> bool {
-    wants_type_icon(entry) && !entry.is_cloud_placeholder() && entry.size > 0
+    let font =
+        entry.kind == EntryKind::File && kind_for_extension(entry.extension()) == FileKind::Font;
+    (wants_type_icon(entry) || font) && !entry.is_cloud_placeholder() && entry.size > 0
 }
 
 /// MPEG transport stream packets are this long; each starts with [`TS_SYNC`].
@@ -437,12 +440,15 @@ mod tests {
         )));
     }
 
-    /// Types the theme has no icon for may have a thumbnail provider; types with their own icon,
-    /// empty files, cloud placeholders and folders never ask.
+    /// Types the theme has no icon for may have a thumbnail provider, and so may fonts (#777);
+    /// other types with their own icon, empty files, cloud placeholders and folders never ask.
     #[test]
     fn unknown_types_may_have_a_thumbnail_handler() {
         assert!(can_handler_thumbnail(&file("macro.docm", 1000)));
         assert!(can_handler_thumbnail(&file("plan.VSDX", 1000)));
+        assert!(can_handler_thumbnail(&file("arial.ttf", 1000)));
+        assert!(can_handler_thumbnail(&file("Inter.OTF", 1000)));
+        assert!(!can_handler_thumbnail(&file("empty.ttf", 0)));
         assert!(!can_handler_thumbnail(&file("empty.docm", 0)));
         assert!(!can_handler_thumbnail(&file("report.docx", 1000)));
         assert!(!can_handler_thumbnail(&file("app.exe", 1000)));
