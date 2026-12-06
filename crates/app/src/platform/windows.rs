@@ -627,7 +627,21 @@ fn disk_space(root: &[u16]) -> Option<(u64, u64)> {
 /// choice. `None` without an extension or an association. Reads the registry; not for the UI
 /// thread.
 fn handler_progid(path: &Path) -> Option<String> {
-    use windows::Win32::UI::Shell::{ASSOCF_NONE, ASSOCSTR_PROGID, AssocQueryStringW};
+    use windows::Win32::UI::Shell::ASSOCSTR_PROGID;
+    handler_string(path, ASSOCSTR_PROGID)
+}
+
+/// The program file `path` opens with by default, for its extension and the user's choice.
+/// `None` as for [`handler_progid`], and for a handler that is no program file (a packaged app, a
+/// COM handler). Reads the registry; not for the UI thread.
+fn handler_exe(path: &Path) -> Option<PathBuf> {
+    use windows::Win32::UI::Shell::ASSOCSTR_EXECUTABLE;
+    handler_string(path, ASSOCSTR_EXECUTABLE).map(PathBuf::from)
+}
+
+/// What Windows' association for `path`'s extension says about its default program (`what`).
+fn handler_string(path: &Path, what: windows::Win32::UI::Shell::ASSOCSTR) -> Option<String> {
+    use windows::Win32::UI::Shell::{ASSOCF_NONE, AssocQueryStringW};
     use windows::core::PWSTR;
     debug_assert!(!arke_core::fs::is_ui_thread());
     let ext = path.extension()?;
@@ -635,13 +649,14 @@ fn handler_progid(path: &Path) -> Option<String> {
         ".{}",
         ext.to_string_lossy()
     )));
-    let mut buffer = [0u16; 260];
-    let mut len = 260u32;
+    // A program's full path may be long.
+    let mut buffer = [0u16; 1024];
+    let mut len = 1024u32;
     // SAFETY: `assoc` is NUL-terminated; the buffer holds `len` characters.
     let asked = unsafe {
         AssocQueryStringW(
             ASSOCF_NONE,
-            ASSOCSTR_PROGID,
+            what,
             PCWSTR(assoc.as_ptr()),
             PCWSTR::null(),
             Some(PWSTR(buffer.as_mut_ptr())),
@@ -652,8 +667,8 @@ fn handler_progid(path: &Path) -> Option<String> {
         return None;
     }
     let end = (len as usize).saturating_sub(1).min(buffer.len());
-    let progid = String::from_utf16_lossy(&buffer[..end]);
-    (!progid.is_empty()).then_some(progid)
+    let text = String::from_utf16_lossy(&buffer[..end]);
+    (!text.is_empty()).then_some(text)
 }
 
 impl Shell for WinShell {
@@ -871,6 +886,19 @@ impl Shell for WinShell {
                 ShellError::Os(e.into())
             }
         })
+    }
+
+    fn opens_with_arke(&self, path: &Path) -> bool {
+        // "Open with › Arke" (or "Always") makes the type's program `Applications\arke.exe`'s
+        // command; a type Windows opens with anything else names another program, or none. By
+        // name: another copy of Arke (an older install, a portable one) hands the file to this
+        // one all the same.
+        let Some(program) = handler_exe(path) else {
+            return false;
+        };
+        let name = |p: &Path| p.file_name().map(|n| n.to_string_lossy().to_lowercase());
+        let ours = std::env::current_exe().ok();
+        name(&program).is_some_and(|program| ours.as_deref().and_then(name) == Some(program))
     }
 
     fn open_many(
@@ -2249,8 +2277,10 @@ pub(crate) fn restore_window(window: WindowRef) {
 }
 
 /// Starts `explorer.exe` with `target` (a path or `shell:::{CLSID}`) for something Arke can't show.
-/// Launching explorer.exe directly never goes through the folder verb, so nothing loops. Runs
-/// before any other initialization (the folder handler path of `arke.exe`).
+/// Launching explorer.exe directly doesn't go through the folder verb for a file-system folder;
+/// should a target still come straight back to Arke (#913), the callers stop handing it over
+/// after a few rounds (`open_request::hand_back`). Runs before any other initialization (the
+/// folder handler path of `arke.exe`).
 pub(crate) fn open_in_explorer(target: &str) -> bool {
     use windows::Win32::UI::Shell::SEE_MASK_FLAG_NO_UI;
     use windows::Win32::UI::WindowsAndMessaging::SW_SHOWNORMAL;
