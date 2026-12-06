@@ -23,9 +23,10 @@ use windows::Win32::Storage::FileSystem::{FILE_ATTRIBUTE_DIRECTORY, FILE_ATTRIBU
 use windows::Win32::System::Com::{CLSCTX_INPROC_SERVER, CoCreateInstance, IDataObject};
 use windows::Win32::UI::Controls::{IImageList, ILD_TRANSPARENT};
 use windows::Win32::UI::Shell::{
-    CLSID_DragDropHelper, DSH_ALLOWDROPDESCRIPTIONTEXT, IDragSourceHelper, IDragSourceHelper2,
-    SHDRAGIMAGE, SHFILEINFOW, SHGFI_SYSICONINDEX, SHGFI_TYPENAME, SHGFI_USEFILEATTRIBUTES,
-    SHGetFileInfoW, SHGetImageList, SHIL_EXTRALARGE, SHIL_JUMBO, SHIL_LARGE, SHIL_SMALL,
+    CLSID_DragDropHelper, DSH_ALLOWDROPDESCRIPTIONTEXT, IDO_SHGIOI_LINK, IDragSourceHelper,
+    IDragSourceHelper2, SHDRAGIMAGE, SHFILEINFOW, SHGFI_SYSICONINDEX, SHGFI_TYPENAME,
+    SHGFI_USEFILEATTRIBUTES, SHGetFileInfoW, SHGetIconOverlayIndexW, SHGetImageList,
+    SHIL_EXTRALARGE, SHIL_JUMBO, SHIL_LARGE, SHIL_SMALL,
 };
 use windows::Win32::UI::WindowsAndMessaging::{GetIconInfo, ICONINFO};
 use windows::core::{Interface, Owned, PCWSTR, w};
@@ -190,11 +191,15 @@ pub fn registered_type_icon(ext: &str, px: u32) -> Option<Thumbnail> {
     if index == blank {
         return None;
     }
-    pick_icon(
+    let mut icon = pick_icon(
         list_sizes_for(px)
             .into_iter()
             .map(|side| list_icon(list_of_size(side), index)),
-    )
+    )?;
+    if crate::windows::icons::is_link_extension(std::ffi::OsStr::new(ext)) {
+        crate::windows::icons::add_link_arrow(&mut icon);
+    }
+    Some(icon)
 }
 
 /// Windows' type name for files with extension `ext` (no dot), as File Explorer's Type column
@@ -402,7 +407,7 @@ fn index_icon(index: i32) -> Option<Thumbnail> {
 const LIST_SIDES: [u32; 4] = [16, 32, 48, 256];
 
 /// The image list of nominal side `side` (one of [`LIST_SIDES`]).
-const fn list_of_size(side: u32) -> u32 {
+pub(crate) const fn list_of_size(side: u32) -> u32 {
     match side {
         16 => SHIL_SMALL,
         32 => SHIL_LARGE,
@@ -414,7 +419,7 @@ const fn list_of_size(side: u32) -> u32 {
 /// The lists to try, in order, for an icon drawn `px` pixels wide: the smallest list at least that
 /// big (an exact fit needs no resampling), then the bigger ones (to shrink from), and last the
 /// smaller ones, biggest first. 0 means as large as possible, the way Windows' drag image wants it.
-fn list_sizes_for(px: u32) -> Vec<u32> {
+pub(crate) fn list_sizes_for(px: u32) -> Vec<u32> {
     if px == 0 {
         return vec![256, 48, 32];
     }
@@ -485,7 +490,27 @@ fn crop(image: &Thumbnail, x: u32, y: u32, w: u32, h: u32) -> Thumbnail {
     }
 }
 
-fn list_icon(list: u32, index: i32) -> Option<Thumbnail> {
+/// The shell's shortcut arrow as a picture the size of an icon in the list nearest `px`: transparent
+/// except for the arrow in the bottom-left corner, the overlay File Explorer draws on `.lnk` and
+/// `.url` files. `None` when the shell has no such overlay.
+pub(crate) fn link_overlay(px: u32) -> Option<Thumbnail> {
+    let id = i32::try_from(IDO_SHGIOI_LINK).ok()?;
+    // SAFETY: no icon path is given; the shell answers with the index of its shortcut overlay.
+    let overlay = unsafe { SHGetIconOverlayIndexW(PCWSTR::null(), id) };
+    if overlay <= 0 {
+        return None;
+    }
+    list_sizes_for(px).into_iter().find_map(|side| {
+        let list = list_of_size(side);
+        // SAFETY: the system image list is a process-wide COM object.
+        let images: IImageList = unsafe { SHGetImageList(i32::try_from(list).ok()?) }.ok()?;
+        // SAFETY: a COM call on the image list.
+        let index = unsafe { images.GetOverlayImage(overlay) }.ok()?;
+        list_icon(list, index)
+    })
+}
+
+pub(crate) fn list_icon(list: u32, index: i32) -> Option<Thumbnail> {
     let list = i32::try_from(list).ok()?;
     // SAFETY: the system image list is a process-wide COM object.
     let images: IImageList = unsafe { SHGetImageList(list) }.ok()?;
