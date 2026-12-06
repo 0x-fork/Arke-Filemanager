@@ -90,6 +90,12 @@ ignored.
 - The hits come in the order the This PC search lists them. The index holds names only, so a
   `content:` filter is ignored, and it leaves out what Settings › Search leaves out (excluded
   drives and folders, hidden and system items).
+- Only the command line (`arke.exe --api`, which uses Arke's pipe) searches. A `search` sent as
+  `WM_COPYDATA` is answered `unavailable` without running: that message is handled on the
+  window's own thread, which a query must not hold up.
+- Only exact name matches are returned (the similar, fuzzy names the This PC search adds when
+  nothing matches are left out). While the first index is still being built the reply is
+  `unavailable`, even though some items are already known.
 - The query runs inside the running Arke, off the window's thread, against the index it already
   has loaded: the command line never reads the index file. Without a running Arke, or while
   This PC search is off or its first index is still being built, the reply is `unavailable`.
@@ -215,7 +221,7 @@ and `null` for a folder, or when the index doesn't know it. No match is an empty
 | `unsupported_version` | `v` is not `1` |
 | `not_allowed` | `run` of a command that changes files |
 | `not_found` | `open` of a path that doesn't exist |
-| `unavailable` | Command line: Arke is running but didn't answer in time. `search`: no Arke is running, the This PC index is off or not built yet, or the search didn't finish in time |
+| `unavailable` | Command line: Arke is running but didn't answer in time. `search`: sent as `WM_COPYDATA`, no Arke is running, the This PC index is off or not built yet, or the search didn't finish in time |
 
 `message` is English text for people; tools should look at `code`.
 
