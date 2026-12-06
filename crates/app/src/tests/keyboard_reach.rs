@@ -87,7 +87,8 @@ fn signature(cx: &mut VisualTestContext) -> String {
 fn dialog_root(screen: &Screen) -> Option<Node<'_>> {
     let dialogs: Vec<Node<'_>> = screen
         .nodes()
-        .filter(|n| matches!(n.role(), "Dialog" | "AlertDialog"))
+        // Quick Look's card is an application, which keeps NVDA out of browse mode.
+        .filter(|n| matches!(n.role(), "Dialog" | "AlertDialog" | "Application"))
         .collect();
     let focus = screen.focused().map(|f| f.id());
     dialogs
@@ -385,7 +386,7 @@ const SURFACES: &[Surface] = &[
             on_a_file(ws, cx);
             cx.simulate_keystrokes("space");
         },
-        sources: &["dialog-role:explorer/preview/quick_look.rs"],
+        sources: &[],
     },
     Surface {
         name: "sort flyout",
@@ -452,14 +453,21 @@ const SURFACES: &[Surface] = &[
             on_a_file(ws, cx);
             cx.simulate_keystrokes("ctrl-l");
             cx.simulate_input(r"C:\w\");
-            // The folders under what is typed are listed in the background: Down opens their
-            // menu once they are in, so it is pressed until it does (a slow machine took a while).
+            // The folders under what is typed are listed in the background: Down picks the first
+            // once they are in, so it is pressed until the keyboard is in the menu. The menu can
+            // show up (the listing arriving during the press) before a Down has picked anything,
+            // so its mere presence is not the state to wait for.
             let deadline = Instant::now() + Duration::from_secs(20);
             loop {
                 cx.run_until_parked();
                 cx.simulate_keystrokes("down");
                 cx.run_until_parked();
-                if menu_root(&Screen::read(cx)).is_some() || Instant::now() > deadline {
+                let screen = Screen::read(cx);
+                let keyboard_in_menu = menu_root(&screen).is_some_and(|menu| {
+                    let inside = ids(&menu);
+                    screen.focused().is_some_and(|f| inside.contains(&f.id()))
+                });
+                if keyboard_in_menu || Instant::now() > deadline {
                     break;
                 }
                 std::thread::sleep(Duration::from_millis(10));
