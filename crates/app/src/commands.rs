@@ -227,6 +227,8 @@ pub(crate) static COMMANDS: &[Command] = &[
         also["backspace"],
         crate::explorer::GoUp
     ),
+    // Alt+Home: bound once, in `workspace.rs` (#878).
+    command!("go_home", WORKSPACE, ["alt-home"], crate::workspace::GoHome),
     command!(
         "go_back",
         EXPLORER_PAGES,
@@ -292,6 +294,13 @@ pub(crate) static COMMANDS: &[Command] = &[
         EXPLORER,
         ["ctrl-h"],
         crate::explorer::ToggleHidden
+    ),
+    // No key by default (#880): it is in the palette and can be given one in Settings.
+    command!(
+        "toggle_extensions",
+        EXPLORER,
+        [],
+        crate::explorer::ToggleExtensions
     ),
     command!(
         "copy_as_path",

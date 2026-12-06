@@ -475,3 +475,76 @@ fn shift_alt_up_and_down_move_a_card_a_row(cx: &mut TestAppContext) {
         "no row above"
     );
 }
+
+/// A window on `D:\`, a drive's root, with drives `C:` and `D:` on Home's list.
+fn drive_root_window(
+    cx: &mut TestAppContext,
+) -> (Entity<Workspace>, Arc<FakeShell>, &mut VisualTestContext) {
+    let fs = FakeFs::new();
+    fs.insert_dir(r"C:\", vec![dir("music")]);
+    fs.insert_dir(r"D:\", vec![dir("games")]);
+    let shell = Arc::new(FakeShell::default());
+    shell.extra_places.lock().extend([drive('C'), drive('D')]);
+    let (ws, cx) = setup_workspace_with(cx, fs, Arc::clone(&shell), r"D:\");
+    let view = ws.update(cx, |ws, _| ws.active_view().clone());
+    wait_until(cx, &view, "load", |v| {
+        loaded(r"D:\")(v) && v.places.len() > 2
+    });
+    cx.simulate_resize(gpui::size(gpui::px(1200.), gpui::px(900.)));
+    screen::connect(cx);
+    (ws, shell, cx)
+}
+
+/// #878: Up in a drive's root has no folder to go to, so it opens Home in this tab with the
+/// keyboard on the drive that was left, which a screen reader reads out. The key and the button do
+/// the same.
+#[gpui::test]
+fn up_in_a_drive_root_opens_home_on_that_drive(cx: &mut TestAppContext) {
+    let (ws, _shell, cx) = drive_root_window(cx);
+    assert!(cx.debug_bounds("home-path-row").is_none(), "a folder shows");
+
+    key(cx, "alt-up");
+    settle(cx, "Home opens", |cx| {
+        cx.debug_bounds("home-path-row").is_some()
+    });
+    settle(cx, "the drive is focused", |cx| {
+        cursor(&ws, cx).as_deref() == Some(DRIVE_D)
+    });
+    assert_eq!(stop(&ws, cx), "list0", "the page has the keyboard");
+
+    // Back is the folder, and the Up button there works too.
+    key(cx, "alt-left");
+    settle(cx, "the folder is back", |cx| {
+        cx.debug_bounds("home-path-row").is_none()
+    });
+    click_drawn_with(cx, "up", gpui::Modifiers::none());
+    settle(cx, "Home opens from the button", |cx| {
+        cx.debug_bounds("home-path-row").is_some() && cursor(&ws, cx).as_deref() == Some(DRIVE_D)
+    });
+}
+
+/// #878: while Home shows, Alt+Up there steps aside and leaves the drive's root shown instead of
+/// opening Home again.
+#[gpui::test]
+fn up_on_home_over_a_drive_root_does_not_reopen_home(cx: &mut TestAppContext) {
+    let (_ws, _shell, cx) = drive_root_window(cx);
+    key(cx, "alt-up");
+    settle(cx, "Home opens", |cx| {
+        cx.debug_bounds("home-path-row").is_some()
+    });
+    key(cx, "alt-up");
+    settle(cx, "Home steps aside", |cx| {
+        cx.debug_bounds("home-path-row").is_none()
+    });
+}
+
+/// #878: Alt+Home (the "Go to Home" command) opens Home in this tab.
+#[gpui::test]
+fn alt_home_opens_home(cx: &mut TestAppContext) {
+    let (_ws, _shell, cx) = drive_root_window(cx);
+    assert!(cx.debug_bounds("home-path-row").is_none(), "a folder shows");
+    key(cx, "alt-home");
+    settle(cx, "Home opens", |cx| {
+        cx.debug_bounds("home-path-row").is_some()
+    });
+}
