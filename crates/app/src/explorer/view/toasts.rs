@@ -92,10 +92,20 @@ struct ToastKeys {
 
 impl Explorer {
     /// Regular toasts close after a while; errors and progress don't.
+    ///
+    /// The countdown waits while the pointer is on the toast and starts over when it leaves.
+    /// A finished (or abandoned) countdown is forgotten, so the same text shown again later (a
+    /// second delete: "Moved to Recycle Bin") gets a timer of its own (#887).
     pub(super) fn schedule_notice_dismiss(&mut self, cx: &mut Context<Self>) {
         let Some(notice) = self.notice.text.clone() else {
+            self.notice.toast.timer = None;
+            self.notice.toast.hovered = false;
             return;
         };
+        if self.notice.toast.hovered {
+            self.notice.toast.timer = None;
+            return;
+        }
         if self
             .notice
             .toast
@@ -124,6 +134,10 @@ impl Explorer {
         let task = cx.spawn(async move |this, cx| {
             cx.background_executor().timer(ttl).await;
             let _ = this.update(cx, |this, cx| {
+                // This task is finished: let go of it without cancelling it from inside.
+                if let Some((_, done)) = this.notice.toast.timer.take() {
+                    done.detach();
+                }
                 if this.notice.text.as_deref() == Some(shown.as_str()) {
                     this.notice.text = None;
                     cx.notify();
@@ -248,14 +262,25 @@ impl Explorer {
                 cx.notify();
             })),
         ));
-        toast(
-            "toast-notice",
-            Icon::ArrowRight,
-            notice.to_owned(),
-            Tone::Normal,
-            Progress::None,
-            actions,
-        )
+        // The countdown to close waits while the pointer is on the toast (see
+        // `schedule_notice_dismiss`).
+        div()
+            .id("toast-notice-hover")
+            .on_hover(cx.listener(|this, hovered: &bool, _, cx| {
+                if this.notice.toast.hovered != *hovered {
+                    this.notice.toast.hovered = *hovered;
+                    cx.notify();
+                }
+            }))
+            .child(toast(
+                "toast-notice",
+                Icon::ArrowRight,
+                notice.to_owned(),
+                Tone::Normal,
+                Progress::None,
+                actions,
+            ))
+            .into_any_element()
     }
 
     #[expect(
@@ -1047,6 +1072,8 @@ impl Notice {
 pub(crate) struct NoticeToast {
     /// The notice counting down to close, and its timer.
     timer: Option<(String, gpui::Task<()>)>,
+    /// The pointer is on the toast: the countdown waits.
+    hovered: bool,
     /// The toast drawn last frame (text, offers Undo), to notice it going away.
     shown: Option<(String, bool)>,
     /// A toast that just went away, fading out.
@@ -1057,6 +1084,7 @@ impl NoticeToast {
     pub(super) const fn new() -> Self {
         Self {
             timer: None,
+            hovered: false,
             shown: None,
             closing: None,
         }
