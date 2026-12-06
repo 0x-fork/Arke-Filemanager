@@ -303,6 +303,15 @@ fn usage_bar(used: f32) -> gpui::Div {
         )
 }
 
+/// The space of a place that has a card among the drives (`Some(None)`: no space known), or `None`
+/// when it has none: mapped drives are shown with the network, unless that is hidden.
+fn drive_card_space(place: &Place, network_hidden: bool) -> Option<Option<(u64, u64)>> {
+    match place.kind {
+        PlaceKind::Drive { remote, space } if !remote || network_hidden => Some(space),
+        _ => None,
+    }
+}
+
 /// What a card is known by while it is the picked one.
 fn card_key(id: (&str, usize)) -> String {
     format!("{}-{}", id.0, id.1)
@@ -1570,6 +1579,28 @@ impl HomePage {
         true
     }
 
+    /// Puts the keyboard on the card of the drive `root` (`C:\`), after Up left that drive's
+    /// root (#878): its card is the picked one, scrolled into view, and the page reports it as
+    /// the focused item to screen readers. Nothing happens when the drive has no card.
+    pub(crate) fn pick_drive(&mut self, root: &Path, cx: &mut Context<Self>) {
+        let network_hidden = SettingsStore::global(cx)
+            .read(cx)
+            .settings
+            .is_hidden(SidebarSection::Network);
+        let Some(ix) = self
+            .places
+            .iter()
+            .filter(|p| drive_card_space(p, network_hidden).is_some())
+            .position(|p| arke_core::path::same(&p.path, root))
+        else {
+            return;
+        };
+        self.selected_card = Some(card_key(("home-drive", ix)));
+        self.selected_recent = None;
+        self.reveal.set(true);
+        cx.notify();
+    }
+
     /// Tab (`forward`) or Shift+Tab into the page from the rest of the window: the first card of
     /// its first or last section, so a round visits every section, whatever was picked before.
     /// The cards are only recorded while the page has the keyboard, so Shift+Tab picks the last
@@ -1710,10 +1741,7 @@ impl Render for HomePage {
         let places = Arc::clone(&self.places);
         let mut drives: Vec<AnyElement> = places
             .iter()
-            .filter_map(|p| match p.kind {
-                PlaceKind::Drive { remote, space } if !remote || network_hidden => Some((p, space)),
-                _ => None,
-            })
+            .filter_map(|p| drive_card_space(p, network_hidden).map(|space| (p, space)))
             .enumerate()
             .map(|(ix, (p, space))| {
                 let id = ("home-drive", ix);

@@ -170,6 +170,9 @@ actions!(
         FocusComputerSearch,
         ToggleSearchMode,
         ToggleHidden,
+        /// Shows or hides file name extensions, as the view options' switch does (no key by
+        /// default, #880).
+        ToggleExtensions,
         /// Ctrl+Shift+C: quoted paths of the selection, one per line, or the current folder if
         /// nothing is selected.
         CopyAsPath,
@@ -550,6 +553,9 @@ pub(crate) enum ExplorerEvent {
     },
     /// Home picked from the path bar's drive menu: the workspace shows the Home page.
     OpenHome,
+    /// Up from a drive's root (#878): the workspace shows Home in this tab with the keyboard on
+    /// this drive's card.
+    UpToHome(PathBuf),
     /// A folder typed or picked in the path bar on the Home page (#479): the workspace opens it
     /// as a folder picked on Home.
     PathFromHome(PathBuf),

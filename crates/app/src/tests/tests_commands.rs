@@ -819,6 +819,68 @@ fn open_in_terminal_and_duplicate_tab_are_commands_without_a_key(cx: &mut TestAp
     }
 }
 
+/// #880: "Show or hide file name extensions" is a command with no key by default, in the palette
+/// and in Settings > Keyboard shortcuts; running it flips the setting the view options' switch
+/// flips.
+#[gpui::test]
+fn the_extensions_command_toggles_the_setting_and_is_listed(cx: &mut TestAppContext) {
+    let (ws, cx) = start(cx);
+    let command = COMMANDS
+        .iter()
+        .find(|c| c.id == "toggle_extensions")
+        .expect("toggle_extensions is a command");
+    assert!(command.default_keys().is_empty() && !command.changes_files);
+    let shown = |cx: &mut VisualTestContext| {
+        cx.update(|_, cx| SettingsStore::global(cx).read(cx).settings.show_extensions)
+    };
+    let before = shown(cx);
+
+    cx.simulate_keystrokes("ctrl-shift-p");
+    cx.run_until_parked();
+    cx.simulate_input("name extensions");
+    cx.run_until_parked();
+    assert_eq!(
+        labels(&ws, cx).first(),
+        Some(&t!("cmd.toggle_extensions").into_owned())
+    );
+    assert_eq!(
+        palette(&ws, cx)
+            .update(cx, |p, _| p.row_shortcuts())
+            .first(),
+        Some(&None),
+        "no key"
+    );
+    cx.simulate_keystrokes("enter");
+    cx.run_until_parked();
+    assert_eq!(shown(cx), !before);
+
+    open_shortcuts(cx, "extensions");
+    assert!(cx.debug_bounds("shortcut-key-toggle_extensions").is_some());
+}
+
+/// #878: "Go to Home" is a command with Alt+Home by default.
+#[gpui::test]
+fn go_to_home_is_a_command_with_alt_home(cx: &mut TestAppContext) {
+    let (ws, cx) = start(cx);
+    cx.simulate_keystrokes("ctrl-shift-p");
+    cx.run_until_parked();
+    cx.simulate_input("go to home");
+    cx.run_until_parked();
+    assert_eq!(
+        labels(&ws, cx).first(),
+        Some(&t!("cmd.go_home").into_owned())
+    );
+    assert_eq!(
+        palette(&ws, cx)
+            .update(cx, |p, _| p.row_shortcuts())
+            .first(),
+        Some(&Some("Alt+Home".to_owned()))
+    );
+    cx.simulate_keystrokes("enter");
+    cx.run_until_parked();
+    assert!(cx.debug_bounds("home-path-row").is_some(), "Home shows");
+}
+
 #[gpui::test]
 fn open_in_terminal_is_in_the_shortcuts_list(cx: &mut TestAppContext) {
     let (_ws, cx) = start(cx);

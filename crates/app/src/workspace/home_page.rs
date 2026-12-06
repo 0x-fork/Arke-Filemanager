@@ -212,6 +212,21 @@ impl Workspace {
         self.open_home_as(new_tab, new_tab, window, cx);
     }
 
+    /// Up from the root of `drive` (#878): Home opens in this tab, as the path bar's Home item
+    /// opens it, with the keyboard on the card of the drive that was left, so a screen reader
+    /// says where it landed.
+    pub(super) fn open_home_from_drive(
+        &mut self,
+        drive: &std::path::Path,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        self.open_home(false, window, cx);
+        if let Some(page) = self.home_here() {
+            page.view.update(cx, |home, cx| home.pick_drive(drive, cx));
+        }
+    }
+
     /// Ctrl+T (and the New tab buttons) set to Home: always a new tab with Home, even when Home
     /// is already open somewhere. Every tab has its own Home page, so the others stay as they are.
     pub(super) fn open_home_tab(&mut self, window: &mut Window, cx: &mut Context<Self>) {

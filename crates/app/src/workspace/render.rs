@@ -9,7 +9,7 @@ use rust_i18n::t;
 
 use super::tooltips::note_menu_open;
 use super::{
-    CompareFolders, DuplicateTab, OpenPalette, OpenSetupGuide, OpenTerminal, OpenWorkspaces,
+    CompareFolders, DuplicateTab, GoHome, OpenPalette, OpenSetupGuide, OpenTerminal, OpenWorkspaces,
     SelectDifferences, ToggleSyncBrowsing, Workspace, drag_area, sidebar, strip_drag_area, tabmove,
     tabstrip, update_page,
 };
@@ -180,7 +180,16 @@ impl Render for Workspace {
                 this.page_key(window, cx, |e, window, cx| e.focus_path_bar(a, window, cx));
             }))
             .on_action(cx.listener(|this, a: &crate::explorer::GoUp, window, cx| {
-                this.page_key(window, cx, |e, window, cx| e.go_up(a, window, cx));
+                // The page steps aside; from a drive's root Up would open Home again, which is
+                // what the key was pressed on.
+                this.page_key(window, cx, |e, window, cx| {
+                    if !e.at_drive_root() {
+                        e.go_up(a, window, cx);
+                    }
+                });
+            }))
+            .on_action(cx.listener(|this, _: &GoHome, window, cx| {
+                this.open_home(false, window, cx);
             }))
             // Back and forward on a page, as the mouse buttons there: the pane steps through its
             // history, pages included.

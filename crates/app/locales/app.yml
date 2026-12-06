@@ -11097,6 +11097,14 @@ cmd.go_up:
   es: Subir un nivel
   pt-BR: Subir um nível
   ja: 1 つ上の階層へ
+cmd.go_home:
+  en: Go to Home
+  zh-TW: 前往首頁
+  zh-CN: 转到主页
+  de: Zum Start wechseln
+  es: Ir a Inicio
+  pt-BR: Ir para a Página Inicial
+  ja: ホームへ移動
 cmd.go_back:
   en: Back
   zh-TW: 上一頁
@@ -11177,6 +11185,14 @@ cmd.toggle_hidden:
   es: Mostrar u ocultar archivos ocultos
   pt-BR: Mostrar ou ocultar arquivos ocultos
   ja: 隠しファイルの表示 / 非表示
+cmd.toggle_extensions:
+  en: Show or hide file name extensions
+  zh-TW: 顯示或隱藏副檔名
+  zh-CN: 显示或隐藏文件扩展名
+  de: Dateinamenerweiterungen ein- oder ausblenden
+  es: Mostrar u ocultar extensiones de nombre de archivo
+  pt-BR: Mostrar ou ocultar extensões de nomes de arquivos
+  ja: ファイル名拡張子の表示 / 非表示
 cmd.copy_as_path:
   en: Copy as path
   zh-TW: 複製為路徑
