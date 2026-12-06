@@ -447,12 +447,12 @@ fn hit_row(
         .into_any_element()
 }
 
-/// The box in the Settings title bar, drawn like the folder search box. `fill`: with the tabs in
-/// the title bar, where it fills the box the page's first row gives it, as wide as a folder
-/// tab's path box (`explorer::page_search_row`).
+/// The box in the Settings title bar, drawn like the folder search box. It fills the slot it is
+/// put in: as wide as a folder tab's path box with the tabs in the title bar
+/// (`explorer::page_search_row`), as the other pages' in their title row otherwise
+/// (`workspace::title_bar`, `page_title_middle`).
 pub(super) fn search_box(
     search: &Search,
-    fill: bool,
     window: &Window,
     cx: &mut Context<SettingsPanel>,
 ) -> AnyElement {
@@ -460,15 +460,8 @@ pub(super) fn search_box(
     let typed = !search.input.read(cx).text().is_empty();
     crate::components::search_frame(focused, typed)
         .debug_selector(|| "settings-search".to_owned())
-        .map(|d| {
-            if fill {
-                d.w_full()
-            } else {
-                d.flex_shrink(1.)
-                    .w(theme::scaled_px(320.))
-                    .min_w(theme::scaled_px(140.))
-            }
-        })
+        // Its slot sizes it: the path box's, or the title row's as on the other pages.
+        .w_full()
         .child(
             svg()
                 .path(Icon::Search.path())

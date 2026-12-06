@@ -371,10 +371,11 @@ pub fn sidebar_gone() -> bool {
     SIDEBAR_GONE.load(Ordering::Relaxed)
 }
 
-/// The sidebar's width now: full, the column of icons, or none when it has nothing to show.
+/// The sidebar's width now: full, the column of icons, or when it has nothing to show the
+/// [`paper_gap`] the window leaves before the paper there instead, as on the right.
 pub fn sidebar_width() -> Pixels {
     if sidebar_gone() {
-        Pixels::ZERO
+        paper_gap()
     } else if sidebar_collapsed() {
         rail_w()
     } else {

@@ -998,7 +998,21 @@ impl SettingsPanel {
 
     /// Settings top bar: title, the search box between drag areas, caption buttons. With the tabs
     /// in the title bar there is none: the search box is the paper's first row.
-    fn render_top_bar(&self, search_box: AnyElement, window: &Window) -> impl IntoElement + use<> {
+    fn render_top_bar(
+        &self,
+        search_box: AnyElement,
+        window: &Window,
+        cx: &App,
+    ) -> impl IntoElement + use<> {
+        let middle = Workspace::page_title_middle(
+            t!("settings.title").into_owned(),
+            Icon::Settings,
+            Some(search_box),
+            ["settings-drag", "settings-drag-end"],
+            &self.workspace,
+            window,
+            cx,
+        );
         div()
             .h(theme::h_bar())
             .flex_none()
@@ -1006,36 +1020,11 @@ impl SettingsPanel {
             .items_center()
             .gap(theme::s_2())
             .pr(theme::s_8())
-            .child(
-                div()
-                    .flex()
-                    .flex_none()
-                    .items_center()
-                    .gap(theme::s_8())
-                    .px(theme::s_8())
-                    .child(
-                        svg()
-                            .path(Icon::Settings.path())
-                            .size(theme::icon())
-                            .text_color(theme::text_muted()),
-                    )
-                    .child(
-                        div()
-                            .font_weight(theme::FW_STRONG)
-                            .child(t!("settings.title").into_owned()),
-                    ),
-            )
-            .child(
-                super::drag_area_of("settings-drag", self.workspace.clone())
-                    .flex_1()
-                    .h_full(),
-            )
-            .child(search_box)
-            .child(
-                super::drag_area_of("settings-drag-end", self.workspace.clone())
-                    .flex_1()
-                    .h_full(),
-            )
+            // Without the sidebar's column, what its top row had, as on the other pages.
+            .when(theme::sidebar_gone(), |d| {
+                d.child(Workspace::window_lead_of(self.workspace.clone()))
+            })
+            .children(middle)
             .child(crate::explorer::caption_buttons(window))
     }
 
@@ -1225,7 +1214,7 @@ impl Render for SettingsPanel {
         self.sync_dropdown_popup(window, cx);
         let s = SettingsStore::global(cx).read(cx).settings.clone();
         let tabs_in_title = Workspace::tabs_in_title(cx);
-        let search_box = search::search_box(&self.search, tabs_in_title, window, cx);
+        let search_box = search::search_box(&self.search, window, cx);
         // Tabs in the title bar: no title row of the page's own (the window's has the tabs and
         // the window buttons); the search box is the first row of the paper, where a folder tab's
         // path box is.
@@ -1235,7 +1224,7 @@ impl Render for SettingsPanel {
                 Some(crate::explorer::page_search_row(search_box, [], cx)),
             )
         } else {
-            (Some(self.render_top_bar(search_box, window)), None)
+            (Some(self.render_top_bar(search_box, window, cx)), None)
         };
         let strip_room = Self::strip_room(cx);
         #[cfg(windows)]

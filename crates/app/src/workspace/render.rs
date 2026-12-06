@@ -10,8 +10,8 @@ use rust_i18n::t;
 use super::tooltips::note_menu_open;
 use super::{
     CompareFolders, DuplicateTab, OpenPalette, OpenSetupGuide, OpenTerminal, OpenWorkspaces,
-    SelectDifferences, ToggleSyncBrowsing, Workspace, sidebar, strip_drag_area, tabmove, tabstrip,
-    update_page,
+    SelectDifferences, ToggleSyncBrowsing, Workspace, drag_area, sidebar, strip_drag_area, tabmove,
+    tabstrip, update_page,
 };
 use crate::a11y::A11yExt as _;
 use crate::theme::{self, UiFont as _};
@@ -408,14 +408,26 @@ impl Workspace {
                 .into_any_element(),
             None => content,
         };
-        // With nothing to show the sidebar's column isn't drawn (`theme::sidebar_gone`).
+        // With nothing to show the sidebar's column isn't drawn (`theme::sidebar_gone`): the
+        // window leaves the gap before the paper it leaves after it, its top a drag area as the
+        // title row's.
         let gone = theme::sidebar_gone();
+        let left = if gone {
+            div()
+                .w(theme::sidebar_width())
+                .flex_none()
+                .h_full()
+                .child(drag_area("sidebar-gap", cx).w_full().h(theme::h_bar()))
+                .into_any_element()
+        } else {
+            left.into_any_element()
+        };
         div()
             .relative()
             .flex()
             .flex_1()
             .min_h_0()
-            .when(!gone, |d| d.child(left))
+            .child(left)
             .child(content)
             .when(!gone, |d| d.children(self.render_sidebar_edge(cx)))
             .into_any_element()

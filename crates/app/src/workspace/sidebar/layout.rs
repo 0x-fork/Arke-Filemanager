@@ -165,13 +165,15 @@ impl SectionRuns {
             .iter()
             .find(|i| shown(i) && (**i != Item::Tabs || !horizontal))
             .copied();
-        let sticky_home = first == Some(Item::Home);
+        // While the layout editor is open Home is a row of the list like the other sections, so
+        // dragging it doesn't change what the sidebar is made of under the drag.
+        let editing = crate::layout::marks::on();
+        let sticky_home = !editing && first == Some(Item::Home);
         if sticky_home {
             above.retain(|i| *i != Item::Home);
         }
         // With every section hidden the lists aren't drawn (no empty room above the tabs); while
         // the layout editor is open the hidden sections are drawn too, faded, where they are.
-        let editing = crate::layout::marks::on();
         let below_drawn = below.iter().any(shown) || (editing && !below.is_empty());
         let above_drawn = above.iter().any(shown) || (editing && !above.is_empty());
         Self {

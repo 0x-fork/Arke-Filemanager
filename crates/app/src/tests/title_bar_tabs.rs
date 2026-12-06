@@ -164,8 +164,8 @@ fn tabs_in_the_title_bar_share_its_row(cx: &mut TestAppContext) {
     );
     assert!(!drawn(cx, "filter-box"), "no search box in the title row");
     assert!(
-        !drawn(cx, "toggle-tab-layout"),
-        "the layout button is in the tab menu"
+        drawn(cx, "toggle-tab-layout"),
+        "the tabs go back to the sidebar from the row, as from the strip's own row"
     );
     assert!(!drawn(cx, "all-tabs"), "one tab fits");
     let row = bounds(cx, "pane-row");
@@ -404,6 +404,56 @@ fn the_pages_search_where_the_path_box_is(cx: &mut TestAppContext) {
     super::recycle_bin::read_bin(cx);
     open_recycle(cx);
     check(cx, "page-search", "Recycle Bin");
+}
+
+/// With the navigation group in the pane bar, Home draws it before its path box as a folder does,
+/// and the pages' search box is still where a folder's path box is: the group doesn't push it
+/// off, nor does the sidebar's width.
+#[gpui::test]
+fn the_pages_search_where_the_path_box_is_after_the_navigation(cx: &mut TestAppContext) {
+    let (_ws, _view, cx) = open_in_title(cx, 1500., NavPlace::PaneBar);
+    let path = bounds(cx, "path-bar");
+    cx.dispatch_action(crate::workspace::OpenSettings);
+    settle(cx);
+    let search = bounds(cx, "settings-search");
+    assert!(
+        near(search.left(), path.left(), 2.),
+        "Settings: {path:?}, {search:?}"
+    );
+    close_settings(cx);
+    settle(cx);
+    open_home(cx, false);
+    settle(cx);
+    assert!(drawn(cx, "pane-nav"), "Home has the navigation group too");
+    let search = bounds(cx, "page-search");
+    let home_path = bounds(cx, "path-bar");
+    assert!(
+        near(search.left(), path.left(), 2.) && near(home_path.left(), path.left(), 2.),
+        "Home: the folder's {path:?}, the search {search:?}, Home's path box {home_path:?}"
+    );
+}
+
+/// The pages' search box in their own title row is where a folder tab's is, as wide: switching
+/// tabs leaves it in place.
+#[gpui::test]
+fn the_pages_search_where_the_folders_search_is(cx: &mut TestAppContext) {
+    let (_ws, _view, cx) = open(cx, 1500.);
+    let folder = bounds(cx, "filter-box");
+    let check = |cx: &mut VisualTestContext, selector: &'static str, page: &str| {
+        settle(cx);
+        let search = bounds(cx, selector);
+        assert!(
+            near(search.left(), folder.left(), 2.)
+                && near(search.size.width, folder.size.width, 2.),
+            "{page}: the folder's {folder:?}, the page's {search:?}"
+        );
+    };
+    cx.dispatch_action(crate::workspace::OpenSettings);
+    check(cx, "settings-search", "Settings");
+    close_settings(cx);
+    settle(cx);
+    open_home(cx, false);
+    check(cx, "page-search", "Home");
 }
 
 /// Outside the title bar the pages keep their search box in their own title row.

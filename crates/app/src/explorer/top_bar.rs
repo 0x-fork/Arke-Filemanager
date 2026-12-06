@@ -60,27 +60,44 @@ pub(crate) fn tabs_in_title_bar_of(settings: &crate::settings::Settings) -> bool
         && settings.tab_strip_place == crate::settings::TabStripPlace::TitleBar
 }
 
-/// Where the active pane's path box was drawn last, in window coordinates. The pages with a search
-/// box of their own (Settings, Home, the Recycle Bin) draw it there with the tabs in the title
-/// bar, so it sits where a folder tab's path box is ([`page_search_row`]).
-#[derive(Default)]
-struct PathBoxSlot(Rc<Cell<Bounds<Pixels>>>);
+/// Where the active pane's path box was drawn last, and its pane bar. The pages with a search box
+/// of their own (Settings, Home, the Recycle Bin) draw it as far into their first row as the path
+/// box is into the pane bar, with the tabs in the title bar ([`page_search_row`]): where a folder
+/// tab's path box is, however far the sidebar reaches now.
+/// And, with the tabs not in the title bar, where the active pane's search box was drawn last in
+/// the title row (`title`: its distance from the row's start and its width), where the pages put
+/// theirs in their own title row ([`title_search_place`]).
+#[derive(Clone, Default)]
+struct PathBoxSlot {
+    path: Rc<Cell<Bounds<Pixels>>>,
+    bar: Rc<Cell<Bounds<Pixels>>>,
+    title: Rc<Cell<Option<(Pixels, Pixels)>>>,
+}
 
 impl gpui::Global for PathBoxSlot {}
 
+/// Where a page's own title row puts its search box: as far into the row (from where the page's
+/// name starts) and as wide as a folder tab's search box was drawn last, so switching between
+/// them leaves it in place. `None` before a folder's title row was drawn.
+pub(crate) fn title_search_place(cx: &gpui::App) -> Option<(Pixels, Pixels)> {
+    cx.try_global::<PathBoxSlot>()?.title.get()
+}
+
+/// How wide a page's name is drawn in its title row (strong, at the row's text size).
+pub(crate) fn title_name_width(name: &str, window: &Window) -> Pixels {
+    text_width(name, theme::fs_14(), theme::FW_STRONG, window)
+}
+
 /// Where a page's search box goes with the tabs in the title bar: its distance from the page's
-/// left edge and its width, those of the folder tab's path box as last drawn. Before any folder
-/// was drawn, the pane row's usual start (padding, Up, gap) and a usual width.
+/// left edge and its width, those of the folder tab's path box in its pane bar as last drawn.
+/// Before any folder was drawn, the pane row's usual start (padding, Up, gap) and a usual width.
 fn page_search_slot(cx: &gpui::App) -> (Pixels, Pixels) {
     let bounds = cx
         .try_global::<PathBoxSlot>()
-        .map(|slot| slot.0.get())
-        .filter(|b| b.size.width > px(0.));
+        .map(|slot| (slot.path.get(), slot.bar.get()))
+        .filter(|(path, _)| path.size.width > px(0.));
     match bounds {
-        Some(b) => (
-            (b.left() - theme::sidebar_width()).max(px(0.)),
-            b.size.width,
-        ),
+        Some((path, bar)) => ((path.left() - bar.left()).max(px(0.)), path.size.width),
         None => (
             theme::s_8() + theme::h_ctl() + theme::s_4(),
             theme::scaled_px(280.),
@@ -181,6 +198,15 @@ pub(crate) struct TopRow {
 
 /// Records `bounds` of the element it's drawn in; draws once more when they change (they don't
 /// depend on what's drawn with them, so this settles at once).
+impl Explorer {
+    /// Notes where the pane bar is drawn, for the pages' search box ([`PathBoxSlot`]): the
+    /// active pane's, with the search in the path box. Its parent must be `relative`.
+    pub(super) fn measure_pane_bar(&self, cx: &mut gpui::App) -> Option<AnyElement> {
+        (self.display.search_in_path && self.pane.active)
+            .then(|| measure(&cx.default_global::<PathBoxSlot>().bar))
+    }
+}
+
 fn measure(cell: &Rc<Cell<Bounds<Pixels>>>) -> AnyElement {
     let cell = Rc::clone(cell);
     canvas(
@@ -191,7 +217,10 @@ fn measure(cell: &Rc<Cell<Bounds<Pixels>>>) -> AnyElement {
         },
         |_, (), _, _| {},
     )
+    // From the element's corner, not where its padding starts its content.
     .absolute()
+    .top_0()
+    .left_0()
     .size_full()
     .into_any_element()
 }
@@ -352,6 +381,11 @@ impl Explorer {
             let last = (middle.right() - width).max(middle.left());
             centered.clamp(middle.left(), last) - middle.left()
         });
+        // Where the pages put their search box in their own title row (`title_search_place`).
+        if let Some(lead) = lead {
+            let place = (middle.left() - row.left() + lead, width);
+            cx.default_global::<PathBoxSlot>().title.set(Some(place));
+        }
         let mut controls: Vec<AnyElement> = Vec::new();
         controls.push(
             div()
@@ -523,23 +557,20 @@ impl Explorer {
         // The active pane's path box is where the pages put their search box (tabs in the title
         // bar).
         let path_box = (self.display.search_in_path && self.pane.active)
-            .then(|| Rc::clone(&cx.default_global::<PathBoxSlot>().0));
+            .then(|| cx.default_global::<PathBoxSlot>().clone());
         // The row's buttons are recorded as they are built (see `explorer/toolbar.rs`).
         let held = self.toolbar.focus.is_focused(window);
         self.toolbar
             .begin(held, held && window.last_input_was_keyboard());
         // Up, the folder's or the selection's actions, the view buttons.
-        // The layout editor draws its own bar after Up (`layout/marks.rs`).
-        let up = self
-            .mark_up(div())
-            .child(super::ghost_button(
-                "up",
-                Icon::ArrowUp,
-                can_up,
-                t!("nav.up"),
-                cx.listener(|this, _: &ClickEvent, w, cx| this.go_up(&GoUp, w, cx)),
-            ))
-            .into_any_element();
+        let up = super::ghost_button(
+            "up",
+            Icon::ArrowUp,
+            can_up,
+            t!("nav.up"),
+            cx.listener(|this, _: &ClickEvent, w, cx| this.go_up(&GoUp, w, cx)),
+        )
+        .into_any_element();
         let info = match fold.selection {
             Some(layout) if selecting => self.render_selection_actions(layout, cx),
             _ => self.render_folder_actions(self.compact_bar(), cx),
@@ -588,7 +619,7 @@ impl Explorer {
                     .h_full()
                     // The path box keeps its own menus: what it doesn't take stays its own.
                     .on_mouse_down(MouseButton::Right, |_, _, cx| cx.stop_propagation())
-                    .children(path_box.as_ref().map(measure))
+                    .children(path_box.as_ref().map(|slot| measure(&slot.path)))
                     .child(path),
             )
             .child(info)
@@ -613,7 +644,13 @@ impl Explorer {
         let overlays = self.render_path_overlays(window, cx);
         let up = super::ghost_button("up", Icon::ArrowUp, false, t!("nav.up"), |_, _, _| {})
             .into_any_element();
-        div()
+        // The navigation group where a folder's pane bar has it (moved there, or there because
+        // the sidebar isn't drawn): Back steps through the pane's history, Home included, as
+        // Alt+Left does here. Not while the layout editor is open, which arranges the pane bar.
+        let nav = (self.display.bar.nav_in_pane(false) && !crate::layout::marks::on())
+            .then(|| self.render_pane_nav(cx))
+            .flatten();
+        let row = div()
             .id("home-path-row")
             .debug_selector(|| "home-path-row".to_owned())
             .a11y(gpui::Role::Toolbar, t!("a11y.toolbar"))
@@ -626,8 +663,20 @@ impl Explorer {
             .pr(theme::s_12())
             .child(up)
             .child(div().flex().flex_1().min_w(path_min()).h_full().child(path))
-            .children(overlays)
-            .into_any_element()
+            .children(overlays);
+        match nav {
+            // Laid out as the pane bar lays out the group and its row, so the path box is where
+            // a folder's is.
+            Some(nav) => div()
+                .flex()
+                .flex_none()
+                .items_center()
+                .pl(theme::s_8())
+                .child(nav)
+                .child(div().flex_1().min_w_0().flex().flex_col().child(row))
+                .into_any_element(),
+            None => row.into_any_element(),
+        }
     }
 
     // ───────────────────────── The search in the path box ─────────────────────────

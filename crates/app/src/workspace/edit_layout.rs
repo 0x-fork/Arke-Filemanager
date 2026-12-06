@@ -245,10 +245,12 @@ pub(super) struct Editor {
     marks: Rc<Marks>,
     /// The item being dragged, while a drag goes on: the places it can go show for it.
     dragging: Cell<Option<Item>>,
-    /// The item under the pointer: the dock's hint line says what it is.
+    /// The item under the pointer: a label beside it says what it is.
     hovered: Option<Item>,
     /// The state the pane bar is shown in.
     scene: Scene,
+    /// The last pass of the dragged item over another ([`over_slot`]).
+    last_swap: Rc<LastSwap>,
 }
 
 impl Drop for Editor {
@@ -356,11 +358,7 @@ impl Arrangement {
     /// The items the window draws itself, which the editor puts its handles over: the
     /// navigation group's and the sidebar's sections (the pane bar's are the editor's own).
     fn window_pieces(&self) -> impl Iterator<Item = Item> + '_ {
-        self.nav_top
-            .iter()
-            .chain(&self.nav_pane)
-            .chain(&self.sections)
-            .copied()
+        self.nav_top.iter().chain(&self.sections).copied()
     }
 }
 
@@ -539,7 +537,7 @@ type SectionsFlip = crate::motion::Flip<(Item, usize)>;
 fn over_slot(
     (target, bounds): (Item, Bounds<Pixels>),
     e: &DragMoveEvent<DraggedPiece>,
-    (reorder, rows, scene): (&Reorder<Item>, &SectionsFlip, Scene),
+    (reorder, rows, scene, last): (&Reorder<Item>, &SectionsFlip, Scene, &LastSwap),
     cx: &mut App,
 ) {
     let item = e.drag(cx).item;
@@ -548,6 +546,14 @@ fn over_slot(
         || !item.orderable()
         || !target.orderable()
         || !bounds.contains(&e.event.position)
+    {
+        return;
+    }
+    // Just past `target`, the items still slide and are measured where they pass: passing it
+    // back at once would rock them to and fro under a still pointer.
+    if last
+        .get()
+        .is_some_and(|(i, t, at)| i == item && t == target && at.elapsed() < SETTLE)
     {
         return;
     }
@@ -576,6 +582,7 @@ fn over_slot(
     if item.region() == Region::Sidebar {
         rows.moved();
     }
+    last.set(Some((item, target, std::time::Instant::now())));
     store.update(cx, |store, cx| {
         store.update(
             |s| {
@@ -585,6 +592,13 @@ fn over_slot(
         );
     });
 }
+
+/// The last pass of a dragged item over another, and when: [`over_slot`] doesn't pass it back
+/// until the slide is done ([`SETTLE`]).
+type LastSwap = Cell<Option<(Item, Item, std::time::Instant)>>;
+
+/// How long the items take to slide to their new places.
+const SETTLE: std::time::Duration = std::time::Duration::from_millis(260);
 
 /// Where a dragged item would land: a line across the empty place it left, upright where the
 /// items sit side by side (`across`).
@@ -1069,6 +1083,8 @@ struct Paint {
     dragging: Option<Item>,
     /// The sidebar's rows, which slide with their sections.
     rows: Rc<SectionsFlip>,
+    /// The last pass of the dragged item over another ([`over_slot`]).
+    last_swap: Rc<LastSwap>,
     /// The state the pane bar is shown in.
     scene: Scene,
 }
@@ -1203,6 +1219,7 @@ impl Paint {
     ) -> AnyElement {
         let reorder = Rc::clone(&self.reorder);
         let rows = Rc::clone(&self.rows);
+        let last = Rc::clone(&self.last_swap);
         let scene = self.scene;
         el.on_drop(
             cx.listener(move |this, dragged: &DraggedPiece, window, cx| {
@@ -1210,7 +1227,7 @@ impl Paint {
             }),
         )
         .on_drag_move(move |e: &DragMoveEvent<DraggedPiece>, _, cx| {
-            over_slot((item, e.bounds), e, (&reorder, &rows, scene), cx);
+            over_slot((item, e.bounds), e, (&reorder, &rows, scene, &last), cx);
         })
         .into_any_element()
     }
@@ -1242,11 +1259,12 @@ impl Paint {
         }
         let reorder = Rc::clone(&self.reorder);
         let rows = Rc::clone(&self.rows);
+        let last = Rc::clone(&self.last_swap);
         let scene = self.scene;
         el.on_drag_move(move |e: &DragMoveEvent<DraggedPiece>, _, cx| {
             let at = e.event.position;
             if let Some(span) = spans.iter().find(|(_, b)| b.contains(&at)) {
-                over_slot(*span, e, (&reorder, &rows, scene), cx);
+                over_slot(*span, e, (&reorder, &rows, scene, &last), cx);
             }
         })
     }
@@ -1331,6 +1349,8 @@ impl Paint {
                     .border_color(theme::signal())
                     .child(insertion(true))
             });
+        // Where its label shows while the pointer is on it.
+        let el = marks::mark(el, Mark::Tile(item));
         let el = self.drops(el, item, Target::Item(item), cx);
         self.reorder.item(item, el)
     }
@@ -1340,59 +1360,31 @@ impl Paint {
     /// the drop and lighting while it is over it. Nothing otherwise, so no empty box asks what
     /// it is for.
     fn places(&self, arrangement: &Arrangement, cx: &Context<Workspace>) -> Vec<AnyElement> {
-        if !self
+        let dragging_nav = self
             .dragging
-            .is_some_and(|item| item.region() == Region::Nav)
-        {
+            .is_some_and(|item| item.region() == Region::Nav);
+        if !dragging_nav || !arrangement.nav_top.is_empty() {
             return Vec::new();
         }
-        [
-            (
-                NavPlace::SidebarTop,
-                &arrangement.nav_top,
-                Mark::SidebarTop,
-                "layout-place-sidebar-top",
-                // After the sidebar's mark.
-                theme::s_12() + theme::s_32(),
-            ),
-            (
-                NavPlace::PaneBar,
-                &arrangement.nav_pane,
-                Mark::PaneBar,
-                "layout-place-pane-bar",
-                theme::s_8(),
-            ),
-        ]
-        .into_iter()
-        .filter(|(_, items, ..)| items.is_empty())
-        .filter_map(|(place, _, mark, id, lead)| {
-            let row = self.drawn.get(&mark)?;
-            let label: SharedString = t!("layout.drop_here").into();
-            let width = theme::h_ctl() * 3.;
-            let at = self.tag_at(
-                &label,
-                Bounds {
-                    origin: point(row.left() + lead, row.top() + theme::s_4()),
-                    size: size(width, theme::h_ctl()),
-                },
-            );
-            let slot = dashed(div())
-                .absolute()
-                .left(lead)
-                .top(theme::s_4())
-                .h(theme::h_ctl())
-                .w(width)
-                .rounded(theme::r_8())
-                .bg(theme::signal_wash())
-                .child(region_tag(id, label, at));
-            let name: SharedString = t!(nav_place_name(place)).into();
-            Some(
-                over(target_box(id, name, Target::Nav(place), cx), *row)
-                    .child(slot)
-                    .into_any_element(),
+        // The sidebar's top row, after its mark (the pane bar's place is the editor's bar's own,
+        // `Self::pane_bar`).
+        let Some(row) = self.drawn.get(&Mark::SidebarTop) else {
+            return Vec::new();
+        };
+        let id = "layout-place-sidebar-top";
+        let slot = drop_slot()
+            .absolute()
+            .left(theme::s_12() + theme::s_32())
+            .top((row.size.height - theme::h_ctl()) / 2.);
+        let name: SharedString = t!(nav_place_name(NavPlace::SidebarTop)).into();
+        vec![
+            over(
+                target_box(id, name, Target::Nav(NavPlace::SidebarTop), cx),
+                *row,
             )
-        })
-        .collect()
+            .child(slot)
+            .into_any_element(),
+        ]
     }
 
     /// Each region's outline, around its items where the window draws them: what an item let
@@ -1404,12 +1396,6 @@ impl Paint {
                 t!("layout.nav_group"),
                 Target::Nav(NavPlace::SidebarTop),
                 self.around(arrangement.nav_top.iter().copied()),
-            ),
-            (
-                "layout-region-nav-pane",
-                t!("layout.nav_group"),
-                Target::Nav(NavPlace::PaneBar),
-                self.around(arrangement.nav_pane.iter().copied()),
             ),
             (
                 "layout-region-sidebar",
@@ -1464,6 +1450,58 @@ impl Paint {
         )
     }
 
+    /// What the item under the pointer is, on a label just under it (over it near the window's
+    /// foot): its name and, for one the pane bar draws only in some state, that state, or that
+    /// it is hidden and a click shows it. Not during a drag.
+    fn hover_label(&self, hovered: Option<Item>, arrangement: &Arrangement) -> Option<AnyElement> {
+        let item = hovered.filter(|_| self.dragging.is_none())?;
+        let at = self
+            .drawn
+            .get(&Mark::Tile(item))
+            .or_else(|| self.drawn.get(&Mark::Item(item)))
+            .copied()?;
+        let hidden = arrangement.is_hidden(item);
+        let state = if hidden {
+            Some(t!("layout.hidden_tag"))
+        } else {
+            context(item).map(|tag| t!(tag))
+        };
+        let below = at.bottom() + theme::s_32() * 2. < self.viewport.height;
+        let left = at
+            .left()
+            .min(self.viewport.width - theme::scaled_px(220.))
+            .max(theme::s_4());
+        let label = div()
+            .debug_selector(|| "layout-hover-label".to_owned())
+            .absolute()
+            .left(left)
+            .when(below, |d| d.top(at.bottom() + theme::s_6()))
+            .when(!below, |d| {
+                d.bottom(self.viewport.height - at.top() + theme::s_6())
+            })
+            .flex()
+            .flex_col()
+            .gap(theme::s_2())
+            .px(theme::s_8())
+            .py(theme::s_6())
+            .rounded(theme::r_8())
+            .bg(theme::overlay())
+            .border_1()
+            .border_color(theme::line_strong())
+            .shadow(theme::elev_float())
+            .whitespace_nowrap()
+            .text_size(theme::fs_12())
+            .text_color(theme::text())
+            .child(item.name())
+            .children(state.map(|state| {
+                div()
+                    .text_size(theme::fs_11())
+                    .text_color(theme::signal())
+                    .child(state)
+            }));
+        Some(label.into_any_element())
+    }
+
     /// The handles over the window's own controls: the navigation group's and the sidebar's.
     fn pieces(&self, arrangement: &Arrangement, cx: &Context<Workspace>) -> Vec<AnyElement> {
         arrangement
@@ -1475,38 +1513,28 @@ impl Paint {
             .collect()
     }
 
-    /// Where the editor's bar goes over a pane's bar at `bar`: from after Up (`up`, as far into
-    /// the bar as in the active pane's) to the bar's end.
-    fn bar_area(&self, bar: Bounds<Pixels>) -> Bounds<Pixels> {
-        let lead = match (self.drawn.get(&Mark::Up), self.drawn.get(&Mark::PaneBar)) {
-            (Some(up), Some(active)) => up.right() - active.left(),
-            _ => theme::h_ctl() + theme::s_16(),
-        };
-        let left = bar.left() + lead + theme::s_4();
-        let right = bar.right() - theme::s_8();
+    /// Where the editor's bar goes over a pane's bar at `bar`: the whole of it, a little in.
+    fn bar_area(bar: Bounds<Pixels>) -> Bounds<Pixels> {
+        let left = bar.left() + theme::s_4();
+        let right = bar.right() - theme::s_4();
         Bounds {
             origin: point(left, bar.top() + theme::s_4()),
             size: size((right - left).max(px(0.)), theme::h_ctl() + theme::s_8()),
         }
     }
 
-    /// The editor's own pane bar over the active pane's, after Up: a faded stand-in for the path
-    /// box, then every one of its buttons in the order arranged (as `scene` shows the bar), the
-    /// actions, a divider, the view tools, hidden ones faded, so where each goes is plain. It
+    /// The editor's own pane bar over the active pane's, laid out as the pane's: the navigation
+    /// group's buttons put there (with "Drop here" while one is dragged and none are), Up and
+    /// the path box as faded stand-ins, then every one of its buttons in the order arranged (as
+    /// `scene` shows the bar), the actions, a divider, the view tools, hidden ones faded. It
     /// wraps under the bar when the pane is too narrow. Each segment takes a button let go on
     /// it.
     fn pane_bar(&self, arrangement: &Arrangement, cx: &Context<Workspace>) -> Option<AnyElement> {
-        let area = self.bar_area(*self.drawn.get(&Mark::PaneBar)?);
+        let area = Self::bar_area(*self.drawn.get(&Mark::PaneBar)?);
         let label: SharedString = t!("layout.place_pane_bar").into();
         let at = self.tag_at(&label, area);
-        let segment = |id: &'static str, region: Region, items: &[Item]| {
-            let name: SharedString = if region == Region::PaneActions {
-                t!("layout.region_actions")
-            } else {
-                t!("layout.region_tools")
-            }
-            .into();
-            target_box(id, name, Target::Region(region), cx)
+        let tiles = |id: &'static str, name: SharedString, target: Target, items: &[Item]| {
+            target_box(id, name, target, cx)
                 .flex()
                 .flex_none()
                 .flex_wrap()
@@ -1519,16 +1547,32 @@ impl Paint {
                         .map(|item| self.bar_tile(*item, arrangement.is_hidden(*item), cx)),
                 )
         };
+        let dragging_nav = self
+            .dragging
+            .is_some_and(|item| item.region() == Region::Nav);
+        let nav = (!arrangement.nav_pane.is_empty() || dragging_nav).then(|| {
+            tiles(
+                "layout-region-nav-pane",
+                t!("layout.nav_group").into(),
+                Target::Nav(NavPlace::PaneBar),
+                &arrangement.nav_pane,
+            )
+            .when(arrangement.nav_pane.is_empty(), |d| d.child(drop_slot()))
+        });
         let el = bar_frame("layout-pane-bar", area)
-            .child(segment(
+            .children(nav)
+            .child(bar_lead())
+            .child(tiles(
                 "layout-region-actions",
-                Region::PaneActions,
+                t!("layout.region_actions").into(),
+                Target::Region(Region::PaneActions),
                 &arrangement.actions,
             ))
             .child(bar_divider())
-            .child(segment(
+            .child(tiles(
                 "layout-region-tools",
-                Region::PaneTools,
+                t!("layout.region_tools").into(),
+                Target::Region(Region::PaneTools),
                 &arrangement.tools,
             ))
             .child(region_tag("layout-region-pane-bar", label, at));
@@ -1538,7 +1582,7 @@ impl Paint {
     /// The other pane of a split tab: the same bar drawn over its own, following what is done
     /// on the active pane's (it takes no pointer of its own).
     fn other_pane_bar(&self, arrangement: &Arrangement) -> Option<AnyElement> {
-        let area = self.bar_area(*self.drawn.get(&Mark::OtherPaneBar)?);
+        let area = Self::bar_area(*self.drawn.get(&Mark::OtherPaneBar)?);
         let tiles = |items: &[Item]| {
             div()
                 .flex()
@@ -1560,12 +1604,78 @@ impl Paint {
         };
         Some(
             bar_frame("layout-pane-bar-other", area)
+                .when(!arrangement.nav_pane.is_empty(), |d| {
+                    d.child(tiles(&arrangement.nav_pane))
+                })
+                .child(bar_lead())
                 .child(tiles(&arrangement.actions))
                 .child(bar_divider())
                 .child(tiles(&arrangement.tools))
                 .into_any_element(),
         )
     }
+}
+
+/// Where a button of the navigation group can be let go while the place holds none: a dashed
+/// slot saying so, as wide as two buttons.
+fn drop_slot() -> Div {
+    dashed(div())
+        .debug_selector(|| "layout-drop-here".to_owned())
+        .flex_none()
+        .h(theme::h_ctl())
+        .w(theme::h_ctl() * 2. + theme::s_16())
+        .flex()
+        .items_center()
+        .justify_center()
+        .rounded(theme::r_8())
+        .bg(theme::signal_wash())
+        .text_size(theme::fs_11())
+        .text_color(theme::signal())
+        .whitespace_nowrap()
+        .child(t!("layout.drop_here"))
+}
+
+/// Up and the path box as the editor's bar shows them: faded stand-ins in their places, which
+/// don't move.
+fn bar_lead() -> Div {
+    div()
+        .flex()
+        .flex_1()
+        .min_w(theme::scaled_px(80.))
+        .items_center()
+        .gap(theme::s_4())
+        .child(
+            div()
+                .flex()
+                .flex_none()
+                .items_center()
+                .justify_center()
+                .size(theme::h_ctl())
+                .child(
+                    svg()
+                        .path(Icon::ArrowUp.path())
+                        .size(theme::icon())
+                        .text_color(theme::text_disabled()),
+                ),
+        )
+        .child(
+            div()
+                .flex_1()
+                .min_w(theme::scaled_px(40.))
+                .h(theme::h_ctl())
+                .px(theme::s_8())
+                .flex()
+                .items_center()
+                .rounded(theme::r_8())
+                .border_1()
+                .border_dashed()
+                .border_color(theme::line_strong())
+                .text_size(theme::fs_12())
+                .text_color(theme::text_subtle())
+                .overflow_hidden()
+                .whitespace_nowrap()
+                .child(t!("layout.path_box")),
+        )
 }
 
 /// A pane bar button as the editor's bar draws it: its icon in a button's box, faded when the
@@ -1599,7 +1709,7 @@ fn bar_button(item: Item, hidden: bool, state: bool) -> Div {
 }
 
 /// The editor's bar's frame over a pane's bar (`area`): the region's look on solid paper, so
-/// the bar under it doesn't show through, a faded stand-in for the path box first.
+/// the bar under it doesn't show through.
 fn bar_frame(id: &'static str, area: Bounds<Pixels>) -> Stateful<Div> {
     div()
         .id(id)
@@ -1620,24 +1730,6 @@ fn bar_frame(id: &'static str, area: Bounds<Pixels>) -> Stateful<Div> {
         .border_1()
         .border_color(theme::signal_line())
         .shadow(theme::elev_1())
-        .child(
-            div()
-                .flex_1()
-                .min_w(theme::scaled_px(48.))
-                .h(theme::h_ctl())
-                .px(theme::s_8())
-                .flex()
-                .items_center()
-                .rounded(theme::r_8())
-                .border_1()
-                .border_dashed()
-                .border_color(theme::line_strong())
-                .text_size(theme::fs_12())
-                .text_color(theme::text_subtle())
-                .overflow_hidden()
-                .whitespace_nowrap()
-                .child(t!("layout.path_box")),
-        )
 }
 
 /// The line between the editor's bar's actions and its view tools.
@@ -1686,6 +1778,7 @@ impl Workspace {
             dragging: Cell::new(None),
             hovered: None,
             scene: Scene::All,
+            last_swap: Rc::default(),
         });
         self.redraw_marked(cx);
     }
@@ -1961,6 +2054,7 @@ impl Workspace {
             tags: RefCell::default(),
             dragging: editor.dragging.get(),
             rows: Rc::clone(&self.sidebar.read(cx).sections_flip),
+            last_swap: Rc::clone(&editor.last_swap),
             scene: editor.scene,
         };
         Some((paint, arrangement(editor.scene, cx)))
@@ -1987,6 +2081,7 @@ impl Workspace {
         let other = paint.other_pane_bar(&arrangement);
         let places = paint.places(&arrangement, cx);
         let real = paint.pieces(&arrangement, cx);
+        let label = paint.hover_label(editor.hovered, &arrangement);
         Some(
             div()
                 .id("layout-editor")
@@ -2006,6 +2101,7 @@ impl Workspace {
                 .children(bar)
                 // While a button of the navigation group is dragged, over everything.
                 .children(places)
+                .children(label)
                 // The whole window says it is being edited: an accent edge along its border.
                 .child(
                     div()
@@ -2080,39 +2176,15 @@ impl Workspace {
             .shadow(theme::elev_2())
             .text_size(theme::fs_13())
             .text_color(theme::text())
-            .child(Self::layout_head(
-                &paint,
-                editor.tip,
-                editor.hovered.map(|item| (item, arrangement.is_hidden(item))),
-                builtin,
-                cx,
-            ))
+            .child(Self::layout_head(&paint, editor.tip, builtin, cx))
             .child(body);
         Some(gpui::deferred(marks::mark(dock, Mark::Dock)).into_any_element())
     }
 
-    /// The dock's head: the pen and "Edit layout", the hint (the tip the first time, `tip`; the
-    /// item under the pointer, `hovered`, with the state it shows in, or that it is hidden),
+    /// The dock's head: the pen and "Edit layout", the hint (the tip the first time, `tip`),
     /// Reset all (while something isn't as built), Cancel and Done on the right; it wraps when
     /// narrow.
-    fn layout_head(
-        paint: &Paint,
-        tip: bool,
-        hovered: Option<(Item, bool)>,
-        builtin: bool,
-        cx: &Context<Self>,
-    ) -> Div {
-        let about = hovered.map(|(item, hidden)| {
-            let state = if hidden {
-                Some(t!("layout.hidden_tag"))
-            } else {
-                context(item).map(|tag| t!(tag))
-            };
-            match state {
-                Some(state) => format!("{} · {state}", item.name()),
-                None => item.name().into_owned(),
-            }
-        });
+    fn layout_head(paint: &Paint, tip: bool, builtin: bool, cx: &Context<Self>) -> Div {
         let hint = if tip {
             Self::layout_tip(cx)
         } else {
@@ -2121,15 +2193,11 @@ impl Workspace {
             div()
                 .id("layout-hint")
                 .debug_selector(|| "layout-hint".to_owned())
-                .text_color(if about.is_some() {
-                    theme::text()
-                } else {
-                    theme::text_muted()
-                })
+                .text_color(theme::text_muted())
                 .whitespace_nowrap()
                 .overflow_hidden()
                 .text_ellipsis()
-                .child(about.unwrap_or_else(|| t!("layout.tip").into_owned()))
+                .child(t!("layout.tip"))
         };
         let reset = crate::components::Button::new("layout-reset", t!("layout.reset_all"))
             .size(crate::components::ButtonSize::Regular)

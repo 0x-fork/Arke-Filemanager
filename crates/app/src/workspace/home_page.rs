@@ -2,7 +2,7 @@
 //! The page itself is in `home.rs`; this handles open/close, the top bar, and yielding on navigation.
 
 use gpui::{
-    AnyElement, App, ClickEvent, Context, Entity, Subscription, Window, div, prelude::*, px, svg,
+    AnyElement, App, ClickEvent, Context, Entity, Subscription, Window, div, prelude::*, px,
 };
 use rust_i18n::t;
 use std::collections::HashMap;
@@ -585,6 +585,15 @@ impl Workspace {
             .filter(|_| in_title)
             .map(|s| crate::explorer::page_search_row(s.into_any_element(), [], cx));
         let top_bar = (!in_title).then(|| {
+            let middle = Self::page_title_middle(
+                t!("home.title").into_owned(),
+                Icon::KfHome,
+                search.map(IntoElement::into_any_element),
+                ["home-drag", "home-drag-end"],
+                &cx.entity().downgrade(),
+                window,
+                cx,
+            );
             div()
                 .h(theme::h_bar())
                 .flex_none()
@@ -592,28 +601,8 @@ impl Workspace {
                 .items_center()
                 .gap(theme::s_2())
                 .pr(theme::s_8())
-                .child(
-                    div()
-                        .flex()
-                        .flex_none()
-                        .items_center()
-                        .gap(theme::s_8())
-                        .px(theme::s_8())
-                        .child(
-                            svg()
-                                .path(Icon::KfHome.path())
-                                .size(theme::icon())
-                                .text_color(theme::text_muted()),
-                        )
-                        .child(
-                            div()
-                                .font_weight(theme::FW_STRONG)
-                                .child(t!("home.title").into_owned()),
-                        ),
-                )
-                .child(super::drag_area("home-drag", cx).flex_1().h_full())
-                .children(search.map(crate::page_filter::title_slot))
-                .child(super::drag_area("home-drag-end", cx).flex_1().h_full())
+                .children(Self::page_lead(cx))
+                .children(middle)
                 .children(Self::page_caption(window, cx))
         });
         Some(

@@ -31,8 +31,8 @@ pub(crate) enum Mark {
     PaneBar,
     /// The other pane's bar, in a split tab: the editor draws the same bar there, following.
     OtherPaneBar,
-    /// Up in the active pane's bar: the editor's own bar starts after it.
-    Up,
+    /// A button on the editor's own bar: where its label shows while the pointer is on it.
+    Tile(Item),
     /// The editor's dock, under the window's content.
     Dock,
 }

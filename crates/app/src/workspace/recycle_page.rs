@@ -1,9 +1,7 @@
 //! Recycle Bin page. Opened from its row in the sidebar's pinned list; replaces the panes, like Settings.
 //! The page itself is in `recycle_bin.rs`; this handles open/close, the top bar, and yielding on navigation.
 
-use gpui::{
-    AnyElement, App, ClickEvent, Context, Entity, Subscription, Window, div, prelude::*, svg,
-};
+use gpui::{AnyElement, App, ClickEvent, Context, Entity, Subscription, Window, div, prelude::*};
 use rust_i18n::t;
 use std::sync::Arc;
 
@@ -187,6 +185,15 @@ impl Workspace {
             )
         });
         let top_bar = (!in_title).then(|| {
+            let middle = Self::page_title_middle(
+                t!("recycle.title").into_owned(),
+                Icon::Trash,
+                search.map(IntoElement::into_any_element),
+                ["recycle-drag", "recycle-drag-end"],
+                &cx.entity().downgrade(),
+                window,
+                cx,
+            );
             div()
                 .h(theme::h_bar())
                 .flex_none()
@@ -194,28 +201,8 @@ impl Workspace {
                 .items_center()
                 .gap(theme::s_2())
                 .pr(theme::s_8())
-                .child(
-                    div()
-                        .flex()
-                        .flex_none()
-                        .items_center()
-                        .gap(theme::s_8())
-                        .px(theme::s_8())
-                        .child(
-                            svg()
-                                .path(Icon::Trash.path())
-                                .size(theme::icon())
-                                .text_color(theme::text_muted()),
-                        )
-                        .child(
-                            div()
-                                .font_weight(theme::FW_STRONG)
-                                .child(t!("recycle.title").into_owned()),
-                        ),
-                )
-                .child(super::drag_area("recycle-drag", cx).flex_1().h_full())
-                .children(search.map(crate::page_filter::title_slot))
-                .child(super::drag_area("recycle-drag-end", cx).flex_1().h_full())
+                .children(Self::page_lead(cx))
+                .children(middle)
                 .when(!pinned, |d| d.child(pin()))
                 .children(Self::page_caption(window, cx))
         });

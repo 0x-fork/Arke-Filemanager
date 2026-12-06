@@ -3,10 +3,10 @@
 //!
 //! Tabs in the title bar, the row reads, left to right: the Workspaces button, the tabs, "All tabs" once they don't fit, "+" right after them, the
 //! empty drag area (what the tabs at their own widths leave, never narrower than
-//! [`tabstrip::drag_min`]), the operations button and the
-//! window buttons. The tab strip's own row goes away, and the search moves into each pane's path
-//! box (`explorer/top_bar.rs`). The command palette (Ctrl+Shift+P) and moving the tabs to the
-//! sidebar are in a tab's menu instead of on the row.
+//! [`tabstrip::drag_min`]), the button that moves the tabs to the sidebar, the operations button
+//! and the window buttons. The tab strip's own row goes away, and the search moves into each
+//! pane's path box (`explorer/top_bar.rs`). The command palette (Ctrl+Shift+P) is in a tab's menu
+//! instead of on the row.
 //!
 //! - Too narrow for the tabs: they shrink to their icon ([`tabstrip::TITLE_TAB_MIN_W`]), then
 //!   the "All tabs" button lists them all. Narrower still, the Workspaces button and then "+"
@@ -53,6 +53,77 @@ impl Workspace {
     pub(super) fn page_caption(window: &Window, cx: &App) -> Option<AnyElement> {
         (!Self::tabs_in_title(cx))
             .then(|| crate::explorer::caption_buttons(window).into_any_element())
+    }
+
+    /// The start of a page's own title row (tabs on top in a row of their own): the mark and
+    /// Settings while the sidebar's column isn't drawn ([`Self::window_lead`]), as a folder
+    /// tab's title row has them.
+    pub(super) fn page_lead(cx: &mut Context<Self>) -> Option<AnyElement> {
+        theme::sidebar_gone().then(|| Self::window_lead(cx))
+    }
+
+    /// The middle of a page's own title row (the tabs not in the title bar): the page's `name`
+    /// with its `icon`, then its `search` box where a folder tab's search box is (as far into the
+    /// row and as wide, `explorer::title_search_place`), the room around them the window's drag
+    /// area (`drag`: the ids of the two parts). Switching between a folder tab and the page
+    /// leaves the box in place. Before a folder's title row was drawn, the box takes its share of
+    /// the row in the middle of what is left.
+    pub(super) fn page_title_middle(
+        name: String,
+        icon: Icon,
+        search: Option<AnyElement>,
+        drag: [&'static str; 2],
+        ws: &gpui::WeakEntity<Self>,
+        window: &Window,
+        cx: &App,
+    ) -> Vec<AnyElement> {
+        let place = crate::explorer::title_search_place(cx);
+        // The name's room: its padding, the icon, the gap and the text.
+        let name_w =
+            theme::s_8() * 3. + theme::icon() + crate::explorer::title_name_width(&name, window);
+        let label = div()
+            .flex()
+            .flex_none()
+            .items_center()
+            .gap(theme::s_8())
+            .px(theme::s_8())
+            .child(
+                gpui::svg()
+                    .path(icon.path())
+                    .size(theme::icon())
+                    .text_color(theme::text_muted()),
+            )
+            .child(div().font_weight(theme::FW_STRONG).child(name))
+            .into_any_element();
+        let lead = super::drag_area_of(drag[0], ws.clone()).h_full();
+        let trail = super::drag_area_of(drag[1], ws.clone()).flex_1().h_full();
+        let Some(search) = search else {
+            return vec![label, lead.flex_1().into_any_element()];
+        };
+        let gaps = if theme::sidebar_gone() { 3. } else { 2. };
+        match place {
+            Some((inset, width)) => vec![
+                label,
+                // Less the row's gaps before and after it, and after the mark and Settings
+                // ([`Self::page_lead`]), which a folder's title row has outside its own.
+                lead.flex_none()
+                    .w((inset - name_w - theme::s_2() * gaps).max(theme::s_2()))
+                    .into_any_element(),
+                div()
+                    .flex_shrink(1.)
+                    .w(width)
+                    .min_w(theme::h_ctl() * 3.)
+                    .child(search)
+                    .into_any_element(),
+                trail.into_any_element(),
+            ],
+            None => vec![
+                label,
+                lead.flex_1().into_any_element(),
+                crate::page_filter::title_slot(search),
+                trail.into_any_element(),
+            ],
+        }
     }
 
     /// Which of the title row's buttons stay on it, from where the row was laid out last.
@@ -158,6 +229,8 @@ impl Workspace {
                     .items_center()
                     .h_full()
                     .child(tabstrip::measure_width(&cells.tail))
+                    // Back to the sidebar, as at the end of the strip's own row.
+                    .child(super::sidebar::tab_layout_button(true))
                     .children(ops)
                     .child(crate::explorer::caption_buttons(window))
                     .child(
@@ -197,13 +270,19 @@ impl Workspace {
     /// every section hidden with the tabs on top): the Arke mark and Settings, which its top row
     /// and its foot had.
     pub(super) fn window_lead(cx: &mut Context<Self>) -> AnyElement {
+        Self::window_lead_of(cx.entity().downgrade())
+    }
+
+    /// [`Self::window_lead`] for a view of the window other than the workspace (Settings).
+    pub(super) fn window_lead_of(ws: gpui::WeakEntity<Self>) -> AnyElement {
         div()
             .debug_selector(|| "window-lead".to_owned())
             .flex()
             .flex_none()
             .items_center()
             .gap(theme::s_4())
-            .pl(theme::s_12())
+            // After the window's gap before the paper (`theme::sidebar_width`).
+            .pl(theme::s_8())
             .child(crate::brand::sidebar_mark())
             .child(
                 crate::components::IconButton::new(
@@ -214,9 +293,11 @@ impl Workspace {
                 .into_div()
                 .aria_keyshortcuts("Ctrl+,")
                 .tooltip_below(t!("settings.title").into_owned())
-                .on_click(cx.listener(|this, _: &ClickEvent, window, cx| {
-                    this.open_settings(&super::OpenSettings, window, cx);
-                })),
+                .on_click(move |_: &ClickEvent, window, cx| {
+                    let _ = ws.update(cx, |this, cx| {
+                        this.open_settings(&super::OpenSettings, window, cx);
+                    });
+                }),
             )
             .into_any_element()
     }

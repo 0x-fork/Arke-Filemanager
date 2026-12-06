@@ -52,11 +52,6 @@ impl Explorer {
         }
     }
 
-    /// `el`, Up's wrapper, noting where it is for the layout editor (the active pane's only).
-    pub(super) fn mark_up(&self, el: gpui::Div) -> gpui::Div {
-        self.mark_here(el, Mark::Up)
-    }
-
     /// The pane's first row (`top_bar.rs`), after the navigation group while it was moved here
     /// (#707). The group's buttons are the row's first stops for the keyboard (`toolbar.rs`).
     pub(super) fn render_pane_bar(
@@ -82,6 +77,9 @@ impl Explorer {
         } else {
             self.render_pane_row(window, cx)
         };
+        // Where the pages put their search box (`top_bar.rs`), from the bar's own edge.
+        let measured = self.measure_pane_bar(cx);
+        let wrap = || div().relative().flex().flex_col().flex_none();
         // The layout editor's place for the navigation group, and where it draws its own bar
         // (the other side of a split tab too, `layout/marks.rs`).
         if marks::on() {
@@ -90,7 +88,9 @@ impl Explorer {
             } else {
                 Mark::OtherPaneBar
             };
-            marks::mark(div().flex().flex_col().flex_none().child(bar), mark).into_any_element()
+            marks::mark(wrap().children(measured).child(bar), mark).into_any_element()
+        } else if let Some(measured) = measured {
+            wrap().child(measured).child(bar).into_any_element()
         } else {
             bar
         }
@@ -100,7 +100,7 @@ impl Explorer {
     /// their order: Back and Forward for this pane's own history, Refresh and the pen, each
     /// unless hidden (while the layout editor is open the hidden ones too, faded). Their right
     /// click is the history (Back, Forward) or the group's menu, as in the sidebar.
-    fn render_pane_nav(&self, cx: &mut Context<Self>) -> Option<AnyElement> {
+    pub(super) fn render_pane_nav(&self, cx: &mut Context<Self>) -> Option<AnyElement> {
         let editing = marks::on();
         let drawn = self.display.bar.nav_drawn(editing);
         if drawn.is_empty() {
