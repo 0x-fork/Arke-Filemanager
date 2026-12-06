@@ -693,6 +693,11 @@ impl Explorer {
         let list_was_focused = self.list_focus.is_focused(window);
         let on_name = self.press.name.take() == Some(ix);
         let on_location = self.take_location_press(ix);
+        // On the row's blank space, not its icon or a text: dragged, it draws a marquee, as in
+        // File Explorer (#917). Decided before this press changes the selection, which a marquee
+        // with Ctrl keeps.
+        let marquee_base = self.blank_press_base(ix, on_name, event, window);
+        self.press.after_marquee = false;
         window.focus(&self.list_focus, cx);
         self.press.row = true;
         // A press decides the selection; a pending point-to-select must not undo it.
@@ -762,6 +767,9 @@ impl Explorer {
                 path,
                 activate: m.shift,
             });
+        }
+        if let Some(base) = marquee_base {
+            self.start_row_marquee(ix, event.position, base);
         }
         cx.notify();
     }
