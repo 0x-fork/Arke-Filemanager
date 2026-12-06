@@ -357,6 +357,70 @@ fn grid_view_shows_office_thumbnails(cx: &mut TestAppContext) {
     );
 }
 
+/// A type the theme has no icon for but Windows has a thumbnail provider for (found out in the
+/// background, once per extension) gets Windows' thumbnail in the grid; one the provider made none
+/// for goes back to the type's icon. Types without a provider are never sent to Windows.
+#[gpui::test]
+fn types_with_a_thumbnail_handler_ask_windows(cx: &mut TestAppContext) {
+    let caller = std::thread::current().id();
+    crate::media::start_handler_probe(
+        move |ext| {
+            assert_ne!(
+                std::thread::current().id(),
+                caller,
+                "registry read on the asking thread"
+            );
+            ext == "tmbx"
+        },
+        || {},
+    );
+    let fs = FakeFs::new();
+    fs.insert_dir(
+        r"C:\handlers",
+        vec![
+            file("broken.tmbx", 100),
+            file("drawing.tmbx", 100),
+            file("notes.qqq", 100),
+        ],
+    );
+    let shell = Arc::new(FakeShell::default());
+    let (view, cx) = setup(cx, Arc::clone(&fs), Arc::clone(&shell), r"C:\handlers");
+    wait_until(cx, &view, "load", loaded(r"C:\handlers"));
+
+    cx.simulate_keystrokes("ctrl-shift-2");
+    let expected = vec![(PathBuf::from(r"C:\handlers\drawing.tmbx"), MediaKind::Video)];
+    let deadline = Instant::now() + Duration::from_secs(20);
+    while loaded_media(&view, cx) != expected || shell.video_thumbs.lock().len() < 2 {
+        assert!(
+            Instant::now() < deadline,
+            "handler thumbnails not loaded: {:?}",
+            loaded_media(&view, cx)
+        );
+        cx.update(|window, _| window.refresh());
+        cx.run_until_parked();
+        std::thread::sleep(Duration::from_millis(5));
+    }
+    let mut asked = shell.video_thumbs.lock().clone();
+    asked.sort();
+    asked.dedup();
+    assert_eq!(
+        asked,
+        [
+            PathBuf::from(r"C:\handlers\broken.tmbx"),
+            PathBuf::from(r"C:\handlers\drawing.tmbx"),
+        ],
+        "only the type with a handler"
+    );
+    // The file Windows made nothing for shows the type's icon from now on.
+    let broken = MediaKey::sized(
+        Path::new(r"C:\handlers"),
+        &file("broken.tmbx", 100),
+        Some(192),
+    )
+    .expect("a key");
+    assert_eq!(broken.kind, MediaKind::SystemIcon);
+}
+
 /// Grid view: videos get a frame from the shell (asked off the UI thread), shown like a photo. A
 /// video without one keeps its type icon and isn't asked again when it scrolls back into view.
 #[gpui::test]
