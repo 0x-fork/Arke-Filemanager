@@ -224,6 +224,8 @@ impl Explorer {
                     });
                 }
             }
+            C::OpenHitLocation => self.open_selected_hit_location(cx),
+            C::OpenHitLocationInNewTab => self.open_selected_hit_locations_in_tabs(cx),
             C::GoToLinkTarget => {
                 if let Some((path, _)) = targets.first().cloned() {
                     let fs = Arc::clone(&self.services.fs);
