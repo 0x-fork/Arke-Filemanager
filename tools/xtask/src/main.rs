@@ -762,6 +762,29 @@ fn latest_names(version: &str) -> Vec<(String, String)> {
         .collect()
 }
 
+/// Makes the fixed-name copies ([`latest_names`]) of a stable release's files next to them, each
+/// with its own `.sha256` naming the fixed file, so they go through the same signing and upload
+/// as the versioned files. Returns the copies; a name whose versioned file wasn't packaged (no
+/// Inno Setup) is skipped.
+fn make_latest_copies(packaged: &[PathBuf], version: &str) -> Result<Vec<PathBuf>> {
+    let mut copies = Vec::new();
+    for (versioned, fixed) in latest_names(version) {
+        let made = packaged.iter().find(|f| {
+            f.file_name()
+                .is_some_and(|n| n.to_string_lossy() == versioned)
+        });
+        if let Some(file) = made {
+            let copy = file.with_file_name(&fixed);
+            std::fs::copy(file, &copy).with_context(|| {
+                format!("copying {} to {}", file.display(), copy.display())
+            })?;
+            write_sha256(&copy)?;
+            copies.push(copy);
+        }
+    }
+    Ok(copies)
+}
+
 /// The table that opens the release page: the installer and the portable exe for each
 /// architecture, linked to this release's files (`repo` is `owner/name`).
 fn download_table(repo: &str, version: &str) -> String {
@@ -1084,9 +1107,10 @@ fn prebuilt(args: &[String]) -> Result<(String, Vec<PathBuf>)> {
 }
 
 /// Publishes to GitHub Releases: creates the v<version> release (RC and nightly marked as
-/// pre-release) and uploads each exe with its .sha256, then the license texts. The page opens on
-/// the download table ([`download_table`]); a stable release also has the exes and installers
-/// under names without a version ([`latest_names`]), for the README's links.
+/// pre-release) and uploads each exe with its .sha256 and .minisig, then the license texts. The
+/// page opens on the download table ([`download_table`]); a stable release also has the exes and
+/// installers under names without a version ([`make_latest_copies`]), each with its own .sha256
+/// and .minisig, for the README's links.
 #[expect(
     clippy::too_many_lines,
     reason = "the release's steps in order: create, upload, the unversioned copies, the page"
@@ -1119,9 +1143,17 @@ fn cmd_publish(args: &[String]) -> Result<()> {
         let _ = std::fs::write(&notes_path, &notes);
         notes
     });
+    // The README's `latest/download` links: the same files under names without the version. Only
+    // a stable release is "latest". Arke itself takes the files with the version in their name;
+    // these get a checksum and a signature too, so a download through the links can be verified.
+    let fixed = if channel == "stable" {
+        make_latest_copies(&packaged, &version)?
+    } else {
+        Vec::new()
+    };
     // Every file Arke downloads, with its name on the release and its signature.
     let mut uploads: Vec<(PathBuf, String)> = Vec::new();
-    for file in &packaged {
+    for file in packaged.iter().chain(&fixed) {
         let name = file
             .file_name()
             .map_or_default(|n| n.to_string_lossy().into_owned());
@@ -1143,20 +1175,6 @@ fn cmd_publish(args: &[String]) -> Result<()> {
         uploads.push((sig, format!("{name}.minisig")));
     }
     uploads.push((root().join("dist").join(LICENSES), LICENSES.to_owned()));
-    // The README's `latest/download` links: the same files under names without the version. Only
-    // a stable release is "latest". Nothing downloads them to update (no signature, no checksum):
-    // Arke takes the files with the version in their name.
-    if channel == "stable" {
-        for (versioned, fixed) in latest_names(&version) {
-            let made = packaged.iter().find(|f| {
-                f.file_name()
-                    .is_some_and(|n| n.to_string_lossy() == versioned)
-            });
-            if let Some(file) = made {
-                uploads.push((file.clone(), fixed));
-            }
-        }
-    }
     // The release page opens on the download table; Arke's own notes file (above) stays the list.
     let page = format!("{}\n\n{notes}", download_table(&repo, &version));
     let body = serde_json::json!({
@@ -1304,6 +1322,43 @@ mod tests {
                 ),
             ]
         );
+    }
+
+    /// The fixed-name copies are the same bytes as the versioned files, and each has a checksum
+    /// file that names the fixed file, in the format of the versioned ones.
+    #[test]
+    fn fixed_name_copies_get_their_own_checksums() {
+        let dir = std::env::temp_dir().join(format!("xtask-latest-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let packaged: Vec<PathBuf> = latest_names("0.12.0")
+            .into_iter()
+            .map(|(versioned, _)| {
+                let file = dir.join(&versioned);
+                std::fs::write(&file, format!("bytes of {versioned}")).unwrap();
+                file
+            })
+            .collect();
+        let copies = make_latest_copies(&packaged, "0.12.0");
+        let copies = copies.unwrap();
+        assert_eq!(copies.len(), 4);
+        for ((versioned, fixed), copy) in latest_names("0.12.0").iter().zip(&copies) {
+            assert_eq!(copy, &dir.join(fixed));
+            assert_eq!(
+                std::fs::read(copy).unwrap(),
+                std::fs::read(dir.join(versioned)).unwrap()
+            );
+            let (hash, _) = write_sha256(&dir.join(versioned)).unwrap();
+            let sha = std::fs::read_to_string(dir.join(format!("{fixed}.sha256"))).unwrap();
+            assert_eq!(sha, format!("{hash}  {fixed}\n"));
+        }
+        // An installer that wasn't built (no Inno Setup) has no fixed copy either.
+        let exes: Vec<PathBuf> = packaged
+            .iter()
+            .filter(|f| !f.to_string_lossy().contains("setup"))
+            .cloned()
+            .collect();
+        assert_eq!(make_latest_copies(&exes, "0.12.0").unwrap().len(), 2);
+        let _ = std::fs::remove_dir_all(&dir);
     }
 
     #[test]
