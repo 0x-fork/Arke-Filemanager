@@ -1828,6 +1828,17 @@ cmd.view_columns:
   ru: "Вид «Столбцы»"
   fr: "Affichage Colonnes"
   ko: "열 보기"
+cmd.view_photos:
+  en: "Photos view"
+  zh-TW: "相片檢視"
+  zh-CN: "照片视图"
+  de: "Ansicht „Fotos“"
+  es: "Vista Fotos"
+  pt-BR: "Exibição de fotos"
+  ja: "写真表示"
+  ru: "Вид «Фото»"
+  fr: "Affichage Photos"
+  ko: "사진 보기"
 cmd.toggle_tree:
   en: Expand folders in the list
   zh-TW: 在清單中展開資料夾

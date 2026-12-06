@@ -1,0 +1,388 @@
+//! The photo wall (#289): a view for folders of pictures, beside Details, Icons and Columns.
+//!
+//! - Masonry (`photos/layout.rs`): each picture goes into the shortest column at its own shape,
+//!   nothing cropped, with narrow gaps. The column width follows the icon size (Ctrl+wheel and the
+//!   view options' slider), remembered per folder with the view.
+//! - Shapes and days come from the pictures' headers, read in the background nearest to the screen
+//!   first and cached with the thumbnails (`photos/meta.rs`). Until a header is read, its picture
+//!   holds a 4:3 place; what comes in is laid out again, keeping what is at the top of the screen
+//!   where it is.
+//! - A timeline bar over the wall (`photos/dates.rs`) shows the month at the top of the screen,
+//!   with the years to jump to and a jump list of months; only when the list runs through time.
+//! - Only what is on screen is drawn: the wall is a `uniform_list` of thin bands, and the first band
+//!   on screen draws every picture crossing the screen (`view/photos.rs`).
+//! - Selecting, the keyboard (Up and Down within a column, Left and Right through the list's order,
+//!   Page Up and Down a screen within the column, Home and End), the marquee, dragging, the
+//!   context menu and Quick Look work as in the other views.
+
+pub(crate) mod dates;
+pub(crate) mod layout;
+mod meta;
+
+use std::cell::{Cell, RefCell};
+use std::rc::Rc;
+use std::sync::Arc;
+
+use arke_core::Entry;
+use arke_core::filetype::{FileKind, can_read_photo_header, file_kind, maybe_transport_stream};
+use gpui::{Bounds, Context, Pixels, ScrollStrategy, Window, point, px};
+
+use super::{Explorer, IconSize, Step, ViewMode, ViewPhotos};
+use crate::theme;
+use dates::{Day, Mark, Timeline};
+use layout::{Frame, Vertical, Wall};
+
+pub(crate) use meta::Found;
+
+/// The shape a picture holds until its header is read: most cameras' 4:3.
+const UNKNOWN_PICTURE: f32 = 4. / 3.;
+/// A video's frame: 16:9.
+const VIDEO: f32 = 16. / 9.;
+
+/// The photo wall's state in a pane.
+#[derive(Default)]
+pub(crate) struct PhotoWall {
+    /// What is known of the pictures' shapes and days (`photos/meta.rs`).
+    pub(super) headers: meta::Headers,
+    /// The wall as last laid out.
+    laid: RefCell<Option<Rc<Laid>>>,
+    /// A scroll to an item asked for before the wall was laid out (a new view, a folder that just
+    /// opened with an item to select).
+    pending_scroll: Cell<Option<(usize, ScrollStrategy)>>,
+    /// The timeline's run the bar showed in the last render, so scrolling to another one draws
+    /// the bar again.
+    pub(super) shown_run: Cell<Option<usize>>,
+    /// The jump list (years and months) is open.
+    pub(super) jump_open: bool,
+}
+
+/// What [`Laid`] was laid out with: the width, column and gap (as bits), and the headers'
+/// revision.
+type LayoutKey = (u32, u32, u32, u64);
+
+/// The wall as laid out for one list.
+pub(crate) struct Laid {
+    list: Arc<Vec<Entry>>,
+    key: LayoutKey,
+    pub(crate) wall: Wall,
+    /// Each item's tile has its picture's own shape (drawn filling it), or stands in for it
+    /// (drawn letterboxed in it).
+    pub(crate) exact: Vec<bool>,
+    pub(crate) timeline: Option<Timeline>,
+}
+
+impl Laid {
+    /// The timeline bar's height, or nothing without a timeline.
+    pub(crate) fn bar_height(&self) -> Pixels {
+        if self.timeline.is_some() {
+            theme::h_photo_timeline()
+        } else {
+            px(0.)
+        }
+    }
+}
+
+impl Explorer {
+    /// The photo wall is showing the folder (not search results).
+    pub(crate) fn photos_active(&self) -> bool {
+        self.view_mode == ViewMode::Photos && !self.search.mode
+    }
+
+    /// The wall as last laid out, if it was laid out for the list shown now.
+    pub(crate) fn photo_laid(&self) -> Option<Rc<Laid>> {
+        let laid = self.photos.laid.borrow().clone()?;
+        let list = self.view()?;
+        Arc::ptr_eq(&laid.list, &list).then_some(laid)
+    }
+
+    /// The wall for `list` in a list `width` wide: the last one if nothing changed, else laid out
+    /// again, keeping the picture at the top of the screen where it was when only shapes or the
+    /// width changed.
+    pub(crate) fn photo_wall(&mut self, list: &Arc<Vec<Entry>>, width: Pixels) -> Rc<Laid> {
+        let frame = self.photo_frame(width);
+        let key = (
+            frame.width.to_bits(),
+            frame.column.to_bits(),
+            frame.gap.to_bits(),
+            self.photos.headers.revision,
+        );
+        if let Some(laid) = self
+            .photos
+            .laid
+            .borrow()
+            .as_ref()
+            .filter(|l| Arc::ptr_eq(&l.list, list) && l.key == key)
+        {
+            return Rc::clone(laid);
+        }
+        let old = self.photos.laid.borrow_mut().take();
+        let laid = Rc::new(self.lay_out_photos(list, &frame, key));
+        let top = self.photo_scroll_top();
+        if let Some(old) = old.filter(|old| Arc::ptr_eq(&old.list, list))
+            && top > 0.
+            && let Some(ix) = old.wall.first_at(top)
+            && let (Some(before), Some(after)) = (old.wall.cells.get(ix), laid.wall.cells.get(ix))
+        {
+            self.set_photo_scroll_top(after.y + (top - before.y));
+        }
+        *self.photos.laid.borrow_mut() = Some(Rc::clone(&laid));
+        if let Some((ix, strategy)) = self.photos.pending_scroll.take() {
+            self.photo_scroll_in(&laid, ix, strategy);
+        }
+        laid
+    }
+
+    /// What the wall is laid out in, at the current icon size and density.
+    fn photo_frame(&self, width: Pixels) -> Frame {
+        let gap = f32::from(theme::photo_gap());
+        Frame {
+            width: f32::from(width),
+            column: f32::from(self.icons.size.photo_column()),
+            gap,
+            top: gap,
+            // Room after the last picture to right-click the folder or drop into it.
+            bottom: f32::from(theme::scaled_px(96.)),
+            side: f32::from(theme::list_inset()),
+        }
+    }
+
+    fn lay_out_photos(&self, list: &Arc<Vec<Entry>>, frame: &Frame, key: LayoutKey) -> Laid {
+        let mut exact = Vec::with_capacity(list.len());
+        let aspects: Vec<f32> = list
+            .iter()
+            .map(|entry| {
+                let (aspect, own) = self.photo_shape(entry);
+                exact.push(own);
+                aspect
+            })
+            .collect();
+        Laid {
+            list: Arc::clone(list),
+            key,
+            wall: layout::masonry(&aspects, frame),
+            exact,
+            timeline: self.photo_timeline(list),
+        }
+    }
+
+    /// The shape `entry`'s tile has, and whether it is its picture's own: a read header gives a
+    /// picture's; one not read yet holds 4:3, a video 16:9, anything else a square.
+    fn photo_shape(&self, entry: &Entry) -> (f32, bool) {
+        if let Some(aspect) = self.photos.headers.get(entry).and_then(|m| m.aspect()) {
+            let shape = layout::tile_aspect(Some(aspect), UNKNOWN_PICTURE);
+            return (shape, (shape - aspect).abs() < 1e-3);
+        }
+        let shape = if can_read_photo_header(entry) {
+            UNKNOWN_PICTURE
+        } else if file_kind(entry) == FileKind::Video || maybe_transport_stream(entry) {
+            VIDEO
+        } else {
+            1.
+        };
+        (shape, false)
+    }
+
+    /// The timeline of `list`: pictures and videos by the day they were taken (EXIF), else last
+    /// modified.
+    fn photo_timeline(&self, list: &[Entry]) -> Option<Timeline> {
+        let offset = super::groups::day_buckets(self.services.shell.as_ref()).offset;
+        let marks: Vec<Mark> = list
+            .iter()
+            .map(|entry| {
+                if entry.is_dir_like()
+                    || !matches!(file_kind(entry), FileKind::Image | FileKind::Video)
+                {
+                    return Mark::Skip;
+                }
+                let taken = self
+                    .photos
+                    .headers
+                    .get(entry)
+                    .and_then(|m| m.taken)
+                    .map(|t| Day {
+                        year: t.year,
+                        month: t.month,
+                        day: t.day,
+                    });
+                taken
+                    .or_else(|| entry.modified.and_then(|t| Day::of(t, offset)))
+                    .map_or(Mark::Undated, Mark::On)
+            })
+            .collect();
+        Timeline::of(&marks)
+    }
+
+    /// How far the wall is scrolled down.
+    pub(crate) fn photo_scroll_top(&self) -> f32 {
+        -f32::from(self.scroll.0.borrow().base_handle.offset().y)
+    }
+
+    fn set_photo_scroll_top(&self, top: f32) {
+        let handle = self.scroll.0.borrow().base_handle.clone();
+        let offset = handle.offset();
+        handle.set_offset(point(offset.x, px(-top.max(0.))));
+    }
+
+    /// The height the wall is seen in: the list less the timeline bar and the list's bottom
+    /// padding.
+    fn photo_view_height(&self, laid: &Laid) -> f32 {
+        let list = self.list_bounds.get().size.height;
+        let height = if list > px(0.) {
+            list
+        } else {
+            self.measured.screen.0.height
+        };
+        f32::from(height - laid.bar_height() - theme::s_8()).max(1.)
+    }
+
+    /// Scrolls item `ix` into view as `strategy` says, now if the wall for the current list is
+    /// laid out, else once it is.
+    pub(crate) fn photo_scroll_to_index(&self, ix: usize, strategy: ScrollStrategy) {
+        match self.photo_laid() {
+            Some(laid) => self.photo_scroll_in(&laid, ix, strategy),
+            None => self.photos.pending_scroll.set(Some((ix, strategy))),
+        }
+    }
+
+    fn photo_scroll_in(&self, laid: &Laid, ix: usize, strategy: ScrollStrategy) {
+        let Some(cell) = laid.wall.cells.get(ix) else {
+            return;
+        };
+        let view = self.photo_view_height(laid);
+        let top = self.photo_scroll_top();
+        let margin = f32::from(theme::photo_gap()) * 2.;
+        // A picture taller than the screen shows its top.
+        let tall = cell.h + 2. * margin > view;
+        let target = match strategy {
+            ScrollStrategy::Top => cell.y - margin,
+            ScrollStrategy::Center if !tall => cell.y + cell.h / 2. - view / 2.,
+            ScrollStrategy::Center => cell.y - margin,
+            ScrollStrategy::Bottom => cell.bottom() - view + margin,
+            ScrollStrategy::Nearest => {
+                if cell.y < top + margin || tall {
+                    if cell.y >= top && cell.y <= top + view - margin {
+                        return;
+                    }
+                    cell.y - margin
+                } else if cell.bottom() > top + view - margin {
+                    cell.bottom() - view + margin
+                } else {
+                    return;
+                }
+            }
+        };
+        let max = (laid.wall.height - view).max(0.);
+        self.set_photo_scroll_top(target.clamp(0., max));
+    }
+
+    /// Where `step` goes on the wall; `None` when it isn't laid out for this list.
+    pub(super) fn photo_target(&self, step: Step) -> Option<usize> {
+        let laid = self.photo_laid()?;
+        let len = laid.wall.len();
+        let last = len.checked_sub(1)?;
+        let Some(cur) = self.cursor.filter(|&c| c < len) else {
+            return Some(if matches!(step, Step::Last) { last } else { 0 });
+        };
+        let page = self.photo_view_height(&laid);
+        Some(match step {
+            Step::Prev => laid.wall.step(cur, Vertical::Up).unwrap_or(cur),
+            Step::Next => laid.wall.step(cur, Vertical::Down).unwrap_or(cur),
+            Step::Left => cur.saturating_sub(1),
+            Step::Right => (cur + 1).min(last),
+            Step::PageUp => laid.wall.page(cur, -page),
+            Step::PageDown => laid.wall.page(cur, page),
+            Step::First => 0,
+            Step::Last => last,
+        })
+    }
+
+    /// The items the marquee's box (`area`, in the list's content coordinates) reaches into.
+    pub(super) fn photo_marquee(&self, area: Bounds<Pixels>) -> Vec<usize> {
+        let Some(laid) = self.photo_laid() else {
+            return Vec::new();
+        };
+        // The wall starts under the timeline bar.
+        let bar = laid.bar_height();
+        let at = |x: Pixels, y: Pixels| (f32::from(x), f32::from(y - bar));
+        laid.wall
+            .in_box(at(area.left(), area.top()), at(area.right(), area.bottom()))
+    }
+
+    /// Scrolls the wall to item `ix` (a year or month picked on the timeline), its top under the
+    /// bar; the selection stays.
+    pub(super) fn photo_jump(&mut self, ix: usize, cx: &mut Context<Self>) {
+        self.photos.jump_open = false;
+        if let Some(laid) = self.photo_laid() {
+            self.photo_scroll_in(&laid, ix, ScrollStrategy::Top);
+        }
+        cx.notify();
+    }
+
+    /// Opens or closes the timeline's jump list.
+    pub(super) fn toggle_photo_jump(&mut self, cx: &mut Context<Self>) {
+        self.photos.jump_open = !self.photos.jump_open;
+        cx.notify();
+    }
+
+    /// Closes the jump list; whether it was open (Esc).
+    pub(super) fn close_photo_jump(&mut self, cx: &mut Context<Self>) -> bool {
+        if !std::mem::take(&mut self.photos.jump_open) {
+            return false;
+        }
+        cx.notify();
+        true
+    }
+
+    /// The view mode is changing to `mode`: leaving the wall stops reading headers.
+    pub(super) fn photos_view_changed(&mut self, mode: ViewMode) {
+        if mode != ViewMode::Photos {
+            self.photos.headers.stop();
+            self.photos.jump_open = false;
+        }
+    }
+
+    /// Headers read in the background arrived.
+    pub(super) fn photo_headers_arrived(
+        &mut self,
+        job: u64,
+        batch: Vec<Found>,
+        cx: &mut Context<Self>,
+    ) {
+        if self.photos.headers.take(job, batch) && self.photos_active() {
+            cx.notify();
+        }
+    }
+
+    /// The user picked a picture size on the wall (Ctrl+wheel, the slider): the wall stays, at
+    /// that size, remembered for the folder, with the item under the cursor kept in view.
+    pub(crate) fn pick_photo_size(&mut self, size: IconSize, cx: &mut Context<Self>) {
+        if self.icons.size == size {
+            return;
+        }
+        self.set_icon_size(size);
+        if let Some(ix) = self.cursor {
+            self.photos
+                .pending_scroll
+                .set(Some((ix, ScrollStrategy::Center)));
+        }
+        self.remember_folder_view(cx);
+        cx.notify();
+    }
+
+    pub(super) fn view_photos(&mut self, _: &ViewPhotos, _: &mut Window, cx: &mut Context<Self>) {
+        self.pick_view_mode(ViewMode::Photos, cx);
+    }
+
+    /// Tests: the wall's columns and where each item is, as laid out last.
+    #[cfg(test)]
+    pub(crate) fn photo_cells_for_test(&self) -> Option<(usize, Vec<layout::Cell>)> {
+        let laid = self.photos.laid.borrow().clone()?;
+        Some((laid.wall.cols, laid.wall.cells.clone()))
+    }
+
+    /// Tests: how many pictures' headers are known.
+    #[cfg(test)]
+    pub(crate) fn photo_headers_known_for_test(&self) -> usize {
+        self.photos.headers.known_count()
+    }
+}

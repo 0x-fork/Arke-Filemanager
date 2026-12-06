@@ -558,6 +558,23 @@ pub(super) fn load(
         return arke_core::thumbs::design_thumbnail(fs, path, design, IMAGE_SIDE)
             .map_or(PreviewData::Nothing, picture_data);
     }
+    // A camera raw file: the preview it carries (#333), as in the icons view, with the raw
+    // file's size and capture info. Not on a server, where opening it could fetch all of it.
+    if arke_core::filetype::can_raw_thumbnail(entry) && !arke_core::remote::is_remote(path) {
+        return arke_core::thumbs::raw_photo(fs, path, IMAGE_SIDE).map_or(
+            PreviewData::Nothing,
+            |photo| {
+                crate::media::to_render_image(photo.image).map_or(PreviewData::Nothing, |image| {
+                    PreviewData::Image {
+                        image,
+                        width: photo.width,
+                        height: photo.height,
+                        info: photo.info,
+                    }
+                })
+            },
+        );
+    }
     match kind {
         FileKind::Image if entry.extension() == "svg" => load_svg(fs, svg, path, size),
         FileKind::Image if size <= arke_core::filetype::MAX_THUMBNAIL_SOURCE => {

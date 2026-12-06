@@ -34,6 +34,8 @@ const PIXELS_PER_STEP: f32 = 48.;
 pub(crate) enum ZoomTarget {
     Icons(IconSize),
     Details,
+    /// The photo wall at this size: it stays the wall.
+    Photos(IconSize),
 }
 
 /// The four sizes Explorer names and the largest, smallest first, with their tile metrics.
@@ -181,6 +183,18 @@ impl IconSize {
         }
     }
 
+    /// The width the photo wall's columns are asked at for this size (#289): twice the icon's,
+    /// so large icons (the default) make columns of about 176 px, small ones a dense overview and
+    /// the largest 512 px columns. The wall's columns then fill the list's width.
+    pub(crate) fn photo_column(self) -> Pixels {
+        theme::scaled_px(f32::from(self.0) * 2.)
+    }
+
+    /// The photo wall's picture size as the view options show it: its columns' width.
+    pub(crate) fn photo_label(self) -> Cow<'static, str> {
+        t!("view.icon_px", px = u32::from(self.0) * 2)
+    }
+
     /// One wheel notch up (or Right on the view options slider): the next ladder stop above.
     pub(super) fn larger(self) -> Option<Self> {
         Self::LADDER.into_iter().find(|s| *s > self)
@@ -240,6 +254,18 @@ pub(crate) fn zoom(view: ViewMode, size: IconSize, steps: i32) -> Option<ZoomTar
         ViewMode::Details => None,
         ViewMode::Icons => Some(size),
         ViewMode::Columns => return None,
+        // The photo wall zooms within itself, from the smallest size to the largest.
+        ViewMode::Photos => {
+            let mut at = size;
+            for _ in 0..steps.unsigned_abs().min(16) {
+                at = if steps > 0 {
+                    at.larger().unwrap_or(at)
+                } else {
+                    at.smaller().unwrap_or(at)
+                };
+            }
+            return (at != size).then_some(ZoomTarget::Photos(at));
+        }
     };
     let mut at = start;
     // More notches than stops can't go further than the ends.
@@ -350,6 +376,7 @@ impl Explorer {
         let steps = whole.clamp(-16., 16.) as i32;
         match zoom(self.view_mode, self.icons.size, steps) {
             Some(ZoomTarget::Icons(size)) => self.pick_icon_size(size, cx),
+            Some(ZoomTarget::Photos(size)) => self.pick_photo_size(size, cx),
             Some(ZoomTarget::Details) => {
                 self.set_view_mode(ViewMode::Details, cx);
                 self.remember_folder_view(cx);
@@ -398,6 +425,7 @@ impl Explorer {
             .on_action(cx.listener(Self::view_icons_small))
             .on_action(cx.listener(Self::toggle_tree))
             .on_action(cx.listener(Self::view_columns))
+            .on_action(cx.listener(Self::view_photos))
     }
 
     /// Decode size for grid thumbnails at the current icon size and display scale.
@@ -436,6 +464,15 @@ mod tests {
         assert_eq!(zoom(details, S::LARGE, -1), None, "Details is the smallest");
         assert_eq!(zoom(details, S::LARGE, 3), Some(Z::Icons(S::MEDIUM)));
         assert_eq!(zoom(ViewMode::Columns, S::LARGE, 1), None);
+        // The photo wall stays the wall: it stops at the ends instead of going to Details.
+        let photos = ViewMode::Photos;
+        assert_eq!(
+            zoom(photos, S::LARGE, 1),
+            Some(Z::Photos(S::from_px(104.)))
+        );
+        assert_eq!(zoom(photos, S::SMALL, -1), None, "smallest already");
+        assert_eq!(zoom(photos, S::MEDIUM, -9), Some(Z::Photos(S::SMALL)));
+        assert_eq!(zoom(photos, S::LARGEST, 3), None);
     }
 
     #[test]

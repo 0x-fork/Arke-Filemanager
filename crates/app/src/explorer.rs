@@ -56,6 +56,7 @@ pub(crate) mod ops;
 mod paste_data;
 mod path_bar;
 mod path_edit;
+pub(crate) mod photos;
 mod preview;
 mod refresh_flash;
 #[cfg(test)]
@@ -196,6 +197,8 @@ actions!(
         /// Small icons (Ctrl+Shift+4).
         ViewIconsSmall,
         ViewColumns,
+        /// The photo wall (Ctrl+Shift+9, #289).
+        ViewPhotos,
         /// Details view: folders expand in the list (setting, also in the view options flyout).
         ToggleTree,
         CopyToPeer,
@@ -283,7 +286,8 @@ pub(crate) fn bind_keys(cx: &mut App) {
         KeyBinding::new("ctrl-shift-a", AddToShelf, root),
     ]);
     // Same as Explorer: Ctrl+Shift+6 details, Ctrl+Shift+1/2/3/4 extra large, large, medium and
-    // small icons.
+    // small icons. The photo wall takes Ctrl+Shift+9, which Explorer leaves free (its 5, 7 and 8
+    // are views Arke doesn't have, and a press there shouldn't land on the wall).
     // On Windows Shift+digit produces a symbol (Shift+2 = @). KeyBinding::new doesn't map that, so
     // KeyBinding::load is needed to apply the platform keyboard mapping or the keys never match.
     let platform_bindings: Vec<KeyBinding> = [
@@ -295,6 +299,7 @@ pub(crate) fn bind_keys(cx: &mut App) {
         ("ctrl-shift-2", Box::new(ViewIcons)),
         ("ctrl-shift-3", Box::new(ViewIconsMedium)),
         ("ctrl-shift-4", Box::new(ViewIconsSmall)),
+        ("ctrl-shift-9", Box::new(ViewPhotos)),
     ]
     .into_iter()
     .filter_map(|(keys, action)| {
@@ -497,6 +502,11 @@ pub(crate) enum AppEvent {
     },
     /// The Windows context menu ("Show more options" and pinned commands).
     ShellMenu(menu::ShellMenuEvent),
+    /// Pictures' shapes and days the photo wall's reader `job` found (`explorer/photos/meta.rs`).
+    PhotoHeaders {
+        job: u64,
+        batch: Vec<photos::Found>,
+    },
 }
 
 /// A text box of this pane the keyboard is in (F6, `workspace/sidebar_keys.rs`).
@@ -516,6 +526,8 @@ pub(crate) enum ViewMode {
     Icons,
     /// Columns: parent | current folder | preview.
     Columns,
+    /// The photo wall (#289): pictures at their own shapes in a masonry, with a timeline.
+    Photos,
 }
 
 /// Events handled by the tab strip (`Workspace`).
@@ -902,8 +914,11 @@ pub(crate) struct Explorer {
     /// An input method composing in the list, for the type-ahead (`list_ime.rs` keeps it).
     list_ime: list_ime::ListIme,
     pub(crate) view_mode: ViewMode,
-    /// The Icons view's icon size and its zoom (`icons.rs` keeps them).
+    /// The Icons view's icon size and its zoom (`icons.rs` keeps them); the photo wall's picture
+    /// size too.
     pub(crate) icons: icons::IconZoom,
+    /// The photo wall: its layout, the pictures' headers and its timeline (`photos.rs`).
+    photos: photos::PhotoWall,
     /// The view options flyout (`viewopts.rs` keeps it).
     pub(crate) view_options: viewopts::ViewOptions,
     /// The sort flyout (`sortopts.rs` keeps it).
@@ -1272,6 +1287,7 @@ impl Explorer {
                 defaults.1
             },
             icons: icons::IconZoom::at(defaults.2),
+            photos: photos::PhotoWall::default(),
             view_options: viewopts::ViewOptions::new(),
             sort_options: sortopts::SortOptions::new(),
             tree: tree::Tree::new(settings.read(cx).settings.details_tree),

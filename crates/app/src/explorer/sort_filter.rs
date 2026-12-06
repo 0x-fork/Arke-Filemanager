@@ -45,7 +45,9 @@ impl Explorer {
     /// The order the list is kept in: the chosen sort, plus the date sections while the list is
     /// grouped by a date with folders kept apart, so folders go into their date's section (#286).
     pub(crate) fn list_sort(&self) -> SortSpec {
-        let grouped = self.display.group_rows && self.view_mode != ViewMode::Columns;
+        // The photo wall has no sections: its timeline runs over the list instead (#289).
+        let grouped = self.display.group_rows
+            && !matches!(self.view_mode, ViewMode::Columns | ViewMode::Photos);
         let spec = SortSpec {
             sections: grouped.then(|| groups::day_buckets(self.services.shell.as_ref())),
             ..self.sort

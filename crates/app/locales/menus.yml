@@ -1321,6 +1321,18 @@ ctx.preview:
   ru: "Область просмотра (пробел — быстрый просмотр)"
   fr: "Volet d'aperçu (Espace pour l'aperçu rapide)"
   ko: "미리 보기 창 (Space: 빠른 미리 보기)"
+# ─── Photo wall (#289)
+ctx.view_photos:
+  en: "Photos (Ctrl+Shift+9)"
+  zh-TW: "相片（Ctrl+Shift+9）"
+  zh-CN: "照片（Ctrl+Shift+9）"
+  de: "Fotos (Strg+Umschalt+9)"
+  es: "Fotos (Ctrl+Shift+9)"
+  pt-BR: "Fotos (Ctrl+Shift+9)"
+  ja: "写真 (Ctrl+Shift+9)"
+  ru: "Фото (Ctrl+Shift+9)"
+  fr: "Photos (Ctrl+Shift+9)"
+  ko: "사진 (Ctrl+Shift+9)"
 # ─── Columns view
 ctx.view_columns:
   en: "Columns"
@@ -1889,6 +1901,17 @@ access.view_columns:
   ru: "С"
   fr: "C"
   ko: "C"
+access.view_photos:
+  en: "P"
+  zh-TW: "P"
+  zh-CN: "P"
+  de: "F"
+  es: "F"
+  pt-BR: "F"
+  ja: "P"
+  ru: "Ф"
+  fr: "P"
+  ko: "P"
 access.sort_by:
   en: "O"
   zh-TW: "O"

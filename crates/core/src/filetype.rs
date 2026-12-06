@@ -67,9 +67,9 @@ pub fn file_kind(entry: &Entry) -> FileKind {
 pub fn kind_for_extension(ext: &str) -> FileKind {
     match ext {
         "png" | "jpg" | "jpeg" | "jfif" | "gif" | "bmp" | "webp" | "tif" | "tiff" | "ico"
-        | "svg" | "heic" | "heif" | "avif" | "raw" | "cr2" | "nef" | "arw" | "dng" | "psd" => {
-            FileKind::Image
-        }
+        | "svg" | "heic" | "heif" | "avif" | "psd" => FileKind::Image,
+        // Camera raw files (#333), shown by the preview they carry.
+        ext if crate::raw::is_raw_extension(ext) => FileKind::Image,
         "mp4" | "mkv" | "mov" | "avi" | "wmv" | "webm" | "flv" | "m4v" | "mpg" | "mpeg" => {
             FileKind::Video
         }
@@ -323,6 +323,27 @@ fn is_decodable_image_extension(ext: &str) -> bool {
     )
 }
 
+/// A camera's raw file (#333): its thumbnail and preview are the JPEG it carries
+/// ([`crate::raw`]), read without a raw decoder. Only the parts holding it are read, so there is
+/// no size limit; never a cloud placeholder, which reading would download.
+pub fn can_raw_thumbnail(entry: &Entry) -> bool {
+    entry.kind == EntryKind::File
+        && !entry.is_cloud_placeholder()
+        && entry.size > 0
+        && crate::raw::is_raw_extension(entry.extension())
+}
+
+/// Pictures whose size and day the photo wall reads from their header (#289): the formats Arke
+/// decodes and camera raw files. Only a few small reads at the start, whatever the size; never a
+/// cloud placeholder.
+pub fn can_read_photo_header(entry: &Entry) -> bool {
+    entry.kind == EntryKind::File
+        && !entry.is_cloud_placeholder()
+        && entry.size > 0
+        && (is_decodable_image_extension(entry.extension())
+            || crate::raw::is_raw_extension(entry.extension()))
+}
+
 /// Formats we can decode in Rust for thumbnails (`.ico` uses the system icon).
 pub fn can_thumbnail(entry: &Entry) -> bool {
     entry.kind == EntryKind::File
@@ -368,6 +389,30 @@ mod tests {
 
     fn file(name: &str, size: u64) -> Entry {
         Entry::new(name, EntryKind::File, size, None, 0)
+    }
+
+    /// Camera raw files are pictures, thumbnailed from the preview they carry (#333); the photo
+    /// wall reads the header of raw files and of the formats Arke decodes (#289).
+    #[test]
+    fn raw_files_are_pictures_with_their_own_preview() {
+        for name in ["a.CR3", "b.nef", "c.arw", "d.dng", "e.raf", "f.rw2", "g.orf"] {
+            let entry = file(name, 1000);
+            assert_eq!(file_kind(&entry), FileKind::Image, "{name}");
+            assert!(can_raw_thumbnail(&entry), "{name}");
+            assert!(can_read_photo_header(&entry), "{name}");
+            assert!(!can_thumbnail(&entry), "{name}: not decoded whole");
+        }
+        assert!(!can_raw_thumbnail(&file("empty.cr2", 0)));
+        assert!(!can_raw_thumbnail(&file("photo.jpg", 1000)));
+        assert!(can_read_photo_header(&file("photo.jpg", 1000)));
+        assert!(!can_read_photo_header(&file("notes.txt", 1000)));
+        assert!(!can_read_photo_header(&Entry::new(
+            "a.jpg",
+            EntryKind::File,
+            1000,
+            None,
+            0x40_0000
+        )));
     }
 
     /// Office documents ask Windows for a thumbnail; not empty ones, cloud placeholders or PDFs

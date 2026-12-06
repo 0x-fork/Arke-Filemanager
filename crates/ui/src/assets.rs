@@ -61,6 +61,7 @@ icons![
     ViewList => "view-list",
     ViewGrid => "view-grid",
     ViewColumns => "view-columns",
+    ViewPhotos => "view-photos",
     Split => "split",
     Density => "density",
     Preview => "preview",

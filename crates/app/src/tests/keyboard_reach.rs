@@ -568,6 +568,12 @@ const NOT_SURFACES: &[(&str, &str)] = &[
          the keyboard, and Settings › About › What's new opens the same notes",
     ),
     (
+        "dialog-role:explorer/view/photos.rs",
+        "the photo wall's jump list of months (#289), opened from its timeline bar: a shortcut for \
+         the pointer, which never takes the keyboard; on the wall itself Page Up, Page Down, Home \
+         and End reach every picture",
+    ),
+    (
         "dialog-role:properties/view.rs",
         "the Properties window, a window of its own:          properties_window::a_screen_reader_is_in_the_properties_from_the_start",
     ),

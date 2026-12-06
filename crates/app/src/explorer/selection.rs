@@ -123,6 +123,11 @@ impl Explorer {
 
     /// Scrolls to item `ix` (converted to a row in grid view).
     pub(super) fn scroll_to_index(&self, ix: usize, strategy: ScrollStrategy) {
+        // The photo wall scrolls to the picture itself (`photos.rs`).
+        if self.photos_active() {
+            self.photo_scroll_to_index(ix, strategy);
+            return;
+        }
         let row = if self.grid_active() {
             // Grouped grid scrolls by slot.
             self.grid_groups()
@@ -150,6 +155,7 @@ impl Explorer {
             return;
         }
         self.view_mode = mode;
+        self.photos_view_changed(mode);
         // Grouped by a date, folders go into the date sections only outside column view.
         self.ensure_sorted(cx);
         self.icons.recenter |= mode == ViewMode::Icons;
@@ -189,7 +195,7 @@ impl Explorer {
         if self.tree_left(cx) {
             return;
         }
-        if self.grid_active() {
+        if self.grid_active() || self.photos_active() {
             self.select_index(self.target(Step::Left, w), cx);
         } else if self.columns_active() {
             // Column view: Left goes up.
@@ -210,7 +216,7 @@ impl Explorer {
         if self.tree_right(cx) {
             return;
         }
-        if self.grid_active() {
+        if self.grid_active() || self.photos_active() {
             self.select_index(self.target(Step::Right, w), cx);
         } else if self.columns_active()
             && let Some(ix) = self.current_cursor()
@@ -263,6 +269,13 @@ impl Explorer {
     }
 
     fn target_unchecked(&self, step: Step, window: &Window) -> usize {
+        // The photo wall: Up and Down within a column, Left and Right through the list's order,
+        // a page a screen within the column (`photos/layout.rs`).
+        if self.photos_active()
+            && let Some(to) = self.photo_target(step)
+        {
+            return to;
+        }
         let cur = self.current_cursor();
         // Grid view: up/down moves a whole row; page moves a screen of rows.
         let (stride, page) = if self.grid_active() {
@@ -437,7 +450,8 @@ impl Explorer {
 
     /// Esc: clears the filter first, then the selection.
     pub(super) fn escape(&mut self, _: &Escape, _: &mut Window, cx: &mut Context<Self>) {
-        if self.close_view_options(cx) || self.close_sort_options(cx) {
+        if self.close_view_options(cx) || self.close_sort_options(cx) || self.close_photo_jump(cx)
+        {
             return;
         }
         // A video in fullscreen leaves fullscreen first, as players do; Esc again closes Quick Look.

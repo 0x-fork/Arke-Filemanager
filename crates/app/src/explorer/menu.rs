@@ -183,6 +183,8 @@ pub(crate) enum MenuCommand {
     /// Icons view at the folder's icon size.
     ViewIcons,
     ViewColumns,
+    /// The photo wall (#289).
+    ViewPhotos,
     /// Background menu "Sort by": sort by this column, as the Sort button's flyout does.
     SortBy(arke_core::SortColumn),
     /// Background menu "Sort by": ascending (`true`) or descending.
@@ -297,6 +299,7 @@ const fn glyph_for(command: MenuCommand) -> Option<Icon> {
         C::ViewDetails => Icon::ViewList,
         C::ViewIcons => Icon::ViewGrid,
         C::ViewColumns => Icon::ViewColumns,
+        C::ViewPhotos => Icon::ViewPhotos,
         C::RevealInExplorer => Icon::Explorer,
         C::TogglePin => Icon::Pin,
         C::NewTextFile | C::NewFileIn => Icon::Plus,

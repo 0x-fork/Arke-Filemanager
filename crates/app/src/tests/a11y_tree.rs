@@ -1774,7 +1774,8 @@ fn the_view_options_flyout_works_from_the_keyboard(cx: &mut TestAppContext) {
             "True".to_owned()
         )
     );
-    cx.simulate_keystrokes("down down");
+    // Past Columns and Photos to the slider.
+    cx.simulate_keystrokes("down down down");
     assert_eq!(
         focused(&tree(cx)),
         ("Slider".to_owned(), t!("view.icon_size").into_owned())

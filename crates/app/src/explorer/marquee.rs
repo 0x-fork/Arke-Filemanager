@@ -159,7 +159,9 @@ impl Explorer {
             return;
         };
         let len = view.len();
-        let hits = if self.view_mode == ViewMode::Icons {
+        let hits = if self.photos_active() {
+            self.photo_marquee(area)
+        } else if self.view_mode == ViewMode::Icons {
             self.marquee_tiles(area, len)
         } else {
             // Grouped rows include headers: map to items and skip the headers.

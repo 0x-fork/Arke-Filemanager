@@ -23,6 +23,8 @@ pub(in crate::workspace) enum DefaultView {
     Details,
     Icons(IconSize),
     Columns,
+    /// The photo wall (#289), its pictures at the icon size's width.
+    Photos,
 }
 
 impl DefaultView {
@@ -33,11 +35,12 @@ impl DefaultView {
             ViewMode::Details => Self::Details,
             ViewMode::Icons => Self::Icons(s.default_icon_size),
             ViewMode::Columns => Self::Columns,
+            ViewMode::Photos => Self::Photos,
         }
     }
 
-    /// Stores the pick. Details and Columns leave the icon size as it was, so it comes back when
-    /// icons are picked again.
+    /// Stores the pick. Details, Columns and Photos leave the icon size as it was, so it comes
+    /// back when icons are picked again.
     pub(in crate::workspace) const fn store(self, s: &mut Settings) {
         match self {
             Self::Details => s.default_view = ViewMode::Details,
@@ -46,12 +49,13 @@ impl DefaultView {
                 s.default_icon_size = size;
             }
             Self::Columns => s.default_view = ViewMode::Columns,
+            Self::Photos => s.default_view = ViewMode::Photos,
         }
     }
 }
 
 /// The views a folder can open in.
-pub(super) fn default_view_options() -> [(DefaultView, Cow<'static, str>); 6] {
+pub(super) fn default_view_options() -> [(DefaultView, Cow<'static, str>); 7] {
     [
         (DefaultView::Details, t!("settings.view_details")),
         (
@@ -71,6 +75,7 @@ pub(super) fn default_view_options() -> [(DefaultView, Cow<'static, str>); 6] {
             t!("menu.view_icons_small"),
         ),
         (DefaultView::Columns, t!("settings.view_columns")),
+        (DefaultView::Photos, t!("settings.view_photos")),
     ]
 }
 
@@ -380,13 +385,23 @@ mod default_view_tests {
                 DefaultView::Icons(IconSize::MEDIUM),
                 DefaultView::Icons(IconSize::SMALL),
                 DefaultView::Columns,
+                DefaultView::Photos,
             ]
         );
         let mut labels: Vec<String> = options.iter().map(|(_, l)| l.to_string()).collect();
         assert!(labels.iter().all(|l| !l.is_empty()));
         labels.sort();
         labels.dedup();
-        assert_eq!(labels.len(), 6, "six different labels");
+        assert_eq!(labels.len(), 7, "seven different labels");
+        // The photo wall keeps the icon size too.
+        let mut s = Settings::default();
+        DefaultView::Icons(IconSize::SMALL).store(&mut s);
+        DefaultView::Photos.store(&mut s);
+        assert_eq!(
+            (s.default_view, s.default_icon_size),
+            (ViewMode::Photos, IconSize::SMALL)
+        );
+        assert_eq!(DefaultView::of(&s), DefaultView::Photos);
 
         let mut s = Settings::default();
         DefaultView::Icons(IconSize::MEDIUM).store(&mut s);

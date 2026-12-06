@@ -30,6 +30,7 @@ pub(super) mod buttons;
 pub(super) mod cells;
 mod context_bar;
 pub(super) mod list;
+mod photos;
 pub(super) mod toasts;
 
 /// Above this many selected items their totals aren't computed (total size, the preview's

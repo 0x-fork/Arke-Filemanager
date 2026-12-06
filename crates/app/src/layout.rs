@@ -356,7 +356,9 @@ impl Item {
             "sel-delete" => Self::Delete,
             "sort-options" => Self::Sort,
             // View options is part of the switcher, and stands in for it when it is hidden.
-            "view-details" | "view-icons" | "view-columns" | "view-options" => Self::View,
+            "view-details" | "view-icons" | "view-columns" | "view-photos" | "view-options" => {
+                Self::View
+            }
             "toggle-sync" => Self::Sync,
             "toggle-compare" => Self::Compare,
             "toggle-preview" => Self::Preview,

@@ -288,6 +288,7 @@ impl Item {
             Self::View(ViewMode::Details) => t!("settings.view_details"),
             Self::View(ViewMode::Icons) => t!("settings.view_icons"),
             Self::View(ViewMode::Columns) => t!("settings.view_columns"),
+            Self::View(ViewMode::Photos) => t!("settings.view_photos"),
             Self::FullDates(true) => t!("settings.dates_full"),
             Self::FullDates(false) => t!("settings.dates_short"),
             Self::DecimalSizes(true) => t!("settings.size_units_decimal"),
