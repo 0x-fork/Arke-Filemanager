@@ -34,6 +34,7 @@ mod confirm;
 mod conflict_dialog;
 mod conflicts;
 mod details;
+mod dimensions;
 mod dnd;
 // The shared drop policy: every place that takes drops asks it (through `dnd.rs`).
 pub(crate) mod drop_policy;
@@ -507,6 +508,12 @@ pub(crate) enum AppEvent {
         job: u64,
         batch: Vec<photos::Found>,
     },
+    /// Pictures' widths and heights the Dimensions column's reader found for the folder it was
+    /// started for (`token`, `explorer/dimensions.rs`).
+    Dimensions {
+        token: u64,
+        found: Vec<dimensions::Found>,
+    },
 }
 
 /// A text box of this pane the keyboard is in (F6, `workspace/sidebar_keys.rs`).
@@ -784,8 +791,8 @@ pub(crate) fn claim_cold_start(started_at: Instant) -> bool {
 }
 
 /// A sort running in the background: (folder, content version, sort, folder size version, system
-/// type name version) it was started with.
-type SortJob = (Gen, u64, SortSpec, Option<u64>, Option<u32>);
+/// type name version, picture size version) it was started with.
+type SortJob = (Gen, u64, SortSpec, Option<u64>, Option<u32>, Option<u64>);
 
 /// What the list's current order was made with, and the background sort making the next one
 /// ([`Explorer::ensure_sorted`]).
@@ -800,6 +807,9 @@ struct Resort {
     /// Folder size version the current order was sorted with (dir, content version, size
     /// version). `None` if sizes weren't used.
     sizes: Option<(Gen, u64, u64)>,
+    /// Picture size version the current order was sorted with (dir, content version, size
+    /// version). `None` if the Dimensions column wasn't used.
+    pixels: Option<(Gen, u64, u64)>,
 }
 
 /// What the pane row decided on this frame that others act on (#474).
@@ -854,6 +864,8 @@ pub(crate) struct Explorer {
     pub(crate) localized: localized_names::LocalizedNames,
     /// The Details view's divider drag and link targets (`details.rs` keeps them).
     details: details::DetailsView,
+    /// Picture sizes of the Dimensions column and of a sort by it (`dimensions.rs` keeps them).
+    dimensions: dimensions::Dimensions,
     /// The column view's parent column and divider drag (`columns.rs` keeps them).
     column_view: columns::ColumnView,
     /// A drop whose menu is still open (Alt, or a right drag).
@@ -1250,6 +1262,7 @@ impl Explorer {
             display: DisplayPrefs::new(&settings.read(cx).settings),
             localized: localized_names::LocalizedNames::default(),
             details: details::DetailsView::new(),
+            dimensions: dimensions::Dimensions::default(),
             column_view: columns::ColumnView::new(),
             pending_drop: None,
             right_press: None,

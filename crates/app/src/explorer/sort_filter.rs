@@ -23,16 +23,21 @@ use crate::text_input::{InputEvent, TextInput};
 /// well under 1 ms).
 const INLINE_SORT_MAX: usize = 1_000;
 
-/// Returns a sorted copy. When sorting by size, `dir_sizes` supplies folder sizes.
-fn sort_entries(
-    entries: &[Entry],
-    spec: SortSpec,
-    dir_sizes: Option<&std::collections::HashMap<Arc<str>, u64>>,
-) -> Vec<Entry> {
-    match dir_sizes {
-        Some(sizes) => spec.sorted_with_dir_sizes(entries, sizes),
-        None => resort(entries, spec),
+/// What a sort needs besides the entries: folder sizes (by name) for a size sort, and pictures'
+/// pixel counts (by name) for a Dimensions sort.
+#[derive(Default)]
+struct SortExtras {
+    dir_sizes: Option<std::collections::HashMap<Arc<str>, u64>>,
+    pixels: Option<std::collections::HashMap<Arc<str>, u64>>,
+}
+
+/// Returns a sorted copy. When sorting by size, `extras` supplies folder sizes; by Dimensions,
+/// pixel counts.
+fn sort_entries(entries: &[Entry], spec: SortSpec, extras: &SortExtras) -> Vec<Entry> {
+    if extras.dir_sizes.is_none() && extras.pixels.is_none() {
+        return resort(entries, spec);
     }
+    spec.sorted_with_extras(entries, extras.dir_sizes.as_ref(), extras.pixels.as_ref())
 }
 
 impl Explorer {
@@ -90,11 +95,37 @@ impl Explorer {
             .sort
             .uses(SortColumn::Type)
             .then(arke_core::format::type_names_version);
+        // Picture sizes: only once every header is read, so the rows reorder once and don't jump
+        // as the sizes come in (`explorer/dimensions.rs`).
+        let want_pixels = self
+            .sort
+            .uses(SortColumn::Dimensions)
+            .then(|| {
+                self.dimensions
+                    .sort_revision(model.generation, model.version)
+            })
+            .flatten();
+        let have_pixels = self
+            .resort
+            .pixels
+            .filter(|o| (o.0, o.1) == (model.generation, model.version))
+            .map(|o| o.2);
         let list_sort = self.list_sort();
-        let key = (model.generation, model.version, list_sort, want, want_type);
-        // Column and direction already match; only folder sizes (or type names) are out of date.
+        let key = (
+            model.generation,
+            model.version,
+            list_sort,
+            want,
+            want_type,
+            want_pixels,
+        );
+        // Column and direction already match; only folder sizes (or type names, or picture sizes)
+        // are out of date.
         let only_sizes = model.sorted_by == list_sort;
-        if (only_sizes && have == want && self.resort.type_names == want_type)
+        if (only_sizes
+            && have == want
+            && have_pixels == want_pixels
+            && self.resort.type_names == want_type)
             || self.resort.inflight == Some(key)
         {
             return;
@@ -117,12 +148,16 @@ impl Explorer {
             return;
         }
         let spec = list_sort;
-        let sizes = want.map(|_| self.folder_sizes.snapshot());
+        let extras = SortExtras {
+            dir_sizes: want.map(|_| self.folder_sizes.snapshot()),
+            pixels: want_pixels.map(|_| self.dimensions.pixel_counts()),
+        };
+        let revs = (want, want_type, want_pixels);
         let (generation, version) = (model.generation, model.version);
         if only_sizes && model.entries.len() <= INLINE_SORT_MAX {
             // Small lists sort inline (under 1 ms) so a refresh doesn't briefly show name order.
-            let sorted = sort_entries(&model.entries, spec, sizes.as_deref());
-            self.apply_sorted(sorted, spec, want, want_type, cx);
+            let sorted = sort_entries(&model.entries, spec, &extras);
+            self.apply_sorted(sorted, spec, revs, cx);
             return;
         }
         self.resort.inflight = Some(key);
@@ -130,7 +165,7 @@ impl Explorer {
         self.resort.task = Some(cx.spawn(async move |this, cx| {
             let sorted = cx
                 .background_executor()
-                .spawn(async move { sort_entries(&entries, spec, sizes.as_deref()) })
+                .spawn(async move { sort_entries(&entries, spec, &extras) })
                 .await;
             let _ = this.update(cx, |this, cx| {
                 this.resort.inflight = None;
@@ -139,7 +174,7 @@ impl Explorer {
                     && model.version == version
                     && this.list_sort() == spec
                 {
-                    this.apply_sorted(sorted, spec, want, want_type, cx);
+                    this.apply_sorted(sorted, spec, revs, cx);
                     // The user changed the sort: keep the selected item on screen. Don't scroll
                     // when only folder sizes arrived.
                     if !only_sizes && let Some(ix) = this.cursor {
@@ -152,13 +187,13 @@ impl Explorer {
         }));
     }
 
-    /// Swaps in the sorted list. `sizes_rev` is the folder size version used (`None` if unused).
+    /// Swaps in the sorted list. `revs` are the versions of what the sort used: folder sizes, system
+    /// type names and picture sizes (`None` if unused).
     fn apply_sorted(
         &mut self,
         sorted: Vec<Entry>,
         spec: SortSpec,
-        sizes_rev: Option<u64>,
-        type_rev: Option<u32>,
+        (sizes_rev, type_rev, pixels_rev): (Option<u64>, Option<u32>, Option<u64>),
         cx: &mut Context<Self>,
     ) {
         let Some(model) = self.model.as_mut() else {
@@ -167,6 +202,11 @@ impl Explorer {
         model.replace_sorted(Arc::new(sorted), spec);
         self.resort.type_names = type_rev;
         self.resort.sizes = sizes_rev.map(|rev| (model.generation, model.version, rev));
+        self.resort.pixels = pixels_rev.map(|rev| (model.generation, model.version, rev));
+        if pixels_rev.is_some() {
+            // Same pictures, a new version of the listing: their sizes are all still known.
+            self.dimensions.ordered(model.generation, model.version);
+        }
         self.ensure_filtered(cx);
         self.resolve_cursor();
         self.keep_arrival_in_view();

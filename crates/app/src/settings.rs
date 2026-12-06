@@ -655,6 +655,7 @@ pub(crate) enum SortBy {
     Created,
     Extension,
     Attributes,
+    Dimensions,
 }
 
 impl SortBy {
@@ -668,6 +669,7 @@ impl SortBy {
             Self::Created => SortColumn::Created,
             Self::Extension => SortColumn::Extension,
             Self::Attributes => SortColumn::Attributes,
+            Self::Dimensions => SortColumn::Dimensions,
         }
     }
 
@@ -681,6 +683,7 @@ impl SortBy {
             SortColumn::Created => Self::Created,
             SortColumn::Extension => Self::Extension,
             SortColumn::Attributes => Self::Attributes,
+            SortColumn::Dimensions => Self::Dimensions,
         }
     }
 }
@@ -712,6 +715,7 @@ pub(crate) struct ColumnWidths {
     pub(crate) extension: Option<u16>,
     pub(crate) attributes: Option<u16>,
     pub(crate) link_target: Option<u16>,
+    pub(crate) dimensions: Option<u16>,
     pub(crate) location: Option<u16>,
     /// Keys this version doesn't know, such as a later version's: kept and written back as they
     /// were, as [`Settings::other`] is.
@@ -731,6 +735,7 @@ impl ColumnWidths {
             Col::Extension => self.extension,
             Col::Attributes => self.attributes,
             Col::LinkTarget => self.link_target,
+            Col::Dimensions => self.dimensions,
             Col::Location => self.location,
         }
     }
@@ -746,6 +751,7 @@ impl ColumnWidths {
             Col::Extension => &mut self.extension,
             Col::Attributes => &mut self.attributes,
             Col::LinkTarget => &mut self.link_target,
+            Col::Dimensions => &mut self.dimensions,
             Col::Location => &mut self.location,
         };
         *slot = width;
@@ -1122,10 +1128,11 @@ pub(crate) struct Settings {
     pub(crate) column_view_widths: ColumnViewWidths,
     pub(crate) show_type: bool,
     pub(crate) show_size: bool,
-    /// Extension, Attributes (R/H/S/A) and Link target columns, hidden by default.
+    /// Extension, Attributes (R/H/S/A), Link target and Dimensions columns, hidden by default.
     pub(crate) show_extension: bool,
     pub(crate) show_attributes: bool,
     pub(crate) show_link_target: bool,
+    pub(crate) show_dimensions: bool,
     /// Details columns after Name, left to right, as dragged in the header (`prefs::Col` keys).
     /// Unknown keys are ignored and missing columns keep their default place, so files from
     /// other versions still load.
@@ -1338,6 +1345,7 @@ impl Default for Settings {
             show_extension: false,
             show_attributes: false,
             show_link_target: false,
+            show_dimensions: false,
             column_order: Vec::new(),
             decimal_sizes: false,
             tray_icon: true,

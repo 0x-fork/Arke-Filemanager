@@ -377,6 +377,9 @@ fn group_of(entry: &Entry, column: SortColumn, folders_apart: bool, today: Today
             "" => t!("group.no_attributes").into_owned(),
             letters => letters.to_owned(),
         },
+        // Pixel counts arrive in the background, so sections can't be made from them without
+        // regrouping as they come: the sections are the pictures' types instead.
+        SortColumn::Dimensions => arke_core::format::type_label(entry),
     }
 }
 
