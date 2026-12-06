@@ -29,6 +29,7 @@ pub mod menu;
 pub mod menu_parts;
 pub mod net;
 pub mod open_together;
+pub mod open_with;
 pub mod openinfolder;
 pub mod optical;
 pub mod packaged;

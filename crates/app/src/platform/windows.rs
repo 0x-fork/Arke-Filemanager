@@ -48,9 +48,9 @@ pub(crate) use arke_platform::windows::{
 pub(crate) use arke_platform::windows::{
     app_id, cloud, devnotify, dragimage, e_hook, eject, elevation, external_pipe, fast_copy,
     fast_recycle, fileops, folder_visit, hotkey, http, icons, jumplist, long_path, menu,
-    menu_parts, net, open_together, openinfolder, optical, packaged, pdf, picker, process,
-    program_drop, quick_access, recycle, redirection_guard, registry, shell_drop, shell_new,
-    shell_notify, takeover, text, tray, viewsite, virtual_drop,
+    menu_parts, net, open_together, open_with, openinfolder, optical, packaged, pdf, picker,
+    process, program_drop, quick_access, recycle, redirection_guard, registry, shell_drop,
+    shell_new, shell_notify, takeover, text, tray, viewsite, virtual_drop,
 };
 #[cfg(test)]
 pub(crate) use arke_platform::windows::{long_tempdir, set_file_times};
@@ -1628,6 +1628,38 @@ impl Shell for WinShell {
             unsafe { CoUninitialize() };
         }
         Ok(result?)
+    }
+
+    fn type_apps(&self, path: &Path, icon_px: u32) -> Vec<crate::shell::TypeApp> {
+        debug_assert!(
+            !arke_core::fs::is_ui_thread(),
+            "type_apps must not run on the UI thread"
+        );
+        // Read in the menu host (Arke creates none of the shell's handler objects); a host that
+        // fails or doesn't answer leaves the submenu with "Choose another app".
+        let apps = crate::shell_host::open_with_apps(path).unwrap_or_else(|e| {
+            log::warn!("can't read the apps for {}: {e}", path.display());
+            Vec::new()
+        });
+        // Their icons are read here as data from the files the host named: the icons' own
+        // resources, nothing in the files runs (`icons::resource_icon`).
+        apps.into_iter()
+            .map(|app| crate::shell::TypeApp {
+                icon: app.icon.and_then(|(file, index)| {
+                    icons::resource_icon(Path::new(&file), index, icon_px)
+                }),
+                id: app.id,
+                name: app.name,
+            })
+            .collect()
+    }
+
+    fn open_with_type_app(&self, path: &Path, id: &str) -> Result<bool, ShellError> {
+        debug_assert!(
+            !arke_core::fs::is_ui_thread(),
+            "open_with_type_app must not run on the UI thread"
+        );
+        crate::shell_host::open_with_invoke(path, id)
     }
 
     fn set_default_app(&self, path: &Path, owner: Option<WindowRef>) -> Result<(), ShellError> {

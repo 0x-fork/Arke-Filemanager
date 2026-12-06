@@ -194,6 +194,14 @@ impl Explorer {
                     });
                 }
             }
+            // An app Windows offers for the file's type, from its "Open with" submenu (#821).
+            C::OpenWithType(ix) => {
+                if let (Some((path, false)), Some(app)) =
+                    (targets.first().cloned(), menu.type_apps.get(ix))
+                {
+                    self.open_with_type_app(path, app.id.clone(), Self::owner_from(window));
+                }
+            }
             C::Properties => {
                 let mut targets = targets;
                 // The background menu: the folder shown.

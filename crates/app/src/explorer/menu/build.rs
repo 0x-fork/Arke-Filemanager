@@ -744,8 +744,9 @@ impl Explorer {
             ));
             entries.push(item(t!("menu.open_in_split"), None, C::OpenInSplit));
         }
-        // Apps the user added, single selection only.
-        if single {
+        // Apps the user added, single selection only: a folder's as rows of their own, a file's
+        // in its "Open with" submenu (#821).
+        if single && *is_dir {
             for (ix, app) in apps.iter().enumerate() {
                 entries.push(item(
                     t!("menu.open_with", name = app.name.as_str()),
@@ -778,7 +779,8 @@ impl Explorer {
                 C::OpenHitLocationInNewTab,
             ));
         }
-        // Single file: Windows "Open with"; shortcuts also get "Open file location".
+        // Single file: "Open with", a submenu as in File Explorer (#821); shortcuts also get
+        // "Open file location".
         if single && !*is_dir {
             if !self.search.mode && name.to_lowercase().ends_with(".lnk") {
                 entries.push(item(
@@ -787,11 +789,7 @@ impl Explorer {
                     C::OpenFileLocation,
                 ));
             }
-            entries.push(item(
-                lab("choose_app", t!("menu.choose_app")),
-                None,
-                C::ChooseApp,
-            ));
+            entries.push(super::open_with::open_with_submenu(apps));
         }
         entries.push(item(
             lab("shelf", t!("menu.add_to_shelf")),
@@ -1068,7 +1066,7 @@ fn pref_key(entry: &MenuEntry) -> Option<&'static str> {
             C::TogglePin => Some("pin"),
             C::OpenTerminal => Some("terminal"),
             C::Compress | C::ExtractToFolder | C::ExtractHere => Some("archive"),
-            C::OpenWith(_) | C::ChooseApp => Some("open_with"),
+            C::OpenWith(_) | C::OpenWithType(_) | C::ChooseApp => Some("open_with"),
             C::CopyPath => Some("copy_path"),
             C::CopyRelativePath => Some("relative_path"),
             C::SearchInFolder => Some("search_folder"),
@@ -1123,6 +1121,7 @@ const fn local_only(command: &MenuCommand) -> bool {
             | C::OpenInNewWindow
             | C::Properties
             | C::OpenWith(_)
+            | C::OpenWithType(_)
             | C::Shell(_)
             | C::KeepOnDevice
             | C::FreeUpSpace
@@ -1142,7 +1141,12 @@ pub(crate) fn remote_menu(entries: Vec<MenuEntry>) -> Vec<MenuEntry> {
         .filter_map(|mut entry| {
             match &mut entry {
                 MenuEntry::Item(item) if local_only(&item.command) => return None,
-                MenuEntry::Submenu { shell: true, .. } => return None,
+                // A file's "Open with": its apps are this PC's.
+                MenuEntry::Submenu { shell: true, .. }
+                | MenuEntry::Submenu {
+                    key: Some(super::open_with::OPEN_WITH),
+                    ..
+                } => return None,
                 MenuEntry::Submenu { children, .. } => {
                     *children = remote_menu(std::mem::take(children));
                 }
