@@ -185,6 +185,14 @@ impl Explorer {
                     },
                 );
                 drop(password);
+                // An archive that is one folder doesn't get a second one around it (#450): its
+                // contents go straight into the new folder. Several items stay as they are.
+                if folder.is_some()
+                    && result.as_ref().is_ok_and(|s| !s.cancelled)
+                    && let Err(e) = archive::flatten_single_folder(&dest)
+                {
+                    log::warn!("extract: could not flatten {}: {e}", dest.display());
+                }
                 // Stopped before writing anything (a password to ask for, a method Arke can't
                 // read): the new folder goes. Only while it is empty, so nothing extracted is lost.
                 if folder.is_some() && result.is_err() {

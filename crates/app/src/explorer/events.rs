@@ -131,6 +131,9 @@ impl Explorer {
             AppEvent::FolderSize { dir, name, bytes } => {
                 self.handle_folder_size(&dir, name, bytes, cx);
             }
+            AppEvent::StatusFolderTotal { request, bytes } => {
+                self.handle_status_total(request, bytes, cx);
+            }
             AppEvent::CompressDone {
                 job,
                 result,
@@ -152,6 +155,8 @@ impl Explorer {
             | AppEvent::PreviewText { .. }
             | AppEvent::PreviewCreated { .. }
             | AppEvent::PreviewMedia { .. }
+            | AppEvent::PreviewImages { .. }
+            | AppEvent::PreviewFolderTotal { .. }
             | AppEvent::ZoomImage { .. }) => self.preview_result(event, cx),
             AppEvent::PathFolders {
                 request,
@@ -511,6 +516,7 @@ impl Explorer {
 
     pub(super) fn after_content_change(&mut self, cx: &mut Context<Self>) {
         self.tree_prune();
+        self.tree_apply_restore(cx);
         self.ensure_sorted(cx);
         self.ensure_filtered(cx);
         self.try_reselect_after_delete();

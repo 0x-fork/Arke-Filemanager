@@ -58,6 +58,18 @@ fn active_outline() -> impl IntoElement {
         .border_color(theme::signal_line())
 }
 
+/// Split view: a faint wash of the accent over the active pane's paper, drawn under everything
+/// on it (D779): the edge alone was easy to miss. Over the background image, if there is one.
+/// It takes no clicks.
+fn active_tint() -> impl IntoElement {
+    div()
+        .debug_selector(|| "active-pane-tint".to_owned())
+        .absolute()
+        .inset_0()
+        .rounded(theme::r_paper())
+        .bg(theme::active_paper_tint())
+}
+
 fn search_outline() -> impl IntoElement {
     div()
         .debug_selector(|| "search-target".to_owned())
@@ -244,6 +256,7 @@ impl Explorer {
         self.sync_parent_column();
         self.sync_link_targets();
         self.sync_folder_sizes(cx);
+        self.sync_status_total();
         self.sync_cloud_states(window, cx);
     }
 }
@@ -299,6 +312,9 @@ impl Render for Explorer {
                     .bg(theme::paper())
                     .shadow(theme::elev_2())
                     .children(backdrop_layer())
+                    // Split view: the active side's paper is faintly tinted too, under its rows,
+                    // beside its accent edge (D779).
+                    .children((self.pane.split && self.pane.active).then(active_tint))
                     .child(self.render_pane_bar(window, cx))
                     .child(
                         div()

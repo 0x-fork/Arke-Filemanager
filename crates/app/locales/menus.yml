@@ -690,6 +690,28 @@ menu.open_file_location:
   ru: "Расположение файла"
   fr: "Ouvrir l'emplacement du fichier"
   ko: "파일 위치 열기"
+menu.remove_recent:
+  en: Remove from recent files
+  zh-TW: 從最近使用的檔案中移除
+  zh-CN: 从最近使用的文件中删除
+  de: Aus zuletzt verwendeten Dateien entfernen
+  es: Quitar de archivos recientes
+  pt-BR: Remover dos arquivos recentes
+  ja: 最近使ったファイルから削除
+  ru: "Удалить из списка недавних файлов"
+  fr: "Supprimer des fichiers récents"
+  ko: "최근 파일에서 제거"
+menu.open_file_location_new_tab:
+  en: Open file location in new tab
+  zh-TW: 在新分頁開啟檔案位置
+  zh-CN: 在新标签页中打开文件所在的位置
+  de: Dateispeicherort in neuer Registerkarte öffnen
+  es: Abrir ubicación del archivo en pestaña nueva
+  pt-BR: Abrir local do arquivo em nova guia
+  ja: ファイルの場所を新しいタブで開く
+  ru: "Расположение файла в новой вкладке"
+  fr: "Ouvrir l'emplacement du fichier dans un nouvel onglet"
+  ko: "새 탭에서 파일 위치 열기"
 menu.go_to_link_target:
   en: Go to link target
   zh-TW: 前往連結目標
@@ -1053,6 +1075,17 @@ menu.open_new_window:
   ru: "Открыть в новом окне"
   fr: "Ouvrir dans une nouvelle fenêtre"
   ko: "새 창에서 열기"
+menu.open_in_split:
+  en: Open in split pane
+  zh-TW: 在分割窗格開啟
+  zh-CN: 在拆分窗格中打开
+  de: Im geteilten Bereich öffnen
+  es: Abrir en panel dividido
+  pt-BR: Abrir no painel dividido
+  ja: 分割ペインで開く
+  ru: "Открыть в разделённой панели"
+  fr: "Ouvrir dans le volet divisé"
+  ko: "분할 창에서 열기"
 menu.format_drive:
   en: Format…
   zh-TW: 格式化…
@@ -2216,6 +2249,17 @@ access.close_side:
   ru: "А"
   fr: "C"
   ko: "S"
+access.save_ws:
+  en: "W"
+  zh-TW: "W"
+  zh-CN: "W"
+  de: "B"
+  es: "G"
+  pt-BR: "S"
+  ja: "W"
+  ru: "Р"
+  fr: "E"
+  ko: "W"
 access.win_min:
   en: "M"
   zh-TW: "M"
@@ -2305,3 +2349,39 @@ access.purge:
   ru: "У"
   fr: "D"
   ko: "D"
+# Cut in the bin's item menu (#739): its own key, since the file list's Cut key is taken there
+# in German by Open original location.
+access.recycle_cut:
+  en: "T"
+  zh-TW: "T"
+  zh-CN: "T"
+  de: "A"
+  es: "O"
+  pt-BR: "O"
+  ja: "T"
+  ru: "Р"
+  fr: "U"
+  ko: "T"
+# The Recycle Bin row's menu in the sidebar (#679).
+access.restore_all:
+  en: "R"
+  zh-TW: "R"
+  zh-CN: "R"
+  de: "W"
+  es: "R"
+  pt-BR: "R"
+  ja: "R"
+  ru: "Т"
+  fr: "T"
+  ko: "R"
+access.empty_bin:
+  en: "E"
+  zh-TW: "E"
+  zh-CN: "E"
+  de: "L"
+  es: "V"
+  pt-BR: "E"
+  ja: "E"
+  ru: "К"
+  fr: "V"
+  ko: "E"

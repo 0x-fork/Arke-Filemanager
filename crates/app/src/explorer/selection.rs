@@ -10,10 +10,10 @@ use gpui::{App, Context, KeyDownEvent, MouseDownEvent, Pixels, ScrollStrategy, W
 
 use super::{
     AppEvent, Escape, Explorer, ExplorerEvent, ExtendFirst, ExtendLast, ExtendNext, ExtendPageDown,
-    ExtendPageUp, ExtendPrev, GoUp, MoveLeft, MoveRight, OpenInNewTab, OpenLocation, OpenSelected,
-    SelectAll, SelectFirst, SelectLast, SelectNext, SelectPageDown, SelectPageUp, SelectPrev,
-    ShowProperties, SpacePreview, Step, ToggleCursor, ViewColumns, ViewDetails, ViewMode, preview,
-    spawn_thread,
+    ExtendPageUp, ExtendPrev, GoUp, MoveLeft, MoveRight, OpenInNewTab, OpenInSplit, OpenLocation,
+    OpenSelected, SelectAll, SelectFirst, SelectLast, SelectNext, SelectPageDown, SelectPageUp,
+    SelectPrev, ShowProperties, SpacePreview, Step, ToggleCursor, ViewColumns, ViewDetails,
+    ViewMode, preview, spawn_thread,
 };
 use crate::press_guard::is_double_click;
 use crate::settings::Density;
@@ -177,8 +177,16 @@ impl Explorer {
         // collapses.
         if self.video_seek_by(-preview::SEEK_STEP, cx)
             || self.turn_pdf_page(preview::PageTurn::Prev, cx)
-            || self.tree_left(cx)
         {
+            return;
+        }
+        // Otherwise, in Quick Look, to the previous item in every view (as in Windows Photos);
+        // Up and Down keep moving by row in the icons grid (#546).
+        if self.quick_look.open {
+            self.select_index(self.target(Step::Left, w), cx);
+            return;
+        }
+        if self.tree_left(cx) {
             return;
         }
         if self.grid_active() {
@@ -192,8 +200,14 @@ impl Explorer {
     pub(super) fn move_right(&mut self, _: &MoveRight, w: &mut Window, cx: &mut Context<Self>) {
         if self.video_seek_by(preview::SEEK_STEP, cx)
             || self.turn_pdf_page(preview::PageTurn::Next, cx)
-            || self.tree_right(cx)
         {
+            return;
+        }
+        if self.quick_look.open {
+            self.select_index(self.target(Step::Right, w), cx);
+            return;
+        }
+        if self.tree_right(cx) {
             return;
         }
         if self.grid_active() {
@@ -487,6 +501,20 @@ impl Explorer {
                 path,
                 activate: true,
             });
+        }
+    }
+
+    /// "Open in split pane": the folder under the cursor opens beside this one.
+    pub(super) fn open_in_split(
+        &mut self,
+        _: &OpenInSplit,
+        _: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        if let Some(ix) = self.current_cursor()
+            && let Some((path, true)) = self.path_at(ix)
+        {
+            cx.emit(ExplorerEvent::OpenInSplit { path });
         }
     }
 
@@ -947,22 +975,35 @@ impl Explorer {
             cx.stop_propagation();
             return;
         }
+        // Taken here, the key is stopped, so Windows doesn't also make it a character for the
+        // list's input method handler (`list_ime.rs`): a letter counts once.
+        if self.type_ahead(text, cx) {
+            cx.stop_propagation();
+        }
+    }
+
+    /// Type-to-select with `text`, typed or committed by an input method (`list_ime.rs`). False
+    /// when the list takes no type-ahead now: Space outside a name being typed, searching or
+    /// filtering (the keys go to the search box), nothing listed.
+    pub(super) fn type_ahead(&mut self, text: &str, cx: &mut Context<Self>) -> bool {
         // Space starts no type-ahead: it is the Quick Look command's key (`space_preview_action`),
         // and with that key cleared it does nothing. Inside a name being typed it is a letter.
         if text == " " && !self.typeahead.is_typing(Instant::now()) {
-            return;
+            return false;
         }
         if self.search.mode || self.is_filtering() {
-            return;
+            return false;
         }
         // The list on screen, so a match inside an expanded folder lands on its own row.
-        let Some(list) = self.view() else { return };
+        let Some(list) = self.view() else {
+            return false;
+        };
         let found = self
             .typeahead
             .input(text, Instant::now(), &list, self.cursor);
         if let Some(ix) = found {
             self.select_index(ix, cx);
         }
-        cx.stop_propagation();
+        true
     }
 }

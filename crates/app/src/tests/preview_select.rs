@@ -41,7 +41,7 @@ fn is_text(body: &PreviewBody) -> bool {
 }
 
 fn is_markdown(body: &PreviewBody) -> bool {
-    matches!(body, PreviewBody::Markdown(_))
+    matches!(body, PreviewBody::Markdown(..))
 }
 
 /// Where `selector` was drawn in the last frame.

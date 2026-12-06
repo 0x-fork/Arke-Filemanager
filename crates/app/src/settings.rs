@@ -14,7 +14,7 @@ use arke_core::sort::{SortColumn, SortSpec};
 use gpui::{App, AppContext, Context, Entity, Global, Subscription, Task};
 use serde::{Deserialize, Serialize};
 
-use crate::explorer::ViewMode;
+use crate::explorer::{IconSize, ViewMode};
 
 /// Debounce for coalescing consecutive changes into one write.
 const SAVE_DELAY: Duration = Duration::from_millis(500);
@@ -154,6 +154,7 @@ mod lenient {
         update_channel_choice,
         page,
         drag_default,
+        expanded,
     );
 }
 
@@ -424,6 +425,15 @@ pub(crate) struct SessionTab {
         deserialize_with = "lenient::page"
     )]
     pub(crate) page: Option<SessionPage>,
+    /// The folders expanded in each pane's Details list, by their path below the pane's folder
+    /// (`sub\deeper`), so a saved workspace opens them again (#760). Only saved workspaces fill
+    /// it; the last session leaves it empty. Older files have none.
+    #[serde(
+        default,
+        skip_serializing_if = "Vec::is_empty",
+        deserialize_with = "lenient::expanded"
+    )]
+    pub(crate) expanded: Vec<Vec<String>>,
     /// Keys this version doesn't know, such as a later version's: kept and written back as they
     /// were, as [`Settings::other`] is.
     #[serde(flatten)]
@@ -891,6 +901,10 @@ pub(crate) struct Settings {
     /// Arke's Quick Look (`external.rs`). Empty: off. Before 0.10 `space_quicklook` (see
     /// `legacy_tools::migrate`).
     pub(crate) external_preview: String,
+    /// What the external preview program is sent when the selection moves to another item while
+    /// its preview is open: a line for the pipe of `external_preview`, with `{file}` and `{sid}`
+    /// (`external.rs`). Empty: nothing is sent (#145).
+    pub(crate) external_preview_switch: String,
     /// Where the search box searches when Ctrl+F opens it (#513).
     #[serde(deserialize_with = "lenient::search_default")]
     pub(crate) search_default: crate::explorer::scope::Scope,
@@ -939,6 +953,8 @@ pub(crate) struct Settings {
     /// only opens where the user opens it (#299). Off for new installs, as in File Explorer
     /// (#416); a settings file that stores a value keeps it.
     pub(crate) sidebar_follow: bool,
+    /// Home lists the recent files (#710). Off, Home doesn't read the Recent folder at all.
+    pub(crate) home_recent: bool,
     /// Sidebar sections collapsed to their heading. Before 0.8 only This PC could collapse
     /// (`this_pc_collapsed`, see [`Settings::migrate_this_pc_collapsed`]).
     #[serde(deserialize_with = "known_sections")]
@@ -1014,6 +1030,9 @@ pub(crate) struct Settings {
     /// View mode for new tabs.
     #[serde(deserialize_with = "lenient::default_view")]
     pub(crate) default_view: ViewMode,
+    /// Icon size of the Icons view for new tabs and folders with no view of their own (#477).
+    /// Older files and older versions have none: it stays the size Icons always had.
+    pub(crate) default_icon_size: IconSize,
     /// Remember the view and sort for each folder (`folder_views.rs`), like Windows File Explorer.
     /// Off: every tab keeps its own view and sort, following the defaults until changed.
     pub(crate) remember_folder_views: bool,
@@ -1098,6 +1117,9 @@ pub(crate) struct Settings {
     /// The preview pane's details under the preview are folded away, so the preview takes their
     /// room (#180).
     pub(crate) preview_info_hidden: bool,
+    /// Size Quick Look's card was dragged to, app-wide (`None`: follows the window).
+    pub(crate) look_width: Option<u16>,
+    pub(crate) look_height: Option<u16>,
     /// Column view: the parent and current folder columns' widths.
     pub(crate) column_view_widths: ColumnViewWidths,
     pub(crate) show_type: bool,
@@ -1232,6 +1254,7 @@ impl Default for Settings {
             density: Density::default(),
             preview_pane: false,
             external_preview: String::new(),
+            external_preview_switch: String::new(),
             search_default: crate::explorer::scope::Scope::default(),
             global_search: false,
             search_network: Vec::new(),
@@ -1255,6 +1278,7 @@ impl Default for Settings {
             sidebar_collapsed: false,
             sidebar_peek: false,
             sidebar_follow: false,
+            home_recent: true,
             collapsed_sections: Vec::new(),
             hidden_sections: Vec::new(),
             sidebar_order: Vec::new(),
@@ -1279,6 +1303,7 @@ impl Default for Settings {
             sort_descending: false,
             folders: FolderOrder::default(),
             default_view: ViewMode::default(),
+            default_icon_size: IconSize::default(),
             remember_folder_views: true,
             keep_running: true,
             open_folders_in_arke: false,
@@ -1308,6 +1333,8 @@ impl Default for Settings {
             preview_width: None,
             preview_split: None,
             preview_info_hidden: false,
+            look_width: None,
+            look_height: None,
             column_view_widths: ColumnViewWidths::default(),
             show_type: true,
             show_size: true,
@@ -2511,6 +2538,7 @@ mod tests {
             synced: false,
             home: false,
             page: None,
+            expanded: Vec::new(),
             other: serde_json::Map::new(),
         };
         let window = |path: &str| SessionWindow {
@@ -2731,6 +2759,15 @@ mod tests {
         );
     }
 
+    /// #710: Home lists the recent files unless the file says otherwise.
+    #[test]
+    fn home_lists_recent_files_unless_turned_off() {
+        let read = |json: &[u8]| parse_settings(json, Path::new("settings.json")).unwrap();
+        assert!(Settings::default().home_recent);
+        assert!(read(b"{}").home_recent, "no value stored");
+        assert!(!read(br#"{"home_recent": false}"#).home_recent);
+    }
+
     #[test]
     fn export_and_import_round_trip() {
         let mut mine = Settings {
@@ -2748,6 +2785,7 @@ mod tests {
             synced: false,
             home: false,
             page: None,
+            expanded: Vec::new(),
             other: serde_json::Map::new(),
         });
         mine.session_windows.push(SessionWindow {
@@ -3324,6 +3362,7 @@ mod tests {
                         synced: false,
                         home: false,
                         page: None,
+                        expanded: Vec::new(),
                         other: object(serde_json::json!({"color": "red"})),
                     }],
                     active: 0,
@@ -3482,6 +3521,7 @@ mod tests {
                 synced: true,
                 home: false,
                 page: Some(SessionPage::Recycle),
+                expanded: vec![vec!["src".to_owned(), r"src\app".to_owned()], Vec::new()],
                 other: serde_json::Map::new(),
             }],
             active: 0,
@@ -3549,9 +3589,11 @@ mod tests {
             keys.sort();
             keys
         };
-        // A pinned tab's name (written only when it has one, as here).
+        // A pinned tab's name and the folders expanded in its panes (written only when it has
+        // them, as here).
         let tab = [
             "active_pane",
+            "expanded",
             "name",
             "page",
             "panes",
@@ -3735,6 +3777,7 @@ mod tests {
                 synced: false,
                 home: false,
                 page: Some(SessionPage::Settings),
+                expanded: Vec::new(),
                 other: serde_json::Map::new(),
             }],
             active: 0,

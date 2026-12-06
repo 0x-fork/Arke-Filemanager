@@ -1,7 +1,8 @@
 //! Log file and crash records at `%LOCALAPPDATA%\Arke\arke.log`.
 //!
 //! Release builds have no console, so logs go to a file written by a background
-//! thread; the file restarts once it exceeds 512 KB. Panics are logged with the
+//! thread; once it exceeds 512 KB it becomes `arke.old.log` (replacing the one before) and a new
+//! file starts, so a report still has what came just before. Panics are logged with the
 //! thread name. Hard crashes (usually an access violation in a third-party DLL)
 //! log the exception code, address and faulting module, then go on to Windows
 //! as usual; no recovery is attempted.
@@ -13,7 +14,7 @@
 //! Debug builds log to stderr. `ARKE_LOG_STDERR` forces stderr in release too.
 
 use std::io::Write;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::sync::OnceLock;
 use std::time::Duration;
 
@@ -77,6 +78,88 @@ pub(crate) fn log_path() -> Option<&'static std::path::Path> {
     LOG_PATH.get().map(PathBuf::as_path)
 }
 
+/// The previous log file next to `log` (`arke.log` -> `arke.old.log`): what the log held before
+/// it passed its size limit.
+fn previous_of(log: &Path) -> PathBuf {
+    log.with_file_name("arke.old.log")
+}
+
+/// The previous log file, or `None` when logging to the console. A report takes lines from it
+/// too, so what happened before the log last restarted is still there.
+pub(crate) fn previous_log_path() -> Option<PathBuf> {
+    log_path().map(previous_of)
+}
+
+/// The log file being appended to. Once it holds `max` bytes it becomes the previous log (the
+/// one before that is dropped) and a new file starts, so the two files together hold the last
+/// `max` to `2 * max` bytes of log and never more. Nothing is cut: the file used to restart empty
+/// at the next launch past the limit, and a report made soon after had little to show.
+struct Rotating {
+    path: PathBuf,
+    file: std::fs::File,
+    /// Bytes in `file`.
+    size: u64,
+    max: u64,
+}
+
+impl Rotating {
+    /// Opens `path` for appending; a file already past `max` is moved to the previous log first.
+    fn open(path: &Path, max: u64) -> std::io::Result<Self> {
+        let mut size = std::fs::metadata(path).map_or(0, |m| m.len());
+        if size >= max && rotate(path).is_ok() {
+            size = 0;
+        }
+        let file = append(path)?;
+        Ok(Self {
+            path: path.to_path_buf(),
+            file,
+            size,
+            max,
+        })
+    }
+}
+
+impl Write for Rotating {
+    fn write(&mut self, buf: &[u8]) -> std::io::Result<usize> {
+        if self.size >= self.max {
+            // Whatever happens, the next try is a full `max` of writes away.
+            self.size = 0;
+            if rotate(&self.path).is_ok()
+                && let Ok(file) = append(&self.path)
+            {
+                self.file = file;
+            }
+        }
+        let written = self.file.write(buf)?;
+        self.size += written as u64;
+        Ok(written)
+    }
+
+    fn flush(&mut self) -> std::io::Result<()> {
+        self.file.flush()
+    }
+}
+
+/// Opens the log for appending, creating it.
+fn append(path: &Path) -> std::io::Result<std::fs::File> {
+    std::fs::OpenOptions::new()
+        .create(true)
+        .append(true)
+        .open(path)
+}
+
+/// Moves the log to the previous log's name, replacing it.
+fn rotate(path: &Path) -> std::io::Result<()> {
+    let previous = previous_of(path);
+    // Renaming over a file fails on Windows when the target exists.
+    match std::fs::remove_file(&previous) {
+        Ok(()) => {}
+        Err(err) if err.kind() == std::io::ErrorKind::NotFound => {}
+        Err(err) => return Err(err),
+    }
+    std::fs::rename(path, previous)
+}
+
 /// Writes every message to `out` until the queue closes, answering each flush once what came
 /// before it is written.
 fn write_all(rx: &flume::Receiver<Message>, out: &mut impl Write) {
@@ -130,16 +213,7 @@ pub(crate) fn init() {
             .name(WRITER.into())
             .spawn(move || {
                 let _ = std::fs::create_dir_all(&dir);
-                let too_big = std::fs::metadata(&target).is_ok_and(|m| m.len() > MAX_LOG);
-                let opened = if too_big {
-                    std::fs::File::create(&target)
-                } else {
-                    std::fs::OpenOptions::new()
-                        .create(true)
-                        .append(true)
-                        .open(&target)
-                };
-                let Ok(mut file) = opened else {
+                let Ok(mut file) = Rotating::open(&target, MAX_LOG) else {
                     return;
                 };
                 write_all(&rx, &mut file);
@@ -281,6 +355,58 @@ mod tests {
             text.contains("panic (thread ") && text.contains("boom in a callback"),
             "the panic line is lost"
         );
+    }
+
+    /// A log that passes its limit while Arke runs becomes the previous log, and the new one holds
+    /// what follows; the two together keep the latest lines, and the one before them goes.
+    #[test]
+    fn a_log_past_its_limit_becomes_the_previous_log() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("arke.log");
+        let mut log = Rotating::open(&path, 100).unwrap();
+        for i in 0..40 {
+            // One write per line, like the writer thread's.
+            log.write_all(format!("line {i:02} .......\n").as_bytes())
+                .unwrap();
+        }
+        let current = std::fs::read_to_string(&path).unwrap();
+        let previous = std::fs::read_to_string(previous_of(&path)).unwrap();
+        assert!(current.contains("line 39"), "{current}");
+        assert!(!previous.is_empty() && previous.len() < 200, "{previous}");
+        // Contiguous: the previous log ends where the current one starts.
+        let last_before: u32 = previous.lines().last().unwrap()[5..7].parse().unwrap();
+        let first_after: u32 = current.lines().next().unwrap()[5..7].parse().unwrap();
+        assert_eq!(last_before + 1, first_after);
+        assert!(current.len() < 200, "{current}");
+    }
+
+    /// A log already past the limit at launch is kept as the previous log, not emptied: a report
+    /// made right after a restart still has what led up to the problem.
+    #[test]
+    fn a_log_past_its_limit_at_launch_is_kept_as_the_previous_log() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("arke.log");
+        std::fs::write(&path, "x".repeat(300)).unwrap();
+        std::fs::write(previous_of(&path), "older").unwrap();
+        let mut log = Rotating::open(&path, 100).unwrap();
+        log.write_all(b"new\n").unwrap();
+        assert_eq!(std::fs::read_to_string(&path).unwrap(), "new\n");
+        assert_eq!(
+            std::fs::read_to_string(previous_of(&path)).unwrap(),
+            "x".repeat(300)
+        );
+    }
+
+    /// A log under the limit is appended to, as before.
+    #[test]
+    fn a_log_under_its_limit_is_appended_to() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("arke.log");
+        std::fs::write(&path, "kept\n").unwrap();
+        let mut log = Rotating::open(&path, 100).unwrap();
+        log.write_all(b"new\n").unwrap();
+        assert_eq!(std::fs::read_to_string(&path).unwrap(), "kept\nnew\n");
+        assert!(!previous_of(&path).exists());
     }
 
     #[test]

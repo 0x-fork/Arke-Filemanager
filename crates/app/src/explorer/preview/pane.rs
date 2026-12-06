@@ -21,6 +21,7 @@ use gpui::{
 use rust_i18n::t;
 
 use super::super::details::DateTexts;
+use super::super::sizes::Total;
 use super::super::{AppEvent, Services, kind_icon};
 use super::load::{PdfCache, gzip_summary, shows_pixel_size};
 use super::quick_look::media_loading;
@@ -255,6 +256,12 @@ pub(crate) struct Previewer {
     /// The text selected in the pane and in Quick Look (#273).
     pub(super) pane_select: TextSelect,
     pub(super) look_select: TextSelect,
+    /// A drag of one of the Quick Look card's edges, which sizes it.
+    pub(super) look_drag: Option<super::quick_look::LookDrag>,
+    /// The last press in Quick Look was on its card: letting go on the veil doesn't close it.
+    pub(super) look_card_press: bool,
+    /// The size of everything in the folder on screen, worked out in the background.
+    pub(super) folder_total: super::folder_total::FolderTotal,
 }
 
 impl Previewer {
@@ -279,12 +286,17 @@ impl Previewer {
             look_hscrollbar: ScrollbarDrag::default(),
             pane_select: TextSelect::default(),
             look_select: TextSelect::default(),
+            look_drag: None,
+            look_card_press: false,
+            folder_total: super::folder_total::FolderTotal::default(),
         }
     }
 
     /// Starts a new generation, so results of the reads before it are dropped, and returns it.
-    pub(super) const fn next_generation(&mut self) -> u64 {
+    /// The folder size being worked out for the item before stops.
+    pub(super) fn next_generation(&mut self) -> u64 {
         self.generation += 1;
+        self.stop_folder_total();
         self.generation
     }
 
@@ -292,6 +304,7 @@ impl Previewer {
     pub(super) fn drop_read(&mut self) {
         self.generation += 1;
         self.task = None;
+        self.stop_folder_total();
     }
 
     /// The boundary under the pane's frame is being dragged.
@@ -628,11 +641,32 @@ impl PreviewPane {
             .into_any_element()
     }
 
+    /// The size row's value: a file's size, or everything inside a folder, worked out for this
+    /// one folder in the background; "Calculating…" meanwhile, also while the contents are still
+    /// being read, so the details don't move when they come in (#290). `None`: no row.
+    fn size_row(&self, preview: &Preview) -> Option<String> {
+        if !preview.entry.is_dir_like() {
+            return Some(format_size(preview.entry.size));
+        }
+        match self.folder_total() {
+            Some(Total::Known(bytes)) => Some(format_size(bytes)),
+            Some(Total::Calculating) | None
+                if matches!(
+                    preview.body,
+                    PreviewBody::Loading(_) | PreviewBody::Folder { .. }
+                ) =>
+            {
+                Some(t!("props.calculating").into_owned())
+            }
+            Some(Total::Unknown | Total::Calculating) | None => None,
+        }
+    }
+
     pub(super) fn preview_details(&self, preview: &Preview) -> Vec<(String, String)> {
         let shell = &self.services.shell;
         let mut rows = vec![(t!("col.type").to_string(), type_label(&preview.entry))];
-        if !preview.entry.is_dir_like() {
-            rows.push((t!("col.size").to_string(), format_size(preview.entry.size)));
+        if let Some(size) = self.size_row(preview) {
+            rows.push((t!("col.size").to_string(), size));
         }
         if let PreviewBody::Image {
             width,
@@ -727,7 +761,7 @@ impl PreviewPane {
         matches!(
             body,
             PreviewBody::Text { .. }
-                | PreviewBody::Markdown(_)
+                | PreviewBody::Markdown(..)
                 | PreviewBody::Archive(_)
                 | PreviewBody::Folder { .. }
                 | PreviewBody::Document(_)
@@ -740,7 +774,7 @@ impl PreviewPane {
         matches!(
             body,
             PreviewBody::Text { .. }
-                | PreviewBody::Markdown(_)
+                | PreviewBody::Markdown(..)
                 | PreviewBody::Document(_)
                 | PreviewBody::Slides(_)
         )
@@ -829,14 +863,16 @@ impl PreviewPane {
                 ))
                 .child(div().text_center().child(gzip_summary(inner)))
                 .into_any_element(),
-            PreviewBody::Markdown(text) => div()
+            PreviewBody::Markdown(text, images) => div()
                 .id("preview-markdown")
                 .size_full()
                 .overflow_y_scroll()
                 .track_scroll(scroll)
                 .p(theme::s_12())
                 .map(theme::preview_sheet)
-                .child(super::super::markdown_view::markdown(text, false, select))
+                .child(super::super::markdown_view::markdown(
+                    text, images, false, select,
+                ))
                 .into_any_element(),
             PreviewBody::Folder { entries, total } => {
                 Self::folder_list(&preview.path, entries, *total, scroll, None)
@@ -936,6 +972,7 @@ impl PreviewPane {
             .map(|(ix, entry)| {
                 let row = div()
                     .id(("preview-row", ix))
+                    .debug_selector(|| format!("preview-row-{ix}"))
                     .h((theme::s_24() + theme::s_4()) * scale)
                     .px(theme::s_8())
                     .flex()

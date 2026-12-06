@@ -105,6 +105,18 @@ pub(super) enum SidebarAction {
     /// The Workspaces panel, from the "All tabs" list when the title row had no room for its
     /// button.
     OpenWorkspaces,
+    /// "Save tabs as workspace…" in a tab's menu and the Tabs heading's: the Workspaces panel,
+    /// its name box offering a name made from the tabs.
+    SaveWorkspace,
+    /// A saved workspace listed in a tab's menu, opened in one step; `tabs`: how many it has,
+    /// shown beside its name.
+    OpenWorkspace {
+        name: String,
+        tabs: usize,
+    },
+    /// "More workspaces…" after the saved workspaces a tab's menu lists, when there are more:
+    /// the Workspaces panel.
+    MoreWorkspaces,
     /// The command palette (Ctrl+Shift+P), from a tab's menu with the tabs in the title bar.
     OpenCommandPalette,
     /// The tabs go to the sidebar, from a tab's menu with the tabs in the title bar (the strip's
@@ -135,6 +147,11 @@ pub(super) enum SidebarAction {
     WindowClose,
     OpenSettings,
     OpenRecycleInNewTab,
+    /// "Empty Recycle Bin" from the Recycle Bin row's menu (#679): opens the page, which asks
+    /// first as its own button does.
+    EmptyRecycleBin,
+    /// "Restore all" from the same menu, asked first the same way.
+    RestoreAllRecycled,
     SetRecyclePinned(bool),
     /// The collapsed sidebar opens over the content on hover (#122).
     SetSidebarPeek(bool),
@@ -153,6 +170,8 @@ pub(super) enum SidebarAction {
     /// properties.
     OpenFile(PathBuf),
     RevealFile(PathBuf),
+    /// Takes a recent file off Windows' recent list and off Home at once (#696).
+    RemoveRecent(PathBuf),
     CopyPath(PathBuf),
     /// Properties of a folder (`true`: no need to ask the disk) or a file.
     Properties(PathBuf, bool),

@@ -709,6 +709,11 @@ impl HomePage {
 
     /// Reload recent files (when the home page opens or Arke regains focus).
     pub(crate) fn reload(&mut self, cx: &mut Context<Self>) {
+        // Hidden in Arke's settings (#710): the Recent folder isn't read at all.
+        if !Self::recent_wanted(cx) {
+            self.recent = None;
+            return;
+        }
         let shell = Arc::clone(&self.shell);
         let (tx, rx) = flume::bounded::<(bool, Vec<RecentFile>)>(1);
         spawn_thread("home-recent", move || {
@@ -729,6 +734,41 @@ impl HomePage {
                     this.recent = Some(recent);
                     cx.notify();
                 });
+            }
+        })
+        .detach();
+    }
+
+    /// Whether the settings let Home list the recent files.
+    fn recent_wanted(cx: &App) -> bool {
+        SettingsStore::try_global(cx).is_none_or(|s| s.read(cx).settings.home_recent)
+    }
+
+    /// "Remove from recent files" (#696): the row goes at once, and its shortcut in the Recent
+    /// folder in the background; the list is read again after, to bring in the next file.
+    pub(crate) fn remove_recent(&mut self, path: &Path, cx: &mut Context<Self>) {
+        if let Some(recent) = &mut self.recent {
+            recent.retain(|r| r.path != path);
+        }
+        if self.selected_recent.as_deref() == Some(path) {
+            self.selected_recent = None;
+        }
+        cx.notify();
+        let shell = Arc::clone(&self.shell);
+        let path = path.to_path_buf();
+        let (tx, rx) = flume::bounded::<()>(1);
+        spawn_thread("home-recent-remove", move || {
+            if let Err(err) = shell.remove_recent_file(&path) {
+                log::info!(
+                    "cannot remove {} from the recent files: {err}",
+                    path.display()
+                );
+            }
+            let _ = tx.send(());
+        });
+        cx.spawn(async move |this, cx| {
+            if rx.recv_async().await.is_ok() {
+                let _ = this.update(cx, Self::reload);
             }
         })
         .detach();
@@ -1922,7 +1962,7 @@ impl Render for HomePage {
                             .when(has_net, |d| {
                                 d.child(Self::section(t!("home.network"))).child(cards(net))
                             })
-                            .when(self.show_recent, |d| {
+                            .when(self.show_recent && Self::recent_wanted(cx), |d| {
                                 d.child(Self::section(t!("home.recent")))
                                     .child(self.render_recent(cx))
                             }),

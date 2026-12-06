@@ -46,6 +46,7 @@ mod frame;
 pub(crate) mod groups;
 mod icons;
 mod layout;
+mod list_ime;
 mod localized_names;
 mod markdown_view;
 mod marquee;
@@ -71,6 +72,7 @@ mod sizes;
 mod sort_filter;
 mod sortopts;
 mod status_chip;
+mod status_total;
 mod toolbar;
 mod top_bar;
 mod tree;
@@ -81,9 +83,9 @@ mod viewopts;
 
 pub(crate) use dnd::{
     Added, DragPreview, DraggedFiles, DraggingOutside, DropPlace, Edges, FileDrag, Look,
-    PendingDragOut, PendingDrop, RightDrag, ScrollAxis, ShelfDrag, TakesDrops, clear_drop_hover,
-    decide_other, edge_scroller, end_list_drag, favorite_leaves_at, hovered_at, list_drag_ended,
-    new_drop_folder, report_nothing, stop_drag, told_highlight,
+    PendingDragOut, PendingDrop, RecycledDrag, RightDrag, ScrollAxis, ShelfDrag, TakesDrops,
+    clear_drop_hover, decide_other, edge_scroller, end_list_drag, favorite_leaves_at, hovered_at,
+    list_drag_ended, new_drop_folder, report_nothing, stop_drag, told_highlight,
 };
 #[cfg(test)]
 pub(crate) use dnd::{ListDragStart, decide_for_test, drop_for_test, drop_hover_for_test};
@@ -120,9 +122,9 @@ pub(crate) use ops::{
 #[cfg(test)]
 pub(crate) use ops::{changes_share_list, typing_problem};
 pub(crate) use view::buttons::{caption_buttons, ghost_button, ghost_button_signal};
-pub(crate) use view::cells::kind_icon;
 #[cfg(test)]
 pub(crate) use view::cells::{date_cell, location_box};
+pub(crate) use view::cells::{entry_visual, kind_icon};
 pub(crate) use view::toasts::error_toast_keyed;
 
 use crate::bench::Bench;
@@ -156,6 +158,9 @@ actions!(
         Escape,
         OpenSelected,
         OpenInNewTab,
+        /// The folder under the cursor opens in the other side of a split tab, splitting it first
+        /// when it isn't (no key by default).
+        OpenInSplit,
         /// Alt+Enter: the Properties window for the selection.
         ShowProperties,
         OpenLocation,
@@ -262,6 +267,9 @@ pub(crate) fn bind_keys(cx: &mut App) {
         KeyBinding::new("alt-up", GoUp, root),
         KeyBinding::new("alt-left", GoBack, root),
         KeyBinding::new("alt-right", GoForward, root),
+        // The Browser Back / Forward keys, and what gesture software sends for them (#472).
+        KeyBinding::new("back", GoBack, root),
+        KeyBinding::new("forward", GoForward, root),
         KeyBinding::new("f5", Refresh, root),
         KeyBinding::new("ctrl-r", Refresh, root),
         KeyBinding::new("ctrl-l", FocusPathBar, root),
@@ -409,6 +417,23 @@ pub(crate) enum AppEvent {
         generation: u64,
         details: arke_core::media_info::MediaDetails,
     },
+    /// The pictures a previewed Markdown file shows from its folder (#554), by source as written.
+    PreviewImages {
+        generation: u64,
+        images: Vec<(String, preview::MdImage)>,
+    },
+    /// The total size of the previewed folder (`None`: it couldn't be read), worked out in the
+    /// background (`explorer/preview/folder_total.rs`).
+    PreviewFolderTotal {
+        generation: u64,
+        bytes: Option<u64>,
+    },
+    /// The total size of the folder the status row asked about, with everything below it (`None`:
+    /// it couldn't be read); `request` tells it from an earlier ask's.
+    StatusFolderTotal {
+        request: u64,
+        bytes: Option<u64>,
+    },
     /// High-resolution image for Quick Look's actual-size mode.
     ZoomImage {
         generation: u64,
@@ -500,11 +525,21 @@ pub(crate) enum ExplorerEvent {
         path: PathBuf,
         activate: bool,
     },
+    /// Open `path` in the other side of this tab's split, splitting the tab first when it isn't.
+    OpenInSplit {
+        path: PathBuf,
+    },
     /// A pinned tab was asked to go to another folder: it stays, and `path` opens in a new tab
     /// with `select` selected there.
     LockedNav {
         path: PathBuf,
         select: Vec<Arc<str>>,
+    },
+    /// "Open file location in new tab" on search results (#487, #695): each folder opens in a
+    /// tab of its own, with the hits of the selection that are in it selected. The first
+    /// comes to the front.
+    OpenLocations {
+        folders: Vec<(PathBuf, Vec<Arc<str>>)>,
     },
     /// "New folder in…" / "New file in…" on a subfolder of a pinned tab: `dir` opens in a new
     /// tab (or the one already on it), and the item is made there.
@@ -864,6 +899,8 @@ pub(crate) struct Explorer {
     /// The "this PC" query against the index (`scope.rs` keeps it).
     pc_query: scope::PcQuery,
     typeahead: TypeAhead,
+    /// An input method composing in the list, for the type-ahead (`list_ime.rs` keeps it).
+    list_ime: list_ime::ListIme,
     pub(crate) view_mode: ViewMode,
     /// The Icons view's icon size and its zoom (`icons.rs` keeps them).
     pub(crate) icons: icons::IconZoom,
@@ -913,6 +950,8 @@ pub(crate) struct Explorer {
     pub(crate) view_cue: crate::motion::Cue,
     /// Space-bar Quick Look, open or fading out (`preview.rs` keeps it).
     pub(crate) quick_look: preview::QuickLook,
+    /// The external preview program's preview, as Arke believes it to be (`preview.rs` keeps it).
+    pub(crate) external_look: preview::ExternalLook,
     /// Tests: how many times the pane rendered (a playing video's frames must not add to it).
     #[cfg(test)]
     pub(crate) renders: u64,
@@ -929,6 +968,8 @@ pub(crate) struct Explorer {
     pub(crate) properties_ask: Vec<ops::PropertiesAsk>,
     /// Subfolder sizes, computed in the background.
     folder_sizes: sizes::FolderSizes,
+    /// The folder's own size in the status row, once the item count was clicked (#775).
+    status_total: status_total::StatusTotal,
     /// The selection's totals, kept until the list or the selection changes
     /// (`selection_totals.rs`).
     sel_totals: selection_totals::TotalsCache,
@@ -1159,12 +1200,18 @@ impl Explorer {
 
         let list_focus = cx.focus_handle();
         window.focus(&list_focus, cx);
+        // A composition in the list ends with its keyboard (a click elsewhere).
+        subscriptions.push(cx.on_blur(&list_focus, window, |this, _window, cx| {
+            if this.list_ime.clear() {
+                cx.notify();
+            }
+        }));
         let grid_bench = bench
             .as_ref()
             .is_some_and(|b| b.mode() == crate::bench::BenchMode::ScrollGrid);
         let defaults = {
             let s = &settings.read(cx).settings;
-            (s.default_sort(), s.default_view)
+            (s.default_sort(), s.default_view, s.default_icon_size)
         };
 
         let mut this = Self {
@@ -1217,13 +1264,14 @@ impl Explorer {
             similar: similar::Similar::new(),
             pc_query: scope::PcQuery::new(),
             typeahead: TypeAhead::default(),
+            list_ime: list_ime::ListIme::default(),
             // The grid scroll benchmark starts in large icons.
             view_mode: if grid_bench {
                 ViewMode::Icons
             } else {
                 defaults.1
             },
-            icons: icons::IconZoom::default(),
+            icons: icons::IconZoom::at(defaults.2),
             view_options: viewopts::ViewOptions::new(),
             sort_options: sortopts::SortOptions::new(),
             tree: tree::Tree::new(settings.read(cx).settings.details_tree),
@@ -1245,6 +1293,7 @@ impl Explorer {
             preview_cue: crate::motion::Cue::default(),
             view_cue: crate::motion::Cue::default(),
             quick_look: preview::QuickLook::default(),
+            external_look: preview::ExternalLook::default(),
             #[cfg(test)]
             renders: 0,
             confirm_dialog: confirm::ConfirmDialog::new(),
@@ -1252,6 +1301,7 @@ impl Explorer {
             admin_ask: None,
             properties_ask: Vec::new(),
             folder_sizes: sizes::FolderSizes::default(),
+            status_total: status_total::StatusTotal::default(),
             sel_totals: selection_totals::TotalsCache::default(),
             preview,
             preview_edge: preview::PaneEdge::default(),
@@ -1377,8 +1427,12 @@ impl Explorer {
         // defaults follow and tabs changed by hand keep theirs.
         // Folder placement always follows the setting.
         let policy = self.folder_view_settings(settings.remember_folder_views);
-        let defaults = (settings.default_sort(), settings.default_view);
-        if let Some((old_sort, old_view)) = self.folder_view.new_defaults(defaults) {
+        let defaults = (
+            settings.default_sort(),
+            settings.default_view,
+            settings.default_icon_size,
+        );
+        if let Some((old_sort, old_view, old_icons)) = self.folder_view.new_defaults(defaults) {
             use folder_view::DefaultsPolicy;
             let follow_sort = match policy {
                 DefaultsPolicy::Follow => true,
@@ -1387,7 +1441,11 @@ impl Explorer {
             };
             let follow_view = match policy {
                 DefaultsPolicy::Follow | DefaultsPolicy::KeepSort => true,
-                DefaultsPolicy::FollowUnchanged => self.view_mode == old_view,
+                // Icons picked at another size by hand are the tab's own.
+                DefaultsPolicy::FollowUnchanged => {
+                    self.view_mode == old_view
+                        && (old_view != ViewMode::Icons || self.icons.size == old_icons)
+                }
                 DefaultsPolicy::Keep => false,
             };
             let mut sort = if follow_sort { defaults.0 } else { self.sort };
@@ -1396,8 +1454,11 @@ impl Explorer {
             if sort != self.sort {
                 self.apply_sort(sort, cx);
             }
-            if follow_view && defaults.1 != self.view_mode {
-                self.set_view_mode(defaults.1, cx);
+            if follow_view {
+                self.set_icon_size(defaults.2);
+                if defaults.1 != self.view_mode {
+                    self.set_view_mode(defaults.1, cx);
+                }
             }
         }
         let show_hidden = settings.show_hidden;

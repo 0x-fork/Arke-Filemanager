@@ -498,6 +498,47 @@ pub fn extract(
     }
 }
 
+/// After extracting into a new folder: when the folder holds exactly one item and it is a folder
+/// (an archive with a single top-level folder, #450), moves that folder's contents up into `dest`
+/// and removes it, so the result isn't `name\name\`. Archives with several top-level items, or
+/// with a single file, are left as they are. Returns whether anything moved. Only call it on a
+/// folder that was empty before the extraction, so nothing the user already had is touched.
+///
+/// Renames only, on one volume, so it costs next to nothing. If it fails part way, everything is
+/// still under `dest` (some of it one level down).
+pub fn flatten_single_folder(dest: &Path) -> io::Result<bool> {
+    let mut items = fs::read_dir(dest)?;
+    let Some(only) = items.next().transpose()? else {
+        return Ok(false);
+    };
+    if items.next().is_some() || !only.file_type()?.is_dir() {
+        return Ok(false);
+    }
+    drop(items);
+    let mut inner = only.path();
+    let inner_name = only.file_name();
+    let mut children = Vec::new();
+    for child in fs::read_dir(&inner)? {
+        children.push(child?.file_name());
+    }
+    // A child named like its folder (`a\a`) would be in the way of moving it up; the folder
+    // steps aside first. Otherwise the folder itself is never renamed, which a scanner holding
+    // a file inside could refuse.
+    let clash = children
+        .iter()
+        .any(|c| c.to_string_lossy().to_lowercase() == inner_name.to_string_lossy().to_lowercase());
+    if clash {
+        let aside = dest.join(format!("{}.arke-flatten", inner_name.to_string_lossy()));
+        fs::rename(&inner, &aside)?;
+        inner = aside;
+    }
+    for name in &children {
+        fs::rename(inner.join(name), dest.join(name))?;
+    }
+    fs::remove_dir(&inner)?;
+    Ok(true)
+}
+
 // ───────────────────────── Compress ─────────────────────────
 
 /// Result of compressing.
@@ -1499,6 +1540,7 @@ mod tests {
     use parking_lot::Mutex;
     use zip::write::SimpleFileOptions;
 
+    mod flatten;
     mod formats;
     mod parallel;
 

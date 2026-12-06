@@ -582,4 +582,57 @@ mod zoom_tests {
         ));
         assert!(tiny.width > px(0.) && tiny.height > px(0.));
     }
+
+    /// Dragging an edge of the centered card changes that side by twice the move (so the edge
+    /// follows the pointer), within the smallest card and the window, and leaves the other side
+    /// as it was.
+    #[test]
+    fn dragging_a_card_edge_sizes_one_side() {
+        use super::super::quick_look::{LookEdge, dragged_look, look_card_sized};
+        let window = gpui::size(
+            crate::theme::scaled_px(1200.),
+            crate::theme::scaled_px(800.),
+        );
+        let start = look_card_sized(window, (None, None));
+        let by = |edge, dx: f32, dy: f32, user| {
+            dragged_look(
+                window,
+                start,
+                edge,
+                point(crate::theme::scaled_px(dx), crate::theme::scaled_px(dy)),
+                user,
+            )
+        };
+        // The right edge 50 px in: 100 px narrower; the left edge in by 50 does the same.
+        let (width, height) = by(LookEdge::Right, -50., 0., (None, None));
+        assert_eq!(width, Some(start.width - crate::theme::scaled_px(100.)));
+        assert_eq!(height, None, "the height stays automatic");
+        assert_eq!(by(LookEdge::Left, 50., 0., (None, None)).0, width);
+        // The bottom edge in by 40: the width the user had is kept.
+        let kept = Some(crate::theme::scaled_px(700.));
+        let (width, height) = by(LookEdge::Bottom, 0., -40., (kept, None));
+        assert_eq!(width, kept);
+        assert_eq!(height, Some(start.height - crate::theme::scaled_px(80.)));
+        // Dragged far in, it stops at the smallest card; far out, at the window less its margin.
+        let smallest = look_card_sized(window, (Some(px(1.)), Some(px(1.))));
+        assert!(smallest.width >= crate::theme::scaled_px(360.));
+        assert_eq!(
+            by(LookEdge::Top, 0., 5000., (None, None)).1,
+            Some(smallest.height)
+        );
+        let largest = look_card_sized(window, (Some(px(1e6)), Some(px(1e6))));
+        assert_eq!(
+            by(LookEdge::Right, 5000., 0., (None, None)).0,
+            Some(largest.width)
+        );
+        assert!(largest.width < window.width && largest.height < window.height);
+        // A size the user gave beats the automatic cap on a big screen, up to the window.
+        let big = gpui::size(
+            crate::theme::scaled_px(3840.),
+            crate::theme::scaled_px(2160.),
+        );
+        let wide = look_card_sized(big, (Some(theme::ql_max_w() + px(200.)), None));
+        assert_eq!(wide.width, theme::ql_max_w() + px(200.));
+        assert_eq!(wide.height, theme::ql_max_h());
+    }
 }

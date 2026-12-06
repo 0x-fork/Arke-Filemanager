@@ -34,6 +34,10 @@ static PREVIEW_W: AtomicU32 = AtomicU32::new(0);
 static PREVIEW_SPLIT: AtomicU32 = AtomicU32::new(0);
 /// The preview pane's details are folded away, so the preview takes their room (#180).
 static PREVIEW_INFO_HIDDEN: AtomicBool = AtomicBool::new(false);
+/// Dragged width of Quick Look's card (px, 0 = automatic, from the window).
+static LOOK_W: AtomicU32 = AtomicU32::new(0);
+/// Dragged height of Quick Look's card (px, 0 = automatic).
+static LOOK_H: AtomicU32 = AtomicU32::new(0);
 /// Column view widths (px, 0 = default), in [`ViewColumn`] order.
 static VIEW_COLUMN_W: [AtomicU32; 2] = [const { AtomicU32::new(0) }; 2];
 /// The columns after Name, left to right.
@@ -324,6 +328,38 @@ pub(crate) fn stored_preview_width() -> Option<u16> {
         .filter(|&w| w != 0)
 }
 
+/// The size the user dragged Quick Look's card to: width and height, each `None` while automatic
+/// (it follows the window).
+pub(crate) fn look_size() -> (Option<Pixels>, Option<Pixels>) {
+    let read = |slot: &AtomicU32| match slot.load(Ordering::Relaxed) {
+        0 => None,
+        v => Some(px(v as f32)),
+    };
+    (read(&LOOK_W), read(&LOOK_H))
+}
+
+/// Sets the card's size while dragging (`None`: automatic again); every window redraws it on
+/// change. The caller clamps it and saves it on release.
+pub(crate) fn set_look_size(size: (Option<Pixels>, Option<Pixels>), cx: &mut App) {
+    let value = |v: Option<Pixels>| v.map_or(0, |v| f32::from(v).round().max(1.) as u32);
+    let (w, h) = (value(size.0), value(size.1));
+    let changed = LOOK_W.swap(w, Ordering::Relaxed) != w;
+    let changed = LOOK_H.swap(h, Ordering::Relaxed) != h || changed;
+    if changed {
+        note_change(cx);
+    }
+}
+
+/// Current card size for saving (`None`: automatic).
+pub(crate) fn stored_look_size() -> (Option<u16>, Option<u16>) {
+    let read = |slot: &AtomicU32| {
+        u16::try_from(slot.load(Ordering::Relaxed))
+            .ok()
+            .filter(|&v| v != 0)
+    };
+    (read(&LOOK_W), read(&LOOK_H))
+}
+
 /// The column view's resizable columns (the third one, the preview, takes what they leave).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum ViewColumn {
@@ -454,6 +490,13 @@ pub(crate) fn apply(settings: &Settings, cx: &mut App) {
     changed |= PREVIEW_SPLIT.swap(split, Ordering::Relaxed) != split;
     let info_hidden = settings.preview_info_hidden;
     changed |= PREVIEW_INFO_HIDDEN.swap(info_hidden, Ordering::Relaxed) != info_hidden;
+    for (slot, value) in [
+        (&LOOK_W, settings.look_width),
+        (&LOOK_H, settings.look_height),
+    ] {
+        let value = value.map_or(0, u32::from);
+        changed |= slot.swap(value, Ordering::Relaxed) != value;
+    }
     let view_columns = &settings.column_view_widths;
     for (col, width) in [
         (ViewColumn::Parent, view_columns.parent),

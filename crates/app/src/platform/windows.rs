@@ -1072,6 +1072,29 @@ impl Shell for WinShell {
             .map_err(ShellError::from)
     }
 
+    fn recycle_drag_ids(
+        &self,
+        items: &[crate::shell::RecycledItem],
+    ) -> Result<crate::shell::RecycleIds, ShellError> {
+        debug_assert!(!arke_core::fs::is_ui_thread());
+        fileops::recycle_ids(items).map_err(ShellError::from)
+    }
+
+    fn drag_out_recycled(
+        &self,
+        ids: &crate::shell::RecycleIds,
+        image: Option<&crate::shell::DragImage>,
+        after_lost_press: bool,
+    ) -> Result<crate::shell::DragOutEnd, ShellError> {
+        let _modal = gpui_windows::begin_modal_drag();
+        fileops::drag_out_recycled(ids, image, after_lost_press)
+            .map(|outcome| match outcome {
+                Some(fileops::DragOutcome::Returned) => crate::shell::DragOutEnd::Returned,
+                _ => crate::shell::DragOutEnd::Finished,
+            })
+            .map_err(ShellError::from)
+    }
+
     fn covered_at_cursor(&self, owner: Option<WindowRef>) -> bool {
         owner.is_some_and(|h| {
             fileops::other_window_at_cursor(windows::Win32::Foundation::HWND(h.raw() as *mut _))
@@ -1480,6 +1503,38 @@ impl Shell for WinShell {
             out.push(crate::home::RecentFile { path: target, used });
         }
         out
+    }
+
+    fn remove_recent_file(&self, path: &Path) -> Result<(), ShellError> {
+        use windows::Win32::UI::Shell::FOLDERID_Recent;
+        debug_assert!(
+            !arke_core::fs::is_ui_thread(),
+            "remove_recent_file must not run on the UI thread"
+        );
+        let Some(dir) = known_folder(&FOLDERID_Recent) else {
+            return Ok(());
+        };
+        let same = |a: &Path, b: &Path| {
+            a.to_string_lossy()
+                .eq_ignore_ascii_case(&b.to_string_lossy())
+        };
+        // Every shortcut to the file goes (it can have more than one), and nothing else.
+        for entry in std::fs::read_dir(&dir)?.filter_map(Result::ok) {
+            let link = entry.path();
+            if !link
+                .extension()
+                .is_some_and(|x| x.eq_ignore_ascii_case("lnk"))
+            {
+                continue;
+            }
+            let Some((target, _)) = self.shortcut_target(&link) else {
+                continue;
+            };
+            if same(&arke_core::path::unverbatim(&target), path) {
+                std::fs::remove_file(&link)?;
+            }
+        }
+        Ok(())
     }
 
     fn is_ejectable(&self, root: &Path) -> bool {
@@ -1949,6 +2004,14 @@ impl Shell for WinShell {
 
     fn hand_drive_to_explorer(&self, root: &Path) {
         crate::platform::windows::takeover::hand_drive_to_explorer(root);
+    }
+
+    fn is_namespace_path(&self, text: &str) -> bool {
+        crate::platform::windows::takeover::is_shell_namespace_path(text)
+    }
+
+    fn open_namespace_in_explorer(&self, target: &str) -> Result<(), ShellError> {
+        Ok(crate::platform::windows::takeover::open_namespace_in_explorer(target)?)
     }
 
     fn net_probe(&self) -> Option<std::sync::Arc<dyn arke_core::net::NetProbe>> {

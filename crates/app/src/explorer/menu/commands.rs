@@ -89,6 +89,11 @@ impl Explorer {
                     });
                 }
             }
+            C::OpenInSplit => {
+                if let Some((path, true)) = targets.first().cloned() {
+                    cx.emit(ExplorerEvent::OpenInSplit { path });
+                }
+            }
             C::ExtractToFolder | C::ExtractHere => {
                 // Several selected: each in turn, in the order of the selection (#407).
                 for (path, dir) in &targets {
@@ -230,6 +235,8 @@ impl Explorer {
                     });
                 }
             }
+            C::OpenHitLocation => self.open_selected_hit_location(cx),
+            C::OpenHitLocationInNewTab => self.open_selected_hit_locations_in_tabs(cx),
             C::GoToLinkTarget => {
                 if let Some((path, _)) = targets.first().cloned() {
                     let fs = Arc::clone(&self.services.fs);

@@ -97,6 +97,12 @@ impl Workspace {
             | SidebarAction::ShelfRemove(_)
             | SidebarAction::ShelfReveal(_) => self.run_shelf_action(&action, window, cx),
             SidebarAction::OpenRecycleInNewTab => self.open_recycle(true, window, cx),
+            SidebarAction::EmptyRecycleBin => {
+                self.ask_recycle_whole(crate::recycle_bin::Job::Purge, window, cx);
+            }
+            SidebarAction::RestoreAllRecycled => {
+                self.ask_recycle_whole(crate::recycle_bin::Job::Restore, window, cx);
+            }
             SidebarAction::SetRecyclePinned(pinned) => {
                 Self::set_recycle_pinned(pinned, cx);
                 if pinned {
@@ -124,6 +130,9 @@ impl Workspace {
             }
             SidebarAction::RevealFile(path) => {
                 self.run_home_event(&crate::home::HomeEvent::Reveal(path), window, cx);
+            }
+            SidebarAction::RemoveRecent(path) => {
+                self.remove_recent_on_home(&path, cx);
             }
             SidebarAction::CopyPath(path) => {
                 let shell = Arc::clone(&self.services.shell);
@@ -232,7 +241,12 @@ impl Workspace {
             SidebarAction::NewTab => {
                 self.open_palette(&super::super::OpenPalette, window, cx);
             }
-            SidebarAction::OpenWorkspaces => self.open_workspaces(window, cx),
+            SidebarAction::OpenWorkspaces
+            | SidebarAction::SaveWorkspace
+            | SidebarAction::MoreWorkspaces => self.open_workspaces(window, cx),
+            SidebarAction::OpenWorkspace { name, .. } => {
+                self.open_saved_workspace(&name, window, cx);
+            }
             SidebarAction::OpenCommandPalette => {
                 self.open_command_palette(&super::super::OpenCommandPalette, window, cx);
             }

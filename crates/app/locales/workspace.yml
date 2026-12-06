@@ -1076,6 +1076,63 @@ workspaces.tabs_split_other:
   ru: "Вкладок: %{count}, панелей: %{panes}"
   fr: "%{count} onglets, %{panes} volets"
   ko: "탭 %{count}개, 창 %{panes}개"
+workspaces.save_tabs:
+  en: "Save tabs as workspace…"
+  zh-TW: "將分頁儲存為工作區…"
+  zh-CN: "将标签页保存为工作区…"
+  de: "Registerkarten als Arbeitsbereich speichern…"
+  es: "Guardar pestañas como espacio de trabajo…"
+  pt-BR: "Salvar guias como espaço de trabalho…"
+  ja: "タブをワークスペースとして保存…"
+  ru: "Сохранить вкладки как рабочую область…"
+  fr: "Enregistrer les onglets comme espace de travail…"
+  ko: "탭을 작업 영역으로 저장…"
+workspaces.more:
+  en: "More workspaces…"
+  zh-TW: "更多工作區…"
+  zh-CN: "更多工作区…"
+  de: "Weitere Arbeitsbereiche…"
+  es: "Más espacios de trabajo…"
+  pt-BR: "Mais espaços de trabalho…"
+  ja: "その他のワークスペース…"
+  ru: "Другие рабочие области…"
+  fr: "Autres espaces de travail…"
+  ko: "작업 영역 더 보기…"
+workspaces.update:
+  en: "Update with current tabs"
+  zh-TW: "用目前的分頁更新"
+  zh-CN: "用当前的标签页更新"
+  de: "Mit aktuellen Registerkarten aktualisieren"
+  es: "Actualizar con las pestañas actuales"
+  pt-BR: "Atualizar com as guias atuais"
+  ja: "現在のタブで更新"
+  ru: "Обновить текущими вкладками"
+  fr: "Mettre à jour avec les onglets actuels"
+  ko: "현재 탭으로 업데이트"
+workspaces.updated:
+  en: "Updated workspace “%{name}” with the current tabs"
+  zh-TW: "已用目前的分頁更新工作區「%{name}」"
+  zh-CN: "已用当前的标签页更新工作区“%{name}”"
+  de: "Arbeitsbereich „%{name}“ mit den aktuellen Registerkarten aktualisiert"
+  es: "Espacio de trabajo “%{name}” actualizado con las pestañas actuales"
+  pt-BR: "Espaço de trabalho “%{name}” atualizado com as guias atuais"
+  ja: "ワークスペース「%{name}」を現在のタブで更新しました"
+  ru: "Рабочая область «%{name}» обновлена текущими вкладками"
+  fr: "Espace de travail « %{name} » mis à jour avec les onglets actuels"
+  ko: "작업 영역 “%{name}”을(를) 현재 탭으로 업데이트했습니다"
+# The name offered for the open tabs: the first tab's folder and how many tabs come with it
+# ("Downloads + 2").
+workspaces.name_more:
+  en: "%{name} + %{count}"
+  zh-TW: "%{name} + %{count}"
+  zh-CN: "%{name} + %{count}"
+  de: "%{name} + %{count}"
+  es: "%{name} + %{count}"
+  pt-BR: "%{name} + %{count}"
+  ja: "%{name} + %{count}"
+  ru: "%{name} + %{count}"
+  fr: "%{name} + %{count}"
+  ko: "%{name} + %{count}"
 # ─── Screen reader names (read out, never shown)
 a11y.sidebar:
   en: Navigation pane
@@ -1804,6 +1861,17 @@ cmd.select_all:
   ru: "Выделить все"
   fr: "Tout sélectionner"
   ko: "모두 선택"
+cmd.open_in_split:
+  en: Open folder in split pane
+  zh-TW: 在分割窗格開啟資料夾
+  zh-CN: 在拆分窗格中打开文件夹
+  de: Ordner im geteilten Bereich öffnen
+  es: Abrir carpeta en panel dividido
+  pt-BR: Abrir pasta no painel dividido
+  ja: フォルダーを分割ペインで開く
+  ru: "Открыть папку в разделённой панели"
+  fr: "Ouvrir le dossier dans le volet divisé"
+  ko: "폴더를 분할 창에서 열기"
 cmd.open_in_new_tab:
   en: Open in new tab
   zh-TW: 在新分頁開啟

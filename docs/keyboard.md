@@ -45,7 +45,7 @@ Moving and selecting:
 | Shift+Up, Down, Page Up, Page Down, Home, End | Extend the selection |
 | Ctrl+A | Select all |
 | Ctrl+Space | Add or remove the item under the cursor from the selection |
-| Type letters | Jump to the next item whose name starts with what you typed (type-to-jump). Space is part of the name while you are typing |
+| Type letters | Jump to the next item whose name starts with what you typed (type-to-jump). Space is part of the name while you are typing. With a Chinese, Japanese or Korean input method, the jump comes when you commit what you composed; the composition shows in a small box under the selected item |
 | Esc | Close Quick look if it is open, otherwise clear the filter, otherwise clear the selection |
 
 Opening and navigating:
@@ -57,7 +57,7 @@ Opening and navigating:
 | Shift+Enter | Open file location (from search results, go to the folder that holds the item) |
 | Alt+Enter | Properties |
 | Backspace or Alt+Up | Go up to the parent folder |
-| Alt+Left, Alt+Right | Back, forward |
+| Alt+Left, Alt+Right · Browser Back, Browser Forward | Back, forward (the keys of a keyboard or gesture software) |
 | F5 or Ctrl+R | Refresh |
 | Space | Quick look (preview) of the selected item; press it again or Esc to close |
 | K | In Quick Look on a video: play or pause |

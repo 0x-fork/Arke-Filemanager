@@ -26,9 +26,9 @@ use super::super::{
 };
 use super::accept_drops_into;
 use super::cells::{
-    NamePress, cloud_badge, date_cell, entry_visual, hit_location, kind_icon, listed_visual,
-    lists_shares, location_box, name_cell, names_in, rename_box_h, row_wash, size_cell,
-    video_badge,
+    NamePress, cloud_badge, copy_flash, date_cell, entry_visual, hit_location, kind_icon,
+    listed_visual, lists_shares, location_box, name_cell, names_in, rename_box_h, row_wash,
+    size_cell, video_badge,
 };
 use crate::a11y::A11yExt as _;
 use crate::assets::Icon;
@@ -467,6 +467,7 @@ impl Explorer {
         let single = self.selection.len() <= 1;
         let visible = names_in(&entries, range.clone());
         let cut = self.cut_flags(&visible, cx);
+        let flash = self.copy_flash_flags(&visible, cx);
         let images = self.media_for(&entries, range.clone(), false, cx);
         let renaming = self
             .renaming
@@ -479,6 +480,7 @@ impl Explorer {
             .map(|(k, (ix, entry))| {
                 let image = images.get(k).cloned().flatten();
                 let is_cut = cut.get(k).copied().unwrap_or(false);
+                let copied = flash_at(flash.as_ref(), k);
                 let rename_input = renaming
                     .as_ref()
                     .filter(|(name, _)| *name == entry.name)
@@ -489,6 +491,8 @@ impl Explorer {
                     .display
                     .show_checkboxes
                     .then(|| self.item_checkbox(ix, is_selected, cx));
+                // Where an input method's composition shows (`list_ime.rs`).
+                let ime_anchor = (focused && cursor == Some(ix)).then(|| self.ime_anchor_probe());
                 self.row_shell(ix, is_selected, is_cursor, focused, cx)
                     .when(tips.get(k).copied().unwrap_or(false), |d| {
                         d.tooltip(crate::workspace::tooltip(SharedString::from(&*entry.name)))
@@ -504,6 +508,8 @@ impl Explorer {
                     })
                     // Cut items pending paste are drawn semi-transparent, like Explorer.
                     .when(is_cut, |d| d.opacity(0.5))
+                    // Just copied: a flash over the row's wash, under its content.
+                    .children(copied.map(|serial| copy_flash(serial, false)))
                     .child(
                         self.name_block()
                             .children(check)
@@ -532,6 +538,7 @@ impl Explorer {
                     .when(!columns, |d| {
                         d.children(self.detail_cells(entry))
                     })
+                    .children(ime_anchor)
                     .into_any_element()
             })
             .collect();
@@ -697,6 +704,7 @@ impl Explorer {
             .max(start);
         let names = names_in(&entries, start..end);
         let cut = self.cut_flags(&names, cx);
+        let flash = self.copy_flash_flags(&names, cx);
         let images = self.media_for(&entries, start..end, true, cx);
         let cursor = self.cursor;
         let shares = lists_shares(self.current_path());
@@ -734,6 +742,9 @@ impl Explorer {
                                 });
                         let check = self.tile_check(ix, is_selected, cx);
                         let drops = (self.drop_dir(ix), self.drop_program(ix));
+                        // Where an input method's composition shows (`list_ime.rs`).
+                        let ime_anchor =
+                            (focused && cursor == Some(ix)).then(|| self.ime_anchor_probe());
                         Self::item_shell(ix, is_selected, is_cursor, focused, drops, cx)
                             .a11y_item(ix, is_selected, cursor == Some(ix), || {
                                 self.item_a11y_label(entry)
@@ -751,6 +762,8 @@ impl Explorer {
                             .gap(theme::s_4())
                             .when(entry.is_hidden(), |d| d.text_color(theme::text_subtle()))
                             .when(cut.get(k).copied().unwrap_or(false), |d| d.opacity(0.5))
+                            // Just copied: a flash under the tile's content.
+                            .children(flash_at(flash.as_ref(), k).map(|s| copy_flash(s, true)))
                             .child(
                                 div()
                                     .debug_selector(move || format!("tile-visual-{ix}"))
@@ -774,6 +787,7 @@ impl Explorer {
                             // Last: GPUI paints in order, so they cover the thumbnail (#746).
                             .children(check)
                             .children(badge)
+                            .children(ime_anchor)
                             .into_any_element()
                     })
                     .collect();
@@ -1430,6 +1444,7 @@ impl Explorer {
             .on_action(cx.listener(Self::escape))
             .on_action(cx.listener(Self::open_selected))
             .on_action(cx.listener(Self::open_in_new_tab))
+            .on_action(cx.listener(Self::open_in_split))
             .on_action(cx.listener(Self::show_properties))
             .on_action(cx.listener(Self::open_location))
             .on_action(cx.listener(Self::move_left))
@@ -1455,6 +1470,8 @@ impl Explorer {
                 cx,
             ))
             .child(Self::render_zoom_capture(cx))
+            // Input method text for the type-ahead, and what is being composed.
+            .children(self.render_list_ime(focused, cx))
     }
 }
 
@@ -1481,4 +1498,11 @@ fn outline_button(
 fn sideways_is_not_down(mut list: gpui::UniformList) -> gpui::UniformList {
     list.style().restrict_scroll_to_axis = Some(true);
     list
+}
+
+/// The copy flash's serial for the `k`th item drawn, if it is one of the items just copied
+/// ([`Explorer::copy_flash_flags`]).
+fn flash_at(flash: Option<&(u64, Vec<bool>)>, k: usize) -> Option<u64> {
+    let (serial, flags) = flash?;
+    flags.get(k).copied().unwrap_or(false).then_some(*serial)
 }

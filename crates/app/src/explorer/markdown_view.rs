@@ -4,30 +4,43 @@
 //! can be selected and copied (`preview/select.rs`).
 
 use std::cell::Cell;
+use std::sync::Arc;
 
 use arke_core::markdown::{Align, Block, Doc, Inline, Item, Style};
 use gpui::{
-    AnyElement, App, FontStyle, FontWeight, InteractiveText, SharedString, StrikethroughStyle,
-    StyledText, TextRun, UnderlineStyle, div, prelude::*, px, svg,
+    AnyElement, App, FontStyle, FontWeight, InteractiveText, ObjectFit, SharedString,
+    StrikethroughStyle, StyledText, TextRun, UnderlineStyle, div, img, prelude::*, px, svg,
 };
 use rust_i18n::t;
 
-use super::preview::{TextSelect, select_runs, text_piece};
+use super::preview::{MdImage, MdImages, TextSelect, select_runs, text_piece};
 use crate::assets::Icon;
 use crate::theme::{self, UiFont as _};
 
 /// Code font (the text and code previews use the same).
 const MONO: &str = theme::MONO_FONT;
 
-/// One Markdown document, its text selectable on `select`'s surface. `large` is Quick Look:
-/// bigger text and more room between blocks.
-pub(super) fn markdown(doc: &Doc, large: bool, select: &TextSelect) -> AnyElement {
-    markdown_at(doc, large, 1., select)
+/// One Markdown document, with the pictures read from its folder (#554), its text selectable on
+/// `select`'s surface. `large` is Quick Look: bigger text and more room between blocks.
+pub(super) fn markdown(
+    doc: &Doc,
+    images: &MdImages,
+    large: bool,
+    select: &TextSelect,
+) -> AnyElement {
+    markdown_at(doc, images, large, 1., select)
 }
 
 /// [`markdown`] with its text scaled by `zoom` (Quick Look's Ctrl+wheel).
-pub(super) fn markdown_at(doc: &Doc, large: bool, zoom: f32, select: &TextSelect) -> AnyElement {
+pub(super) fn markdown_at(
+    doc: &Doc,
+    images: &MdImages,
+    large: bool,
+    zoom: f32,
+    select: &TextSelect,
+) -> AnyElement {
     let layout = Layout {
+        images,
         large,
         zoom,
         body: if large {
@@ -66,6 +79,8 @@ impl Tone {
 }
 
 struct Layout<'a> {
+    /// Pictures read from the file's folder, by source; any other image shows its description.
+    images: &'a MdImages,
     large: bool,
     /// Text scale; `body` already includes it
     zoom: f32,
@@ -274,9 +289,67 @@ impl Layout<'_> {
             .into_any_element()
     }
 
-    /// Inline text in runs: bold, italic, struck, code on a wash, links underlined in the accent
-    /// color (Ctrl+click opens them; a tooltip says so). A piece of the selectable text.
+    /// Inline text; a picture that was read from the file's folder (#554) is drawn where its
+    /// description was, ending the line it is in. Pictures alone in a paragraph (badges, a row of
+    /// screenshots) sit side by side and wrap. Without a picture shown this is [`Self::text_plain`].
     fn text(&self, inline: &Inline, weight: FontWeight, tone: Tone) -> AnyElement {
+        let mut shown = inline
+            .images
+            .iter()
+            .filter(|image| self.images.contains_key(&image.src))
+            .peekable();
+        if shown.peek().is_none() {
+            return self.text_plain(inline, weight, tone);
+        }
+        let mut parts = Vec::new();
+        let mut only_pictures = true;
+        let mut at = 0;
+        for image in shown {
+            let before = inline.slice(at..image.range.start);
+            if !before.is_blank() {
+                only_pictures = false;
+                parts.push(self.text_plain(&before, weight, tone));
+            }
+            if let Some(picture) = self.images.get(&image.src) {
+                parts.push(self.picture(picture));
+            }
+            at = image.range.end;
+        }
+        let after = inline.slice(at..inline.text.len());
+        if !after.is_blank() {
+            only_pictures = false;
+            parts.push(self.text_plain(&after, weight, tone));
+        }
+        div()
+            .flex()
+            .gap(theme::s_8())
+            .when(only_pictures, |d| d.flex_row().flex_wrap().items_start())
+            .when(!only_pictures, gpui::Styled::flex_col)
+            .children(parts)
+            .into_any_element()
+    }
+
+    /// A picture at its own size, at most as wide as the page.
+    fn picture(&self, picture: &MdImage) -> AnyElement {
+        let ratio = picture.width as f32 / (picture.height as f32).max(1.);
+        div()
+            .w_full()
+            .max_w(px(picture.width as f32) * self.zoom)
+            .rounded(theme::r_4())
+            .overflow_hidden()
+            .child(
+                img(Arc::clone(&picture.image))
+                    .w_full()
+                    .aspect_ratio(ratio)
+                    .object_fit(ObjectFit::Contain),
+            )
+            .into_any_element()
+    }
+
+    /// Inline text in runs: bold, italic, struck, code on a wash, links underlined in the accent
+    /// color (Ctrl+click opens them; a tooltip says so). A piece of the selectable text: the
+    /// text on each side of a picture is one of its own.
+    fn text_plain(&self, inline: &Inline, weight: FontWeight, tone: Tone) -> AnyElement {
         let mut runs = Vec::with_capacity(inline.runs.len());
         let mut link_ranges = Vec::new();
         let mut link_targets = Vec::new();

@@ -798,11 +798,28 @@ pub(super) static ROWS: &[Row] = &[
         "settings.default_view",
         sorting::default_view,
     )
-    .words(&["details", "icons", "columns"])
-    .holds(plain!(default_view, |s| label_of(
-        &sorting::default_view_options(),
-        &s.default_view
-    ))),
+    .words(&[
+        "details",
+        "icons",
+        "columns",
+        "extra large",
+        "medium",
+        "small",
+    ])
+    .holds(Holds::Value(Value {
+        // The size only counts with icons: Details leaves it where it was.
+        differs: |s, d| sorting::DefaultView::of(s) != sorting::DefaultView::of(d),
+        copy: |to, from| {
+            to.default_view = from.default_view;
+            to.default_icon_size = from.default_icon_size;
+        },
+        words: |s| {
+            label_of(
+                &sorting::default_view_options(),
+                &sorting::DefaultView::of(s),
+            )
+        },
+    })),
     Row::new(
         (P::Browsing, G::ViewSort, 20),
         "sort-by",
@@ -993,6 +1010,14 @@ pub(super) static ROWS: &[Row] = &[
     )
     .words(&["recycle bin", "favorites"])
     .holds(on_off!(recycle_pinned)),
+    Row::new(
+        (P::SidebarHome, G::Sidebar, 50),
+        "home-recent",
+        "settings.home_recent",
+        tabs_sidebar::home_recent,
+    )
+    .words(&["recent files", "history"])
+    .holds(on_off!(home_recent)),
     // File operations.
     Row::new(
         (P::FileOps, G::Copy, 10),
@@ -1189,6 +1214,16 @@ pub(super) static ROWS: &[Row] = &[
     .words(&["space", "quick look", "quicklook", "peek"])
     .holds(plain!(external_preview, |s| command_words(
         &s.external_preview
+    ))),
+    Row::new(
+        (P::Integration, G::Programs, 15),
+        "external-preview-switch",
+        "settings.external_preview_switch",
+        files::external_preview_switch,
+    )
+    .sub()
+    .holds(plain!(external_preview_switch, |s| command_words(
+        &s.external_preview_switch
     ))),
     Row::new(
         (P::Integration, G::Programs, 20),

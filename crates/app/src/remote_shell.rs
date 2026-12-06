@@ -1172,6 +1172,28 @@ impl Shell for RemoteShell {
     ) -> Result<OpOutcome, ShellError> {
         self.inner.recycle_restore(items, owner)
     }
+    fn recycle_restore_to(
+        &self,
+        items: &[RecycledItem],
+        dest: &Path,
+        owner: Option<WindowRef>,
+    ) -> Result<OpOutcome, ShellError> {
+        self.inner.recycle_restore_to(items, dest, owner)
+    }
+    fn recycle_drag_ids(
+        &self,
+        items: &[RecycledItem],
+    ) -> Result<crate::shell::RecycleIds, ShellError> {
+        self.inner.recycle_drag_ids(items)
+    }
+    fn drag_out_recycled(
+        &self,
+        ids: &crate::shell::RecycleIds,
+        image: Option<&DragImage>,
+        after_lost_press: bool,
+    ) -> Result<DragOutEnd, ShellError> {
+        self.inner.drag_out_recycled(ids, image, after_lost_press)
+    }
     fn recycle_purge(
         &self,
         items: &[RecycledItem],
@@ -1404,6 +1426,12 @@ impl Shell for RemoteShell {
         }
         self.inner.reveal_in_explorer(path, select)
     }
+    fn is_namespace_path(&self, text: &str) -> bool {
+        self.inner.is_namespace_path(text)
+    }
+    fn open_namespace_in_explorer(&self, target: &str) -> Result<(), ShellError> {
+        self.inner.open_namespace_in_explorer(target)
+    }
     fn file_details(&self, path: &Path) -> crate::shell::FileDetails {
         if remote(path).is_some() {
             return crate::shell::FileDetails::default();
@@ -1471,6 +1499,9 @@ impl Shell for RemoteShell {
     }
     fn recent_files(&self, limit: usize) -> Vec<crate::home::RecentFile> {
         self.inner.recent_files(limit)
+    }
+    fn remove_recent_file(&self, path: &Path) -> Result<(), ShellError> {
+        self.inner.remove_recent_file(path)
     }
     fn is_ejectable(&self, root: &Path) -> bool {
         remote(root).is_none() && self.inner.is_ejectable(root)

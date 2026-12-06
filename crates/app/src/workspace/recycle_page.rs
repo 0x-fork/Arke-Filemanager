@@ -57,6 +57,20 @@ impl Workspace {
         }
     }
 
+    /// "Empty Recycle Bin" or "Restore all" from the sidebar row's menu (#679): opens the page (or
+    /// goes to it), which asks as its own buttons do, once the whole bin is listed.
+    pub(super) fn ask_recycle_whole(
+        &mut self,
+        job: crate::recycle_bin::Job,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        self.open_recycle(false, window, cx);
+        if let Some(page) = &self.pages.recycle {
+            page.view.update(cx, |bin, cx| bin.ask_whole(job, cx));
+        }
+    }
+
     /// Shows the Recycle Bin page over the active tab (`new_tab`: the tab was opened for it).
     /// The history is the caller's: this only draws the page.
     pub(super) fn show_recycle(
@@ -67,6 +81,9 @@ impl Workspace {
     ) {
         let shell = Arc::clone(&self.services.shell);
         let view = cx.new(|cx| RecycleBin::new(shell, window, cx));
+        // The tab's list, which hears the drops of what is dragged out of the page (#739).
+        let runner = self.active_view().downgrade();
+        view.update(cx, |page, _| page.set_runner(runner));
         let events = cx.subscribe_in(&view, window, Self::on_recycle_event);
         self.pages.recycle = Some(RecyclePage {
             view,

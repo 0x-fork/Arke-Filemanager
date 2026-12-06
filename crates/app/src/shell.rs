@@ -30,8 +30,8 @@ pub(crate) use crate::platform::types::Holder;
 pub(crate) use crate::platform::types::{
     Access, ClipboardData, ClipboardFiles, CloudScan, DragImage, DragImageRequest, DragOffers,
     FileDetails, FileOp, FolderVisit, Found, ItemFailure, Landing, NetConnect, OpOutcome,
-    OpProgress, OsError, PdfRender, PickRequest, Placed, PutBack, RecycledItem, Seen, SettledOp,
-    ShellMenu, ShellMenuEntry, Undo, VolumeInfo, WindowRef, tidy_separators,
+    OpProgress, OsError, PdfRender, PickRequest, Placed, PutBack, RecycleIds, RecycledItem, Seen,
+    SettledOp, ShellMenu, ShellMenuEntry, Undo, VolumeInfo, WindowRef, tidy_separators,
 };
 
 /// The system window GPUI draws `window` in, where the platform has one.
@@ -938,6 +938,42 @@ pub(crate) trait Shell: Send + Sync + 'static {
             .collect();
         self.undo(&Undo::PutBack(back), owner)
     }
+    /// Moves Recycle Bin items out of the bin into the folder `dest`, as File Explorer does when
+    /// they are dragged out or cut and pasted there: each keeps its original name. Windows asks if
+    /// a file with the same name already exists there. Background thread.
+    fn recycle_restore_to(
+        &self,
+        items: &[RecycledItem],
+        dest: &Path,
+        owner: Option<WindowRef>,
+    ) -> Result<OpOutcome, ShellError> {
+        let back = items
+            .iter()
+            .map(|item| PutBack {
+                now: item.now.clone(),
+                parent: dest.to_path_buf(),
+                name: item.name.clone(),
+            })
+            .collect();
+        self.undo(&Undo::PutBack(back), owner)
+    }
+    /// Reads the shell's IDs of Recycle Bin `items`, which a drag of them out of the window needs
+    /// ([`Self::drag_out_recycled`]). Slow for a big bin: background thread, when the drag starts.
+    fn recycle_drag_ids(&self, items: &[RecycledItem]) -> Result<RecycleIds, ShellError> {
+        let _ = items;
+        Ok(RecycleIds::default())
+    }
+    /// Drags Recycle Bin items into another program as the shell's own items, offering a move
+    /// only (the bin has no copy). Like [`Self::drag_out`]: UI thread, while the button is down.
+    fn drag_out_recycled(
+        &self,
+        ids: &RecycleIds,
+        image: Option<&DragImage>,
+        after_lost_press: bool,
+    ) -> Result<DragOutEnd, ShellError> {
+        let _ = (ids, image, after_lost_press);
+        Ok(DragOutEnd::Finished)
+    }
     /// Permanently deletes Recycle Bin items (their data and their bin records). Shows no Windows dialogs: the caller
     /// confirms first, progress goes to `progress` and setting `progress.cancel` stops before the next item. Items that
     /// fail are reported by name in `ShellError::Items` while the rest are still deleted. Background thread.
@@ -1201,6 +1237,19 @@ pub(crate) trait Shell: Send + Sync + 'static {
     fn set_clipboard_text(&self, text: &str) -> Result<(), ShellError>;
     /// Opens in Windows Explorer, selecting the item when `select` is set. Background thread.
     fn reveal_in_explorer(&self, path: &Path, select: bool) -> Result<(), ShellError>;
+    /// Whether `text` names a place that isn't a file-system folder (a Control Panel page, a
+    /// virtual `shell:` folder, a `::{CLSID}` object), which only File Explorer shows (#504).
+    /// Background thread.
+    fn is_namespace_path(&self, text: &str) -> bool {
+        let _ = text;
+        false
+    }
+    /// Opens `target`, a place from [`Self::is_namespace_path`] as it was typed, in File Explorer
+    /// (#504). Background thread.
+    fn open_namespace_in_explorer(&self, target: &str) -> Result<(), ShellError> {
+        let _ = target;
+        Err(ShellError::Unsupported)
+    }
     /// Hands the drive at `root` to File Explorer (a blank disc to burn, #470): while File
     /// Explorer keeps opening folders on it, "Open folders in Arke" leaves them to it.
     fn hand_drive_to_explorer(&self, root: &Path) {
@@ -1240,6 +1289,13 @@ pub(crate) trait Shell: Send + Sync + 'static {
     fn recent_files(&self, limit: usize) -> Vec<crate::home::RecentFile> {
         let _ = limit;
         Vec::new()
+    }
+    /// Takes `path` off the Windows recent list: deletes its shortcut(s) from the user's Recent
+    /// folder, as File Explorer's "Remove from recent files" does. The file itself is not
+    /// touched. Background thread.
+    fn remove_recent_file(&self, path: &Path) -> Result<(), ShellError> {
+        let _ = path;
+        Err(ShellError::Unsupported)
     }
     /// Which physical drive `path` is on, for the operation queue: jobs on the same key run one
     /// after another. The default is the volume (`E:`, or `\\server\share` for network shares). Background thread.

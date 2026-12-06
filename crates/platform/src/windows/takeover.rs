@@ -1512,6 +1512,63 @@ pub fn reveal_in_explorer(path: &Path, select: bool) -> Result<(), PlatformError
     Ok(unsafe { ShellExecuteExW(&raw mut info) }?)
 }
 
+/// Whether the shell knows `text` as a place that is not a file-system folder (Control Panel and
+/// its pages, `shell:` folders that are virtual, `::{CLSID}` objects): File Explorer shows these,
+/// Arke can't list them (#504). `false` for a file-system path, for text the shell can't parse,
+/// and when asking fails. Reads the namespace only; nothing is opened or changed. Background
+/// thread.
+pub fn is_shell_namespace_path(text: &str) -> bool {
+    use windows::Win32::UI::Shell::Common::ITEMIDLIST;
+    use windows::Win32::UI::Shell::SHParseDisplayName;
+    debug_assert!(!arke_core::fs::is_ui_thread());
+    let name = arke_core::wide(text);
+    // SAFETY: initializes COM on this thread; undone below when it succeeded (it fails when the
+    // thread is set up another way already, which is as good).
+    let com = unsafe { CoInitializeEx(None, COINIT_APARTMENTTHREADED | COINIT_DISABLE_OLE1DDE) };
+    let mut pidl: *mut ITEMIDLIST = std::ptr::null_mut();
+    // SAFETY: name is NUL-terminated; pidl receives an allocated item id list, freed below.
+    let parsed = unsafe { SHParseDisplayName(PCWSTR(name.as_ptr()), None, &raw mut pidl, 0, None) };
+    let mut namespace = false;
+    if parsed.is_ok() && !pidl.is_null() {
+        // SAFETY: pidl is a valid id list, not freed yet.
+        let item: Result<IShellItem, _> = unsafe { SHCreateItemFromIDList(pidl.cast_const()) };
+        if let Ok(item) = item {
+            // SAFETY: a valid interface pointer.
+            let flags = unsafe { item.GetAttributes(SFGAO_FILESYSTEM) }.unwrap_or_default();
+            namespace = flags.0 & SFGAO_FILESYSTEM.0 == 0;
+        }
+        // SAFETY: allocated by the shell with the COM task allocator; freed once, here.
+        unsafe { CoTaskMemFree(Some(pidl.cast_const().cast())) };
+    }
+    if com.is_ok() {
+        // SAFETY: pairs with the successful CoInitializeEx above.
+        unsafe { CoUninitialize() };
+    }
+    namespace
+}
+
+/// Starts `explorer.exe` with `target` as typed (a Control Panel path, `shell:...`, `::{CLSID}`):
+/// File Explorer shows it. Launching explorer.exe directly never goes through the folder verb, and
+/// what it opens is not a file-system folder, so "Open folders in Arke" leaves it alone.
+/// Background thread.
+pub fn open_namespace_in_explorer(target: &str) -> Result<(), PlatformError> {
+    use windows::Win32::UI::Shell::{SEE_MASK_NOASYNC, SHELLEXECUTEINFOW, ShellExecuteExW};
+    use windows::Win32::UI::WindowsAndMessaging::SW_SHOWNORMAL;
+    debug_assert!(!arke_core::fs::is_ui_thread());
+    let file = windows::core::HSTRING::from("explorer.exe");
+    let params = windows::core::HSTRING::from(format!("\"{target}\""));
+    let mut info = SHELLEXECUTEINFOW {
+        cbSize: size_of::<SHELLEXECUTEINFOW>() as u32,
+        fMask: SEE_MASK_NOASYNC,
+        lpFile: PCWSTR(file.as_ptr()),
+        lpParameters: PCWSTR(params.as_ptr()),
+        nShow: SW_SHOWNORMAL.0,
+        ..Default::default()
+    };
+    // SAFETY: the string pointers in info are valid for the call. Only launches explorer.exe.
+    Ok(unsafe { ShellExecuteExW(&raw mut info) }?)
+}
+
 /// The process of the shell's desktop window; `None` when no shell runs.
 fn shell_pid() -> Option<u32> {
     // SAFETY: plain Win32 call.

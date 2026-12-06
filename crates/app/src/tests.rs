@@ -122,6 +122,7 @@ mod views;
 mod virtual_drop;
 mod whats_new;
 mod windows;
+mod workspaces_more;
 
 // The tests that were in this file, by topic; the helpers above them stay here.
 mod context_menu;
@@ -208,16 +209,21 @@ impl FakeVideoHost {
                     text: "no codec (test)".into(),
                 });
             } else {
+                // An audio file: the host answers with no picture size, and never sends frames.
+                let audio = Path::new(&name).extension().is_some_and(|ext| {
+                    ext.eq_ignore_ascii_case("mp3") || ext.eq_ignore_ascii_case("flac")
+                });
+                let (width, height) = if audio { (0, 0) } else { (64, 36) };
                 send(Report::Opened {
                     session: id,
-                    width: 64,
-                    height: 36,
+                    width,
+                    height,
                     duration: Some(60.),
                     has_audio: true,
                     handles: Vec::new(),
                     adapter: 0,
                 });
-                if !name.starts_with("slow") {
+                if !audio && !name.starts_with("slow") {
                     send(Report::Frame {
                         session: id,
                         index: 0,
@@ -378,6 +384,10 @@ struct FakeShell {
     purge_gate: Mutex<Option<flume::Receiver<()>>>,
     /// Files handed to Windows drag and drop (dragged into other apps).
     dragged_out: Mutex<Vec<Vec<PathBuf>>>,
+    /// Recycle Bin items whose shell IDs were read for a drag out (their `now` places), and how
+    /// many items each drag handed to Windows.
+    recycle_ids_read: Mutex<Vec<Vec<String>>>,
+    dragged_recycled: Mutex<Vec<usize>>,
     /// Programs started with files dropped on them (program, files).
     programs_run: Mutex<Vec<(PathBuf, Vec<PathBuf>)>>,
     /// Drag-and-drop handlers of every folder and their menus (sessions from 200).
@@ -417,6 +427,8 @@ struct FakeShell {
     /// Windows' recent files list, newest first, and the limit Arke asked for.
     recent: Mutex<Vec<crate::home::RecentFile>>,
     recent_limit: Mutex<Option<usize>>,
+    /// The files taken off the recent list (`remove_recent_file`).
+    recent_removed: Mutex<Vec<PathBuf>>,
     /// Windows' "Show recently used files" is off.
     recent_off: std::sync::atomic::AtomicBool,
     /// What the next file dialogs return (`None` is Cancel), and the requests they got.
@@ -472,6 +484,10 @@ struct FakeShell {
     blank_discs: Mutex<Vec<PathBuf>>,
     /// Drives handed to File Explorer (`hand_drive_to_explorer`).
     pub(crate) handed_drives: Mutex<Vec<PathBuf>>,
+    /// Texts the fake shell knows as places that aren't file-system folders (`is_namespace_path`).
+    pub(crate) namespace_paths: Mutex<Vec<String>>,
+    /// What was handed to File Explorer as typed (`open_namespace_in_explorer`).
+    pub(crate) namespace_opened: Mutex<Vec<String>>,
     /// Operations run as administrator ("Continue as administrator", #586).
     elevated: Mutex<Vec<crate::shell::SettledOp>>,
     /// Copies and moves run as settled with the user (`Shell::file_op_settled`).
@@ -976,6 +992,57 @@ impl Shell for FakeShell {
         Ok(OpOutcome::Done)
     }
 
+    fn recycle_restore_to(
+        &self,
+        items: &[crate::shell::RecycledItem],
+        dest: &Path,
+        _owner: Option<WindowRef>,
+    ) -> Result<OpOutcome, ShellError> {
+        assert!(
+            !arke_core::fs::is_ui_thread(),
+            "recycle_restore_to called on the UI thread"
+        );
+        self.recycled.lock().retain(|kept| !items.contains(kept));
+        self.undone.lock().push(crate::shell::Undo::PutBack(
+            items
+                .iter()
+                .map(|item| crate::shell::PutBack {
+                    now: item.now.clone(),
+                    parent: dest.to_path_buf(),
+                    name: item.name.clone(),
+                })
+                .collect(),
+        ));
+        Ok(OpOutcome::Done)
+    }
+
+    fn recycle_drag_ids(
+        &self,
+        items: &[crate::shell::RecycledItem],
+    ) -> Result<crate::shell::RecycleIds, ShellError> {
+        assert!(
+            !arke_core::fs::is_ui_thread(),
+            "recycle_drag_ids called on the UI thread"
+        );
+        self.recycle_ids_read
+            .lock()
+            .push(items.iter().map(|item| item.now.clone()).collect());
+        Ok(crate::shell::RecycleIds {
+            folder: vec![0],
+            children: vec![vec![0]; items.len()],
+        })
+    }
+
+    fn drag_out_recycled(
+        &self,
+        ids: &crate::shell::RecycleIds,
+        _image: Option<&crate::shell::DragImage>,
+        _after_lost_press: bool,
+    ) -> Result<crate::shell::DragOutEnd, ShellError> {
+        self.dragged_recycled.lock().push(ids.children.len());
+        Ok(crate::shell::DragOutEnd::Finished)
+    }
+
     fn recycle_purge(
         &self,
         items: &[crate::shell::RecycledItem],
@@ -1380,6 +1447,8 @@ impl Shell for FakeShell {
             "clipboard opened on the UI thread"
         );
         *self.clipboard_text.lock() = Some(text.to_owned());
+        // Another clipboard now, as the real one's sequence number says.
+        self.seq.fetch_add(1, Ordering::SeqCst);
         Ok(())
     }
 
@@ -1495,6 +1564,23 @@ impl Shell for FakeShell {
 
     fn hand_drive_to_explorer(&self, root: &Path) {
         self.handed_drives.lock().push(root.to_path_buf());
+    }
+
+    fn is_namespace_path(&self, text: &str) -> bool {
+        assert!(
+            !arke_core::fs::is_ui_thread(),
+            "is_namespace_path called on the UI thread"
+        );
+        self.namespace_paths.lock().iter().any(|p| p == text)
+    }
+
+    fn open_namespace_in_explorer(&self, target: &str) -> Result<(), ShellError> {
+        assert!(
+            !arke_core::fs::is_ui_thread(),
+            "open_namespace_in_explorer called on the UI thread"
+        );
+        self.namespace_opened.lock().push(target.to_owned());
+        Ok(())
     }
 
     fn is_optical(&self, root: &Path) -> bool {
@@ -1699,6 +1785,16 @@ impl Shell for FakeShell {
         );
         *self.recent_limit.lock() = Some(limit);
         self.recent.lock().clone()
+    }
+
+    fn remove_recent_file(&self, path: &Path) -> Result<(), ShellError> {
+        assert!(
+            !arke_core::fs::is_ui_thread(),
+            "recent file removed on the UI thread"
+        );
+        self.recent.lock().retain(|r| r.path != path);
+        self.recent_removed.lock().push(path.to_path_buf());
+        Ok(())
     }
 
     fn pick_file(
@@ -2591,6 +2687,7 @@ fn saved_tab(path: &str, home: bool) -> crate::settings::SessionTab {
         synced: false,
         home,
         page: None,
+        expanded: Vec::new(),
         other: serde_json::Map::new(),
     }
 }

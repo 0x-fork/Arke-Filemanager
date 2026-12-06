@@ -126,6 +126,8 @@ pub(crate) enum MenuCommand {
     DropCancel,
     Open,
     OpenInNewTab,
+    /// Folder: open it in the other side of a split tab, splitting the tab when it isn't.
+    OpenInSplit,
     ExtractToFolder,
     ExtractHere,
     Cut,
@@ -211,6 +213,11 @@ pub(crate) enum MenuCommand {
     ChooseApp,
     /// Shortcut: go to its target and select it.
     OpenFileLocation,
+    /// Search result: go to the folder it is in and select it (#487, #695).
+    OpenHitLocation,
+    /// Search results: open the folder of each selected hit in a tab of its own, with the hits
+    /// selected there.
+    OpenHitLocationInNewTab,
     /// Symlink or junction: go to the folder its target is in and select the target.
     GoToLinkTarget,
     /// Column header menu: show or hide a Details column.
@@ -265,7 +272,8 @@ const fn glyph_for(command: MenuCommand) -> Option<Icon> {
     use MenuCommand as C;
     Some(match command {
         C::Open => Icon::Open,
-        C::OpenInNewTab => Icon::TabOpen,
+        C::OpenInNewTab | C::OpenHitLocationInNewTab => Icon::TabOpen,
+        C::OpenInSplit => Icon::Split,
         C::OpenInNewWindow | C::DropShortcut | C::NewShortcut => Icon::External,
         C::Cut | C::DropMove | C::MoveToPeer => Icon::Cut,
         C::Copy | C::CopyAddress | C::DropCopy | C::CopyToPeer | C::CopyText => Icon::Copy,
@@ -292,7 +300,7 @@ const fn glyph_for(command: MenuCommand) -> Option<Icon> {
         C::ImportSettings => Icon::Settings,
         C::SetBackground => Icon::Image,
         C::KeepOnDevice => Icon::Drive,
-        C::OpenFileLocation | C::GoToLinkTarget => Icon::Folder,
+        C::OpenFileLocation | C::OpenHitLocation | C::GoToLinkTarget => Icon::Folder,
         C::ToggleSearchNetwork | C::SearchInFolder => Icon::Search,
         C::FreeUpSpace => Icon::Cloud,
         C::AddToShelf => Icon::Shelf,

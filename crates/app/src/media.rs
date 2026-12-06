@@ -7,6 +7,9 @@
 //!   seeing it again costs a 0.1–0.2 ms decode instead of reading the original.
 //! - Design files (PSD, PSB, AI) get the thumbnail they carry, on the same threads
 //!   (`arke_core::design`, #365); one without falls back to its type's icon.
+//! - Office documents and types with a thumbnail provider registered in Windows (found out per
+//!   extension in the background, [`start_handler_probe`]) get Windows' thumbnail, made in the
+//!   thumbnail host like a video's frame (#777); one Windows makes none for keeps its icon.
 //! - System icons: 1 background thread (COM STA), only for `.exe`, `.lnk`, `.ico`, and folders'
 //!   custom icons from their `desktop.ini` (#274).
 //! - Both only on local fixed drives (cached per drive letter; the check itself runs in the
@@ -29,9 +32,9 @@ use std::time::{Duration, Instant, SystemTime};
 use arke_core::Entry;
 use arke_core::filetype::{
     FileKind, MAX_THUMBNAIL_SOURCE, can_audio_thumbnail, can_design_thumbnail,
-    can_office_thumbnail, can_oversized_image_thumbnail, can_pdf_thumbnail, can_thumbnail,
-    can_video_thumbnail, design_file, maybe_transport_stream, sniffed_kind, wants_system_icon,
-    wants_type_icon,
+    can_handler_thumbnail, can_office_thumbnail, can_oversized_image_thumbnail, can_pdf_thumbnail,
+    can_thumbnail, can_video_thumbnail, design_file, maybe_transport_stream, sniffed_kind,
+    wants_system_icon, wants_type_icon,
 };
 use arke_core::loader::Loader;
 use arke_core::thumb_cache::{ThumbCache, ThumbKey};
@@ -123,8 +126,64 @@ static PROBE: OnceLock<flume::Sender<String>> = OnceLock::new();
 /// A file as listed: path, modified time and size (an edited file is another one).
 type FileVersion = (PathBuf, Option<SystemTime>, u64);
 
-/// Design files found to carry no thumbnail (or one that doesn't decode) this run: they get their
-/// type's icon instead, and aren't read again until they change.
+/// Per extension: whether Windows has a thumbnail provider registered for it, as far as the
+/// background lookup ([`start_handler_probe`]) has found out; `false` until it answers.
+#[derive(Default)]
+struct ThumbnailHandlers {
+    known: HashMap<String, bool>,
+    asked: HashSet<String>,
+}
+
+static THUMBNAIL_HANDLERS: LazyLock<Mutex<ThumbnailHandlers>> = LazyLock::new(Mutex::default);
+static HANDLER_PROBE: OnceLock<flume::Sender<String>> = OnceLock::new();
+
+/// Whether a thumbnail provider is registered for `ext`. The registry is read on the probe's
+/// thread, never here (UI thread): until it has answered, the answer is no and the file keeps its
+/// type icon.
+fn has_thumbnail_handler(ext: &str) -> bool {
+    let mut state = THUMBNAIL_HANDLERS.lock();
+    if let Some(&known) = state.known.get(ext) {
+        return known;
+    }
+    if let Some(probe) = HANDLER_PROBE.get()
+        && state.asked.insert(ext.to_owned())
+    {
+        let _ = probe.send(ext.to_owned());
+    }
+    drop(state);
+    false
+}
+
+/// Starts the thread that finds out for each extension asked about whether Windows has a
+/// thumbnail provider for it (`source`; the registry is never read on the UI thread). `changed`
+/// runs after an answer arrived, so views ask for the thumbnails.
+pub(crate) fn start_handler_probe(
+    source: impl Fn(&str) -> bool + Send + 'static,
+    changed: impl Fn() + Send + 'static,
+) {
+    let (tx, rx) = flume::unbounded::<String>();
+    if HANDLER_PROBE.set(tx).is_err() {
+        return;
+    }
+    let spawned = std::thread::Builder::new()
+        .name("thumb-handler-probe".into())
+        .spawn(move || {
+            while let Ok(ext) = rx.recv() {
+                let has = source(&ext);
+                THUMBNAIL_HANDLERS.lock().known.insert(ext, has);
+                if has {
+                    changed();
+                }
+            }
+        });
+    if let Err(e) = spawned {
+        log::warn!("thumbnail handler probe thread: {e}");
+    }
+}
+
+/// Files found to have no thumbnail (design files, and types that have a thumbnail provider
+/// registered but made none for this file) this run: they get their type's icon instead, and
+/// aren't read again until they change.
 static NO_PREVIEW: LazyLock<Mutex<HashSet<FileVersion>>> = LazyLock::new(Mutex::default);
 /// Forgotten past this many, so a long session over many folders doesn't grow it for good.
 const NO_PREVIEW_MAX: usize = 4096;
@@ -215,6 +274,22 @@ impl MediaKey {
                 modified: entry.modified,
                 size: entry.size,
                 kind: MediaKind::Thumbnail,
+                px,
+            });
+        }
+        // A type the theme has no icon for but Windows has a thumbnail provider for (a macro
+        // document, a Visio drawing, a font): the thumbnail Windows makes in the thumbnail host,
+        // until it turns out to have none for this file: then the type's icon, below.
+        if let Some(px) = thumbnail_px
+            && can_handler_thumbnail(entry)
+            && !has_no_preview(&path, entry)
+            && has_thumbnail_handler(entry.extension())
+        {
+            return Some(Self {
+                path,
+                modified: entry.modified,
+                size: entry.size,
+                kind: MediaKind::Video,
                 px,
             });
         }
@@ -607,6 +682,12 @@ fn recolored(image: &RenderImage) -> Option<Arc<RenderImage>> {
 }
 
 impl MediaStore {
+    /// The global media cache, if a view has made it already (a page that has no services of its
+    /// own, such as the Recycle Bin's, takes what is there).
+    pub(crate) fn existing(cx: &App) -> Option<Entity<Self>> {
+        cx.try_global::<GlobalMedia>().map(|g| g.0.clone())
+    }
+
     /// Get the global media cache, creating it on first use.
     pub(crate) fn global(services: &Services, cx: &mut App) -> Entity<Self> {
         if let Some(g) = cx.try_global::<GlobalMedia>() {
@@ -721,6 +802,9 @@ impl MediaStore {
                     }
                     if made.is_none() {
                         failed.lock().insert(thumb_key);
+                        // A type with a registered provider that made none for this file goes
+                        // back to its type icon.
+                        remember_no_preview(key);
                     }
                     made
                 };

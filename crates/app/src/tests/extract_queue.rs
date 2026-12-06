@@ -132,10 +132,12 @@ fn several_archives_extract_each_into_its_own_folder(cx: &mut TestAppContext) {
         std::fs::read_to_string(dir.join("one").join("one.txt")).unwrap(),
         "first"
     );
+    // `two.zip` is one folder, `inside\`: its contents go straight into `two\` (#450).
     assert_eq!(
-        std::fs::read_to_string(dir.join("two").join("inside").join("two.txt")).unwrap(),
+        std::fs::read_to_string(dir.join("two").join("two.txt")).unwrap(),
         "second"
     );
+    assert!(!dir.join("two").join("inside").exists());
     let done = extractions(cx);
     assert_eq!(done.len(), 2, "{done:?}");
     assert!(

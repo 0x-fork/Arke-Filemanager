@@ -161,6 +161,10 @@ impl Workspace {
         }
     }
 
+    #[expect(
+        clippy::too_many_lines,
+        reason = "one short arm for each event a pane sends the window"
+    )]
     pub(super) fn on_explorer_event(
         &mut self,
         source: &Entity<Explorer>,
@@ -175,12 +179,18 @@ impl Workspace {
             ExplorerEvent::OpenInNewTab { path, activate } => {
                 self.open_child_tab(tab_ix, path.clone(), *activate, window, cx);
             }
+            ExplorerEvent::OpenInSplit { path } => {
+                self.open_in_split(tab_ix, pane_ix, path.clone(), window, cx);
+            }
             ExplorerEvent::LockedNav { path, select } => {
                 self.open_child_tab(tab_ix, path.clone(), true, window, cx);
                 if !select.is_empty() {
                     self.active_view()
                         .update(cx, |e, cx| e.select_in_folder(path, select.clone(), cx));
                 }
+            }
+            ExplorerEvent::OpenLocations { folders } => {
+                self.open_locations(source, tab_ix, folders, window, cx);
             }
             ExplorerEvent::LockedNewItem { dir, kind } => {
                 self.open_child_tab(tab_ix, dir.clone(), true, window, cx);
