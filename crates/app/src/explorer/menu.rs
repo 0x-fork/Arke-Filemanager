@@ -22,6 +22,7 @@
 //! - `commands.rs`: running what was picked;
 //! - `windows_menu.rs`: the Windows menu under "Show more options" and pinned commands;
 //! - `new_types.rs`: the file types under a folder's "New";
+//! - `open_with.rs`: a file's "Open with" submenu and the apps it lists;
 //! - `archive.rs`: compressing and extracting.
 
 use rust_i18n::t;
@@ -48,6 +49,7 @@ mod drop_parts;
 mod keys;
 mod lazy;
 mod new_types;
+mod open_with;
 mod parts;
 mod render;
 mod windows_menu;
@@ -197,6 +199,9 @@ pub(crate) enum MenuCommand {
     Properties,
     /// Open with the nth app the user added (see [`open_with_list`]).
     OpenWith(usize),
+    /// A file's "Open with" submenu: open with the nth app Windows offers for its type, as read
+    /// when the submenu opened (`explorer/menu/open_with.rs`, #821).
+    OpenWithType(usize),
     /// Windows menu item read for "Show more options".
     Shell(u32),
     /// Item of one extension's menu, read on its own for a pinned command (its own session).
@@ -296,7 +301,7 @@ const fn glyph_for(command: MenuCommand) -> Option<Icon> {
         C::TogglePin => Icon::Pin,
         C::NewTextFile | C::NewFileIn => Icon::Plus,
         C::Properties => Icon::Info,
-        C::OpenWith(_) | C::ChooseApp => Icon::OpenWith,
+        C::OpenWith(_) | C::OpenWithType(_) | C::ChooseApp => Icon::OpenWith,
         C::ImportSettings => Icon::Settings,
         C::SetBackground => Icon::Image,
         C::KeepOnDevice => Icon::Drive,
@@ -754,6 +759,11 @@ pub(crate) struct ContextMenu {
     pub(super) coming: Vec<String>,
     /// A pinned row clicked before its source answered: run when it is in.
     pending: Option<String>,
+    /// A file's "Open with" submenu (#821): the apps Windows offers for its type, by place
+    /// (`OpenWithType`), once read; read when the submenu first opens.
+    type_apps: Vec<crate::shell::TypeApp>,
+    /// Those apps were asked for.
+    type_apps_asked: bool,
     /// Differs per menu open; used as the animation id so only a new menu replays the entrance.
     serial: u64,
     /// Last input was keyboard: when submenu items arrive late, keyboard users get the first item
@@ -858,6 +868,8 @@ impl ContextMenu {
             packaged: Vec::new(),
             coming: Vec::new(),
             pending: None,
+            type_apps: Vec::new(),
+            type_apps_asked: false,
             serial: NEXT_MENU.fetch_add(1, Ordering::Relaxed),
             keyboard: false,
             cues: Cues::default(),

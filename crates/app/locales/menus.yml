@@ -679,6 +679,30 @@ menu.choose_app:
   ru: "Открыть с помощью…"
   fr: "Ouvrir avec…"
   ko: "연결 프로그램…"
+# A file's "Open with" submenu (#821): the apps for its type, then "Choose another app", as in
+# File Explorer.
+menu.open_with_menu:
+  en: Open with
+  zh-TW: 開啟檔案的方式
+  zh-CN: 打开方式
+  de: Öffnen mit
+  es: Abrir con
+  pt-BR: Abrir com
+  ja: プログラムから開く
+  ru: "Открыть с помощью"
+  fr: "Ouvrir avec"
+  ko: "연결 프로그램"
+menu.choose_another_app:
+  en: Choose another app
+  zh-TW: 選擇其他應用程式
+  zh-CN: 选择其他应用
+  de: Andere App auswählen
+  es: Elegir otra aplicación
+  pt-BR: Escolher outro aplicativo
+  ja: 別のプログラムを選択
+  ru: "Выбрать другое приложение"
+  fr: "Choisir une autre application"
+  ko: "다른 앱 선택"
 menu.open_file_location:
   en: Open file location
   zh-TW: 開啟檔案位置
@@ -1600,6 +1624,18 @@ access.choose_app:
   ru: "М"
   fr: "V"
   ko: "H"
+# "Choose another app" in a file's "Open with" submenu (#821), C as in File Explorer.
+access.choose_other:
+  en: "C"
+  zh-TW: "C"
+  zh-CN: "C"
+  de: "A"
+  es: "E"
+  pt-BR: "E"
+  ja: "C"
+  ru: "В"
+  fr: "C"
+  ko: "C"
 access.shelf:
   en: "L"
   zh-TW: "L"

@@ -812,6 +812,32 @@ pub struct VolumeInfo {
     pub cluster: u64,
 }
 
+/// An app Windows offers for a file's type under "Open with" (#821), as the menu host reads it
+/// (`windows::open_with::recommended_apps`) and sends it to Arke.
+#[derive(Clone, Debug, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+pub struct AssocApp {
+    /// What Windows names it by (its program's path, or a packaged app's id).
+    pub id: String,
+    /// Its name as Windows shows it ("Notepad").
+    pub name: String,
+    /// Where its icon is: a file of icons or a program, and the icon's index in it (a negative
+    /// one is a resource id). `None` for a packaged app, whose icon is in its package.
+    pub icon: Option<(String, i32)>,
+}
+
+/// An app Windows offers for a file's type under "Open with" (#821), as File Explorer's submenu
+/// lists it, with its icon read.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct TypeApp {
+    /// What Windows names it by (its program's path, or a packaged app's id): the file is opened
+    /// with the app of this name.
+    pub id: String,
+    /// Its name as Windows shows it ("Notepad").
+    pub name: String,
+    /// Its icon, when it is in a file (a packaged app's comes from its package: none here).
+    pub icon: Option<arke_core::thumbs::Thumbnail>,
+}
+
 /// A folder a pane shows, for the app's `Shell::folder_visit`. The callbacks run on another thread.
 pub struct FolderVisit {
     /// The pane's window; `None` when it has none (tests).

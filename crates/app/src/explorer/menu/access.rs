@@ -289,6 +289,8 @@ mod access_tests {
          props more undo",
         ),
         ("view_sub", "view_details view_icons view_columns"),
+        // A file's "Open with" (#821): the apps come with their own names, without a key.
+        ("open_with_sub", "choose_other"),
         // The folder's "New": Folder, Shortcut and the text document (the other file types
         // Windows registers come with their own names, without a key).
         ("new_bg", "new_sub_folder new_shortcut new_text"),
@@ -351,7 +353,8 @@ mod access_tests {
          extract_here=menu.extract_here set_bg=menu.set_background \
          import=menu.import_settings compress=menu.compress move_new=menu.move_to_new_folder \
          new_window=menu.open_new_window link=menu.go_to_link_target \
-         file_location=menu.open_file_location choose_app=menu.choose_app \
+         file_location=menu.open_file_location choose_app=menu.open_with_menu \
+         choose_other=menu.choose_another_app \
          shelf=menu.add_to_shelf copy_path=menu.copy_path copy_rel=menu.copy_relative_path \
          reveal=menu.reveal_in_explorer props=menu.properties more=menu.more_options \
          keep=menu.keep_on_device free=menu.free_up_space cut=menu.cut copy=menu.copy \

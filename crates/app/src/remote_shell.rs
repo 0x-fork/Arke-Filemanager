@@ -1536,6 +1536,18 @@ impl Shell for RemoteShell {
         }
         self.inner.choose_app(path, owner)
     }
+    fn type_apps(&self, path: &Path, icon_px: u32) -> Vec<crate::shell::TypeApp> {
+        if remote(path).is_some() {
+            return Vec::new();
+        }
+        self.inner.type_apps(path, icon_px)
+    }
+    fn open_with_type_app(&self, path: &Path, id: &str) -> Result<bool, ShellError> {
+        if remote(path).is_some() {
+            return Err(ShellError::NotOnRemote);
+        }
+        self.inner.open_with_type_app(path, id)
+    }
     fn set_default_app(&self, path: &Path, owner: Option<WindowRef>) -> Result<(), ShellError> {
         if remote(path).is_some() {
             return Err(ShellError::NotOnRemote);

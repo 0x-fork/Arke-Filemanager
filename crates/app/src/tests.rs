@@ -467,6 +467,12 @@ struct FakeShell {
     pipe_missing: std::sync::atomic::AtomicBool,
     /// Files Windows' "Choose another app" dialog was opened for.
     chose_app: Mutex<Vec<PathBuf>>,
+    /// The apps every file's type offers in the "Open with" submenu (#821), as (id, name), and
+    /// how many times they were read.
+    type_apps: Mutex<Vec<(String, String)>>,
+    type_apps_read: std::sync::atomic::AtomicUsize,
+    /// Files opened with one of those apps: the file and the app's id.
+    opened_with: Mutex<Vec<(PathBuf, String)>>,
     /// Files the "choose the default app" dialog (Properties "Change...") was opened for.
     set_default_app_calls: Mutex<Vec<PathBuf>>,
     /// Attribute changes asked for (paths, bits set, bits cleared); they fail while
@@ -1646,6 +1652,38 @@ impl Shell for FakeShell {
         self.chose_app.lock().push(path.to_path_buf());
         *self.app_name.lock() = Some("Paint".into());
         Ok(())
+    }
+
+    fn type_apps(&self, _: &Path, _: u32) -> Vec<crate::shell::TypeApp> {
+        assert!(
+            !arke_core::fs::is_ui_thread(),
+            "type_apps called on the UI thread"
+        );
+        self.type_apps_read
+            .fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+        self.type_apps
+            .lock()
+            .iter()
+            .map(|(id, name)| crate::shell::TypeApp {
+                id: id.clone(),
+                name: name.clone(),
+                icon: None,
+            })
+            .collect()
+    }
+
+    fn open_with_type_app(&self, path: &Path, id: &str) -> Result<bool, ShellError> {
+        assert!(
+            !arke_core::fs::is_ui_thread(),
+            "open_with_type_app called on the UI thread"
+        );
+        let offered = self.type_apps.lock().iter().any(|(known, _)| known == id);
+        if offered {
+            self.opened_with
+                .lock()
+                .push((path.to_path_buf(), id.to_owned()));
+        }
+        Ok(offered)
     }
 
     fn file_details(&self, _: &Path) -> crate::shell::FileDetails {

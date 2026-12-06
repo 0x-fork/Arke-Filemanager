@@ -28,10 +28,11 @@ pub(crate) use crate::platform::shell_new::{NewFill, NewType, NewTypes};
 #[cfg(test)]
 pub(crate) use crate::platform::types::Holder;
 pub(crate) use crate::platform::types::{
-    Access, ClipboardData, ClipboardFiles, CloudScan, DragImage, DragImageRequest, DragOffers,
-    FileDetails, FileOp, FolderVisit, Found, ItemFailure, Landing, NetConnect, OpOutcome,
-    OpProgress, OsError, PdfRender, PickRequest, Placed, PutBack, RecycleIds, RecycledItem, Seen,
-    SettledOp, ShellMenu, ShellMenuEntry, Undo, VolumeInfo, WindowRef, tidy_separators,
+    Access, AssocApp, ClipboardData, ClipboardFiles, CloudScan, DragImage, DragImageRequest,
+    DragOffers, FileDetails, FileOp, FolderVisit, Found, ItemFailure, Landing, NetConnect,
+    OpOutcome, OpProgress, OsError, PdfRender, PickRequest, Placed, PutBack, RecycleIds,
+    RecycledItem, Seen, SettledOp, ShellMenu, ShellMenuEntry, TypeApp, Undo, VolumeInfo, WindowRef,
+    tidy_separators,
 };
 
 /// The system window GPUI draws `window` in, where the platform has one.
@@ -1340,6 +1341,20 @@ pub(crate) trait Shell: Send + Sync + 'static {
     /// Windows itself, never by Arke). Background thread.
     fn choose_app(&self, path: &Path, owner: Option<WindowRef>) -> Result<(), ShellError> {
         let _ = (path, owner);
+        Err(ShellError::Unsupported)
+    }
+    /// The apps Windows offers for `path`'s type in its "Open with" submenu (#821), in its order,
+    /// with icons `icon_px` pixels wide. Empty when there are none or they can't be read.
+    /// Background thread.
+    fn type_apps(&self, path: &Path, icon_px: u32) -> Vec<TypeApp> {
+        let _ = (path, icon_px);
+        Vec::new()
+    }
+    /// Opens `path` with the app Windows names `id` (a [`TypeApp::id`] from [`Self::type_apps`]),
+    /// as File Explorer's "Open with" submenu does. `Ok(false)` when Windows no longer offers
+    /// that app for the type. Background thread.
+    fn open_with_type_app(&self, path: &Path, id: &str) -> Result<bool, ShellError> {
+        let _ = (path, id);
         Err(ShellError::Unsupported)
     }
     /// Windows' "How do you want to open .xxx files from now on?" chooser, as File Explorer's

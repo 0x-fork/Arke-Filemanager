@@ -292,6 +292,8 @@ impl Explorer {
     /// Row `ix` at `level` is a submenu opening: if Windows fills it only when opened, ask the
     /// menu host to, once.
     pub(super) fn fill_lazy_submenu(&mut self, level: usize, ix: usize) {
+        // Arke's own submenu filled as it opens: a file's "Open with" (#821).
+        self.read_type_apps(level, ix);
         let Some(menu) = self.context_menu.open.as_mut() else {
             return;
         };

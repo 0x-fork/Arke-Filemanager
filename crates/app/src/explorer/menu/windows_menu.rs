@@ -645,11 +645,23 @@ const EXPLORER_ONLY_VERBS: &[&str] = &["pintostartscreen", "unpinfromstartscreen
 
 /// Drops items from "Show more options" that Arke's menu already has (open, cut, copy, delete,
 /// ...), matched by standard Windows verbs like Files does, and the ones only File Explorer may
-/// run. Only the top level is filtered. Windows' own "Open with" and "New" submenus stay: Arke's
-/// "New" can't make every type Windows' can (a program's handler, a packaged app's type), and
-/// Windows' "Open with" goes together with #821.
+/// run. Only the top level is filtered. Windows' own "New" submenu stays: Arke's "New" can't make
+/// every type Windows' can (a program's handler, a packaged app's type). Windows' "Open with"
+/// goes where Arke's menu has its own "Open with" submenu (#821): the submenu that holds
+/// "Choose another app" (`openas`), and the lone "Open with..." Windows shows for a type no app
+/// opens.
 fn without_duplicates(shell: Vec<ShellMenuEntry>, ours: &[MenuEntry]) -> Vec<ShellMenuEntry> {
     use MenuCommand as C;
+    let open_with = ours.iter().any(|e| {
+        matches!(
+            e,
+            MenuEntry::Submenu {
+                key: Some(super::open_with::OPEN_WITH),
+                ..
+            }
+        )
+    });
+    let is_open_as = |verb: &str| open_with && verb.eq_ignore_ascii_case("openas");
     let verbs: Vec<&str> = ours
         .iter()
         // The icon button row holds Arke commands too.
@@ -681,7 +693,10 @@ fn without_duplicates(shell: Vec<ShellMenuEntry>, ours: &[MenuEntry]) -> Vec<She
         .filter(|e| match e {
             ShellMenuEntry::Item {
                 verb: Some(verb), ..
-            } => !verbs.iter().any(|v| v.eq_ignore_ascii_case(verb)),
+            } => !verbs.iter().any(|v| v.eq_ignore_ascii_case(verb)) && !is_open_as(verb),
+            ShellMenuEntry::Submenu { children, .. } => !children.iter().any(|c| {
+                matches!(c, ShellMenuEntry::Item { verb: Some(verb), .. } if is_open_as(verb))
+            }),
             _ => true,
         })
         .collect();
@@ -1062,7 +1077,7 @@ mod duplicate_tests {
             arke_new(),
         ];
         // Windows' "Open with" and "New" stay: Arke's "New" can't make every type, and Windows'
-        // "Open with" goes together with #821.
+        // "Open with" goes only beside Arke's "Open with" submenu (#821, below).
         let kept = without_duplicates(windows_menu(), &ours);
         assert_eq!(
             labels(&kept),
@@ -1074,6 +1089,22 @@ mod duplicate_tests {
                 "Nouveau",
                 "Scan with Defender"
             ]
+        );
+    }
+
+    #[test]
+    fn windows_open_with_goes_beside_arkes_submenu() {
+        use MenuCommand as C;
+        let ours = vec![
+            item("Open in Terminal".to_owned(), None, C::OpenTerminal),
+            super::super::open_with::open_with_submenu(&[]),
+        ];
+        // A file's menu with Arke's "Open with" submenu (#821): Windows' submenu and its lone
+        // "Open with..." go; a submenu without "Choose another app" stays.
+        let kept = without_duplicates(windows_menu(), &ours);
+        assert_eq!(
+            labels(&kept),
+            ["Give access to", "Nouveau", "Scan with Defender"]
         );
     }
 

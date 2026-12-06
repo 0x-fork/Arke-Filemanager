@@ -94,7 +94,8 @@ fn count(rows: &[String], label: &str) -> usize {
 
 /// #702, #735: under "More options", Windows' Open in Terminal goes from a folder's menu (Arke
 /// has its own). Windows' "New" stays (Arke's can't make every type Windows' can: a program's
-/// handler, a packaged app's type), and so does its "Open with" until #821.
+/// handler, a packaged app's type). Windows' "Open with" goes from a file's menu, which has
+/// Arke's "Open with" submenu (#821), and stays elsewhere.
 #[gpui::test]
 fn windows_rows_arke_has_leave_more_options(cx: &mut TestAppContext) {
     let fs = FakeFs::new();
@@ -123,11 +124,11 @@ fn windows_rows_arke_has_leave_more_options(cx: &mut TestAppContext) {
     assert_eq!(count(&rows, "Open with ›"), 1, "{rows:?}");
     cx.simulate_keystrokes("escape");
 
-    // A file: Windows' Open with stays beside Arke's Open with….
+    // A file: Arke's "Open with" submenu takes the place of Windows'.
     right_click(&view, cx, Some(0));
     wait_whole(&view, cx);
     let rows = more_options(&view, cx);
-    assert_eq!(count(&rows, "Open with ›"), 1, "{rows:?}");
+    assert_eq!(count(&rows, "Open with ›"), 0, "{rows:?}");
     assert_eq!(count(&rows, "Open in Terminal"), 1, "{rows:?}");
 }
 

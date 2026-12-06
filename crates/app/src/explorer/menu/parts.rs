@@ -86,6 +86,12 @@ pub(crate) enum ShellMenuEvent {
     },
     /// The file types under a folder's "New" were read (`explorer/menu/new_types.rs`, #735).
     NewTypes(Box<super::new_types::NewRead>),
+    /// The apps Windows offers for a file's type were read for the "Open with" submenu of the
+    /// context menu `menu` (its serial; `explorer/menu/open_with.rs`, #821).
+    TypeApps {
+        menu: u64,
+        apps: Vec<crate::shell::TypeApp>,
+    },
     /// One drag-and-drop handler's menu for a drop menu (`explorer/menu/drop_parts.rs`), the
     /// handler `order`th in its folder's list.
     DropPart {
@@ -485,6 +491,7 @@ impl Explorer {
                 result,
             } => self.handle_packaged(request, clsid, result, cx),
             ShellMenuEvent::NewTypes(read) => self.new_types_read(*read, cx),
+            ShellMenuEvent::TypeApps { menu, apps } => self.handle_type_apps(menu, apps, cx),
             ShellMenuEvent::DropPart {
                 request,
                 order,
