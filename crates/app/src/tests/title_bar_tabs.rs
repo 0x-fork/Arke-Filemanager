@@ -621,3 +621,48 @@ fn screen_readers_hear_the_switch(cx: &mut TestAppContext) {
     let address = t!("a11y.address").into_owned();
     assert!(told(cx).contains(&address), "{:?}", told(cx));
 }
+
+/// #873: a pinned tab is drawn narrow, so hovering it shows a tooltip, and a screen reader reads
+/// its full title and that it is pinned. Checked on the strip in its own row and in the title bar.
+#[gpui::test]
+fn a_pinned_tab_shows_its_full_name_on_hover_in_its_own_row(cx: &mut TestAppContext) {
+    pinned_tab_names(cx, TabStripPlace::OwnRow);
+}
+
+/// [`a_pinned_tab_shows_its_full_name_on_hover_in_its_own_row`], with the strip in the title bar.
+#[gpui::test]
+fn a_pinned_tab_shows_its_full_name_on_hover_in_the_title_bar(cx: &mut TestAppContext) {
+    pinned_tab_names(cx, TabStripPlace::TitleBar);
+}
+
+fn pinned_tab_names(cx: &mut TestAppContext, strip: TabStripPlace) {
+    {
+        let (ws, _view, cx) = open(cx, 1500.);
+        open_tabs(&ws, cx, 2);
+        ws.update(cx, |ws, cx| ws.toggle_pin(0, cx));
+        place(cx, TabLayout::Horizontal, strip, NavPlace::SidebarTop);
+        let tab = bounds(cx, "tab-0");
+        cx.simulate_mouse_move(
+            Point {
+                x: tab.left() + px(24.),
+                y: tab.center().y,
+            },
+            None,
+            Modifiers::none(),
+        );
+        cx.executor()
+            .advance_clock(std::time::Duration::from_millis(800));
+        settle(cx);
+        assert!(drawn(cx, "tooltip-card"), "{strip:?}: the pinned tab's tooltip");
+        let read = tabs_read(cx);
+        assert_eq!(read[0].0, "reports", "{strip:?}: the full title");
+        let pinned = t!("sidebar.tab_pinned").into_owned();
+        let screen = screen::Screen::read(cx);
+        assert!(
+            screen
+                .with_role("Tab")
+                .any(|n| n.label() == "reports" && n.description().contains(&pinned)),
+            "{strip:?}: read as pinned"
+        );
+    }
+}
