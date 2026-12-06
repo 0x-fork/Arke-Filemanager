@@ -59,6 +59,7 @@ use rust_i18n::t;
 use super::{AppEvent, Explorer, kind_icon, spawn_thread};
 use office::{SlidesView, WorkbookView};
 
+mod folder_total;
 mod load;
 mod office;
 mod pane;
@@ -534,6 +535,9 @@ impl Explorer {
             } => p.handle_preview_media(generation, details, cx),
             AppEvent::ZoomImage { generation, image } => {
                 p.handle_zoom_image(generation, image, cx);
+            }
+            AppEvent::PreviewFolderTotal { generation, bytes } => {
+                p.handle_folder_total(generation, bytes, cx);
             }
             _ => {}
         });

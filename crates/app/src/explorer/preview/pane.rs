@@ -21,6 +21,7 @@ use gpui::{
 use rust_i18n::t;
 
 use super::super::details::DateTexts;
+use super::super::sizes::Total;
 use super::super::{AppEvent, Services, kind_icon};
 use super::load::{PdfCache, gzip_summary, shows_pixel_size};
 use super::quick_look::media_loading;
@@ -247,6 +248,8 @@ pub(crate) struct Previewer {
     pub(crate) look_scroll: gpui::ScrollHandle,
     pub(super) look_scrollbar: ScrollbarDrag,
     pub(super) look_hscrollbar: ScrollbarDrag,
+    /// The size of everything in the folder on screen, worked out in the background.
+    pub(super) folder_total: super::folder_total::FolderTotal,
 }
 
 impl Previewer {
@@ -269,12 +272,15 @@ impl Previewer {
             look_scroll: gpui::ScrollHandle::new(),
             look_scrollbar: ScrollbarDrag::default(),
             look_hscrollbar: ScrollbarDrag::default(),
+            folder_total: super::folder_total::FolderTotal::default(),
         }
     }
 
     /// Starts a new generation, so results of the reads before it are dropped, and returns it.
-    pub(super) const fn next_generation(&mut self) -> u64 {
+    /// The folder size being worked out for the item before stops.
+    pub(super) fn next_generation(&mut self) -> u64 {
         self.generation += 1;
+        self.stop_folder_total();
         self.generation
     }
 
@@ -282,6 +288,7 @@ impl Previewer {
     pub(super) fn drop_read(&mut self) {
         self.generation += 1;
         self.task = None;
+        self.stop_folder_total();
     }
 
     /// The boundary under the pane's frame is being dragged.
@@ -629,6 +636,24 @@ impl PreviewPane {
         let mut rows = vec![(t!("col.type").to_string(), type_label(&preview.entry))];
         if !preview.entry.is_dir_like() {
             rows.push((t!("col.size").to_string(), format_size(preview.entry.size)));
+        } else {
+            // Everything inside the folder, worked out for this one folder in the background.
+            let size_label = t!("col.size").to_string();
+            match self.folder_total() {
+                Some(Total::Known(bytes)) => rows.push((size_label, format_size(bytes))),
+                Some(Total::Unknown) => {}
+                // Also while the contents are still being read, so the details don't move when
+                // they come in (#290).
+                Some(Total::Calculating) | None
+                    if matches!(
+                        preview.body,
+                        PreviewBody::Loading(_) | PreviewBody::Folder { .. }
+                    ) =>
+                {
+                    rows.push((size_label, t!("props.calculating").into_owned()));
+                }
+                Some(Total::Calculating) | None => {}
+            }
         }
         if let PreviewBody::Image {
             width,

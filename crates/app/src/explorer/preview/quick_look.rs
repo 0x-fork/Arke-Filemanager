@@ -517,6 +517,10 @@ impl PreviewPane {
         match &preview.body {
             PreviewBody::Folder { total, .. } => {
                 parts.push(tn!("info.items", *total).into_owned());
+                // Everything inside, once worked out.
+                if let Some(super::super::sizes::Total::Known(bytes)) = self.folder_total() {
+                    parts.push(format_size(bytes));
+                }
             }
             PreviewBody::Archive(listing) => parts.push(archive_summary(listing)),
             _ if entry.is_dir_like() => {}
