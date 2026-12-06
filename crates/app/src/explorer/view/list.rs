@@ -489,6 +489,8 @@ impl Explorer {
                     .display
                     .show_checkboxes
                     .then(|| self.item_checkbox(ix, is_selected, cx));
+                // Where an input method's composition shows (`list_ime.rs`).
+                let ime_anchor = (focused && cursor == Some(ix)).then(|| self.ime_anchor_probe());
                 self.row_shell(ix, is_selected, is_cursor, focused, cx)
                     .when(tips.get(k).copied().unwrap_or(false), |d| {
                         d.tooltip(crate::workspace::tooltip(SharedString::from(&*entry.name)))
@@ -532,6 +534,7 @@ impl Explorer {
                     .when(!columns, |d| {
                         d.children(self.detail_cells(entry))
                     })
+                    .children(ime_anchor)
                     .into_any_element()
             })
             .collect();
@@ -734,6 +737,9 @@ impl Explorer {
                                 });
                         let check = self.tile_check(ix, is_selected, cx);
                         let drops = (self.drop_dir(ix), self.drop_program(ix));
+                        // Where an input method's composition shows (`list_ime.rs`).
+                        let ime_anchor =
+                            (focused && cursor == Some(ix)).then(|| self.ime_anchor_probe());
                         Self::item_shell(ix, is_selected, is_cursor, focused, drops, cx)
                             .a11y_item(ix, is_selected, cursor == Some(ix), || {
                                 self.item_a11y_label(entry)
@@ -774,6 +780,7 @@ impl Explorer {
                             // Last: GPUI paints in order, so they cover the thumbnail (#746).
                             .children(check)
                             .children(badge)
+                            .children(ime_anchor)
                             .into_any_element()
                     })
                     .collect();
@@ -1456,6 +1463,8 @@ impl Explorer {
                 cx,
             ))
             .child(Self::render_zoom_capture(cx))
+            // Input method text for the type-ahead, and what is being composed.
+            .children(self.render_list_ime(focused, cx))
     }
 }
 
