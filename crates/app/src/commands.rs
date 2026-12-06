@@ -13,7 +13,8 @@
 use std::collections::BTreeMap;
 
 use gpui::{
-    Action, App, Entity, Global, KeyBinding, KeyBindingContextPredicate, Keystroke, OperatingSystem,
+    Action, App, Entity, Global, KeyBinding, KeyBindingContextPredicate, KeybindingKeystroke,
+    Keystroke, OperatingSystem,
 };
 use rust_i18n::t;
 
@@ -478,17 +479,29 @@ pub(crate) fn keys_of(command: &Command, overrides: &Overrides) -> Vec<String> {
 }
 
 /// The key shown for `command`: its first one.
-pub(crate) fn shown_key(command: &Command, overrides: &Overrides) -> Option<String> {
-    keys_of(command, overrides).first().map(|k| display(k))
+pub(crate) fn shown_key(command: &Command, overrides: &Overrides, cx: &App) -> Option<String> {
+    keys_of(command, overrides).first().map(|k| display(k, cx))
 }
 
-/// `ctrl-shift-p` as `Ctrl+Shift+P`.
-pub(crate) fn display(chord: &str) -> String {
+/// `ctrl-shift-p` as `Ctrl+Shift+P`. A key Windows reports as the shifted symbol (`ctrl-_`, which
+/// is what recording Ctrl+Shift+- stores and what older settings hold) is shown as the keys
+/// pressed, `Ctrl+Shift+-`, using the current keyboard layout (#883).
+pub(crate) fn display(chord: &str, cx: &App) -> String {
+    let mapper = cx.keyboard_mapper();
+    display_with(chord, |key| {
+        KeybindingKeystroke::new_with_mapper(key, false, mapper.as_ref())
+    })
+}
+
+/// [`display`] with `map` standing for the keyboard layout.
+fn display_with(chord: &str, map: impl FnOnce(Keystroke) -> KeybindingKeystroke) -> String {
     let Ok(key) = Keystroke::parse_with_os(chord, OS) else {
         return chord.to_owned();
     };
+    // The layout turns `ctrl-_` into Ctrl+Shift with the key `-`, the way the keymap matches it.
+    let key = map(key);
     let mut out = String::new();
-    let m = key.modifiers;
+    let m = *key.modifiers();
     for (on, name) in [
         (m.control, "Ctrl+"),
         (m.alt, "Alt+"),
@@ -499,7 +512,7 @@ pub(crate) fn display(chord: &str) -> String {
             out.push_str(name);
         }
     }
-    let mut chars = key.key.chars();
+    let mut chars = key.key().chars();
     if let Some(first) = chars.next() {
         out.extend(first.to_uppercase());
         out.push_str(chars.as_str());
@@ -742,5 +755,85 @@ mod global_tests {
         assert!(!assignable_to(global, &key("shift-delete")));
         assert!(assignable_to(global, &key("ctrl-alt-f")));
         assert!(assignable_to(global, &key("win-space")));
+    }
+}
+
+/// #883: Shift with a symbol key is shown as the keys pressed, not as the symbol Windows reports.
+#[cfg(test)]
+mod shifted_symbol_tests {
+    use super::*;
+
+    /// The shifted symbols of a US keyboard's number and punctuation rows, and their keys.
+    const US_ROW: &[(&str, &str)] = &[
+        ("~", "`"),
+        ("!", "1"),
+        ("@", "2"),
+        ("#", "3"),
+        ("$", "4"),
+        ("%", "5"),
+        ("^", "6"),
+        ("&", "7"),
+        ("*", "8"),
+        ("(", "9"),
+        (")", "0"),
+        ("_", "-"),
+        ("+", "="),
+        ("{", "["),
+        ("}", "]"),
+        ("|", "\\"),
+        (":", ";"),
+        ("\"", "'"),
+        ("<", ","),
+        (">", "."),
+        ("?", "/"),
+    ];
+
+    /// What the Windows keyboard mapper does on a US layout: `ctrl-_` and `ctrl-shift--` both
+    /// become Control and Shift on the key `-`.
+    fn us_layout(mut key: Keystroke) -> KeybindingKeystroke {
+        let mut shown = key.modifiers;
+        if let Some((_, base)) = US_ROW.iter().find(|(symbol, _)| *symbol == key.key) {
+            shown.shift = true;
+            key.modifiers.shift = false;
+            return KeybindingKeystroke::new(key, shown, (*base).to_owned());
+        }
+        if key.modifiers.shift
+            && let Some((symbol, base)) = US_ROW.iter().find(|(_, base)| *base == key.key)
+        {
+            let base = (*base).to_owned();
+            key.key = (*symbol).to_owned();
+            key.modifiers.shift = false;
+            return KeybindingKeystroke::new(key, shown, base);
+        }
+        KeybindingKeystroke::from_keystroke(key)
+    }
+
+    fn shown(chord: &str) -> String {
+        display_with(chord, us_layout)
+    }
+
+    #[test]
+    fn a_shifted_symbol_is_shown_as_the_keys_pressed() {
+        assert_eq!(shown("ctrl-_"), "Ctrl+Shift+-");
+        // The way a hand-written or default binding spells it.
+        assert_eq!(shown("ctrl-shift--"), "Ctrl+Shift+-");
+        for (symbol, base) in US_ROW {
+            assert_eq!(shown(&format!("ctrl-{symbol}")), format!("Ctrl+Shift+{base}"));
+            assert_eq!(
+                shown(&format!("ctrl-alt-shift-{base}")),
+                format!("Ctrl+Alt+Shift+{base}")
+            );
+        }
+        assert_eq!(shown("ctrl-@"), "Ctrl+Shift+2");
+    }
+
+    #[test]
+    fn letters_and_plain_keys_are_unchanged() {
+        assert_eq!(shown("ctrl-shift-n"), "Ctrl+Shift+N");
+        assert_eq!(shown("ctrl-n"), "Ctrl+N");
+        assert_eq!(shown("alt-up"), "Alt+Up");
+        assert_eq!(shown("ctrl--"), "Ctrl+-");
+        assert_eq!(shown("ctrl-2"), "Ctrl+2");
+        assert_eq!(shown("f5"), "F5");
     }
 }
