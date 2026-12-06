@@ -280,6 +280,9 @@ const STAYS_LOCAL: &[&str] = &[
     // A pane bar button as the layout editor draws it, a picture to drag (its handle is the
     // editor's), never pressed.
     "workspace/edit_layout.rs bar_button",
+    // Not a switch control: a text field row for the message sent on a selection change (the
+    // external previewer's "Switch" line), drawn with the same command field as its neighbours.
+    "workspace/settings_panel/files.rs external_preview_switch",
     // A row of the network dialog's chips read as one radio group, one Tab stop whose arrows
     // pick (#795): the chips are the dialog's own, and the settings' radio group draws tiles.
     "net_dialog.rs chip_group",
@@ -730,6 +733,19 @@ const SHARED_STATE: &[(&str, &str)] = &[
          redraws the window it is open in",
     ),
     (
+        "explorer/ops.rs NEXT_FLASH",
+        "id counter for copy flashes; never drawn",
+    ),
+    (
+        "media.rs THUMBNAIL_HANDLERS",
+        "which extensions have a Windows thumbnail handler, read once in the background; the \
+         window draws again when the answer comes",
+    ),
+    (
+        "media.rs HANDLER_PROBE",
+        "whether the thumbnail handler probe has started; never drawn",
+    ),
+    (
         "layout/marks.rs BAR_ROOM",
         "how tall the layout editor's own pane bar was drawn, read only while it is open; a \
          change redraws the window",
@@ -1109,6 +1125,21 @@ fn shared_state_is_listed() {
 /// GPUI globals no view follows, each with why: not drawn, or drawn only when the window is
 /// refreshed anyway. Keys are `path Type`.
 const NOT_DRAWN: &[(&str, &str)] = &[
+    (
+        "explorer/dnd.rs RecycledDragStart",
+        "Recycle Bin items a drag is starting with, read once when the drag begins and removed \
+         when it ends; nothing draws from it",
+    ),
+    (
+        "explorer/ops.rs CopyFlash",
+        "the rows to flash after a copy, read as the list draws; set with the notify that \
+         redraws the pane and cleared by its own timer, which notifies too",
+    ),
+    (
+        "recycle_bin.rs BinCut",
+        "the bin items cut to the clipboard; the page that cut them notifies when it changes, \
+         and the clipboard sequence decides whether it still holds",
+    ),
     (
         "explorer/top_bar.rs PathBoxSlot",
         "where a folder's path box was drawn, noted as it is drawn; a page reads it while it \
