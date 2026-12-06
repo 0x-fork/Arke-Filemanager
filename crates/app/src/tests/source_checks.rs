@@ -1493,6 +1493,7 @@ const TEST_HOOKS: &[(&str, &str)] = &[
     ("app/explorer/confirm.rs confirm_pressed_for_test", DRAWN),
     ("app/explorer/details.rs header_columns_for_test", DRAWN),
     ("app/explorer/details.rs row_width_for_test", DRAWN),
+    ("app/explorer/dimensions.rs dimension_reads_for_test", INSIDE),
     ("app/explorer/dnd.rs decide_for_test", OUTSIDE),
     ("app/explorer/dnd.rs drop_for_test", OUTSIDE),
     ("app/explorer/dnd.rs drop_hover_for_test", INSIDE),

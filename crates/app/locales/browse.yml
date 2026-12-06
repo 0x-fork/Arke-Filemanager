@@ -1829,6 +1829,17 @@ col.link_target:
   ru: "Объект ссылки"
   fr: "Cible du lien"
   ko: "링크 대상"
+col.dimensions:
+  en: Dimensions
+  zh-TW: 影像尺寸
+  zh-CN: 图像尺寸
+  de: Abmessungen
+  es: Dimensiones
+  pt-BR: Dimensões
+  ja: 大きさ
+  ru: "Размеры"
+  fr: "Dimensions"
+  ko: "치수"
 col.sort_hint:
   en: "Shift+click to also sort by this"
   zh-TW: "Shift+按一下：同時依此排序"
