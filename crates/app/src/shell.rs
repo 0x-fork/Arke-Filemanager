@@ -149,6 +149,9 @@ pub(crate) enum ShellError {
     /// Launching was denied, usually by antivirus or policy blocking other programs.
     #[error("{}", t!("error.open_blocked", error = .0.message()))]
     OpenBlocked(#[source] OsError),
+    /// The file's type opens with Arke itself, so opening it would only come back here (#913).
+    #[error("{}", t!("error.opens_with_arke"))]
+    OpensWithArke,
     /// Not available on this shell (default trait implementations).
     #[error("{}", t!("undo.unsupported"))]
     Unsupported,
@@ -790,6 +793,13 @@ pub(crate) trait Shell: Send + Sync + 'static {
             .iter()
             .filter_map(|path| Some((path.clone(), self.open(path, sort).err()?)))
             .collect()
+    }
+    /// Whether the system opens `path`, a file, with this Arke: its type's default program is
+    /// Arke's own exe (#913). Handing such a file to [`Self::open`] only starts Arke with it again,
+    /// so it is never handed over. Background thread.
+    fn opens_with_arke(&self, path: &Path) -> bool {
+        let _ = path;
+        false
     }
     /// Expands environment variables such as `%USERPROFILE%` and a leading `~`. Pure.
     fn expand_env(&self, input: &str) -> String;

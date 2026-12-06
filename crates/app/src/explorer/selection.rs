@@ -608,7 +608,9 @@ impl Explorer {
 
     /// Opens with the default app, in this view's sort order (Photos steps through the folder in
     /// it). ShellExecuteExW loads third-party shell extensions, so it runs on a dedicated STA
-    /// thread. Shortcuts (`.lnk`) to folders open in Arke instead of Explorer.
+    /// thread. Shortcuts (`.lnk`) to folders open in Arke instead of Explorer. A file whose type
+    /// Windows opens with Arke itself isn't handed over: that would only start Arke with it again,
+    /// over and over (#913); the tab says so instead.
     pub(super) fn open_file(&self, path: PathBuf, cx: &mut App) {
         // Opened files rank first among same-name results in "This PC" search.
         crate::search_history::SearchHistory::record(&path, false, cx);
@@ -621,6 +623,12 @@ impl Explorer {
         spawn_thread("shell-open", move || {
             if shortcut && let Some((target, true)) = shell.shortcut_target(&path) {
                 let _ = tx.send(AppEvent::OpenFolder(target));
+                return;
+            }
+            if shell.opens_with_arke(&path) {
+                log::info!("{} opens with Arke: not handed to Windows", path.display());
+                let error = crate::shell::ShellError::OpensWithArke;
+                let _ = tx.send(AppEvent::OpenFailed { path, error });
                 return;
             }
             if let Err(error) = shell.open(&path, Some(sort)) {
@@ -659,6 +667,16 @@ impl Explorer {
         let tx = self.events_tx.clone();
         let sort = self.sort;
         spawn_thread("shell-open", move || {
+            // As in `open_file`: what opens with Arke itself isn't handed over (#913).
+            let (ours, files): (Vec<_>, Vec<_>) =
+                files.into_iter().partition(|p| shell.opens_with_arke(p));
+            for path in ours {
+                let error = crate::shell::ShellError::OpensWithArke;
+                let _ = tx.send(AppEvent::OpenFailed { path, error });
+            }
+            if files.is_empty() {
+                return;
+            }
             for (path, error) in shell.open_many(&files, Some(sort)) {
                 let _ = tx.send(AppEvent::OpenFailed { path, error });
             }

@@ -495,6 +495,8 @@ struct FakeShell {
     pub(crate) namespace_paths: Mutex<Vec<String>>,
     /// What was handed to File Explorer as typed (`open_namespace_in_explorer`).
     pub(crate) namespace_opened: Mutex<Vec<String>>,
+    /// Extensions (lowercase, no dot) Windows opens with Arke itself (`opens_with_arke`, #913).
+    pub(crate) arke_types: Mutex<Vec<String>>,
     /// Operations run as administrator ("Continue as administrator", #586).
     elevated: Mutex<Vec<crate::shell::SettledOp>>,
     /// Copies and moves run as settled with the user (`Shell::file_op_settled`).
@@ -598,6 +600,18 @@ impl Shell for FakeShell {
         self.opened.lock().extend(paths.iter().cloned());
         self.opened_batches.lock().push(paths.to_vec());
         Vec::new()
+    }
+
+    fn opens_with_arke(&self, path: &Path) -> bool {
+        assert!(
+            !arke_core::fs::is_ui_thread(),
+            "opens_with_arke called on the UI thread"
+        );
+        let Some(ext) = path.extension() else {
+            return false;
+        };
+        let ext = ext.to_string_lossy().to_lowercase();
+        self.arke_types.lock().contains(&ext)
     }
 
     fn expand_env(&self, input: &str) -> String {
