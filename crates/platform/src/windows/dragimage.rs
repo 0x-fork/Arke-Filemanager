@@ -264,6 +264,35 @@ pub fn registered_default_icon(ext: &str) -> Option<String> {
     registry::classes_default(&format!(r"{prog_id}\DefaultIcon"))
 }
 
+/// Whether a thumbnail provider (`IThumbnailProvider`) is registered for files of type `ext` (no
+/// dot), by the type itself, its program or its perceived type: the lookup File Explorer does
+/// before it asks for a thumbnail. Only the registration is read: no provider is loaded and no
+/// file is touched. Background thread.
+pub fn has_thumbnail_handler(ext: &str) -> bool {
+    use windows::Win32::UI::Shell::{ASSOCF_NONE, ASSOCSTR_SHELLEXTENSION, AssocQueryStringW};
+    use windows::core::PWSTR;
+    /// `IThumbnailProvider`'s interface id, the name of the `ShellEx` key it registers under.
+    const THUMBNAIL_PROVIDER: &str = "{E357FCCD-A995-4576-B01F-234630154E96}";
+    let assoc = wide(format!(".{ext}"));
+    let iid = wide(THUMBNAIL_PROVIDER);
+    let mut buffer = [0u16; 80];
+    let mut len = 80u32;
+    // SAFETY: `assoc` and `iid` are NUL-terminated; the buffer holds `len` characters; nothing is
+    // written to the registry.
+    let asked = unsafe {
+        AssocQueryStringW(
+            ASSOCF_NONE,
+            ASSOCSTR_SHELLEXTENSION,
+            PCWSTR(assoc.as_ptr()),
+            PCWSTR(iid.as_ptr()),
+            Some(PWSTR(buffer.as_mut_ptr())),
+            &raw mut len,
+        )
+    };
+    // `len` counts the terminating NUL: more than that is a class id.
+    asked.is_ok() && len > 1
+}
+
 /// Read-only registry access for the type lookups.
 mod registry {
     use windows::Win32::System::Registry::{
