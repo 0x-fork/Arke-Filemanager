@@ -262,6 +262,43 @@ impl TabRow {
     pub(super) const fn is_split(&self) -> bool {
         self.titles.len() > 1
     }
+
+    /// The tab's whole name, as the drag card and the "All tabs" list give it: each side of a
+    /// split tab, joined as `a | b`.
+    pub(super) fn full_title(&self) -> SharedString {
+        self.titles
+            .iter()
+            .map(SharedString::as_ref)
+            .collect::<Vec<_>>()
+            .join(" | ")
+            .into()
+    }
+
+    /// What hovering the tab shows. A pinned tab is drawn narrow and may carry a name of its
+    /// own, so it starts with its full title, then the full paths where they say more; the
+    /// others show the paths alone.
+    pub(super) fn hover_text(&self) -> Option<String> {
+        if !self.pinned {
+            return self.tip.clone();
+        }
+        let title = self.full_title();
+        Some(match &self.tip {
+            Some(tip) if tip.as_str() != title.as_ref() => format!("{title}\n{tip}"),
+            _ => title.to_string(),
+        })
+    }
+
+    /// What a screen reader adds to the tab's name: that it is pinned, then the paths.
+    pub(super) fn description(&self) -> Option<String> {
+        if !self.pinned {
+            return self.tip.clone();
+        }
+        let pinned = rust_i18n::t!("sidebar.tab_pinned");
+        Some(match &self.tip {
+            Some(tip) => format!("{pinned}\n{tip}"),
+            None => pinned.into_owned(),
+        })
+    }
 }
 
 /// The window's tabs as the sidebar draws them (`Workspace::sidebar_props`). The drag of a tab
@@ -1052,5 +1089,44 @@ pub(crate) fn leave_drive_everywhere(drive: &Path, cx: &mut App) {
         if let Some(workspace) = window.downcast::<Workspace>() {
             let _ = workspace.update(cx, |ws, _, cx| ws.leave_drive(drive, cx));
         }
+    }
+}
+
+#[cfg(test)]
+mod tab_row_tests {
+    use super::*;
+
+    fn row(titles: &[&str], pinned: bool, tip: Option<&str>) -> TabRow {
+        TabRow {
+            id: 1,
+            titles: titles
+                .iter()
+                .map(|t| SharedString::from((*t).to_owned()))
+                .collect(),
+            page: None,
+            pinned,
+            active_pane: 0,
+            tip: tip.map(str::to_owned),
+            flash: None,
+            drop_folder: None,
+            view: gpui::WeakEntity::new_invalid(),
+        }
+    }
+
+    /// #873: a pinned tab's hover starts with its full title (both sides of a split tab); the
+    /// other tabs keep showing the paths alone.
+    #[test]
+    fn a_pinned_tab_hover_starts_with_its_full_title() {
+        let pinned = row(&["Work", "Docs"], true, Some("C:\\a\nC:\\b"));
+        assert_eq!(
+            pinned.hover_text().as_deref(),
+            Some("Work | Docs\nC:\\a\nC:\\b")
+        );
+        let plain = row(&["Work"], false, Some("C:\\a"));
+        assert_eq!(plain.hover_text().as_deref(), Some("C:\\a"));
+        let page = row(&["Home"], true, Some("Home"));
+        assert_eq!(page.hover_text().as_deref(), Some("Home"));
+        let no_tip = row(&["Work"], true, None);
+        assert_eq!(no_tip.hover_text().as_deref(), Some("Work"));
     }
 }

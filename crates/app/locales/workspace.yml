@@ -812,6 +812,17 @@ sidebar.unpin_tab:
   ru: "Открепить вкладку"
   fr: "Désépingler l'onglet"
   ko: "탭 고정 해제"
+sidebar.tab_pinned:
+  en: Pinned
+  zh-TW: 已釘選
+  zh-CN: 已固定
+  de: Angeheftet
+  es: Anclada
+  pt-BR: Fixada
+  ja: ピン留め済み
+  ru: "Закреплена"
+  fr: "Épinglé"
+  ko: "고정됨"
 sidebar.add_favorite:
   en: Add to favorites
   zh-TW: 加入最愛
