@@ -201,7 +201,10 @@ fn desktop_ini_tells_windows_own_folders_apart(cx: &mut TestAppContext) {
         "Named",
         "[.ShellClassInfo]\r\nLocalizedResourceName=@shell32.dll,-21791\r\n",
     );
-    ini("Covers", "[.ShellClassInfo]\r\nIconResource=cover.ico,0\r\n");
+    ini(
+        "Covers",
+        "[.ShellClassInfo]\r\nIconResource=cover.ico,0\r\n",
+    );
     ini(
         "Saved",
         "[.ShellClassInfo]\r\nIconResource=%SystemRoot%\\system32\\imageres.dll,-186\r\n",
@@ -217,7 +220,10 @@ fn desktop_ini_tells_windows_own_folders_apart(cx: &mut TestAppContext) {
     wait_for_icon(cx, "Downloads", Some(KnownFolder::Downloads));
     wait_for_icon(cx, "Docs", Some(KnownFolder::Documents));
     wait_for_icon(cx, "Named", Some(KnownFolder::Videos));
-    let custom = (PathBuf::from(format!(r"{dir}\Covers")), MediaKind::FolderIcon);
+    let custom = (
+        PathBuf::from(format!(r"{dir}\Covers")),
+        MediaKind::FolderIcon,
+    );
     let deadline = Instant::now() + Duration::from_secs(20);
     while !loaded_media(&view, cx).contains(&custom) {
         assert!(Instant::now() < deadline, "{:?}", loaded_media(&view, cx));
@@ -231,7 +237,9 @@ fn desktop_ini_tells_windows_own_folders_apart(cx: &mut TestAppContext) {
     let cover = PathBuf::from(format!(r"{dir}\Covers\cover.ico"));
     assert!(asked.iter().any(|(file, ..)| *file == cover), "{asked:?}");
     assert!(
-        asked.iter().all(|(file, ..)| !file.starts_with(r"C:\Windows")),
+        asked
+            .iter()
+            .all(|(file, ..)| !file.starts_with(r"C:\Windows")),
         "Windows' own icons aren't loaded: {asked:?}"
     );
 

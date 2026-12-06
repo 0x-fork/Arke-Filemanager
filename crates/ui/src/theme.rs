@@ -2182,7 +2182,13 @@ mod tests {
         unique.sort_unstable();
         unique.dedup();
         assert_eq!(unique.len(), colors.len());
-        for other in [Icon::KfHome, Icon::KfUser, Icon::Cloud, Icon::Drive, Icon::Copy] {
+        for other in [
+            Icon::KfHome,
+            Icon::KfUser,
+            Icon::Cloud,
+            Icon::Drive,
+            Icon::Copy,
+        ] {
             assert!(folder_glyph_color(other).is_none(), "{other:?}");
         }
     }

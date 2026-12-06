@@ -500,7 +500,11 @@ mod tests {
         assert_eq!(known_by_icon(shell32, -184), None);
         assert_eq!(known_by_icon(imageres, -235), None);
         assert_eq!(known_by_icon(Path::new(r"D:\icons\cover.ico"), -184), None);
-        assert_eq!(known_by_icon(imageres, 184), None, "an index, not a resource id");
+        assert_eq!(
+            known_by_icon(imageres, 184),
+            None,
+            "an index, not a resource id"
+        );
     }
 
     /// The names Windows writes for the six folders are told apart, written with the path or
@@ -537,7 +541,11 @@ mod tests {
             Some(KnownFolder::Downloads)
         );
         assert_eq!(
-            known_by_name(r" @C:\WINDOWS\System32\shell32.dll, -21770 ", expand, windows),
+            known_by_name(
+                r" @C:\WINDOWS\System32\shell32.dll, -21770 ",
+                expand,
+                windows
+            ),
             Some(KnownFolder::Documents)
         );
         assert_eq!(
