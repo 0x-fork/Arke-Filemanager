@@ -33,8 +33,8 @@ use arke_core::Entry;
 use arke_core::filetype::{
     FileKind, MAX_THUMBNAIL_SOURCE, can_audio_thumbnail, can_design_thumbnail,
     can_handler_thumbnail, can_office_thumbnail, can_oversized_image_thumbnail, can_pdf_thumbnail,
-    can_thumbnail, can_video_thumbnail, design_file, maybe_transport_stream, sniffed_kind, wants_system_icon,
-    wants_type_icon,
+    can_thumbnail, can_video_thumbnail, design_file, maybe_transport_stream, sniffed_kind,
+    wants_system_icon, wants_type_icon,
 };
 use arke_core::loader::Loader;
 use arke_core::thumb_cache::{ThumbCache, ThumbKey};

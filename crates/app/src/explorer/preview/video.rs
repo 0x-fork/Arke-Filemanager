@@ -683,7 +683,9 @@ impl PreviewPane {
         // No picture to enlarge in an audio file.
         if !self.props.look_open
             || !self.video_ready()
-            || self.playing_video().is_some_and(|(_, play)| play.audio_only)
+            || self
+                .playing_video()
+                .is_some_and(|(_, play)| play.audio_only)
         {
             return false;
         }
@@ -759,7 +761,8 @@ impl PreviewPane {
 
     /// Whether the item Quick Look plays is an audio file (no picture, no fullscreen).
     pub(super) fn audio_shown(&self, preview: &Preview) -> bool {
-        self.ready_video(preview).is_some_and(|(_, play)| play.audio_only)
+        self.ready_video(preview)
+            .is_some_and(|(_, play)| play.audio_only)
     }
 
     /// The stage while the video plays: its frame, letterboxed in black, and the controls over

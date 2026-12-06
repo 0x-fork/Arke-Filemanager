@@ -1518,7 +1518,8 @@ pub fn reveal_in_explorer(path: &Path, select: bool) -> Result<(), PlatformError
 /// and when asking fails. Reads the namespace only; nothing is opened or changed. Background
 /// thread.
 pub fn is_shell_namespace_path(text: &str) -> bool {
-    use windows::Win32::UI::Shell::{ITEMIDLIST, SHParseDisplayName};
+    use windows::Win32::UI::Shell::Common::ITEMIDLIST;
+    use windows::Win32::UI::Shell::SHParseDisplayName;
     debug_assert!(!arke_core::fs::is_ui_thread());
     let name = arke_core::wide(text);
     // SAFETY: initializes COM on this thread; undone below when it succeeded (it fails when the
@@ -1526,8 +1527,7 @@ pub fn is_shell_namespace_path(text: &str) -> bool {
     let com = unsafe { CoInitializeEx(None, COINIT_APARTMENTTHREADED | COINIT_DISABLE_OLE1DDE) };
     let mut pidl: *mut ITEMIDLIST = std::ptr::null_mut();
     // SAFETY: name is NUL-terminated; pidl receives an allocated item id list, freed below.
-    let parsed =
-        unsafe { SHParseDisplayName(PCWSTR(name.as_ptr()), None, &raw mut pidl, 0, None) };
+    let parsed = unsafe { SHParseDisplayName(PCWSTR(name.as_ptr()), None, &raw mut pidl, 0, None) };
     let mut namespace = false;
     if parsed.is_ok() && !pidl.is_null() {
         // SAFETY: pidl is a valid id list, not freed yet.

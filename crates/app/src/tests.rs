@@ -209,7 +209,9 @@ impl FakeVideoHost {
                 });
             } else {
                 // An audio file: the host answers with no picture size, and never sends frames.
-                let audio = name.ends_with(".mp3") || name.ends_with(".flac");
+                let audio = Path::new(&name).extension().is_some_and(|ext| {
+                    ext.eq_ignore_ascii_case("mp3") || ext.eq_ignore_ascii_case("flac")
+                });
                 let (width, height) = if audio { (0, 0) } else { (64, 36) };
                 send(Report::Opened {
                     session: id,

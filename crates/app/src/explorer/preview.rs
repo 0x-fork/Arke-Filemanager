@@ -724,9 +724,7 @@ impl Explorer {
         look.changes += 1;
         let change = look.changes;
         cx.spawn(async move |this, cx| {
-            cx.background_executor()
-                .timer(EXTERNAL_SWITCH_DELAY)
-                .await;
+            cx.background_executor().timer(EXTERNAL_SWITCH_DELAY).await;
             let _ = this.update(cx, |this, cx| this.send_external_switch(change, cx));
         })
         .detach();
@@ -1220,7 +1218,7 @@ mod code_tests {
         ]
         .map(String::from)
         .to_vec();
-        let found = load::load_markdown_images(&fs, Path::new(r"C:\docs"), &sources);
+        let found = load::load_markdown_images(&*fs, Path::new(r"C:\docs"), &sources);
         let names: Vec<&str> = found.iter().map(|(src, _)| src.as_str()).collect();
         assert_eq!(names, ["img/a.png", "b.png"]);
         assert_eq!((found[0].1.width, found[0].1.height), (8, 6));
@@ -1236,7 +1234,7 @@ mod code_tests {
                 format!("{i}.png")
             })
             .collect();
-        let found = load::load_markdown_images(&fs, Path::new(r"C:\docs"), &sources);
+        let found = load::load_markdown_images(&*fs, Path::new(r"C:\docs"), &sources);
         assert_eq!(found.len(), load::MD_IMAGES_MAX);
     }
 

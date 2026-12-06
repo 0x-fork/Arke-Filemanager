@@ -264,9 +264,8 @@ impl Workspace {
         }
         let snapshot = self.workspace_snapshot(cx);
         let base = self.name_from_tabs(snapshot.tabs.len(), cx);
-        let panel = cx.new(|cx| {
-            WorkspacesPanel::new(snapshot.tabs, snapshot.active, &base, window, cx)
-        });
+        let panel =
+            cx.new(|cx| WorkspacesPanel::new(snapshot.tabs, snapshot.active, &base, window, cx));
         let events = cx.subscribe_in(&panel, window, |this, panel, event, window, cx| {
             if let PanelEvent::Renamed { from, to } = event {
                 // The panel stays open; the name shown beside the tabs follows.

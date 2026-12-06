@@ -599,7 +599,7 @@ impl PreviewPane {
         };
         let video = self.video_keys_shown(preview);
         let audio = self.audio_shown(preview);
-        let hint =|keys: &[&'static str], label: String| {
+        let hint = |keys: &[&'static str], label: String| {
             div()
                 .flex()
                 .flex_none()
@@ -761,14 +761,14 @@ impl PreviewPane {
                 });
                 cx.notify();
             }))
-            .on_double_click(cx.listener(move |this, _: &MouseDownEvent, _, cx| {
+            .on_double_click(cx.listener(move |_, _: &MouseDownEvent, _, cx| {
                 let (width, height) = crate::prefs::look_size();
                 let sized = match edge {
                     LookEdge::Left | LookEdge::Right => (None, height),
                     LookEdge::Top | LookEdge::Bottom => (width, None),
                 };
                 crate::prefs::set_look_size(sized, cx);
-                this.save_look_size(cx);
+                Self::save_look_size(cx);
                 cx.notify();
             }))
             .on_drag(cx.listener(|this, e: &MouseMoveEvent, _, cx| {
@@ -787,7 +787,7 @@ impl PreviewPane {
             }))
             .on_end(cx.listener(|this, _: &DragEnd, _, cx| {
                 if this.previewer.look_drag.take().is_some() {
-                    this.save_look_size(cx);
+                    Self::save_look_size(cx);
                     cx.notify();
                 }
             }))
@@ -795,7 +795,7 @@ impl PreviewPane {
     }
 
     /// After dragging a card edge (or resetting it): the size goes to settings, for all windows.
-    fn save_look_size(&mut self, cx: &mut Context<Self>) {
+    fn save_look_size(cx: &mut gpui::App) {
         let (width, height) = crate::prefs::stored_look_size();
         log::info!("quick look size: {width:?} x {height:?}");
         crate::settings::SettingsStore::global(cx).update(cx, |store, cx| {
@@ -1148,12 +1148,7 @@ pub(crate) fn look_card_sized(
         }
     };
     gpui::size(
-        side(
-            viewport.width,
-            theme::ql_max_w(),
-            user.0,
-            look_min().width,
-        ),
+        side(viewport.width, theme::ql_max_w(), user.0, look_min().width),
         side(
             viewport.height,
             theme::ql_max_h(),

@@ -689,13 +689,7 @@ impl SettingsPanel {
             &switch_input,
             window,
             |this, input, event, window, cx| {
-                this.on_command_input(
-                    input,
-                    event,
-                    |s| &mut s.external_preview_switch,
-                    window,
-                    cx,
-                );
+                this.on_command_input(input, event, |s| &mut s.external_preview_switch, window, cx);
             },
         ));
         // The settings change from anywhere (the swatches, an image's context menu, another

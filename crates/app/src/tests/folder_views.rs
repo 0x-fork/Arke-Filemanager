@@ -207,9 +207,8 @@ fn the_default_icon_size_reaches_folders_without_a_remembered_view(cx: &mut Test
     fs.insert_dir(r"C:\deep\b", vec![file("y.txt", 1)]);
     let (view, cx) = setup(cx, fs, Arc::default(), r"C:\a");
     wait_until(cx, &view, "load a", loaded(r"C:\a"));
-    let size = |view: &Entity<Explorer>, cx: &mut VisualTestContext| {
-        view.update(cx, |v, _| v.icons.size)
-    };
+    let size =
+        |view: &Entity<Explorer>, cx: &mut VisualTestContext| view.update(cx, |v, _| v.icons.size);
     assert_eq!(size(&view, cx), IconSize::LARGE, "as before the setting");
 
     change_settings(cx, |s| {
@@ -219,7 +218,11 @@ fn the_default_icon_size_reaches_folders_without_a_remembered_view(cx: &mut Test
     assert_eq!(view_mode(&view, cx), ViewMode::Icons);
     assert_eq!(size(&view, cx), IconSize::SMALL, "A follows the default");
     go(&view, cx, r"C:\deep\b");
-    assert_eq!(size(&view, cx), IconSize::SMALL, "so does a folder opened later");
+    assert_eq!(
+        size(&view, cx),
+        IconSize::SMALL,
+        "so does a folder opened later"
+    );
 
     cx.simulate_keystrokes("ctrl-shift-1");
     assert_eq!(size(&view, cx), IconSize::EXTRA_LARGE);

@@ -1291,9 +1291,9 @@ impl Explorer {
     /// the parent the column view lists beside it, so cut items stay faded there after going
     /// into a folder next to them.
     pub(crate) fn cut_flags_in(&self, dir: &Path, names: &[Arc<str>], cx: &App) -> Vec<bool> {
-        let marks = cx.try_global::<CutMarks>().filter(|m| {
-            m.seq == self.services.shell.clipboard_seq() && m.parent.as_path() == dir
-        });
+        let marks = cx
+            .try_global::<CutMarks>()
+            .filter(|m| m.seq == self.services.shell.clipboard_seq() && m.parent.as_path() == dir);
         names
             .iter()
             .map(|n| marks.is_some_and(|m| m.names.contains(n)))
@@ -1447,7 +1447,10 @@ impl Explorer {
             let follow = OpFollowUp {
                 dest: Some(dest.clone()),
                 job,
-                select: items.iter().map(|item| Arc::from(item.name.as_str())).collect(),
+                select: items
+                    .iter()
+                    .map(|item| Arc::from(item.name.as_str()))
+                    .collect(),
                 subject,
                 ..OpFollowUp::default()
             };

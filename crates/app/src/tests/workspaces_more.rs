@@ -105,7 +105,11 @@ fn a_saved_workspace_is_updated_with_the_open_tabs(cx: &mut TestAppContext) {
     assert_eq!(saved_folders(&work), [p(r"C:\w"), p(r"C:\x"), p(r"C:\y")]);
     assert_eq!(work.active, 2, "the tab active now");
     let other = saved(cx, "Other").expect("still saved");
-    assert_eq!(saved_folders(&other), [p(r"C:\w")], "the others are left alone");
+    assert_eq!(
+        saved_folders(&other),
+        [p(r"C:\w")],
+        "the others are left alone"
+    );
 
     // The toast says so, and its Undo brings back what it held.
     cx.update(|window, _| window.refresh());
@@ -164,7 +168,7 @@ fn a_workspace_brings_back_the_expanded_folders(cx: &mut TestAppContext) {
     cx.run_until_parked();
     save_workspace_as(cx, "Tree");
     let tree = saved(cx, "Tree").expect("saved");
-    assert_eq!(tree.tabs[0].expanded, [expanded.clone()]);
+    assert_eq!(tree.tabs[0].expanded, std::slice::from_ref(&expanded));
     assert!(
         ws.update(cx, |ws, cx| ws
             .session_snapshot(cx)
@@ -218,7 +222,11 @@ fn expanded_folders_that_cannot_come_back_are_dropped(cx: &mut TestAppContext) {
         synced: false,
         home: false,
         page: None,
-        expanded: vec![vec!["gone".to_owned(), sep(&["gone", "deeper"]), "beta".to_owned()]],
+        expanded: vec![vec![
+            "gone".to_owned(),
+            sep(&["gone", "deeper"]),
+            "beta".to_owned(),
+        ]],
         other: serde_json::Map::new(),
     };
     cx.update(|_, cx| {

@@ -195,9 +195,7 @@ fn an_input_method_selects_on_commit(cx: &mut TestAppContext) {
         shown.top() >= row.bottom() - gpui::px(1.) && shown.top() <= row.bottom() + gpui::px(1.),
         "under the cursor row: {shown:?}, row {row:?}"
     );
-    assert!(
-        shown.left() >= row.left() - gpui::px(1.) && shown.left() <= row.left() + gpui::px(1.)
-    );
+    assert!(shown.left() >= row.left() - gpui::px(1.) && shown.left() <= row.left() + gpui::px(1.));
 
     // Committed: the type-ahead takes the text, and the box goes.
     cx.update(|window, cx| {

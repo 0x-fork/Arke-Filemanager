@@ -48,8 +48,8 @@ pub use clipboard::{
     set_clipboard_text,
 };
 pub use drag::{
-    DragOutcome, drag_object_out, drag_out, drag_out_recycled, other_window_at_cursor,
-    recycle_ids, window_at_cursor,
+    DragOutcome, drag_object_out, drag_out, drag_out_recycled, other_window_at_cursor, recycle_ids,
+    window_at_cursor,
 };
 use engine::{long_form, recycled_key};
 pub use perform::{perform, perform_elevated, perform_settled, perform_tracked, perform_undoable};

@@ -94,7 +94,9 @@ pub(in crate::explorer) fn copy_flash(serial: u64, tile: bool) -> impl IntoEleme
         .left_0()
         .right_0()
         .when(tile, |d| d.top_0().bottom_0().rounded(theme::r_8()))
-        .when(!tile, |d| d.top(inset).bottom(inset).rounded(theme::r_row()))
+        .when(!tile, |d| {
+            d.top(inset).bottom(inset).rounded(theme::r_row())
+        })
         .with_animation(
             ("copy-flash", usize::try_from(serial).unwrap_or(0)),
             gpui::Animation::new(crate::motion::FLASH),

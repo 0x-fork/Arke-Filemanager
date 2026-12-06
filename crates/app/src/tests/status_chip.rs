@@ -309,12 +309,8 @@ fn a_click_on_the_count_shows_the_folders_size(cx: &mut TestAppContext) {
     fs.insert_dir(DIR, vec![file("a.txt", 12), file("b.txt", 30), dir("sub")]);
     fs.insert_dir(format!(r"{DIR}\sub"), vec![file("deep.bin", 1000)]);
     fs.insert_many(OTHER, 2);
-    let (_ws, view, cx) = setup_workspace_with(
-        cx,
-        Arc::clone(&fs),
-        Arc::new(FakeShell::default()),
-        DIR,
-    );
+    let (ws, cx) = setup_workspace_with(cx, Arc::clone(&fs), Arc::new(FakeShell::default()), DIR);
+    let view = ws.update(cx, |ws, _| ws.active_view().clone());
     wait_until(cx, &view, "load", loaded(DIR));
     cx.simulate_resize(size(px(1200.), px(650.)));
     settle(cx);
@@ -339,11 +335,13 @@ fn a_click_on_the_count_shows_the_folders_size(cx: &mut TestAppContext) {
     );
 
     // Another click hides it again.
-    cx.simulate_click(bounds(cx, "status-row-info").center(), Modifiers::none());
+    let count = bounds(cx, "status-row-info").center();
+    cx.simulate_click(count, Modifiers::none());
     wait_row(cx, "hidden", |t| t == "3 items");
 
     // Shown again, then leaving the folder takes it off.
-    cx.simulate_click(bounds(cx, "status-row-info").center(), Modifiers::none());
+    let count = bounds(cx, "status-row-info").center();
+    cx.simulate_click(count, Modifiers::none());
     wait_row(cx, "shown again", |t| t.contains(&*total));
     view.update(cx, |v, cx| {
         v.navigate(PathBuf::from(OTHER), NavKind::New, cx);
@@ -357,17 +355,14 @@ fn a_click_on_the_count_shows_the_folders_size(cx: &mut TestAppContext) {
 fn a_folder_without_subfolders_shows_only_its_files(cx: &mut TestAppContext) {
     let fs = FakeFs::new();
     fs.insert_dir(DIR, vec![file("a.txt", 12), file("b.txt", 30)]);
-    let (_ws, view, cx) = setup_workspace_with(
-        cx,
-        Arc::clone(&fs),
-        Arc::new(FakeShell::default()),
-        DIR,
-    );
+    let (ws, cx) = setup_workspace_with(cx, Arc::clone(&fs), Arc::new(FakeShell::default()), DIR);
+    let view = ws.update(cx, |ws, _| ws.active_view().clone());
     wait_until(cx, &view, "load", loaded(DIR));
     cx.simulate_resize(size(px(1200.), px(650.)));
     settle(cx);
     let reads = fs.read_dir_calls();
-    cx.simulate_click(bounds(cx, "status-row-info").center(), Modifiers::none());
+    let count = bounds(cx, "status-row-info").center();
+    cx.simulate_click(count, Modifiers::none());
     let files = t!("info.size_files", size = format_size(42));
     let text = wait_row(cx, "the files' size", |t| t.contains(&*files));
     assert_eq!(text, format!("2 items · {files}"));

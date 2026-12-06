@@ -161,6 +161,10 @@ impl Workspace {
         }
     }
 
+    #[expect(
+        clippy::too_many_lines,
+        reason = "one short arm for each event a pane sends the window"
+    )]
     pub(super) fn on_explorer_event(
         &mut self,
         source: &Entity<Explorer>,

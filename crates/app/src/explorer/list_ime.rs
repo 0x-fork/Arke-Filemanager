@@ -95,12 +95,15 @@ impl Explorer {
     /// input method's candidate window. Only drawn while the list has the keyboard.
     pub(super) fn ime_anchor_probe(&self) -> AnyElement {
         let anchor = Rc::clone(&self.list_ime.anchor);
-        canvas(move |bounds, _, _| anchor.set(Some(bounds)), |_, (), _, _| {})
-            .absolute()
-            .top_0()
-            .left_0()
-            .size_full()
-            .into_any_element()
+        canvas(
+            move |bounds, _, _| anchor.set(Some(bounds)),
+            |_, (), _, _| {},
+        )
+        .absolute()
+        .top_0()
+        .left_0()
+        .size_full()
+        .into_any_element()
     }
 
     /// Over the list while it has the keyboard: its text input for input methods, and the box

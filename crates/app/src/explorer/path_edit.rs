@@ -27,11 +27,7 @@ fn namespace_argument(typed: &str) -> Option<String> {
 }
 
 /// Opens `target` in File Explorer, or tells why not. Background thread.
-fn hand_to_explorer(
-    shell: &dyn crate::shell::Shell,
-    target: &str,
-    tx: &flume::Sender<AppEvent>,
-) {
+fn hand_to_explorer(shell: &dyn crate::shell::Shell, target: &str, tx: &flume::Sender<AppEvent>) {
     if let Err(e) = shell.open_namespace_in_explorer(target) {
         let _ = tx.send(AppEvent::Notice(Err(t!(
             "error.command_failed",

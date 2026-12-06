@@ -11,9 +11,9 @@ use gpui::{App, Context, KeyDownEvent, MouseDownEvent, Pixels, ScrollStrategy, W
 use super::{
     AppEvent, Escape, Explorer, ExplorerEvent, ExtendFirst, ExtendLast, ExtendNext, ExtendPageDown,
     ExtendPageUp, ExtendPrev, GoUp, MoveLeft, MoveRight, OpenInNewTab, OpenInSplit, OpenLocation,
-    OpenSelected, SelectAll, SelectFirst, SelectLast, SelectNext, SelectPageDown, SelectPageUp, SelectPrev,
-    ShowProperties, SpacePreview, Step, ToggleCursor, ViewColumns, ViewDetails, ViewMode, preview,
-    spawn_thread,
+    OpenSelected, SelectAll, SelectFirst, SelectLast, SelectNext, SelectPageDown, SelectPageUp,
+    SelectPrev, ShowProperties, SpacePreview, Step, ToggleCursor, ViewColumns, ViewDetails,
+    ViewMode, preview, spawn_thread,
 };
 use crate::press_guard::is_double_click;
 use crate::settings::Density;

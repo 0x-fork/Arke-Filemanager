@@ -268,7 +268,7 @@ const fn glyph_for(command: MenuCommand) -> Option<Icon> {
     use MenuCommand as C;
     Some(match command {
         C::Open => Icon::Open,
-        C::OpenInNewTab => Icon::TabOpen,
+        C::OpenInNewTab | C::OpenHitLocationInNewTab => Icon::TabOpen,
         C::OpenInSplit => Icon::Split,
         C::OpenInNewWindow | C::DropShortcut | C::NewShortcut => Icon::External,
         C::Cut | C::DropMove | C::MoveToPeer => Icon::Cut,
@@ -297,7 +297,6 @@ const fn glyph_for(command: MenuCommand) -> Option<Icon> {
         C::SetBackground => Icon::Image,
         C::KeepOnDevice => Icon::Drive,
         C::OpenFileLocation | C::OpenHitLocation | C::GoToLinkTarget => Icon::Folder,
-        C::OpenHitLocationInNewTab => Icon::TabOpen,
         C::ToggleSearchNetwork | C::SearchInFolder => Icon::Search,
         C::FreeUpSpace => Icon::Cloud,
         C::AddToShelf => Icon::Shelf,

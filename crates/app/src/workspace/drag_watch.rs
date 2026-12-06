@@ -226,7 +226,7 @@ fn hand_drag_to_windows(
         }
         let _ = cx.update_window(handle, |_, window, cx| {
             if let Some(page) = &bin_page {
-                let _ = page.update(cx, |page, cx| page.refresh(cx));
+                let _ = page.update(cx, super::super::recycle_bin::RecycleBin::refresh);
             }
             if cx.has_global::<crate::explorer::DraggingOutside>() {
                 cx.remove_global::<crate::explorer::DraggingOutside>();

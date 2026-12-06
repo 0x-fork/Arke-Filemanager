@@ -396,6 +396,7 @@ impl PipeLine {
     }
 
     /// The pipe's name and the line to write to it for `item`: the message and a CR LF.
+    #[cfg(test)]
     fn render(&self, item: &Path, sid: Option<&str>) -> Result<(String, String), TemplateError> {
         self.render_with(&self.message, item, sid)
     }

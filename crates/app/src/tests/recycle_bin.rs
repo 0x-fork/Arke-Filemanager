@@ -1115,10 +1115,20 @@ fn bin_items_dragged_onto_a_folder_are_moved_out_of_the_bin_there(cx: &mut TestA
         };
         let local = takes(row, Some(r"C:\dest"));
         assert!(local.accepts);
-        assert_eq!(local.op, Op::Transfer(Transfer::Move), "a move, never a copy");
+        assert_eq!(
+            local.op,
+            Op::Transfer(Transfer::Move),
+            "a move, never a copy"
+        );
         assert!(takes(row, Some(r"D:\other")).accepts, "another drive too");
-        assert!(!takes(row, Some("sftp://u@h/dir")).accepts, "not to a server");
-        assert!(!takes(Target::RecycleBin, None).accepts, "not onto the bin itself");
+        assert!(
+            !takes(row, Some("sftp://u@h/dir")).accepts,
+            "not to a server"
+        );
+        assert!(
+            !takes(Target::RecycleBin, None).accepts,
+            "not onto the bin itself"
+        );
         assert!(!takes(Target::Shelf, None).accepts, "not onto the shelf");
     });
 
@@ -1130,7 +1140,9 @@ fn bin_items_dragged_onto_a_folder_are_moved_out_of_the_bin_there(cx: &mut TestA
     });
     wait_shell_in(cx, "a.txt restored", || !shell.undone.lock().is_empty());
     assert_eq!(*shell.undone.lock(), [put_back(&["a.txt"], r"C:\dest")]);
-    wait_screen(cx, "a.txt left the list", |cx| bin_rows(cx) == ["b.txt", "c.txt"]);
+    wait_screen(cx, "a.txt left the list", |cx| {
+        bin_rows(cx) == ["b.txt", "c.txt"]
+    });
 
     // A row in the selection takes the whole selection.
     cx.simulate_keystrokes("ctrl-a");
@@ -1148,15 +1160,8 @@ fn bin_items_dragged_onto_a_folder_are_moved_out_of_the_bin_there(cx: &mut TestA
 }
 
 /// The drag's items, read for a drag that is not started from a row.
-fn bin_drag_now(
-    ws: &Entity<Workspace>,
-    cx: &mut App,
-    ix: usize,
-) -> crate::explorer::DraggedFiles {
-    let page = ws
-        .read(cx)
-        .recycle_for_test()
-        .expect("the page is open");
+fn bin_drag_now(ws: &Entity<Workspace>, cx: &mut App, ix: usize) -> crate::explorer::DraggedFiles {
+    let page = ws.read(cx).recycle_for_test().expect("the page is open");
     let source = ws.read(cx).active_view().downgrade();
     crate::explorer::DraggedFiles::from_recycled(
         source,
@@ -1244,18 +1249,27 @@ fn bin_items_cut_and_pasted_into_a_folder_are_restored_there(cx: &mut TestAppCon
         Some("a.txt"),
         "only the names, as text"
     );
-    assert!(shell.clipboard().is_none(), "no file for another program to move");
+    assert!(
+        shell.clipboard().is_none(),
+        "no file for another program to move"
+    );
     assert!(shell.undone.lock().is_empty(), "nothing moved by cutting");
 
     // Into a folder: Esc clears the selection and then leaves the page.
     cx.simulate_keystrokes("escape escape");
-    view.update(cx, |v, cx| v.navigate(PathBuf::from(r"C:\dest"), NavKind::New, cx));
+    view.update(cx, |v, cx| {
+        v.navigate(PathBuf::from(r"C:\dest"), NavKind::New, cx);
+    });
     wait_until(cx, &view, "load dest", loaded(r"C:\dest"));
     cx.simulate_keystrokes("ctrl-v");
     wait_shell_in(cx, "pasted", || !shell.undone.lock().is_empty());
     assert_eq!(*shell.undone.lock(), [put_back(&["a.txt"], r"C:\dest")]);
     assert!(
-        shell.recycled.lock().iter().all(|item| item.name != "a.txt"),
+        shell
+            .recycled
+            .lock()
+            .iter()
+            .all(|item| item.name != "a.txt"),
         "gone from the bin"
     );
     assert_eq!(shell.recycled.lock().len(), 1);
@@ -1293,7 +1307,10 @@ fn the_sidebars_recycle_bin_menu_empties_and_restores_all_after_asking(cx: &mut 
     // Empty: the page opens (the bin was not open) and asks; Cancel deletes nothing.
     super::side_menus::right_click(cx, "open-recycle");
     let rows = super::side_menus::labels(cx).expect("the row's menu opens");
-    assert!(rows.contains(&empty) && rows.contains(&restore_all), "{rows:?}");
+    assert!(
+        rows.contains(&empty) && rows.contains(&restore_all),
+        "{rows:?}"
+    );
     super::side_menus::pick(cx, &empty);
     wait_screen(cx, "asks before emptying", asking);
     assert!(
@@ -1312,7 +1329,10 @@ fn the_sidebars_recycle_bin_menu_empties_and_restores_all_after_asking(cx: &mut 
     assert!(shell.undone.lock().is_empty());
     answer(cx, true);
     wait_screen(cx, "restored", |cx| bin_rows(cx).is_empty());
-    assert_eq!(*shell.undone.lock(), [put_back(&["a.txt", "b.txt"], r"C:\o")]);
+    assert_eq!(
+        *shell.undone.lock(),
+        [put_back(&["a.txt", "b.txt"], r"C:\o")]
+    );
 }
 
 /// #372: the bin's rows ask the shared media cache for the item's thumbnail or icon, as a file
@@ -1335,5 +1355,9 @@ fn bin_rows_ask_for_their_icons_like_a_file_list(cx: &mut TestAppContext) {
         cx.run_until_parked();
         std::thread::sleep(Duration::from_millis(5));
     }
-    assert_eq!(*shell.type_icons.lock(), ["dwg"], "once, and never for .txt");
+    assert_eq!(
+        *shell.type_icons.lock(),
+        ["dwg"],
+        "once, and never for .txt"
+    );
 }

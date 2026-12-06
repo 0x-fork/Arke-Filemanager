@@ -604,9 +604,13 @@ fn a_link_shows_where_it_points(cx: &mut TestAppContext) {
     let fs = FakeFs::new();
     fs.insert_dir(
         r"C:\p",
-        vec![
-            Entry::new("jump", EntryKind::Link { is_dir: true }, 0, None, 0),
-        ],
+        vec![Entry::new(
+            "jump",
+            EntryKind::Link { is_dir: true },
+            0,
+            None,
+            0,
+        )],
     );
     fs.insert_link(r"C:\p\jump", r"D:\real\place");
     let shell = Arc::new(FakeShell::default());

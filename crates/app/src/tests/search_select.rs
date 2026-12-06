@@ -437,15 +437,15 @@ fn open_file_location_in_new_tab_opens_each_folder(cx: &mut TestAppContext) {
     right_click(&view, cx, Some(notes));
     run_command(&view, cx, MenuCommand::OpenHitLocationInNewTab);
     let views: Vec<Entity<Explorer>> = ws.update(cx, |ws, _| ws.tab_views().cloned().collect());
-    assert_eq!(views.len(), 3, "the opener and one tab for each other folder");
+    assert_eq!(
+        views.len(),
+        3,
+        "the opener and one tab for each other folder"
+    );
     let shown = |path: &str| {
         views
             .iter()
-            .find(|v| {
-                v.read_with(cx, |e, _| {
-                    e.display_path() == Some(Path::new(path))
-                })
-            })
+            .find(|v| v.read_with(cx, |e, _| e.display_path() == Some(Path::new(path))))
             .cloned()
             .unwrap_or_else(|| panic!("a tab on {path}"))
     };
@@ -471,7 +471,7 @@ fn open_file_location_in_new_tab_stops_at_the_limit(cx: &mut TestAppContext) {
     fs.insert_dir(r"C:\s", folders);
     for n in 0..12 {
         fs.insert_dir(
-            &format!(r"C:\s\d{n:02}"),
+            format!(r"C:\s\d{n:02}"),
             vec![file(&format!("report{n:02}.txt"), 1)],
         );
     }
@@ -485,8 +485,5 @@ fn open_file_location_in_new_tab_stops_at_the_limit(cx: &mut TestAppContext) {
     right_click(&view, cx, Some(0));
     run_command(&view, cx, MenuCommand::OpenHitLocationInNewTab);
     let tabs = ws.update(cx, |ws, _| ws.tab_views().count());
-    assert_eq!(
-        tabs,
-        1 + crate::explorer::search_select::MAX_LOCATION_TABS
-    );
+    assert_eq!(tabs, 1 + crate::explorer::search_select::MAX_LOCATION_TABS);
 }

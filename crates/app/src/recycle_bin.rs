@@ -41,9 +41,9 @@ use gpui::{
 use rust_i18n::t;
 
 use arke_core::filetype::{FileKind, kind_for_extension};
-use arke_core::{Entry, EntryKind};
 use arke_core::filter::FieldMatch;
 use arke_core::format::{format_count, format_size};
+use arke_core::{Entry, EntryKind};
 
 use crate::a11y::A11yExt as _;
 use crate::assets::Icon;
@@ -1955,10 +1955,10 @@ impl RecycleBin {
             .try_global::<BinCut>()
             .filter(|cut| cut.seq == self.shell.clipboard_seq())
             .map(|cut| Arc::clone(&cut.items));
-        let cut: std::collections::HashSet<&str> = cut_items
-            .as_deref()
-            .map(|items| items.iter().map(|item| item.now.as_str()).collect())
-            .unwrap_or_default();
+        let cut: std::collections::HashSet<&str> =
+            cut_items.as_deref().map_or_else(Default::default, |items| {
+                items.iter().map(|item| item.now.as_str()).collect()
+            });
         let page = cx.weak_entity();
         let first = range.start;
         range
@@ -2098,8 +2098,7 @@ impl RecycleBin {
             .show_thumbnails;
         let icon = f32::from(theme::icon());
         let icon_px = crate::media::icon_source_px(icon, self.scale);
-        let thumb_px =
-            thumbnails.then(|| arke_core::thumbs::source_size(icon, self.scale.max(1.)));
+        let thumb_px = thumbnails.then(|| arke_core::thumbs::source_size(icon, self.scale.max(1.)));
         let keys: Vec<Option<MediaKey>> = range
             .clone()
             .map(|row| {

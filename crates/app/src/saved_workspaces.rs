@@ -162,7 +162,11 @@ impl Workspaces {
     /// workspace has its name any more (deleted or renamed meanwhile): that change is newer.
     /// Returns whether it went back.
     pub(crate) fn put_back(&mut self, saved: SavedWorkspace) -> bool {
-        match self.list.iter_mut().find(|w| same_name(&w.name, &saved.name)) {
+        match self
+            .list
+            .iter_mut()
+            .find(|w| same_name(&w.name, &saved.name))
+        {
             Some(old) => {
                 *old = saved;
                 true

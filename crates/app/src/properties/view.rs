@@ -67,38 +67,6 @@ fn balanced_sides(
     best
 }
 
-#[cfg(test)]
-mod tests {
-    use super::balanced_sides;
-
-    #[test]
-    fn the_usual_sides_stay_when_they_are_level_enough() {
-        // A file: no space card, the attributes under the times.
-        assert_eq!(balanced_sides(250., 180., Some(180.), None), (false, false));
-        // A folder: the space card on the right, the attributes under General.
-        assert_eq!(
-            balanced_sides(250., 180., Some(180.), Some(300.)),
-            (true, false)
-        );
-    }
-
-    #[test]
-    fn a_much_taller_side_gives_a_card_to_the_other() {
-        // Tall attributes under General leave the right side short: the attributes go under the
-        // times and the space card to the left, which brings the sides within 40 of each other.
-        assert_eq!(
-            balanced_sides(200., 180., Some(400.), Some(100.)),
-            (false, true)
-        );
-        // A space card too tall for either side to match stays where it is.
-        assert_eq!(
-            balanced_sides(250., 180., Some(180.), Some(900.)),
-            (true, false)
-        );
-        // No cards to place: nothing moves.
-        assert_eq!(balanced_sides(200., 180., None, None), (false, false));
-    }
-}
 fn action(
     id: &'static str,
     icon: Icon,
@@ -566,5 +534,38 @@ impl Render for Properties {
                     ),
             )
             .child(self.footer(cx))
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::balanced_sides;
+
+    #[test]
+    fn the_usual_sides_stay_when_they_are_level_enough() {
+        // A file: no space card, the attributes under the times.
+        assert_eq!(balanced_sides(250., 180., Some(180.), None), (false, false));
+        // A folder: the space card on the right, the attributes under General.
+        assert_eq!(
+            balanced_sides(250., 180., Some(180.), Some(300.)),
+            (true, false)
+        );
+    }
+
+    #[test]
+    fn a_much_taller_side_gives_a_card_to_the_other() {
+        // Tall attributes under General leave the right side short: the attributes go under the
+        // times and the space card to the left, which brings the sides within 40 of each other.
+        assert_eq!(
+            balanced_sides(200., 180., Some(400.), Some(100.)),
+            (false, true)
+        );
+        // A space card too tall for either side to match stays where it is.
+        assert_eq!(
+            balanced_sides(250., 180., Some(180.), Some(900.)),
+            (true, false)
+        );
+        // No cards to place: nothing moves.
+        assert_eq!(balanced_sides(200., 180., None, None), (false, false));
     }
 }

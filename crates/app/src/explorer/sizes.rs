@@ -157,10 +157,9 @@ impl SharedSizes {
             return Some(bytes);
         }
         let slot = self.walk_slot(cancel)?;
-        let size =
-            arke_core::dirsize::dir_size_tree(fs, path, SEED_DEPTH, cancel, &mut |sub| {
-                self.put(sub.path, sub.size.bytes, sub.modified);
-            })?;
+        let size = arke_core::dirsize::dir_size_tree(fs, path, SEED_DEPTH, cancel, &mut |sub| {
+            self.put(sub.path, sub.size.bytes, sub.modified);
+        })?;
         drop(slot);
         self.put(path.to_path_buf(), size.bytes, modified);
         Some(size.bytes)

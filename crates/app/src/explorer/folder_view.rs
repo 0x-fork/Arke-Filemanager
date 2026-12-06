@@ -83,11 +83,7 @@ pub(super) struct State {
 pub(super) type Defaults = (SortSpec, ViewMode, IconSize);
 
 impl State {
-    pub(super) const fn new(
-        enabled: bool,
-        store: &FolderViewStore,
-        defaults: Defaults,
-    ) -> Self {
+    pub(super) const fn new(enabled: bool, store: &FolderViewStore, defaults: Defaults) -> Self {
         Self {
             enabled,
             applied: false,

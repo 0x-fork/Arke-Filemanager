@@ -616,9 +616,15 @@ mod zoom_tests {
         // Dragged far in, it stops at the smallest card; far out, at the window less its margin.
         let smallest = look_card_sized(window, (Some(px(1.)), Some(px(1.))));
         assert!(smallest.width >= crate::theme::scaled_px(360.));
-        assert_eq!(by(LookEdge::Top, 0., 5000., (None, None)).1, Some(smallest.height));
+        assert_eq!(
+            by(LookEdge::Top, 0., 5000., (None, None)).1,
+            Some(smallest.height)
+        );
         let largest = look_card_sized(window, (Some(px(1e6)), Some(px(1e6))));
-        assert_eq!(by(LookEdge::Right, 5000., 0., (None, None)).0, Some(largest.width));
+        assert_eq!(
+            by(LookEdge::Right, 5000., 0., (None, None)).0,
+            Some(largest.width)
+        );
         assert!(largest.width < window.width && largest.height < window.height);
         // A size the user gave beats the automatic cap on a big screen, up to the window.
         let big = gpui::size(

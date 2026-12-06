@@ -567,7 +567,8 @@ impl Workspace {
         cx: &mut Context<Self>,
     ) {
         if let Some(page) = self.home_here() {
-            page.view.update(cx, |home, cx| home.remove_recent(path, cx));
+            page.view
+                .update(cx, |home, cx| home.remove_recent(path, cx));
         }
     }
 

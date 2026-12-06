@@ -130,8 +130,8 @@ pub fn recycle_ids(
             }
             let hit = parsed
                 .and_then(|full| {
-                    let last = full.rsplit('\\').next()?.to_lowercase();
-                    wanted.get(&last).copied()
+                    let file_name = full.rsplit('\\').next()?.to_lowercase();
+                    wanted.get(&file_name).copied()
                 })
                 .filter(|&ix| children[ix].is_empty());
             if let Some(ix) = hit {
@@ -180,13 +180,14 @@ pub fn drag_out_recycled(
         .iter()
         .map(|child| child.as_ptr().cast::<ITEMIDLIST>())
         .collect();
-    // SAFETY: the buffers are whole, zero-terminated ID lists (ITEMIDLIST is byte-aligned) that
-    // outlive these calls; the data object keeps its own copies.
-    let data: IDataObject = unsafe {
-        let desktop = SHGetDesktopFolder()?;
-        let folder: IShellFolder = desktop.BindToObject(folder_id, None)?;
-        folder.GetUIObjectOf(HWND::default(), &children, None)?
-    };
+    // SAFETY: a plain shell call with no arguments.
+    let desktop = unsafe { SHGetDesktopFolder() }?;
+    // SAFETY: folder_id is a whole, zero-terminated ID list (ITEMIDLIST is byte-aligned) that
+    // outlives the call.
+    let folder: IShellFolder = unsafe { desktop.BindToObject(folder_id, None) }?;
+    // SAFETY: the children are whole, zero-terminated ID lists relative to the folder that outlive
+    // the call; the data object keeps its own copies.
+    let data: IDataObject = unsafe { folder.GetUIObjectOf(HWND::default(), &children, None) }?;
     drag_object_out(&data, image, after_lost_press, DROPEFFECT_MOVE)
 }
 

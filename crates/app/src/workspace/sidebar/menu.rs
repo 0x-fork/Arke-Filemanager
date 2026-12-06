@@ -45,8 +45,6 @@ const fn menu_glyph(action: &SidebarAction) -> Option<Icon> {
     Some(match action {
         A::OpenInNewTab(_) | A::OpenRecycleInNewTab | A::SwitchToTab(_) => Icon::TabOpen,
         A::TogglePin(_) | A::SetRecyclePinned(_) | A::TogglePinTab(_) => Icon::Pin,
-        A::EmptyRecycleBin => Icon::Trash,
-        A::RestoreAllRecycled => Icon::Restore,
         A::MoveToList(_) => Icon::ViewList,
         A::MoveToTiles(_) => Icon::ViewGrid,
         A::RenamePlace(_) | A::RenameFavorite(_) | A::RenameTab(_) => Icon::Rename,
@@ -60,7 +58,7 @@ const fn menu_glyph(action: &SidebarAction) -> Option<Icon> {
         }
         A::EjectDrive(_) => Icon::ArrowUp,
         A::FormatDrive(_) => Icon::Drive,
-        A::DiskCleanup(_) => Icon::Trash,
+        A::DiskCleanup(_) | A::EmptyRecycleBin => Icon::Trash,
         A::DisconnectDrive(_) => Icon::Power,
         A::MapDrive => Icon::NetDrive,
         A::ToggleSearchNetwork(_) => Icon::Search,
@@ -77,7 +75,7 @@ const fn menu_glyph(action: &SidebarAction) -> Option<Icon> {
         A::OpenWorkspaces | A::SaveWorkspace => Icon::Workspaces,
         A::OpenCommandPalette => Icon::Bolt,
         A::TabsToSide => Icon::TabsSide,
-        A::ReopenClosedTab => Icon::Restore,
+        A::ReopenClosedTab | A::RestoreAllRecycled => Icon::Restore,
         A::Unsplit(_) => Icon::Split,
         A::ShelfToHere { is_move: false } => Icon::Copy,
         A::ShelfToHere { is_move: true } => Icon::Cut,
@@ -201,8 +199,8 @@ const fn menu_group(action: &SidebarAction) -> u8 {
         | A::RenamePlace(_)
         | A::RenameFavorite(_) => 1,
         // The Recycle Bin row's own commands, a group of their own between opening and the
-        // favorites' rows.
-        A::EmptyRecycleBin | A::RestoreAllRecycled => 13,
+        // favorites' rows; a recent file's own row, after its properties (in another menu).
+        A::EmptyRecycleBin | A::RestoreAllRecycled | A::RemoveRecent(_) => 13,
         A::DisconnectDrive(_)
         | A::EjectDrive(_)
         | A::FormatDrive(_)
@@ -228,8 +226,6 @@ const fn menu_group(action: &SidebarAction) -> u8 {
         A::HistoryJump { .. } | A::TimelineStep { .. } => 11,
         A::SetSidebarPeek(_) => 12,
         A::ToggleFollow(_) => 14,
-        // A recent file's own row, after its properties.
-        A::RemoveRecent(_) => 13,
         // The "All tabs" list: the tabs, then what the title row had no room for.
         A::SwitchToTab(_) => 16,
         A::NewTab | A::OpenWorkspaces => 17,
@@ -1189,7 +1185,10 @@ impl Workspace {
     /// "Save tabs as workspace…", then the saved workspaces by name, each opened with one click
     /// (#829): the first [`MENU_WORKSPACES`] of them, and "More workspaces…" for the rest.
     fn workspace_menu_rows(cx: &App) -> Vec<SidebarRow> {
-        let mut items = vec![row(t!("workspaces.save_tabs"), SidebarAction::SaveWorkspace)];
+        let mut items = vec![row(
+            t!("workspaces.save_tabs"),
+            SidebarAction::SaveWorkspace,
+        )];
         let Some(store) = crate::saved_workspaces::WorkspaceStore::try_global(cx) else {
             return items;
         };

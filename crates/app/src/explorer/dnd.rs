@@ -178,7 +178,10 @@ impl DraggedFiles {
         if self.recycled.is_some() {
             // Where the items are in the bin: not where they will go.
             return self.recycled_items(cx).map_or_default(|r| {
-                r.items.iter().map(|item| PathBuf::from(&item.now)).collect()
+                r.items
+                    .iter()
+                    .map(|item| PathBuf::from(&item.now))
+                    .collect()
             });
         }
         if let Some(shelf) = &self.shelf {
@@ -267,6 +270,8 @@ pub(crate) struct PendingDragOut {
 pub(crate) struct RecycledOut {
     /// The page, which lists the bin again once the items have gone.
     pub(crate) page: WeakEntity<RecycleBin>,
+    /// Tests: the items carried.
+    #[cfg(test)]
     pub(crate) items: Arc<Vec<RecycledItem>>,
     /// The shell's IDs of the items, read in the background once the drag has started
     /// ([`DragPreview::start`]); the drag can leave the window once they are there.
@@ -494,9 +499,10 @@ impl DragPreview {
         let Some(drag) = dragged.recycled.as_ref() else {
             return Self::new(dragged, cx);
         };
-        let items: Arc<Vec<RecycledItem>> = drag.page.upgrade().map_or_default(|page| {
-            Arc::new(page.read(cx).drag_items(drag.ix))
-        });
+        let items: Arc<Vec<RecycledItem>> = drag
+            .page
+            .upgrade()
+            .map_or_default(|page| Arc::new(page.read(cx).drag_items(drag.ix)));
         cx.set_global(RecycledDragStart {
             page: drag.page.entity_id(),
             ix: drag.ix,
@@ -514,6 +520,7 @@ impl DragPreview {
             shelf: false,
             recycled: Some(RecycledOut {
                 page: drag.page.clone(),
+                #[cfg(test)]
                 items: Arc::clone(&items),
                 ids: None,
             }),
@@ -2197,19 +2204,16 @@ fn transfer_into(
         | Source::Shell
         | Source::Recycled
         | Source::Favorite
-        | Source::Tab { .. } => {
-            match transfer {
-                Transfer::Link => runner.update(cx, |e, cx| e.create_shortcuts(paths, dest, cx)),
-                Transfer::Move | Transfer::Copy => {
-                    let is_move = transfer == Transfer::Move;
-                    if is_move && source == Source::Shelf {
-                        crate::shelf::ShelfStore::global(cx)
-                            .update(cx, |s, _| s.note_moving(&paths));
-                    }
-                    runner.update(cx, |e, cx| e.transfer_paths(paths, dest, is_move, cx));
+        | Source::Tab { .. } => match transfer {
+            Transfer::Link => runner.update(cx, |e, cx| e.create_shortcuts(paths, dest, cx)),
+            Transfer::Move | Transfer::Copy => {
+                let is_move = transfer == Transfer::Move;
+                if is_move && source == Source::Shelf {
+                    crate::shelf::ShelfStore::global(cx).update(cx, |s, _| s.note_moving(&paths));
                 }
+                runner.update(cx, |e, cx| e.transfer_paths(paths, dest, is_move, cx));
             }
-        }
+        },
     }
 }
 

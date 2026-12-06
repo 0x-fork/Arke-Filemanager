@@ -157,7 +157,8 @@ impl Inline {
         for image in &mut self.images {
             image.range.end = image.range.end.min(len);
         }
-        self.images.retain(|image| image.range.start < image.range.end);
+        self.images
+            .retain(|image| image.range.start < image.range.end);
         while excess > 0 {
             let Some(last) = self.runs.last_mut() else {
                 break;
@@ -272,10 +273,12 @@ fn percent_decode(text: &str) -> Option<String> {
 fn is_device_name(part: &str) -> bool {
     let stem = part.split('.').next().unwrap_or_default().trim_end();
     let upper = stem.to_ascii_uppercase();
-    matches!(upper.as_str(), "CON" | "PRN" | "AUX" | "NUL" | "CONIN$" | "CONOUT$")
-        || (upper.len() == 4
-            && (upper.starts_with("COM") || upper.starts_with("LPT"))
-            && upper.bytes().nth(3).is_some_and(|b| b.is_ascii_digit()))
+    matches!(
+        upper.as_str(),
+        "CON" | "PRN" | "AUX" | "NUL" | "CONIN$" | "CONOUT$"
+    ) || (upper.len() == 4
+        && (upper.starts_with("COM") || upper.starts_with("LPT"))
+        && upper.as_bytes().get(3).is_some_and(u8::is_ascii_digit))
 }
 
 impl Doc {
@@ -1257,7 +1260,10 @@ Extra text.
         // An image with no description: the placeholder is what stands in its place.
         let bare = parse("![](c.png)");
         let bare = paragraph(&bare, 0);
-        assert_eq!(&bare.text[bare.images[0].range.clone()], DEFAULT_IMAGE_PLACEHOLDER);
+        assert_eq!(
+            &bare.text[bare.images[0].range.clone()],
+            DEFAULT_IMAGE_PLACEHOLDER
+        );
     }
 
     #[test]
@@ -1277,11 +1283,17 @@ Extra text.
         let before = text.slice(0..image.range.start);
         assert_eq!(before.text, "one two ");
         assert!(before.images.is_empty());
-        assert_eq!(before.runs.iter().map(|r| r.len).sum::<usize>(), before.text.len());
+        assert_eq!(
+            before.runs.iter().map(|r| r.len).sum::<usize>(),
+            before.text.len()
+        );
         let after = text.slice(image.range.end..text.text.len());
         assert_eq!(after.text, " three four");
         assert!(after.runs[0].style.strong);
-        assert_eq!(after.runs.iter().map(|r| r.len).sum::<usize>(), after.text.len());
+        assert_eq!(
+            after.runs.iter().map(|r| r.len).sum::<usize>(),
+            after.text.len()
+        );
         let whole = text.slice(0..text.text.len());
         assert_eq!(&whole, text);
     }

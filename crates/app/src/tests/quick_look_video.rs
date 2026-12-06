@@ -175,7 +175,10 @@ fn an_audio_file_plays_with_a_bar_and_no_picture(cx: &mut TestAppContext) {
     cx.simulate_keystrokes("right");
     wait_for_command(cx, &view, &shell, (1, &Command::Seek { seconds: 5. }, 1));
     assert!(
-        view.update(cx, |v, cx| v.preview.read(cx).video_controls_shown_for_test()),
+        view.update(cx, |v, cx| v
+            .preview
+            .read(cx)
+            .video_controls_shown_for_test()),
         "the bar stays"
     );
 

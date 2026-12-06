@@ -314,10 +314,7 @@ pub(super) const SWITCH_PLACEHOLDER: &str = "Switch|{file}";
 
 /// What the external preview program is sent when the selection moves while its preview is open
 /// (a line for the pipe above; empty: nothing).
-pub(super) fn external_preview_switch(
-    p: &Page<'_>,
-    cx: &mut Context<SettingsPanel>,
-) -> AnyElement {
+pub(super) fn external_preview_switch(p: &Page<'_>, cx: &mut Context<SettingsPanel>) -> AnyElement {
     let input = &p.panel.switch_input;
     let focused = input.focus_handle(cx).is_focused(p.window);
     sub_row_with(

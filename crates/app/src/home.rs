@@ -759,13 +759,16 @@ impl HomePage {
         let (tx, rx) = flume::bounded::<()>(1);
         spawn_thread("home-recent-remove", move || {
             if let Err(err) = shell.remove_recent_file(&path) {
-                log::info!("cannot remove {} from the recent files: {err}", path.display());
+                log::info!(
+                    "cannot remove {} from the recent files: {err}",
+                    path.display()
+                );
             }
             let _ = tx.send(());
         });
         cx.spawn(async move |this, cx| {
             if rx.recv_async().await.is_ok() {
-                let _ = this.update(cx, |this, cx| this.reload(cx));
+                let _ = this.update(cx, Self::reload);
             }
         })
         .detach();

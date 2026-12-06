@@ -171,7 +171,11 @@ fn copied_items_flash_and_cut_items_fade_in_the_parent_column(cx: &mut TestAppCo
         );
         std::thread::sleep(Duration::from_millis(5));
     };
-    assert_eq!(flashing, [false, true, false], "only the copied row flashes");
+    assert_eq!(
+        flashing,
+        [false, true, false],
+        "only the copied row flashes"
+    );
     assert_eq!(view.update(cx, |v, _| v.notice.text.clone()), None);
 
     cx.simulate_keystrokes("down ctrl-x");

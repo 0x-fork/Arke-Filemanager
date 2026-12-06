@@ -81,7 +81,6 @@ impl PreviewPane {
             None
         }
     }
-
 }
 
 impl super::pane::Previewer {

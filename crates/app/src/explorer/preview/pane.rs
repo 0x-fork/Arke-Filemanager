@@ -634,29 +634,32 @@ impl PreviewPane {
             .into_any_element()
     }
 
+    /// The size row's value: a file's size, or everything inside a folder, worked out for this
+    /// one folder in the background; "Calculating…" meanwhile, also while the contents are still
+    /// being read, so the details don't move when they come in (#290). `None`: no row.
+    fn size_row(&self, preview: &Preview) -> Option<String> {
+        if !preview.entry.is_dir_like() {
+            return Some(format_size(preview.entry.size));
+        }
+        match self.folder_total() {
+            Some(Total::Known(bytes)) => Some(format_size(bytes)),
+            Some(Total::Calculating) | None
+                if matches!(
+                    preview.body,
+                    PreviewBody::Loading(_) | PreviewBody::Folder { .. }
+                ) =>
+            {
+                Some(t!("props.calculating").into_owned())
+            }
+            Some(Total::Unknown | Total::Calculating) | None => None,
+        }
+    }
+
     pub(super) fn preview_details(&self, preview: &Preview) -> Vec<(String, String)> {
         let shell = &self.services.shell;
         let mut rows = vec![(t!("col.type").to_string(), type_label(&preview.entry))];
-        if !preview.entry.is_dir_like() {
-            rows.push((t!("col.size").to_string(), format_size(preview.entry.size)));
-        } else {
-            // Everything inside the folder, worked out for this one folder in the background.
-            let size_label = t!("col.size").to_string();
-            match self.folder_total() {
-                Some(Total::Known(bytes)) => rows.push((size_label, format_size(bytes))),
-                Some(Total::Unknown) => {}
-                // Also while the contents are still being read, so the details don't move when
-                // they come in (#290).
-                Some(Total::Calculating) | None
-                    if matches!(
-                        preview.body,
-                        PreviewBody::Loading(_) | PreviewBody::Folder { .. }
-                    ) =>
-                {
-                    rows.push((size_label, t!("props.calculating").into_owned()));
-                }
-                Some(Total::Calculating) | None => {}
-            }
+        if let Some(size) = self.size_row(preview) {
+            rows.push((t!("col.size").to_string(), size));
         }
         if let PreviewBody::Image {
             width,
