@@ -182,6 +182,9 @@ impl Workspace {
                         .update(cx, |e, cx| e.select_in_folder(path, select.clone(), cx));
                 }
             }
+            ExplorerEvent::OpenLocations { folders } => {
+                self.open_locations(source, tab_ix, folders, window, cx);
+            }
             ExplorerEvent::LockedNewItem { dir, kind } => {
                 self.open_child_tab(tab_ix, dir.clone(), true, window, cx);
                 let (dir, kind) = (dir.clone(), *kind);

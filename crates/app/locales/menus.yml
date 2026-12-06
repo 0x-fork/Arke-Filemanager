@@ -701,6 +701,17 @@ menu.remove_recent:
   ru: "Удалить из списка недавних файлов"
   fr: "Supprimer des fichiers récents"
   ko: "최근 파일에서 제거"
+menu.open_file_location_new_tab:
+  en: Open file location in new tab
+  zh-TW: 在新分頁開啟檔案位置
+  zh-CN: 在新标签页中打开文件所在的位置
+  de: Dateispeicherort in neuer Registerkarte öffnen
+  es: Abrir ubicación del archivo en pestaña nueva
+  pt-BR: Abrir local do arquivo em nova guia
+  ja: ファイルの場所を新しいタブで開く
+  ru: "Расположение файла в новой вкладке"
+  fr: "Ouvrir l'emplacement du fichier dans un nouvel onglet"
+  ko: "새 탭에서 파일 위치 열기"
 menu.go_to_link_target:
   en: Go to link target
   zh-TW: 前往連結目標

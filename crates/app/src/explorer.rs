@@ -503,6 +503,12 @@ pub(crate) enum ExplorerEvent {
         path: PathBuf,
         select: Vec<Arc<str>>,
     },
+    /// "Open file location in new tab" on search results (#487, #695): each folder opens in a
+    /// tab of its own, with the hits of the selection that are in it selected. The first
+    /// comes to the front.
+    OpenLocations {
+        folders: Vec<(PathBuf, Vec<Arc<str>>)>,
+    },
     /// "New folder in…" / "New file in…" on a subfolder of a pinned tab: `dir` opens in a new
     /// tab (or the one already on it), and the item is made there.
     LockedNewItem {

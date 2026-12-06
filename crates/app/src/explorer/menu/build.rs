@@ -761,9 +761,25 @@ impl Explorer {
                 C::GoToLinkTarget,
             ));
         }
+        // A search result: the folder it is in, here (one hit) or in new tabs (#487, #695). It
+        // stands for "Open file location" of shortcuts too, as in File Explorer's results.
+        if self.search.mode {
+            if single {
+                entries.push(item(
+                    t!("menu.open_file_location"),
+                    None,
+                    C::OpenHitLocation,
+                ));
+            }
+            entries.push(item(
+                t!("menu.open_file_location_new_tab"),
+                None,
+                C::OpenHitLocationInNewTab,
+            ));
+        }
         // Single file: Windows "Open with"; shortcuts also get "Open file location".
         if single && !*is_dir {
-            if name.to_lowercase().ends_with(".lnk") {
+            if !self.search.mode && name.to_lowercase().ends_with(".lnk") {
                 entries.push(item(
                     lab("file_location", t!("menu.open_file_location")),
                     None,

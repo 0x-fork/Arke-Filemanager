@@ -5,9 +5,10 @@ use std::path::{Path, PathBuf};
 use std::time::Instant;
 
 use arke_core::NavKind;
-use gpui::{App, Context, Focusable, KeyDownEvent, Window};
+use gpui::{App, Context, Entity, Focusable, KeyDownEvent, Window};
 
 use super::{CloseTab, NewTab, NewWindow, NextTab, PrevTab, ReopenClosedTab, Tab, Workspace, home};
+use crate::explorer::Explorer;
 use crate::settings::SettingsStore;
 
 /// Closed tabs remembered for Ctrl+Shift+T.
@@ -112,6 +113,47 @@ impl Workspace {
                     .get(at.clamp(self.pinned_count(), self.tabs.len() - 1))
                     .map(|t| (opener_id, t.id))
             };
+        }
+    }
+
+    /// "Open file location in new tab" on search results in tab `opener` (#487, #695): each of
+    /// `folders` opens in a tab after the opener (in the order given, a folder some tab already
+    /// shows comes forward instead, as with any new tab), with its names selected. The first
+    /// folder's tab ends up in front. The folder the results were searched in (`source` shows it
+    /// under the results) leaves the search in place instead: a tab on it beside the search
+    /// would show nothing new.
+    pub(super) fn open_locations(
+        &mut self,
+        source: &Entity<Explorer>,
+        opener: usize,
+        folders: &[(PathBuf, Vec<std::sync::Arc<str>>)],
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        for (dir, names) in folders {
+            let searched = source
+                .read(cx)
+                .display_path()
+                .is_some_and(|here| crate::explorer::same_folder(here, dir));
+            if searched {
+                source.update(cx, |explorer, cx| {
+                    explorer.navigate_selecting_all(dir.clone(), NavKind::New, names.clone(), cx);
+                });
+                continue;
+            }
+            // In the background, so each lands after the one before it.
+            self.open_child_tab(opener, dir.clone(), false, window, cx);
+            if let Some((tab, pane)) = self.tab_showing(dir, cx) {
+                let view = self.tabs[tab].panes[pane].view.clone();
+                view.update(cx, |explorer, cx| {
+                    explorer.select_in_folder(dir, names.clone(), cx);
+                });
+            }
+        }
+        if let Some((dir, _)) = folders.first()
+            && let Some((tab, pane)) = self.tab_showing(dir, cx)
+        {
+            self.activate_pane(tab, pane, window, cx);
         }
     }
 
