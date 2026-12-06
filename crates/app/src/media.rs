@@ -11,7 +11,8 @@
 //!   extension in the background, [`start_handler_probe`]) get Windows' thumbnail, made in the
 //!   thumbnail host like a video's frame (#777); one Windows makes none for keeps its icon.
 //! - System icons: 1 background thread (COM STA), only for `.exe`, `.lnk`, `.ico`, and folders'
-//!   custom icons from their `desktop.ini` (#274).
+//!   custom icons from their `desktop.ini` (#274); the same read tells Windows' own folders
+//!   (Desktop, Downloads...) apart, which get Arke's icons for them (#915).
 //! - Both only on local fixed drives (cached per drive letter; the check itself runs in the
 //!   background).
 //! - The visible tab calls [`MediaStore::want`] every frame with visible items first; requests
@@ -46,6 +47,7 @@ use parking_lot::Mutex;
 
 use crate::explorer::Services;
 use crate::media_budget::{Decoded, Pins};
+use crate::shell::KnownFolder;
 
 /// System icon pixel size (the grid shows them at 64 px, the list at 16).
 pub(crate) const SYSTEM_ICON_SIZE: u32 = 64;
@@ -466,6 +468,9 @@ impl MediaKey {
 
 enum MediaEvent {
     Loaded(MediaKey, Option<Thumbnail>),
+    /// A folder's `desktop.ini` says it is one of Windows' own folders (#915): it has no picture,
+    /// and the list draws Arke's icon for that folder.
+    Known(MediaKey, KnownFolder),
     /// The thumbnail host couldn't be asked: nothing is kept, so the item is asked again the next
     /// time it's wanted (by then the host may start).
     Unavailable(MediaKey),
@@ -494,6 +499,10 @@ pub(crate) struct MediaStore {
     resend: bool,
     local_disk: HashMap<PathBuf, bool>,
     local_pending: HashSet<PathBuf>,
+    /// Folders whose `desktop.ini` says they are one of Windows' own (#915), by path, as the
+    /// latest read of it found. Only folders Windows made hold such a file, six per profile, so
+    /// it stays small; it goes with the decoded images ([`Self::drop_decoded`]).
+    known: HashMap<PathBuf, KnownFolder>,
     tx: flume::Sender<MediaEvent>,
     _task: Task<()>,
     _window_closed: Subscription,
@@ -525,38 +534,56 @@ pub(crate) fn icon_source_px(logical: f32, scale: f32) -> u32 {
     px.min(MAX_ICON_PX)
 }
 
-/// The custom icon of the folder `dir` at `px`, as its `desktop.ini` names it (#274); `None`
-/// when it names none, the folder isn't one Windows reads a `desktop.ini` for, or the icon is one
-/// Windows itself gave a folder of its own (Documents, Downloads...: those keep Arke's icons).
-/// Reads the disk: background thread. Nothing is ever written.
-fn folder_icon(
+/// What a folder's `desktop.ini` makes its icon.
+enum FolderLook {
+    /// The icon it names (#274).
+    Icon(Thumbnail),
+    /// It is one of the folders Windows makes (Desktop, Downloads...), by the icon or name
+    /// Windows wrote for it: drawn with Arke's own icon for that folder (#915).
+    Known(KnownFolder),
+}
+
+/// The look of the folder `dir`, its icon at `px`, as its `desktop.ini` says (#274, #915);
+/// `None` when it says nothing the list shows, the folder isn't one Windows reads a
+/// `desktop.ini` for, or it names an icon Windows gives a folder of its own that Arke has no icon
+/// for (those keep the plain folder). Reads the disk: background thread. Nothing is ever written.
+fn folder_look(
     fs: &dyn arke_core::Fs,
     shell: &dyn crate::shell::Shell,
     dir: &Path,
     px: u32,
-) -> Option<Thumbnail> {
+) -> Option<FolderLook> {
     if !fs
         .stat(dir)
         .is_ok_and(|e| crate::localized::may_have_name(e.attributes))
     {
         return None;
     }
-    let spec = crate::localized::read_icon(fs, dir)?;
+    let (spec, name) = crate::localized::read_look(fs, dir)?;
     let expand = |text: &str| shell.expand_env(text);
-    let file = crate::localized::icon_file(dir, &spec.file, expand);
     let windows = PathBuf::from(shell.expand_env("%SystemRoot%"));
+    let Some(spec) = spec else {
+        // No icon named: the name Windows gives one of its folders, if it is one.
+        return name
+            .and_then(|name| crate::localized::known_by_name(&name, expand, &windows))
+            .map(FolderLook::Known);
+    };
+    let file = crate::localized::icon_file(dir, &spec.file, expand);
     if crate::localized::is_windows_default(&file, spec.index, &windows) {
-        return None;
+        return crate::localized::known_by_icon(&file, spec.index).map(FolderLook::Known);
     }
-    shell.icon_resource(&file, spec.index, px).or_else(|| {
-        // Some tools write the file as `@name.ico`.
-        let bare = spec.file.strip_prefix('@')?;
-        shell.icon_resource(
-            &crate::localized::icon_file(dir, bare, expand),
-            spec.index,
-            px,
-        )
-    })
+    shell
+        .icon_resource(&file, spec.index, px)
+        .or_else(|| {
+            // Some tools write the file as `@name.ico`.
+            let bare = spec.file.strip_prefix('@')?;
+            shell.icon_resource(
+                &crate::localized::icon_file(dir, bare, expand),
+                spec.index,
+                px,
+            )
+        })
+        .map(FolderLook::Icon)
 }
 
 /// The pictures on the icon of the folder `dir`, at `px`: one read of its listing, then the
@@ -848,7 +875,14 @@ impl MediaStore {
                     } else {
                         key.px
                     };
-                    folder_icon(fs.as_ref(), shell.as_ref(), &key.path, px)
+                    match folder_look(fs.as_ref(), shell.as_ref(), &key.path, px) {
+                        Some(FolderLook::Known(kind)) => {
+                            let _ = tx.send(MediaEvent::Known(key.clone(), kind));
+                            return;
+                        }
+                        Some(FolderLook::Icon(icon)) => Some(icon),
+                        None => None,
+                    }
                 } else {
                     match key.type_icon_extension() {
                         Some(ext) => shell.type_icon(ext, key.px),
@@ -975,6 +1009,7 @@ impl MediaStore {
             resend: false,
             local_disk: HashMap::new(),
             local_pending: HashSet::new(),
+            known: HashMap::new(),
             tx,
             _task: task,
             _window_closed: window_closed,
@@ -993,7 +1028,18 @@ impl MediaStore {
                     MediaKind::Pdf => self.pdfs.acknowledge(&key),
                     MediaKind::FolderPictures => self.folder_pictures.acknowledge(&key),
                 }
+                if key.kind == MediaKind::FolderIcon {
+                    // Its desktop.ini was read again and says otherwise now.
+                    self.known.remove(&key.path);
+                }
                 self.insert(key, thumb);
+                self.evict(cx);
+            }
+            MediaEvent::Known(key, kind) => {
+                self.icons.acknowledge(&key);
+                self.known.insert(key.path.clone(), kind);
+                // No picture: not asked again until evicted, like a folder with no custom icon.
+                self.insert(key, None);
                 self.evict(cx);
             }
             MediaEvent::Unavailable(key) => {
@@ -1067,6 +1113,7 @@ impl MediaStore {
         for image in self.decoded.drain() {
             drop_image_later(image, cx);
         }
+        self.known.clear();
         self.pins.clear();
         self.decoded_in_frame = false;
     }
@@ -1084,6 +1131,18 @@ impl MediaStore {
             store.update(cx, |store, cx| store.drop_decoded(cx));
         }
         thumb_cache().release_memory();
+    }
+
+    /// Which of Windows' own folders the folder at `path` is, as its `desktop.ini` says (#915),
+    /// once its custom icon was looked for ([`MediaKind::FolderIcon`]).
+    pub(crate) fn known_folder(&self, path: &Path) -> Option<KnownFolder> {
+        self.known.get(path).copied()
+    }
+
+    /// Whether any folder was found to be one of Windows' own by its `desktop.ini`: until then
+    /// rows don't look ([`Self::known_folder`]).
+    pub(crate) fn knows_folders(&self) -> bool {
+        !self.known.is_empty()
     }
 
     /// Loaded image (`None` if failed or not loaded yet).
