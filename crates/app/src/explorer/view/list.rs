@@ -27,8 +27,8 @@ use super::super::{
 use super::accept_drops_into;
 use super::cells::{
     NamePress, cloud_badge, copy_flash, date_cell, entry_visual, hit_location, kind_icon,
-    listed_visual, lists_shares, location_box, name_cell, names_in, rename_box_h, row_wash,
-    size_cell, video_badge,
+    folder_with_pictures, listed_visual, lists_shares, location_box, name_cell, names_in,
+    rename_box_h, row_wash, size_cell, video_badge,
 };
 use crate::a11y::A11yExt as _;
 use crate::assets::Icon;
@@ -565,6 +565,12 @@ impl Explorer {
         // Elsewhere (network shares) only type icons: they read no file.
         let allowed = self.media_ok(&dir, cx);
         let thumb_px = (thumbnails && self.display.show_thumbnails).then(|| self.thumbnail_px());
+        // A folder shows the pictures it holds (#324) in the icons view from medium icons up, with
+        // thumbnails on, and only on local disks: it reads the folder, which a network share or a
+        // cloud folder must not be made to do for every subfolder shown.
+        let folder_px = thumb_px
+            .filter(|_| self.icons.size >= crate::explorer::IconSize::MEDIUM)
+            .filter(|_| self.media_is_local(&dir, cx));
         // System icons come at the size they are drawn at, so they map 1:1 onto screen pixels.
         let icon_px = crate::media::icon_source_px(
             f32::from(if thumbnails {
@@ -577,7 +583,9 @@ impl Explorer {
         let key = |ix: usize| {
             entries.get(ix).and_then(|e| {
                 if allowed {
-                    MediaKey::sized(&dir, e, thumb_px)
+                    folder_px
+                        .and_then(|px| MediaKey::folder_pictures(&dir, e, px))
+                        .or_else(|| MediaKey::sized(&dir, e, thumb_px))
                 } else {
                     MediaKey::type_icon(e)
                 }
@@ -773,14 +781,23 @@ impl Explorer {
                                     .flex()
                                     .items_center()
                                     .justify_center()
-                                    .child(listed_visual(
-                                        shares,
-                                        entry,
-                                        image,
-                                        tile.image,
-                                        tile.icon,
-                                        self.measured.ui_scale,
-                                    ))
+                                    .child(match image {
+                                        // A plain folder only gets an image for its pictures
+                                        // (a custom icon makes it another kind of folder).
+                                        Some(pictures)
+                                            if !shares && MediaKey::shows_pictures(entry) =>
+                                        {
+                                            folder_with_pictures(pictures, tile.icon)
+                                        }
+                                        image => listed_visual(
+                                            shares,
+                                            entry,
+                                            image,
+                                            tile.image,
+                                            tile.icon,
+                                            self.measured.ui_scale,
+                                        ),
+                                    })
                                     .children(play),
                             )
                             .child(label)
