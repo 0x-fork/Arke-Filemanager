@@ -560,6 +560,17 @@ impl Workspace {
             .collect()
     }
 
+    /// "Remove from recent files" (#696): the row goes at once, the shortcut after it.
+    pub(in crate::workspace) fn remove_recent_on_home(
+        &self,
+        path: &std::path::Path,
+        cx: &mut Context<Self>,
+    ) {
+        if let Some(page) = self.home_here() {
+            page.view.update(cx, |home, cx| home.remove_recent(path, cx));
+        }
+    }
+
     /// Reloads on window activation; recent files may have changed.
     pub(super) fn home_refresh(&self, cx: &mut App) {
         for page in &self.pages.homes {

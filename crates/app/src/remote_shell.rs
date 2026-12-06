@@ -1472,6 +1472,9 @@ impl Shell for RemoteShell {
     fn recent_files(&self, limit: usize) -> Vec<crate::home::RecentFile> {
         self.inner.recent_files(limit)
     }
+    fn remove_recent_file(&self, path: &Path) -> Result<(), ShellError> {
+        self.inner.remove_recent_file(path)
+    }
     fn is_ejectable(&self, root: &Path) -> bool {
         remote(root).is_none() && self.inner.is_ejectable(root)
     }

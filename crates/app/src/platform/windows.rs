@@ -1482,6 +1482,38 @@ impl Shell for WinShell {
         out
     }
 
+    fn remove_recent_file(&self, path: &Path) -> Result<(), ShellError> {
+        use windows::Win32::UI::Shell::FOLDERID_Recent;
+        debug_assert!(
+            !arke_core::fs::is_ui_thread(),
+            "remove_recent_file must not run on the UI thread"
+        );
+        let Some(dir) = known_folder(&FOLDERID_Recent) else {
+            return Ok(());
+        };
+        let same = |a: &Path, b: &Path| {
+            a.to_string_lossy()
+                .eq_ignore_ascii_case(&b.to_string_lossy())
+        };
+        // Every shortcut to the file goes (it can have more than one), and nothing else.
+        for entry in std::fs::read_dir(&dir)?.filter_map(Result::ok) {
+            let link = entry.path();
+            if !link
+                .extension()
+                .is_some_and(|x| x.eq_ignore_ascii_case("lnk"))
+            {
+                continue;
+            }
+            let Some((target, _)) = self.shortcut_target(&link) else {
+                continue;
+            };
+            if same(&arke_core::path::unverbatim(&target), path) {
+                std::fs::remove_file(&link)?;
+            }
+        }
+        Ok(())
+    }
+
     fn is_ejectable(&self, root: &Path) -> bool {
         crate::platform::windows::eject::is_ejectable(root)
     }

@@ -690,6 +690,17 @@ menu.open_file_location:
   ru: "Расположение файла"
   fr: "Ouvrir l'emplacement du fichier"
   ko: "파일 위치 열기"
+menu.remove_recent:
+  en: Remove from recent files
+  zh-TW: 從最近使用的檔案中移除
+  zh-CN: 从最近使用的文件中删除
+  de: Aus zuletzt verwendeten Dateien entfernen
+  es: Quitar de archivos recientes
+  pt-BR: Remover dos arquivos recentes
+  ja: 最近使ったファイルから削除
+  ru: "Удалить из списка недавних файлов"
+  fr: "Supprimer des fichiers récents"
+  ko: "최근 파일에서 제거"
 menu.go_to_link_target:
   en: Go to link target
   zh-TW: 前往連結目標

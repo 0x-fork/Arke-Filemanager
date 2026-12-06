@@ -4134,6 +4134,17 @@ settings.recycle_pinned:
   ru: "Корзина в избранном"
   fr: "Corbeille dans les favoris"
   ko: "즐겨찾기에 휴지통 표시"
+settings.home_recent:
+  en: "Recent files on Home"
+  zh-TW: "在首頁顯示最近使用的檔案"
+  zh-CN: "在主页显示最近使用的文件"
+  de: "Zuletzt verwendete Dateien auf der Startseite"
+  es: "Archivos recientes en Inicio"
+  pt-BR: "Arquivos recentes no Início"
+  ja: "ホームに最近使ったファイルを表示"
+  ru: "Недавние файлы на главной"
+  fr: "Fichiers récents sur l'accueil"
+  ko: "홈에 최근 파일 표시"
 settings.value_none:
   en: "None"
   zh-TW: "無"

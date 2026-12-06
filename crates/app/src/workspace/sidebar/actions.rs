@@ -125,6 +125,9 @@ impl Workspace {
             SidebarAction::RevealFile(path) => {
                 self.run_home_event(&crate::home::HomeEvent::Reveal(path), window, cx);
             }
+            SidebarAction::RemoveRecent(path) => {
+                self.remove_recent_on_home(&path, cx);
+            }
             SidebarAction::CopyPath(path) => {
                 let shell = Arc::clone(&self.services.shell);
                 crate::explorer::spawn_thread("copy-path", move || {
