@@ -115,6 +115,56 @@ fn icon_sizes_by_keys_and_ctrl_wheel(cx: &mut TestAppContext) {
     assert_eq!(icons_of(&view, cx), (ViewMode::Icons, between));
 }
 
+fn pinch(
+    cx: &mut VisualTestContext,
+    view: &Entity<Explorer>,
+    phase: gpui::TouchPhase,
+    delta: f32,
+) {
+    let list = view.update(cx, |v, _| v.list_bounds_for_test());
+    cx.simulate_event(gpui::PinchEvent {
+        position: list.origin + point(px(80.), px(60.)),
+        delta,
+        modifiers: Modifiers::default(),
+        phase,
+    });
+    cx.run_until_parked();
+}
+
+/// A touchpad pinch (Direct Manipulation's `PinchEvent`, no Ctrl key) sizes the icons: small
+/// changes add up to a step, spreading the fingers grows them, pinching in shrinks them, and the
+/// list doesn't scroll (#825).
+#[gpui::test]
+fn touchpad_pinch_sizes_the_icons(cx: &mut TestAppContext) {
+    use gpui::TouchPhase::{Ended, Moved, Started};
+    let fs = FakeFs::new();
+    fs.insert_many(r"C:\many", 300);
+    let (view, cx) = setup(cx, fs, Arc::default(), r"C:\many");
+    wait_until(cx, &view, "load", loaded(r"C:\many"));
+    cx.simulate_keystrokes("ctrl-shift-3");
+    assert_eq!(icons_of(&view, cx), (ViewMode::Icons, IconSize::MEDIUM));
+
+    pinch(cx, &view, Started, 0.);
+    // Each update alone is under a step.
+    pinch(cx, &view, Moved, 0.12);
+    assert_eq!(icons_of(&view, cx), (ViewMode::Icons, IconSize::MEDIUM));
+    pinch(cx, &view, Moved, 0.12);
+    pinch(cx, &view, Ended, 0.);
+    let (mode, grown) = icons_of(&view, cx);
+    assert_eq!(mode, ViewMode::Icons);
+    assert!(grown > IconSize::MEDIUM, "spreading the fingers grows them");
+    assert_eq!(view.update(cx, |v, _| v.list_scroll_for_test().y), px(0.));
+
+    pinch(cx, &view, Started, 0.);
+    pinch(cx, &view, Moved, -0.45);
+    pinch(cx, &view, Ended, 0.);
+    let (mode, shrunk) = icons_of(&view, cx);
+    assert!(
+        mode == ViewMode::Details || shrunk < grown,
+        "pinching in shrinks them"
+    );
+}
+
 /// The view options flyout: opens from the view switcher, switches the layout, its slider sets any
 /// icon size (remembered for the folder), its switches change the settings, and Esc closes it.
 #[gpui::test]
