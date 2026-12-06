@@ -1,6 +1,7 @@
 ---
 default: minor
 highlight: 2
+media: photo-wall
 ---
 
 # Photos view

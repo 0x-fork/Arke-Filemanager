@@ -1,6 +1,7 @@
 ---
 default: minor
 highlight: 3
+media: languages
 ---
 
 # Russian, French and Korean

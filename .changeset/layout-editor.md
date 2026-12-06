@@ -1,6 +1,7 @@
 ---
 default: minor
 highlight: 1
+media: layout-editor
 ---
 
 # Layout editor

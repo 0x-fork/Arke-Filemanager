@@ -1,6 +1,7 @@
 ---
 default: minor
 highlight: 4
+media: settings
 ---
 
 # A new Settings
