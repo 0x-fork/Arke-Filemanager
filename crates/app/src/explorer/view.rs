@@ -94,6 +94,9 @@ pub(crate) struct Measured {
     pub(super) ui_scale: f32,
     /// The grid's column count, from its width.
     pub(crate) grid_cols: usize,
+    /// Space left of the grid's first column: half of what the columns leave over, so the grid
+    /// sits centered in the list (#854). Drawing, the marquee and tests all read this one value.
+    pub(crate) grid_left: Pixels,
 }
 
 impl Measured {
@@ -111,6 +114,7 @@ impl Measured {
             header_x: Rc::default(),
             ui_scale: 1.,
             grid_cols: 1,
+            grid_left: theme::s_8(),
         }
     }
 }
