@@ -1272,6 +1272,28 @@ path.no_folders:
   ru: "Нет папок"
   fr: "Aucun dossier"
   ko: "폴더 없음"
+path.history:
+  en: Recent locations
+  zh-TW: 最近的位置
+  zh-CN: 最近的位置
+  de: Zuletzt besuchte Orte
+  es: Ubicaciones recientes
+  pt-BR: Locais recentes
+  ja: 最近の場所
+  ru: "Недавние расположения"
+  fr: "Emplacements récents"
+  ko: "최근 위치"
+path.no_history:
+  en: No recent locations
+  zh-TW: 沒有最近的位置
+  zh-CN: 没有最近的位置
+  de: Keine zuletzt besuchten Orte
+  es: Sin ubicaciones recientes
+  pt-BR: Nenhum local recente
+  ja: 最近の場所はありません
+  ru: "Нет недавних расположений"
+  fr: "Aucun emplacement récent"
+  ko: "최근 위치 없음"
 path.suggest_hint:
   en: "↑↓ choose · Tab complete · Enter go"
   zh-TW: ↑↓ 選擇 · Tab 補完 · Enter 前往

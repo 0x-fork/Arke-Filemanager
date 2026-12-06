@@ -12,6 +12,8 @@
 //!   and the network shares opened before (#354). The menu opens under the bar, or above it when
 //!   there is no room below.
 //! - While typing, matching folders show below: Up/Down to pick, Tab to complete, Enter to go.
+//! - A ⌄ button ends the bar (Alt+Down or F4 in the box): the folders visited or typed lately,
+//!   newest first, each once, up to 20, from the settings' `recent`; its last row clears them.
 //! - With the tabs in the title bar, a magnifier ends the bar: it (or Ctrl+F) turns the same box
 //!   into the pane's search box (`explorer/top_bar.rs`).
 //! - The Home page has the bar too, reading "Home" (#479, `Explorer::render_home_path_row`): it
@@ -46,7 +48,10 @@ use crate::components::MenuRow;
 use crate::text_input::TextInput;
 use crate::theme::{self, UiFont as _};
 
-actions!(explorer, [PathUp, PathDown, PathAccept, PathClose]);
+actions!(
+    explorer,
+    [PathUp, PathDown, PathAccept, PathClose, PathRecent]
+);
 
 /// Empty space kept at the end of the path bar so there's always somewhere to click to edit the
 /// path (the breadcrumbs collapse before eating into it).
@@ -84,6 +89,9 @@ pub(super) fn bind_keys(cx: &mut App) {
         KeyBinding::new("up", PathUp, bar),
         KeyBinding::new("down", PathDown, bar),
         KeyBinding::new("tab", PathAccept, bar),
+        // The list of recent locations, as File Explorer's address bar opens it.
+        KeyBinding::new("alt-down", PathRecent, bar),
+        KeyBinding::new("f4", PathRecent, bar),
         KeyBinding::new("up", PathUp, popup),
         KeyBinding::new("down", PathDown, popup),
         KeyBinding::new("enter", PathAccept, popup),
@@ -100,6 +108,8 @@ enum Menu {
     Tail,
     /// The › before the first segment: Home, Documents, the drives and network shares (#354).
     Roots,
+    /// The button at the bar's end: the locations visited or typed lately, newest first.
+    Recent,
 }
 
 /// What a menu row opens.
@@ -108,6 +118,26 @@ enum Go {
     Folder(PathBuf),
     /// Arke's Home page (the workspace opens it).
     Home,
+    /// Not a place: forgets the recent locations.
+    ClearHistory,
+}
+
+/// How many recent locations the list shows.
+const RECENT_SHOWN: usize = 20;
+
+/// The locations the recent list shows: `recent` (newest first, as the settings keep it) with each
+/// place once, however it was spelled, and no more than [`RECENT_SHOWN`].
+fn recent_locations(recent: &[PathBuf]) -> Vec<PathBuf> {
+    let mut shown: Vec<PathBuf> = Vec::new();
+    for path in recent {
+        if shown.len() == RECENT_SHOWN {
+            break;
+        }
+        if !shown.iter().any(|p| arke_core::path::same(p, path)) {
+            shown.push(path.clone());
+        }
+    }
+    shown
 }
 
 /// A row of the › and "…" menus.
@@ -137,7 +167,7 @@ impl PopupItem {
     fn path(&self) -> Option<&Path> {
         match &self.go {
             Go::Folder(path) => Some(path),
-            Go::Home => None,
+            Go::Home | Go::ClearHistory => None,
         }
     }
 }
@@ -627,8 +657,58 @@ impl Explorer {
         match target {
             Some(Go::Folder(target)) => self.open_from_path_bar(target, cx),
             Some(Go::Home) => cx.emit(super::ExplorerEvent::OpenHome),
+            Some(Go::ClearHistory) => {
+                // The same history "Clear history" in the bar's right-click menu forgets.
+                crate::settings::SettingsStore::global(cx)
+                    .update(cx, |s, cx| s.update(|st| st.recent.clear(), cx));
+            }
             None => {}
         }
+    }
+
+    /// The button at the bar's end (or Alt+Down, F4) opens the list of recent locations: the
+    /// folders visited or typed lately, newest first, each once, with a row that forgets them.
+    /// While the path is being typed the typing ends: the list takes the keyboard, and choosing a
+    /// place goes there.
+    pub(crate) fn show_recent(
+        &mut self,
+        at: Pixels,
+        keys: bool,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        self.path_bar.editing = false;
+        self.clear_suggestions();
+        let recent = crate::settings::SettingsStore::global(cx)
+            .read(cx)
+            .settings
+            .recent
+            .clone();
+        let mut items: Vec<PopupItem> = recent_locations(&recent)
+            .into_iter()
+            .map(|path| PopupItem::folder(path.display().to_string(), path))
+            .collect();
+        if !items.is_empty() {
+            items.push(PopupItem {
+                name: t!("menu.clear_history").into_owned(),
+                go: Go::ClearHistory,
+                icon: Some(Icon::Trash),
+                detail: None,
+                group: true,
+            });
+        }
+        self.open_path_popup(Some(items), None, Menu::Recent, at, keys, window, cx);
+    }
+
+    /// Alt+Down or F4 in the path box: the recent locations, under the bar's end.
+    pub(super) fn path_recent(
+        &mut self,
+        _: &PathRecent,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        let at = self.path_bar.bounds.get().right() - theme::s_16();
+        self.show_recent(at, true, window, cx);
     }
 
     // ───────────────────────── Autocomplete ─────────────────────────
@@ -854,7 +934,8 @@ impl Explorer {
         } else {
             Pixels::ZERO
         };
-        px(2.) + theme::s_4() * 2. + theme::s_20() * 2. + path_blank_min() + magnifier
+        // The two ›, and the button of the recent locations.
+        px(2.) + theme::s_4() * 2. + theme::s_20() * 3. + path_blank_min() + magnifier
     }
 
     /// Segments to draw (index, name and path; None is the collapsed "…"), total count, and the
@@ -1069,6 +1150,7 @@ impl Explorer {
                 .on_action(cx.listener(Self::path_up))
                 .on_action(cx.listener(Self::path_down))
                 .on_action(cx.listener(Self::path_accept))
+                .on_action(cx.listener(Self::path_recent))
                 // A press anywhere else ends editing, as clicking the list does, even on parts that
                 // don't take focus (header rows, the sidebar, the title row). Not while the input's
                 // own edit menu is open: that press is for the menu.
@@ -1079,6 +1161,7 @@ impl Explorer {
                 }))
                 .px(theme::s_8())
                 .child(div().flex_1().min_w_0().child(self.path_bar.input.clone()))
+                .child(Self::recent_button(false, cx))
                 .into_any_element();
         }
         // On Home (#479) the bar reads "Home": no folder, so no levels, no trailing › and no
@@ -1152,7 +1235,34 @@ impl Explorer {
                             .into()
                     }),
             )
+            .when(!compact, |bar| {
+                bar.child(Self::recent_button(open_menu == Some(Menu::Recent), cx))
+            })
             .children(magnifier)
+            .into_any_element()
+    }
+
+    /// The button at the bar's end: the recent locations (Alt+Down, F4), its arrow turned down
+    /// while the list is open.
+    fn recent_button(open: bool, cx: &mut Context<Self>) -> AnyElement {
+        crate::components::IconButton::new("path-recent", Icon::ChevronRight, t!("path.history"))
+            .size(crate::components::IconButtonSize::Small)
+            .icon_color(theme::text_subtle())
+            .selected(open)
+            .expanded(open)
+            .turn(std::f32::consts::FRAC_PI_2)
+            .into_div()
+            .debug_selector(|| "path-recent".to_owned())
+            .aria_keyshortcuts("Alt+Down")
+            .a11y_on_expand(crumb_recent(cx.entity().downgrade()))
+            .on_click(cx.listener(|this, e: &ClickEvent, window, cx| {
+                // Not a click on the bar, which would start editing the path.
+                cx.stop_propagation();
+                if this.reopens_dismissed(Menu::Recent, None, e) {
+                    return;
+                }
+                this.show_recent(e.position().x, e.is_keyboard(), window, cx);
+            }))
             .into_any_element()
     }
 
@@ -1274,10 +1384,12 @@ impl Explorer {
     ) -> Option<AnyElement> {
         let popup = self.path_bar.popup.as_mut()?;
         let control = crate::popup::rect_to_screen(window, popup.control);
+        // The recent locations hang from the bar's end: their right edge lines up with the button.
+        let align_right = popup.menu == Menu::Recent;
         popup.popup.ensure(
             || crate::popup::Anchor::Below {
                 control,
-                align_right: false,
+                align_right,
             },
             |this: &mut Self| this.path_bar.popup.as_mut().map(|p| &mut p.popup),
             Self::path_popup_panel,
@@ -1357,7 +1469,14 @@ impl Explorer {
         let owner = popup.popup.owner();
         let body: AnyElement = match &popup.items {
             None => note(t!("info.loading").into_owned()),
-            Some(items) if items.is_empty() => note(t!("path.no_folders").into_owned()),
+            Some(items) if items.is_empty() => note(
+                if popup.menu == Menu::Recent {
+                    t!("path.no_history")
+                } else {
+                    t!("path.no_folders")
+                }
+                .into_owned(),
+            ),
             Some(items) => div()
                 .relative()
                 .child(
@@ -1408,14 +1527,15 @@ impl Explorer {
                 ))
                 .into_any_element(),
         };
-        let roots = popup.menu == Menu::Roots;
+        // The drives and the recent locations list wider names than a folder's.
+        let wide = matches!(popup.menu, Menu::Roots | Menu::Recent);
         let panel = menu_panel("path-popup")
-            .aria_label(if roots {
-                t!("a11y.roots")
-            } else {
-                t!("a11y.subfolders")
+            .aria_label(match popup.menu {
+                Menu::Roots => t!("a11y.roots"),
+                Menu::Recent => t!("path.history"),
+                Menu::Levels | Menu::Tail => t!("a11y.subfolders"),
             })
-            .w(if roots { roots_popup_w() } else { popup_w() })
+            .w(if wide { roots_popup_w() } else { popup_w() })
             .child(body);
         // A menu: a short fade where it is, as the context menus.
         if !crate::motion::enabled() {
@@ -1758,6 +1878,23 @@ fn crumb_roots(
     }
 }
 
+/// What a screen reader's expand and collapse do on the button of the recent locations: list
+/// them, or close the list.
+fn crumb_recent(
+    view: gpui::WeakEntity<super::Explorer>,
+) -> impl Fn(bool, &mut Window, &mut App) + 'static {
+    move |want, window, cx| {
+        let _ = view.update(cx, |this, cx| {
+            if want {
+                let at = this.path_bar.bounds.get().right() - theme::s_16();
+                this.show_recent(at, true, window, cx);
+            } else {
+                this.close_path_popup(window, cx);
+            }
+        });
+    }
+}
+
 /// The › between segments: clickable (lists folders) and rotates to ⌄ while open.
 fn chevron_button(
     id: impl Into<gpui::ElementId>,
@@ -1920,6 +2057,20 @@ impl Explorer {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn the_recent_list_shows_each_place_once_and_at_most_twenty() {
+        let paths = |list: &[&str]| list.iter().map(PathBuf::from).collect::<Vec<_>>();
+        assert_eq!(
+            recent_locations(&paths(&[r"C:\a", r"c:\A\", r"C:\b", r"C:\a"])),
+            paths(&[r"C:\a", r"C:\b"])
+        );
+        let many: Vec<PathBuf> = (0..50).map(|n| PathBuf::from(format!(r"D:\f{n}"))).collect();
+        let shown = recent_locations(&many);
+        assert_eq!(shown.len(), RECENT_SHOWN);
+        assert_eq!(shown[0], many[0], "newest first, as kept");
+        assert!(recent_locations(&[]).is_empty());
+    }
 
     #[test]
     fn splits_typed_paths() {

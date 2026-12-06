@@ -239,6 +239,73 @@ fn shell_places_typed_in_the_path_bar_open_in_file_explorer(cx: &mut TestAppCont
     assert_eq!(opened(&shell).len(), 3);
 }
 
+/// The path bar's list of recent locations: Alt+Down in the box (or the button at the bar's end)
+/// opens the folders visited or typed lately, newest first and each once, the keyboard on the
+/// list; Enter on one goes there; its last row forgets them all.
+#[gpui::test]
+fn the_path_bar_lists_recent_locations(cx: &mut TestAppContext) {
+    let fs = FakeFs::new();
+    for dir in [r"C:\a", r"C:\b", r"C:\c"] {
+        fs.insert_many(dir, 1);
+    }
+    let (view, cx) = setup(cx, fs, Arc::default(), r"C:\a");
+    wait_until(cx, &view, "load", loaded(r"C:\a"));
+    // The settings keep spellings apart; the list shows a place once.
+    cx.update(|_, cx| {
+        SettingsStore::global(cx).update(cx, |s, cx| {
+            s.update(
+                |st| {
+                    st.recent = [r"C:\c", r"C:\b", r"c:\B\", r"C:\a"]
+                        .map(PathBuf::from)
+                        .to_vec();
+                },
+                cx,
+            );
+        });
+    });
+    let rows = |view: &Entity<Explorer>, cx: &mut VisualTestContext| {
+        view.update(cx, |v, _| v.path_popup_rows_for_test())
+            .map(|rows| rows.into_iter().map(|row| row.0).collect::<Vec<_>>())
+    };
+
+    cx.dispatch_action(FocusPathBar);
+    cx.simulate_keystrokes("alt-down");
+    cx.run_until_parked();
+    assert_eq!(
+        rows(&view, cx),
+        Some(vec![
+            r"C:\c".to_owned(),
+            r"C:\b".to_owned(),
+            r"C:\a".to_owned(),
+            t!("menu.clear_history").into_owned(),
+        ])
+    );
+    assert!(
+        !super::path_bar::editing_path(cx),
+        "the list takes the keyboard from the box"
+    );
+
+    // Down to the second row, Enter: there.
+    cx.simulate_keystrokes("down down enter");
+    wait_until(cx, &view, "a recent folder", loaded(r"C:\b"));
+    assert_eq!(rows(&view, cx), None, "the list closed");
+
+    // F4 opens it too; the last row forgets the locations.
+    cx.dispatch_action(FocusPathBar);
+    cx.simulate_keystrokes("f4");
+    cx.run_until_parked();
+    assert_eq!(rows(&view, cx).map(|r| r.len()), Some(4));
+    cx.simulate_keystrokes("up enter");
+    cx.run_until_parked();
+    cx.update(|_, cx| {
+        assert!(SettingsStore::global(cx).read(cx).settings.recent.is_empty());
+    });
+    cx.dispatch_action(FocusPathBar);
+    cx.simulate_keystrokes("alt-down");
+    cx.run_until_parked();
+    assert_eq!(rows(&view, cx), Some(Vec::new()), "nothing to list");
+}
+
 /// #479: Home has the path bar too, reading "Home". Ctrl+L there edits it with an empty box and
 /// Home stays; Esc gives the keyboard back to Home with nothing changed; a click on the bar's
 /// blank end edits it as on a folder; a path typed there and Enter opens it in this tab, Home

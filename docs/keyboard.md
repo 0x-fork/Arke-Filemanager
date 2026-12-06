@@ -212,6 +212,7 @@ the keyboard on its first button: Retry, or Sign in.
 | Up, Down | Move through the suggestions |
 | Tab | Accept the highlighted suggestion |
 | Enter | Go to the path (or to the highlighted suggestion) |
+| Alt+Down or F4 | In the box: the recent locations, the last 20 folders visited or typed, newest first. Up, Down and Enter choose; the last row clears them. The ⌄ button at the bar's end opens the same list |
 | Esc | Close the suggestions or leave the path bar |
 
 The Home page has the path bar too: Ctrl+L there (or a click on the bar) gives an empty box, Enter
