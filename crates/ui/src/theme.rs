@@ -1946,7 +1946,28 @@ pub fn place_tint(icon: Icon) -> Option<(Rgba, Rgba)> {
 }
 
 fn place_tint_in(icon: Icon, palette: &Palette, dark: bool) -> Option<(Rgba, Rgba)> {
-    let (hue, chroma) = match icon {
+    let (hue, chroma) = place_hue(icon)?;
+    let line = in_gamut(palette.kind_l, palette.kind_c * chroma, hue);
+    Some((line, alpha(line, if dark { 0.24 } else { 0.18 })))
+}
+
+/// Lightness of a known folder's glyph on the folder's front ([`folder_glyph_color`]): darker
+/// than the file types' so it reads as a graphic (3:1) on the light amber.
+const FOLDER_GLYPH_L: f32 = 0.5;
+
+/// Color of the glyph a known folder (Desktop, Downloads...) wears on the folder's front in the
+/// file list (#915), by its place icon ([`Icon::KfDesktop`]...): the place's hue from
+/// [`place_tint`], so the list and the sidebar agree. The folder is the same amber in both themes
+/// ([`folder_colors`]), so the glyph is too. `None` for an icon with no glyph.
+pub fn folder_glyph_color(icon: Icon) -> Option<Rgba> {
+    icon.folder_glyph()?;
+    let (hue, chroma) = place_hue(icon)?;
+    Some(in_gamut(FOLDER_GLYPH_L, LIGHT.kind_c * chroma, hue))
+}
+
+/// Hue and relative chroma of a colored place icon.
+const fn place_hue(icon: Icon) -> Option<(f32, f32)> {
+    Some(match icon {
         Icon::KfHome => (50., 1.),
         Icon::KfUser => (295., 1.),
         Icon::KfDesktop => (215., 1.),
@@ -1958,9 +1979,7 @@ fn place_tint_in(icon: Icon, palette: &Palette, dark: bool) -> Option<(Rgba, Rgb
         Icon::Cloud => (235., 1.),
         Icon::Drive | Icon::NetDrive | Icon::Terminal => (250., 0.4),
         _ => return None,
-    };
-    let line = in_gamut(palette.kind_l, palette.kind_c * chroma, hue);
-    Some((line, alpha(line, if dark { 0.24 } else { 0.18 })))
+    })
 }
 
 /// Page fill and outline (same in both themes: white paper).
@@ -2131,6 +2150,41 @@ mod tests {
             assert_eq!(unique.len(), lines.len(), "dark={dark}");
         }
         assert!(place_tint_in(Icon::Copy, &LIGHT, false).is_none());
+    }
+
+    /// The known folders' glyphs on the folder in the file list (#915) read as graphics (3:1)
+    /// on the folder's front, small and large, which is the same in both themes; no two share a
+    /// color; and only those six places have one.
+    #[test]
+    fn folder_glyphs_read_on_the_folder() {
+        let known = [
+            Icon::KfDesktop,
+            Icon::KfDownload,
+            Icon::KfDocuments,
+            Icon::KfPictures,
+            Icon::KfMusic,
+            Icon::KfVideos,
+        ];
+        let (_, front) = folder_colors();
+        let (_, _, lip) = folder_depth_colors();
+        let colors = known.map(|icon| {
+            let glyph = folder_glyph_color(icon).expect("a glyph color");
+            for bg in [front, lip] {
+                assert!(
+                    contrast(glyph, bg) >= 3.0,
+                    "{icon:?}: {:.2}",
+                    contrast(glyph, bg)
+                );
+            }
+            pack(glyph)
+        });
+        let mut unique = colors.to_vec();
+        unique.sort_unstable();
+        unique.dedup();
+        assert_eq!(unique.len(), colors.len());
+        for other in [Icon::KfHome, Icon::KfUser, Icon::Cloud, Icon::Drive, Icon::Copy] {
+            assert!(folder_glyph_color(other).is_none(), "{other:?}");
+        }
     }
 
     /// Every text role meets its contrast target in both themes on both backgrounds.
