@@ -333,7 +333,7 @@ pub(crate) const MENU_PREFS: &[MenuPref] = &[
         key: "open_with",
         switch_id: Some("menu-pref-open_with"),
         icon: Icon::OpenWith,
-        label: &["menu.choose_app"],
+        label: &["menu.open_with_menu"],
         note: None,
     },
     MenuPref {
@@ -1192,7 +1192,12 @@ mod tests {
     /// list and the menu can't drift apart (#655), and reads as them in every language.
     #[test]
     fn rows_are_named_as_the_menu_names_them() {
-        let menu = include_str!("../explorer/menu/build.rs");
+        // The menu's rows, and its "Open with" submenu's row (#821).
+        let menu = [
+            include_str!("../explorer/menu/build.rs"),
+            include_str!("../explorer/menu/open_with.rs"),
+        ]
+        .concat();
         for pref in super::MENU_PREFS {
             assert!(!pref.label.is_empty(), "{}", pref.key);
             for key in pref.label {

@@ -746,6 +746,16 @@ const SHARED_STATE: &[(&str, &str)] = &[
         "whether the thumbnail handler probe has started; never drawn",
     ),
     (
+        "search_history.rs PUBLISHED",
+        "a snapshot of the visit history the integration API's search ranks with (#432); never \
+         drawn",
+    ),
+    (
+        "search_history.rs USED",
+        "whether the visit history ranks searches, for the integration API's search (#432); \
+         never drawn",
+    ),
+    (
         "layout/marks.rs BAR_ROOM",
         "how tall the layout editor's own pane bar was drawn, read only while it is open; a \
          change redraws the window",
