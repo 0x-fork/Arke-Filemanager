@@ -264,6 +264,23 @@ fn the_magnifier_and_the_close_button(cx: &mut TestAppContext) {
     assert!(drawn(cx, "path-bar"), "the path is back");
 }
 
+/// The magnifier opens the search in the path box on the default scope, as Ctrl+F does (#896).
+#[gpui::test]
+fn the_magnifier_starts_on_the_default_scope(cx: &mut TestAppContext) {
+    use crate::explorer::scope::Scope;
+    let (_ws, view, cx) = open_in_title(cx, 1500., NavPlace::SidebarTop);
+    cx.update(|_, cx| {
+        crate::settings::SettingsStore::global(cx).update(cx, |s, cx| {
+            s.update(|st| st.search_default = Scope::Subfolders, cx);
+        });
+    });
+    settle(cx);
+    let at = bounds(cx, "path-search").center();
+    click(cx, at);
+    assert!(searching(cx, &view));
+    assert_eq!(view.read_with(cx, |v, _| v.scope()), Scope::Subfolders);
+}
+
 /// With a query the box stays the search, even without the keyboard; Ctrl+L shows the path
 /// (the query kept), and leaving it brings the search back. Esc in the box clears it first, and
 /// in the empty box brings the path back.

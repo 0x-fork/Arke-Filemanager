@@ -3373,13 +3373,21 @@ settings.search_ranking:
   pt-BR: Resultados
   ja: 結果
 settings.search_default:
-  en: Ctrl+F searches
-  zh-TW: Ctrl+F 搜尋範圍
-  zh-CN: Ctrl+F 搜索范围
-  de: Strg+F durchsucht
-  es: Ctrl+F busca en
-  pt-BR: Ctrl+F pesquisa em
-  ja: Ctrl+F の検索範囲
+  en: Default search scope
+  zh-TW: 搜尋框預設範圍
+  zh-CN: 搜索框默认范围
+  de: Standard-Suchbereich
+  es: Ámbito de búsqueda predeterminado
+  pt-BR: Escopo de pesquisa padrão
+  ja: 既定の検索範囲
+settings.search_default_desc:
+  en: Where an empty search box starts, whether you press Ctrl+F or click into it
+  zh-TW: 空的搜尋框從哪個範圍開始，不論按 Ctrl+F 或用滑鼠點進去
+  zh-CN: 空的搜索框从哪个范围开始，无论按 Ctrl+F 还是用鼠标点进去
+  de: Womit ein leeres Suchfeld beginnt, ob per Strg+F oder per Klick
+  es: Dónde empieza un cuadro de búsqueda vacío, con Ctrl+F o al hacer clic
+  pt-BR: Onde uma caixa de pesquisa vazia começa, com Ctrl+F ou ao clicar nela
+  ja: 空の検索ボックスがどの範囲で始まるか。Ctrl+F でもクリックでも同じです
 settings.search_history:
   en: "Put what you open first"
   zh-TW: "常用的排前面"
