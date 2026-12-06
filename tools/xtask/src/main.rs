@@ -775,9 +775,8 @@ fn make_latest_copies(packaged: &[PathBuf], version: &str) -> Result<Vec<PathBuf
         });
         if let Some(file) = made {
             let copy = file.with_file_name(&fixed);
-            std::fs::copy(file, &copy).with_context(|| {
-                format!("copying {} to {}", file.display(), copy.display())
-            })?;
+            std::fs::copy(file, &copy)
+                .with_context(|| format!("copying {} to {}", file.display(), copy.display()))?;
             write_sha256(&copy)?;
             copies.push(copy);
         }
@@ -1111,10 +1110,6 @@ fn prebuilt(args: &[String]) -> Result<(String, Vec<PathBuf>)> {
 /// page opens on the download table ([`download_table`]); a stable release also has the exes and
 /// installers under names without a version ([`make_latest_copies`]), each with its own .sha256
 /// and .minisig, for the README's links.
-#[expect(
-    clippy::too_many_lines,
-    reason = "the release's steps in order: create, upload, the unversioned copies, the page"
-)]
 fn cmd_publish(args: &[String]) -> Result<()> {
     let repo = releases_repo();
     ensure!(
