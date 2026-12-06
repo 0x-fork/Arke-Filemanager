@@ -140,6 +140,67 @@ fn copy_cut_paste_through_clipboard(cx: &mut TestAppContext) {
     );
 }
 
+/// After Copy the copied rows flash once, quietly (no toast); after Cut the cut items stay faded
+/// in every view, the column view's parent column too, once a folder beside them is opened.
+#[gpui::test]
+fn copied_items_flash_and_cut_items_fade_in_the_parent_column(cx: &mut TestAppContext) {
+    let fs = FakeFs::new();
+    fs.insert_dir(
+        r"C:\m",
+        vec![dir("one"), file("a.txt", 1), file("b.txt", 1)],
+    );
+    fs.insert_dir(r"C:\m\one", vec![file("x.txt", 1)]);
+    let shell = Arc::new(FakeShell::default());
+    let (view, cx) = setup(cx, fs, Arc::clone(&shell), r"C:\m");
+    wait_until(cx, &view, "load", loaded(r"C:\m"));
+    // Order: one, a.txt, b.txt.
+    let names: Vec<Arc<str>> = ["one", "a.txt", "b.txt"].map(Arc::from).to_vec();
+
+    cx.simulate_keystrokes("down down ctrl-c");
+    wait_shell("copied", || shell.clipboard().is_some_and(|c| !c.cut));
+    // The clipboard is written on its own thread; the flash starts once it reports back.
+    let deadline = Instant::now() + Duration::from_secs(20);
+    let flashing = loop {
+        cx.run_until_parked();
+        if let Some((_, flags)) = view.update(cx, |v, cx| v.copy_flash_flags(&names, cx)) {
+            break flags;
+        }
+        assert!(
+            Instant::now() < deadline,
+            "timed out waiting for the copy flash"
+        );
+        std::thread::sleep(Duration::from_millis(5));
+    };
+    assert_eq!(flashing, [false, true, false], "only the copied row flashes");
+    assert_eq!(view.update(cx, |v, _| v.notice.text.clone()), None);
+
+    cx.simulate_keystrokes("down ctrl-x");
+    wait_shell("cut", || shell.clipboard().is_some_and(|c| c.cut));
+    let deadline = Instant::now() + Duration::from_secs(20);
+    loop {
+        cx.run_until_parked();
+        if view.update(cx, |v, cx| v.cut_flags(&names, cx)) == [false, false, true] {
+            break;
+        }
+        assert!(
+            Instant::now() < deadline,
+            "timed out waiting for the cut marks"
+        );
+        std::thread::sleep(Duration::from_millis(5));
+    }
+
+    // The column view, in the folder beside them: the parent column lists them, still faded.
+    cx.dispatch_action(crate::explorer::ViewColumns);
+    view.update(cx, |v, cx| {
+        v.navigate(PathBuf::from(r"C:\m\one"), NavKind::New, cx);
+    });
+    wait_until(cx, &view, "one", loaded(r"C:\m\one"));
+    wait_until(cx, &view, "parent column", |v| {
+        v.parent_column_names().len() == 3
+    });
+    assert_eq!(view.update(cx, |v, cx| v.parent_column_cut(cx)), ["b.txt"]);
+}
+
 #[gpui::test]
 fn delete_recycles_and_selects_next(cx: &mut TestAppContext) {
     let fs = FakeFs::new();

@@ -210,6 +210,21 @@ pub(crate) struct CutMarks {
 
 impl Global for CutMarks {}
 
+/// Items just copied to the clipboard, which flash once in the pane that copied them
+/// ([`crate::motion::FLASH`] long): a light sign the copy went through, since a copy changes
+/// nothing else to look at.
+pub(crate) struct CopyFlash {
+    /// Differs per copy, so a second copy of the same items flashes again.
+    serial: u64,
+    /// The pane that copied them: the other side of a split tab doesn't flash.
+    view: gpui::EntityId,
+    parent: PathBuf,
+    names: HashSet<Arc<str>>,
+    at: std::time::Instant,
+}
+
+impl Global for CopyFlash {}
+
 /// A rename sent to the copy engine and not finished yet. The list still shows the old name
 /// until the watcher reports the new one, so an item opened in that moment (Enter or a double
 /// click right after naming a new folder) would open a path that is about to be gone: it opens
@@ -1241,10 +1256,23 @@ impl Explorer {
     ) {
         match result {
             Ok(seq) => {
+                // No toast: cut items are drawn faded until they are pasted, and copied ones
+                // flash once.
                 if cut {
                     cx.set_global(CutMarks { seq, parent, names });
+                } else {
+                    static NEXT_FLASH: std::sync::atomic::AtomicU64 =
+                        std::sync::atomic::AtomicU64::new(1);
+                    let serial = NEXT_FLASH.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+                    let view = cx.entity_id();
+                    cx.set_global(CopyFlash {
+                        serial,
+                        view,
+                        parent,
+                        names,
+                        at: std::time::Instant::now(),
+                    });
                 }
-                // No toast: cut items are drawn faded, and copying changes nothing to look at.
             }
             Err(e) => self.error = Some(t!("clip.failed", error = e).into_owned()),
         }
@@ -1253,14 +1281,41 @@ impl Explorer {
 
     /// Which of these names are currently cut and pending paste (drawn translucent).
     pub(crate) fn cut_flags(&self, names: &[Arc<str>], cx: &App) -> Vec<bool> {
+        match self.current_path() {
+            Some(dir) => self.cut_flags_in(dir, names, cx),
+            None => vec![false; names.len()],
+        }
+    }
+
+    /// Which of these names of the folder `dir` are cut and pending paste: the folder shown, or
+    /// the parent the column view lists beside it, so cut items stay faded there after going
+    /// into a folder next to them.
+    pub(crate) fn cut_flags_in(&self, dir: &Path, names: &[Arc<str>], cx: &App) -> Vec<bool> {
         let marks = cx.try_global::<CutMarks>().filter(|m| {
-            m.seq == self.services.shell.clipboard_seq()
-                && self.current_path() == Some(m.parent.as_path())
+            m.seq == self.services.shell.clipboard_seq() && m.parent.as_path() == dir
         });
         names
             .iter()
             .map(|n| marks.is_some_and(|m| m.names.contains(n)))
             .collect()
+    }
+
+    /// The copy flash for these names of the folder shown, while it runs in this pane: its
+    /// serial, and which of the names flash.
+    pub(crate) fn copy_flash_flags(
+        &self,
+        names: &[Arc<str>],
+        cx: &Context<Self>,
+    ) -> Option<(u64, Vec<bool>)> {
+        let flash = cx.try_global::<CopyFlash>().filter(|f| {
+            f.view == cx.entity_id()
+                && f.at.elapsed() < crate::motion::FLASH
+                && self.current_path() == Some(f.parent.as_path())
+        })?;
+        Some((
+            flash.serial,
+            names.iter().map(|n| flash.names.contains(n)).collect(),
+        ))
     }
 
     pub(super) fn paste_files(&mut self, _: &PasteFiles, _: &mut Window, cx: &mut Context<Self>) {
