@@ -121,7 +121,7 @@ actions!(
         ToggleSidebar,
         /// The welcome page (`workspace/welcome.rs`), again, in a tab of its own.
         OpenSetupGuide,
-        /// Shows Home in this tab (Alt+Home, #878).
+        /// Shows Home in this tab (#878; no key by default, as in File Explorer).
         GoHome
     ]
 );
@@ -151,10 +151,6 @@ pub(crate) fn bind_keys(cx: &mut App) {
         KeyBinding::new("ctrl-shift-s", ToggleSyncBrowsing, ctx),
         KeyBinding::new("ctrl-shift-d", CompareFolders, ctx),
         KeyBinding::new("ctrl-b", ToggleSidebar, ctx),
-        // The one default key of "Go to Home" (also listed in `commands.rs`). To be checked
-        // against File Explorer on Windows 11; remove it here and there if File Explorer gives
-        // Alt+Home to something else.
-        KeyBinding::new("alt-home", GoHome, ctx),
         KeyBinding::new("f6", sidebar_keys::FocusNextRegion, ctx),
         KeyBinding::new("shift-f6", sidebar_keys::FocusPrevRegion, ctx),
     ]);

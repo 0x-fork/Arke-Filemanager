@@ -219,7 +219,10 @@ fn clicking_the_search_box_starts_on_the_default_scope(cx: &mut TestAppContext) 
     cx.run_until_parked();
     let scope = |cx: &mut VisualTestContext| view.update(cx, |v, _| v.scope());
     let click_box = |cx: &mut VisualTestContext| {
-        let at = cx.debug_bounds("filter-box").expect("search box drawn").center();
+        let at = cx
+            .debug_bounds("filter-box")
+            .expect("search box drawn")
+            .center();
         cx.simulate_click(at, Modifiers::none());
         cx.run_until_parked();
     };
@@ -231,13 +234,18 @@ fn clicking_the_search_box_starts_on_the_default_scope(cx: &mut TestAppContext) 
 
     set_search_default(Scope::Subfolders, cx);
     click_box(cx);
-    assert_eq!(scope(cx), Scope::Subfolders, "a click starts on the default");
+    assert_eq!(
+        scope(cx),
+        Scope::Subfolders,
+        "a click starts on the default"
+    );
     assert!(
         view.update(cx, |v, _| v.query.is_empty()),
         "nothing typed yet, so the folder's items stay listed (#833)"
     );
     assert!(
-        view.update(cx, |v, _| !v.search.mode && v.search.waiting == Some(Scope::Subfolders)),
+        view.update(cx, |v, _| !v.search.mode
+            && v.search.waiting == Some(Scope::Subfolders)),
         "the scope waits for the first character and the folder stays listed"
     );
     assert_eq!(view.update(cx, |v, _| names(v)), ["a.txt"]);

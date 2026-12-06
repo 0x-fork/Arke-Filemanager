@@ -338,7 +338,7 @@ impl FileOp {
         )
     }
 
-    /// Verb locale key for notifications (`op.*` in `locales/app.yml`).
+    /// Verb locale key for notifications (`op.*` in the app's `locales/operations.yml`).
     pub const fn verb(&self) -> &'static str {
         match self {
             Self::Copy { .. } => "op.copy",

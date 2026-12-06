@@ -9,9 +9,9 @@ use rust_i18n::t;
 
 use super::tooltips::note_menu_open;
 use super::{
-    CompareFolders, DuplicateTab, GoHome, OpenPalette, OpenSetupGuide, OpenTerminal, OpenWorkspaces,
-    SelectDifferences, ToggleSyncBrowsing, Workspace, drag_area, sidebar, strip_drag_area, tabmove,
-    tabstrip, update_page,
+    CompareFolders, DuplicateTab, GoHome, OpenPalette, OpenSetupGuide, OpenTerminal,
+    OpenWorkspaces, SelectDifferences, ToggleSyncBrowsing, Workspace, drag_area, sidebar,
+    strip_drag_area, tabmove, tabstrip, update_page,
 };
 use crate::a11y::A11yExt as _;
 use crate::theme::{self, UiFont as _};

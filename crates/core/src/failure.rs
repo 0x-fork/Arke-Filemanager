@@ -215,7 +215,10 @@ mod tests {
 
     #[test]
     fn the_bin_calls_access_denied_busy_and_nothing_else() {
-        assert_eq!(in_recycle_bin(FailReason::AccessDenied), FailReason::StillBusy);
+        assert_eq!(
+            in_recycle_bin(FailReason::AccessDenied),
+            FailReason::StillBusy
+        );
         assert_eq!(in_recycle_bin(FailReason::InUse), FailReason::InUse);
         assert_eq!(in_recycle_bin(FailReason::ReadOnly), FailReason::ReadOnly);
         // Elsewhere it still means no permission.

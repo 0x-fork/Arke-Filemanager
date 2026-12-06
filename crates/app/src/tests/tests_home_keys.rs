@@ -538,13 +538,3 @@ fn up_on_home_over_a_drive_root_does_not_reopen_home(cx: &mut TestAppContext) {
     });
 }
 
-/// #878: Alt+Home (the "Go to Home" command) opens Home in this tab.
-#[gpui::test]
-fn alt_home_opens_home(cx: &mut TestAppContext) {
-    let (_ws, _shell, cx) = drive_root_window(cx);
-    assert!(cx.debug_bounds("home-path-row").is_none(), "a folder shows");
-    key(cx, "alt-home");
-    settle(cx, "Home opens", |cx| {
-        cx.debug_bounds("home-path-row").is_some()
-    });
-}

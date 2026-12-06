@@ -560,7 +560,7 @@ pub(crate) enum Label {
 }
 
 impl Label {
-    /// The key in `locales/app.yml`.
+    /// The key in `locales/menus.yml`.
     pub(crate) const fn key(self) -> &'static str {
         match self {
             Self::Move => "dnd.menu_move",

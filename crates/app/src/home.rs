@@ -305,6 +305,10 @@ fn usage_bar(used: f32) -> gpui::Div {
 
 /// The space of a place that has a card among the drives (`Some(None)`: no space known), or `None`
 /// when it has none: mapped drives are shown with the network, unless that is hidden.
+#[expect(
+    clippy::option_option,
+    reason = "whether the place has a card, then whether its space is known"
+)]
 fn drive_card_space(place: &Place, network_hidden: bool) -> Option<Option<(u64, u64)>> {
     match place.kind {
         PlaceKind::Drive { remote, space } if !remote || network_hidden => Some(space),

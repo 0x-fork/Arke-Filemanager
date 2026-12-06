@@ -228,8 +228,9 @@ pub(crate) static COMMANDS: &[Command] = &[
         also["backspace"],
         crate::explorer::GoUp
     ),
-    // Alt+Home: bound once, in `workspace.rs` (#878).
-    command!("go_home", WORKSPACE, ["alt-home"], crate::workspace::GoHome),
+    // No key by default (#878): File Explorer on Windows 11 gives Alt+Home nothing, so neither
+    // does Arke; it is in the palette and can be given one in Settings.
+    command!("go_home", WORKSPACE, [], crate::workspace::GoHome),
     command!(
         "go_back",
         EXPLORER_PAGES,
@@ -827,7 +828,10 @@ mod shifted_symbol_tests {
         // The way a hand-written or default binding spells it.
         assert_eq!(shown("ctrl-shift--"), "Ctrl+Shift+-");
         for (symbol, base) in US_ROW {
-            assert_eq!(shown(&format!("ctrl-{symbol}")), format!("Ctrl+Shift+{base}"));
+            assert_eq!(
+                shown(&format!("ctrl-{symbol}")),
+                format!("Ctrl+Shift+{base}")
+            );
             assert_eq!(
                 shown(&format!("ctrl-alt-shift-{base}")),
                 format!("Ctrl+Alt+Shift+{base}")

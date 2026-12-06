@@ -92,10 +92,17 @@ fn the_notice_waits_for_the_pointer(cx: &mut TestAppContext) {
     cx.run_until_parked();
     wait(cx, 30);
     assert!(shown(&view, cx), "kept while the pointer is on it");
-    cx.simulate_mouse_move(gpui::point(gpui::px(2.), gpui::px(2.)), None, Modifiers::none());
+    cx.simulate_mouse_move(
+        gpui::point(gpui::px(2.), gpui::px(2.)),
+        None,
+        Modifiers::none(),
+    );
     cx.run_until_parked();
     wait(cx, 3);
-    assert!(shown(&view, cx), "the time starts over when the pointer leaves");
+    assert!(
+        shown(&view, cx),
+        "the time starts over when the pointer leaves"
+    );
     wait(cx, 3);
     assert!(!shown(&view, cx), "and then it closes");
 }

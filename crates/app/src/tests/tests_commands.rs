@@ -860,9 +860,10 @@ fn the_extensions_command_toggles_the_setting_and_is_listed(cx: &mut TestAppCont
     assert!(cx.debug_bounds("shortcut-key-toggle_extensions").is_some());
 }
 
-/// #878: "Go to Home" is a command with Alt+Home by default.
+/// #878: "Go to Home" is a command, with no key by default (File Explorer on Windows 11 gives
+/// Alt+Home nothing).
 #[gpui::test]
-fn go_to_home_is_a_command_with_alt_home(cx: &mut TestAppContext) {
+fn go_to_home_is_a_command(cx: &mut TestAppContext) {
     let (ws, cx) = start(cx);
     cx.simulate_keystrokes("ctrl-shift-p");
     cx.run_until_parked();
@@ -876,7 +877,7 @@ fn go_to_home_is_a_command_with_alt_home(cx: &mut TestAppContext) {
         palette(&ws, cx)
             .update(cx, |p, _| p.row_shortcuts())
             .first(),
-        Some(&Some("Alt+Home".to_owned()))
+        Some(&None)
     );
     cx.simulate_keystrokes("enter");
     cx.run_until_parked();

@@ -1320,11 +1320,13 @@ impl RecycleBin {
                     Err(_) if stopped => {
                         Some(t!("ops.cancelled", op = t!(PURGE_VERB)).into_owned().into())
                     }
-                    Err(_) => tally.filter(|&(deleted, _)| deleted > 0).map(|(deleted, failed)| {
-                        tn!("recycle.purged_partial", deleted, failed = failed)
-                            .into_owned()
-                            .into()
-                    }),
+                    Err(_) => tally
+                        .filter(|&(deleted, _)| deleted > 0)
+                        .map(|(deleted, failed)| {
+                            tn!("recycle.purged_partial", deleted, failed = failed)
+                                .into_owned()
+                                .into()
+                        }),
                 };
                 this.failure_keys.take = result.is_err();
                 this.failure = result.err().map(|why| {
