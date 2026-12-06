@@ -538,6 +538,14 @@ fn respond(
         Request::State { selection } => Ok((state_json(&env.snapshot(), selection), None)),
         Request::Commands => Ok((commands_json(), None)),
         Request::Search { query, limit } => {
+            // A `WM_COPYDATA` is answered in the window procedure, on the UI thread, which a
+            // query must never hold: only the pipe (`arke.exe --api`) searches.
+            if matches!(target, Target::Window(_)) {
+                return Err(ApiError::new(
+                    ErrorCode::Unavailable,
+                    "search is not answered over WM_COPYDATA, use arke.exe --api or its pipe",
+                ));
+            }
             Ok((search_json(&env.search(&query, limit)?), None))
         }
         Request::Open {
@@ -1629,6 +1637,23 @@ mod tests {
         assert_eq!(asked.len(), 1);
         assert_eq!((asked[0].0.as_str(), asked[0].1), ("x", 3));
         assert_ne!(asked[0].2, caller, "asked from the thread that answered");
+    }
+
+    #[test]
+    fn a_search_over_wm_copydata_is_not_run() {
+        let index = FakeIndex {
+            asked: Mutex::new(Vec::new()),
+            index: Ok(vec![hit(r"C:\a.txt", false, Some(1))]),
+        };
+        let answer = answer(
+            br#"{"v":1,"cmd":"search","query":"a"}"#,
+            Target::Window(0x1234),
+            &index,
+        );
+        let value: Value = serde_json::from_slice(&answer.reply).unwrap();
+        assert_eq!(value["error"]["code"], "unavailable");
+        assert!(value["error"]["message"].as_str().unwrap().contains("--api"));
+        assert!(index.asked.lock().is_empty(), "the index was not asked");
     }
 
     #[test]
