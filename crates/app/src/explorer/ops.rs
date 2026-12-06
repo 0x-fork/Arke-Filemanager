@@ -1267,6 +1267,17 @@ impl Explorer {
         let Some(dest) = self.current_path().map(PathBuf::from) else {
             return;
         };
+        // Items cut on the Recycle Bin page, still what the clipboard holds: moved out of the
+        // bin into this folder, which restores them here (#739). A server's folder takes none.
+        let cut = cx
+            .try_global::<crate::recycle_bin::BinCut>()
+            .filter(|cut| cut.seq == self.services.shell.clipboard_seq())
+            .filter(|_| !arke_core::remote::is_remote(&dest))
+            .map(|cut| Arc::clone(&cut.items));
+        if let Some(items) = cut {
+            self.paste_recycled(items, dest, cx);
+            return;
+        }
         // No files, but a picture or text: it becomes a new file here (#675). Only format checks
         // decide it; a server's folder is left out (it can't be filled in).
         if !self.services.shell.clipboard_has_files()
@@ -1354,6 +1365,44 @@ impl Explorer {
             };
             let _ = tx.send(AppEvent::OpFinished {
                 verb,
+                result,
+                follow: Box::new(follow),
+            });
+        });
+        cx.notify();
+    }
+
+    /// Paste of items cut on the Recycle Bin page (#739): they are moved out of the bin into
+    /// `dest`, keeping their original names (Windows asks if a name is taken there), and leave
+    /// the clipboard once they are. Listed in the operation center like a paste.
+    fn paste_recycled(
+        &mut self,
+        items: Arc<Vec<crate::shell::RecycledItem>>,
+        dest: PathBuf,
+        cx: &mut Context<Self>,
+    ) {
+        let shell = Arc::clone(&self.services.shell);
+        let tx = self.events_tx.clone();
+        let owner = self.owner;
+        let subject = items.first().map(|item| (item.name.clone(), items.len()));
+        self.running.start();
+        let (job, _progress) = self.track_op("recycle.restore", subject.clone(), true, cx);
+        spawn_thread("paste-recycled", move || {
+            let seq = shell.clipboard_seq();
+            let follow = OpFollowUp {
+                dest: Some(dest.clone()),
+                job,
+                select: items.iter().map(|item| Arc::from(item.name.as_str())).collect(),
+                subject,
+                ..OpFollowUp::default()
+            };
+            let result = shell.recycle_restore_to(&items, &dest, owner);
+            // Like Explorer, cut items leave the clipboard once pasted.
+            if matches!(result, Ok(OpOutcome::Done)) {
+                shell.clear_clipboard_if(seq);
+            }
+            let _ = tx.send(AppEvent::OpFinished {
+                verb: "recycle.restore",
                 result,
                 follow: Box::new(follow),
             });
@@ -2795,6 +2844,10 @@ impl Explorer {
         }
         // Delete, copy and move change free space, so refresh the sidebar capacity bars.
         self.refresh_disk_space();
+        if verb == "recycle.restore" {
+            // Items moved out of the bin by a paste: the Recycle Bin page lists it again.
+            crate::recycle_bin::bin_changed(cx);
+        }
         // Shelf items may have been moved or deleted.
         self.recheck_shelf(cx);
         if let Some(id) = follow.job {

@@ -607,6 +607,12 @@ fn recolored(image: &RenderImage) -> Option<Arc<RenderImage>> {
 }
 
 impl MediaStore {
+    /// The global media cache, if a view has made it already (a page that has no services of its
+    /// own, such as the Recycle Bin's, takes what is there).
+    pub(crate) fn existing(cx: &App) -> Option<Entity<Self>> {
+        cx.try_global::<GlobalMedia>().map(|g| g.0.clone())
+    }
+
     /// Get the global media cache, creating it on first use.
     pub(crate) fn global(services: &Services, cx: &mut App) -> Entity<Self> {
         if let Some(g) = cx.try_global::<GlobalMedia>() {

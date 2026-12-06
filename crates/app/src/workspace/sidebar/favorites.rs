@@ -459,6 +459,15 @@ impl Sidebar {
                 t!("sidebar.open_in_new_tab").to_string().into(),
                 SidebarAction::OpenRecycleInNewTab,
             ),
+            // Asked first, exactly as the page's own buttons do (#679).
+            (
+                t!("recycle.restore_all").to_string().into(),
+                SidebarAction::RestoreAllRecycled,
+            ),
+            (
+                t!("recycle.empty_bin").to_string().into(),
+                SidebarAction::EmptyRecycleBin,
+            ),
             (
                 t!("sidebar.remove_favorite").to_string().into(),
                 SidebarAction::SetRecyclePinned(false),

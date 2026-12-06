@@ -1072,6 +1072,29 @@ impl Shell for WinShell {
             .map_err(ShellError::from)
     }
 
+    fn recycle_drag_ids(
+        &self,
+        items: &[crate::shell::RecycledItem],
+    ) -> Result<crate::shell::RecycleIds, ShellError> {
+        debug_assert!(!arke_core::fs::is_ui_thread());
+        fileops::recycle_ids(items).map_err(ShellError::from)
+    }
+
+    fn drag_out_recycled(
+        &self,
+        ids: &crate::shell::RecycleIds,
+        image: Option<&crate::shell::DragImage>,
+        after_lost_press: bool,
+    ) -> Result<crate::shell::DragOutEnd, ShellError> {
+        let _modal = gpui_windows::begin_modal_drag();
+        fileops::drag_out_recycled(ids, image, after_lost_press)
+            .map(|outcome| match outcome {
+                Some(fileops::DragOutcome::Returned) => crate::shell::DragOutEnd::Returned,
+                _ => crate::shell::DragOutEnd::Finished,
+            })
+            .map_err(ShellError::from)
+    }
+
     fn covered_at_cursor(&self, owner: Option<WindowRef>) -> bool {
         owner.is_some_and(|h| {
             fileops::other_window_at_cursor(windows::Win32::Foundation::HWND(h.raw() as *mut _))
