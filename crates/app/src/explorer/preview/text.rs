@@ -325,12 +325,7 @@ impl TextDoc {
 
     /// [`Self::copy_job`]'s lines from `from` to `to` of the `count` there are, and the file to
     /// read those not in memory from.
-    fn copy_parts(
-        &self,
-        from: Spot,
-        to: Spot,
-        count: usize,
-    ) -> (Vec<CopyPart>, Option<CopyFile>) {
+    fn copy_parts(&self, from: Spot, to: Spot, count: usize) -> (Vec<CopyPart>, Option<CopyFile>) {
         let state = self.file.borrow();
         let indexed = match &*state {
             FileState::Indexed(indexed) => Some(indexed),
@@ -348,7 +343,10 @@ impl TextDoc {
         while count > 0 && ix <= last {
             if ix < head_end {
                 let end = head_end.min(last + 1);
-                push_lines(&mut parts, self.head[ix..end].iter().map(|l| l.text.clone()));
+                push_lines(
+                    &mut parts,
+                    self.head[ix..end].iter().map(|l| l.text.clone()),
+                );
                 ix = end;
                 continue;
             }
@@ -509,9 +507,7 @@ impl CopyJob {
         let legacy = |bytes: &[u8]| file.shell.decode_ansi(bytes);
         file.fs
             .open(&file.path)
-            .and_then(|mut reader| {
-                read_lines(&mut *reader, &file.index, lines, LINE_MAX, &legacy)
-            })
+            .and_then(|mut reader| read_lines(&mut *reader, &file.index, lines, LINE_MAX, &legacy))
             .unwrap_or_else(|err| {
                 log::warn!("preview: couldn't read the lines to copy: {err}");
                 Vec::new()

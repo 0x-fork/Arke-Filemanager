@@ -76,9 +76,9 @@ mod zoom;
 use crate::splitter::{DragEnd, Splitter};
 use crate::theme;
 pub(super) use pane::preview_frame;
-pub(super) use select::{TextSelect, select_runs, text_piece};
 pub(crate) use pane::{PreviewEvent, PreviewPane, PreviewProps};
 pub(crate) use pdf_pane::RenderedPage;
+pub(super) use select::{TextSelect, select_runs, text_piece};
 use text::TextHead;
 #[cfg(test)]
 pub(crate) use text::take_built_rows_for_test;
@@ -560,6 +560,10 @@ impl Explorer {
     }
 
     /// The "Show or hide the preview's details" command (#180).
+    #[expect(
+        clippy::unused_self,
+        reason = "an action handler; the choice is the window's, not this pane's"
+    )]
     pub(super) fn toggle_preview_details(
         &mut self,
         _: &super::TogglePreviewDetails,

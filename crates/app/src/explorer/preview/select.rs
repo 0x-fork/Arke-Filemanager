@@ -254,7 +254,13 @@ impl TextSelect {
         let state = self.0.borrow();
         let mut out = String::new();
         let last = to.piece.min(state.texts.len().saturating_sub(1));
-        for (piece, text) in state.texts.iter().enumerate().take(last + 1).skip(from.piece) {
+        for (piece, text) in state
+            .texts
+            .iter()
+            .enumerate()
+            .take(last + 1)
+            .skip(from.piece)
+        {
             let start = if piece == from.piece {
                 text.floor_char_boundary(from.offset.min(text.len()))
             } else {
