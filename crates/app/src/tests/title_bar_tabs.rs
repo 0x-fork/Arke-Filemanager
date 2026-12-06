@@ -372,64 +372,68 @@ fn each_pane_searches_in_its_own_path_box(cx: &mut TestAppContext) {
     );
 }
 
-/// The pages with a search box of their own draw it, with the tabs in the title bar, where a
-/// folder tab's path box is: the same left edge and width, under the window's title row.
+/// With the tabs in the title bar the pages draw their search box under the window's title row:
+/// the Recycle Bin where a folder tab's path box is (it lists files as a folder does), Settings
+/// at the head of its own column, as wide as its cards, and Home at the end of its path row.
 #[gpui::test]
-fn the_pages_search_where_the_path_box_is(cx: &mut TestAppContext) {
+fn the_pages_search_under_the_title_row(cx: &mut TestAppContext) {
     let (_ws, _view, cx) = open_in_title(cx, 1500., NavPlace::SidebarTop);
     let path = bounds(cx, "path-bar");
     let title = bounds(cx, "title-row");
-    let check = |cx: &mut VisualTestContext, selector: &'static str, page: &str| {
+    let under = |cx: &mut VisualTestContext, selector: &'static str, page: &str| {
         settle(cx);
         let search = bounds(cx, selector);
-        assert!(
-            near(search.left(), path.left(), 2.) && near(search.size.width, path.size.width, 2.),
-            "{page}: the search box is the path box's: {path:?}, {search:?}"
-        );
-        assert!(
-            near(search.size.height, path.size.height, 1.),
-            "{page}: as tall: {path:?}, {search:?}"
-        );
         assert!(
             search.top() >= title.bottom() - px(0.5),
             "{page}: under the title row: {title:?}, {search:?}"
         );
+        assert!(
+            near(search.size.height, path.size.height, 1.),
+            "{page}: as tall as the path box: {path:?}, {search:?}"
+        );
+        search
     };
     cx.dispatch_action(crate::workspace::OpenSettings);
-    check(cx, "settings-search", "Settings");
-    close_settings(cx);
-    settle(cx);
-    open_home(cx, false);
-    check(cx, "page-search", "Home");
-    super::recycle_bin::read_bin(cx);
-    open_recycle(cx);
-    check(cx, "page-search", "Recycle Bin");
-}
-
-/// With the navigation group in the pane bar, Home draws it before its path box as a folder does,
-/// and the pages' search box is still where a folder's path box is: the group doesn't push it
-/// off, nor does the sidebar's width.
-#[gpui::test]
-fn the_pages_search_where_the_path_box_is_after_the_navigation(cx: &mut TestAppContext) {
-    let (_ws, _view, cx) = open_in_title(cx, 1500., NavPlace::PaneBar);
-    let path = bounds(cx, "path-bar");
-    cx.dispatch_action(crate::workspace::OpenSettings);
-    settle(cx);
-    let search = bounds(cx, "settings-search");
+    let search = under(cx, "settings-search", "Settings");
+    let heading = bounds(cx, "settings-page-title");
     assert!(
-        near(search.left(), path.left(), 2.),
-        "Settings: {path:?}, {search:?}"
+        near(search.left(), heading.left(), 2.) && search.bottom() <= heading.top(),
+        "Settings: over its own column: {heading:?}, {search:?}"
     );
     close_settings(cx);
     settle(cx);
     open_home(cx, false);
-    settle(cx);
-    assert!(drawn(cx, "pane-nav"), "Home has the navigation group too");
-    let search = bounds(cx, "page-search");
+    let search = under(cx, "page-search", "Home");
     let home_path = bounds(cx, "path-bar");
     assert!(
-        near(search.left(), path.left(), 2.) && near(home_path.left(), path.left(), 2.),
-        "Home: the folder's {path:?}, the search {search:?}, Home's path box {home_path:?}"
+        near(home_path.left(), path.left(), 2.)
+            && near(search.center().y, home_path.center().y, 1.)
+            && search.left() >= home_path.right(),
+        "Home: one row, the path box where a folder's is and the search after it: \
+         {path:?}, {home_path:?}, {search:?}"
+    );
+    super::recycle_bin::read_bin(cx);
+    open_recycle(cx);
+    let search = under(cx, "page-search", "Recycle Bin");
+    assert!(
+        near(search.left(), path.left(), 2.) && near(search.size.width, path.size.width, 2.),
+        "Recycle Bin: the search box is the path box's: {path:?}, {search:?}"
+    );
+}
+
+/// With the navigation group in the pane bar, Home draws it before its path box as a folder does,
+/// so its path box is where a folder's is.
+#[gpui::test]
+fn home_has_the_navigation_group_in_the_bar_too(cx: &mut TestAppContext) {
+    let (_ws, _view, cx) = open_in_title(cx, 1500., NavPlace::PaneBar);
+    let path = bounds(cx, "path-bar");
+    open_home(cx, false);
+    settle(cx);
+    assert!(drawn(cx, "pane-nav"), "Home has the navigation group too");
+    let home_path = bounds(cx, "path-bar");
+    assert!(
+        near(home_path.left(), path.left(), 2.),
+        "Home: the folder's {path:?}, Home's path box {home_path:?}"
     );
 }
 

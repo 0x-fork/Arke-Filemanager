@@ -727,6 +727,11 @@ const SHARED_STATE: &[(&str, &str)] = &[
         "where the layout editor's items were drawn, set only while it is open; a change \
          redraws the window it is open in",
     ),
+    (
+        "layout/marks.rs BAR_ROOM",
+        "how tall the layout editor's own pane bar was drawn, read only while it is open; a \
+         change redraws the window",
+    ),
     ("external.rs SID", "the user's SID, read once; never drawn"),
     ("frame_probe.rs PROBE", "frame timing log; never drawn"),
     (

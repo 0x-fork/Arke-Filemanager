@@ -633,9 +633,12 @@ impl Explorer {
     /// height. Typing a path there and pressing Enter opens it in this tab, as a folder picked
     /// on Home does; leaving the bar gives the keyboard back to the page (its focus is `home`).
     /// With the bar's menus and suggestions, which the pane draws with its list otherwise.
+    /// `search`: Home's own search box, at the end of the row as File Explorer has it after its
+    /// address bar (with the tabs in the title bar, where Home has no title row of its own).
     pub(crate) fn render_home_path_row(
         &mut self,
         home: FocusHandle,
+        search: Option<AnyElement>,
         window: &mut Window,
         cx: &mut Context<Self>,
     ) -> AnyElement {
@@ -663,6 +666,7 @@ impl Explorer {
             .pr(theme::s_12())
             .child(up)
             .child(div().flex().flex_1().min_w(path_min()).h_full().child(path))
+            .children(search.map(crate::page_filter::title_slot))
             .children(overlays);
         match nav {
             // Laid out as the pane bar lays out the group and its row, so the path box is where

@@ -576,14 +576,16 @@ impl Workspace {
         // keyboard back to the page when done.
         let focus = self.home_focus(cx)?;
         let view = self.active_view().clone();
-        let path_row = view.update(cx, |e, cx| e.render_home_path_row(focus, window, cx));
         // Tabs in the title bar: no title row of the page's own (the window's has the tabs); the
-        // search box is the paper's first row, where a folder tab's path box is.
+        // search box ends the path row, after the path box, as in File Explorer.
         let in_title = Self::tabs_in_title(cx);
-        let search_row = search
+        let in_row = search
             .clone()
             .filter(|_| in_title)
-            .map(|s| crate::explorer::page_search_row(s.into_any_element(), [], cx));
+            .map(IntoElement::into_any_element);
+        let path_row = view.update(cx, |e, cx| {
+            e.render_home_path_row(focus, in_row, window, cx)
+        });
         let top_bar = (!in_title).then(|| {
             let middle = Self::page_title_middle(
                 t!("home.title").into_owned(),
@@ -628,7 +630,6 @@ impl Workspace {
                         .bg(theme::paper())
                         .shadow(theme::elev_2())
                         .overflow_hidden()
-                        .children(search_row)
                         .child(path_row)
                         .child(div().flex().flex_1().min_h_0().child(page.view.clone())),
                 )

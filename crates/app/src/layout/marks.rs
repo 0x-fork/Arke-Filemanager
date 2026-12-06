@@ -79,6 +79,22 @@ impl Marks {
 thread_local! {
     /// The open layout editor's marks (one editor at a time; [`Marks`] says which window).
     static MARKS: RefCell<Option<Rc<Marks>>> = const { RefCell::new(None) };
+    /// How tall the editor's own pane bar was drawn last ([`bar_room`]).
+    static BAR_ROOM: Cell<Pixels> = const { Cell::new(Pixels::ZERO) };
+}
+
+/// How tall the layout editor's own pane bar was drawn last: in a narrow pane its buttons take
+/// two rows, and the pane's bar under it makes that room, so it covers none of the list. Zero
+/// while no editor is open.
+pub(crate) fn bar_room() -> Pixels {
+    if on() { BAR_ROOM.get() } else { Pixels::ZERO }
+}
+
+/// The editor's own pane bar was drawn `height` tall: the window draws again when that changed.
+pub(crate) fn note_bar_room(height: Pixels, window: &mut Window) {
+    if BAR_ROOM.replace(height) != height {
+        window.refresh();
+    }
 }
 
 /// The layout editor opens in `window`: from now on the marked controls note where they are.
@@ -99,6 +115,7 @@ pub(crate) fn stop(marks: &Rc<Marks>) {
     MARKS.with_borrow_mut(|m| {
         if m.as_ref().is_some_and(|open| Rc::ptr_eq(open, marks)) {
             *m = None;
+            BAR_ROOM.set(Pixels::ZERO);
         }
     });
 }

@@ -1560,6 +1560,17 @@ impl Paint {
             .when(arrangement.nav_pane.is_empty(), |d| d.child(drop_slot()))
         });
         let el = bar_frame("layout-pane-bar", area)
+            // Its height, which the pane's bar under it makes room for (`marks::bar_room`).
+            .child(
+                gpui::canvas(
+                    |bounds, window, _| marks::note_bar_room(bounds.size.height, window),
+                    |_, (), _, _| {},
+                )
+                .absolute()
+                .top_0()
+                .left_0()
+                .size_full(),
+            )
             .children(nav)
             .child(bar_lead())
             .child(tiles(
@@ -1632,7 +1643,21 @@ fn drop_slot() -> Div {
         .text_size(theme::fs_11())
         .text_color(theme::signal())
         .whitespace_nowrap()
-        .child(t!("layout.drop_here"))
+        // Under the dragged button its words would show around it: lit instead, without them.
+        .drag_over::<DraggedPiece>(|style, _, _, _| {
+            style
+                .border_color(theme::signal())
+                .bg(theme::blend(theme::signal_wash(), theme::signal(), 0.25))
+        })
+        .child(
+            div()
+                .size_full()
+                .flex()
+                .items_center()
+                .justify_center()
+                .drag_over::<DraggedPiece>(|style, _, _, _| style.opacity(0.))
+                .child(t!("layout.drop_here")),
+        )
 }
 
 /// Up and the path box as the editor's bar shows them: faded stand-ins in their places, which

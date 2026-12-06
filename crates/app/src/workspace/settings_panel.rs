@@ -1167,6 +1167,7 @@ impl SettingsPanel {
                     .child(
                         div()
                             .id("settings-page-title")
+                            .debug_selector(|| "settings-page-title".to_owned())
                             .a11y(gpui::Role::Heading, title.clone())
                             .aria_level(1)
                             .min_w_0()
@@ -1216,13 +1217,26 @@ impl Render for SettingsPanel {
         let tabs_in_title = Workspace::tabs_in_title(cx);
         let search_box = search::search_box(&self.search, window, cx);
         // Tabs in the title bar: no title row of the page's own (the window's has the tabs and
-        // the window buttons); the search box is the first row of the paper, where a folder tab's
-        // path box is.
+        // the window buttons); the search box heads the settings' own column, as wide as the
+        // cards under it, and the categories run the paper's full height beside it.
         let (top_bar, search_row) = if tabs_in_title {
-            (
-                None,
-                Some(crate::explorer::page_search_row(search_box, [], cx)),
-            )
+            let row = div()
+                .flex_none()
+                .w_full()
+                .px(theme::s_32())
+                .pt(theme::s_16())
+                .flex()
+                .justify_center()
+                .child(
+                    div()
+                        .w_full()
+                        .max_w(page_max_w())
+                        .h(theme::h_ctx())
+                        .flex()
+                        .items_center()
+                        .child(search_box),
+                );
+            (None, Some(row))
         } else {
             (Some(self.render_top_bar(search_box, window, cx)), None)
         };
@@ -1306,15 +1320,17 @@ impl Render for SettingsPanel {
                     .bg(theme::paper())
                     .shadow(theme::elev_2())
                     .overflow_hidden()
-                    .children(search_row)
                     .child(
-                        div()
-                            .w_full()
-                            .flex_1()
-                            .min_h_0()
-                            .flex()
-                            .child(nav)
-                            .child(div().flex_1().min_w_0().h_full().child(body)),
+                        div().w_full().flex_1().min_h_0().flex().child(nav).child(
+                            div()
+                                .flex_1()
+                                .min_w_0()
+                                .h_full()
+                                .flex()
+                                .flex_col()
+                                .children(search_row)
+                                .child(div().flex_1().min_h_0().child(body)),
+                        ),
                     )
                     .child(crate::scrollbar::scrollbar(
                         self.scroll.clone(),

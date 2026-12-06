@@ -88,7 +88,10 @@ impl Explorer {
             } else {
                 Mark::OtherPaneBar
             };
-            marks::mark(wrap().children(measured).child(bar), mark).into_any_element()
+            // As tall as the editor's bar over it, which wraps in a narrow pane, with the margin
+            // it keeps above and below (`edit_layout.rs`, `bar_area`).
+            let room = marks::bar_room() + theme::s_8();
+            marks::mark(wrap().min_h(room).children(measured).child(bar), mark).into_any_element()
         } else if let Some(measured) = measured {
             wrap().child(measured).child(bar).into_any_element()
         } else {
