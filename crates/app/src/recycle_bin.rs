@@ -12,6 +12,12 @@
 //! Restore all and Empty wait for the whole list, since they act on all of it. A listing that
 //! fails or dies ends the loading with what went wrong, never leaving "Loading" up.
 //!
+//! Items can also be moved out of the bin as File Explorer does (#739): dragged to a folder (the
+//! sidebar, a tab, the desktop: a drag that leaves the window goes on in Windows with the shell's
+//! own items, offered as a move only), or cut (Ctrl+X) and pasted into a folder, which restores
+//! them there instead of where they were deleted from. There is no copy. The rows show the
+//! thumbnails and icons of the `$R` files, asked of the shared media cache (#372).
+//!
 //! The search box in the page's title row filters the list by name and by original location
 //! (#559), through the interface every page's box goes through (`page_filter.rs`). Restore all and
 //! Empty still act on the whole bin, as their confirmations say.
@@ -29,22 +35,24 @@ use gpui::{
     AnimationExt, AnyElement, App, Bounds, ClickEvent, Context, DispatchPhase, Entity,
     EventEmitter, FocusHandle, Focusable, KeyBinding, KeyDownEvent, MouseButton, MouseDownEvent,
     MouseMoveEvent, MouseUpEvent, Pixels, Point, ScrollStrategy, SharedString, Subscription,
-    UniformListScrollHandle, Window, actions, anchored, canvas, deferred, div, point, prelude::*,
-    px, svg, uniform_list,
+    UniformListScrollHandle, WeakEntity, Window, actions, anchored, canvas, deferred, div, point,
+    prelude::*, px, svg, uniform_list,
 };
 use rust_i18n::t;
 
 use arke_core::filetype::{FileKind, kind_for_extension};
+use arke_core::{Entry, EntryKind};
 use arke_core::filter::FieldMatch;
 use arke_core::format::{format_count, format_size};
 
 use crate::a11y::A11yExt as _;
 use crate::assets::Icon;
 use crate::explorer::{
-    ConfirmButton, ConfirmKeys, Cues, Explorer, MenuConfirm, MenuDismiss, MenuDown, MenuEnd,
-    MenuHome, MenuLeft, MenuRight, MenuUp, access_key_text, access_text, assign_access,
-    confirm_keys, kind_icon, spawn_thread,
+    ConfirmButton, ConfirmKeys, Cues, DragPreview, DraggedFiles, Explorer, MenuConfirm,
+    MenuDismiss, MenuDown, MenuEnd, MenuHome, MenuLeft, MenuRight, MenuUp, RecycledDrag,
+    access_key_text, access_text, assign_access, confirm_keys, entry_visual, spawn_thread,
 };
+use crate::media::MediaKey;
 use crate::op_center::OpCenter;
 use crate::page_filter::{FilterItems, FilterPage, FilterTarget, ItemFilter, SearchBox};
 use crate::scrollbar::ScrollbarDrag;
@@ -61,6 +69,8 @@ actions!(
         RecycleClose,
         RecycleSelectAll,
         RecyclePurge,
+        /// Ctrl+X: cut the selection, to paste it into a folder (restoring it there, #739).
+        RecycleCut,
         RecycleReload,
         RecycleUp,
         RecycleDown,
@@ -97,6 +107,7 @@ pub(crate) fn bind_keys(cx: &mut App) {
         // As in a folder (#844): Shift+Delete deletes permanently, which Delete already does
         // here, with the same confirmation.
         KeyBinding::new("shift-delete", RecyclePurge, Some(CONTEXT)),
+        KeyBinding::new("ctrl-x", RecycleCut, Some(CONTEXT)),
         KeyBinding::new("f5", RecycleReload, Some(CONTEXT)),
         KeyBinding::new("up", RecycleUp, Some(CONTEXT)),
         KeyBinding::new("down", RecycleDown, Some(CONTEXT)),
@@ -129,6 +140,8 @@ pub(crate) enum RecycleEvent {
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 enum MenuPick {
     Restore,
+    /// Cut, to paste them into a folder (#739)
+    Cut,
     /// Open the original location (one item selected)
     Origin,
     Purge,
@@ -210,6 +223,7 @@ impl MenuPick {
     const fn access_name(self) -> &'static str {
         match self {
             Self::Restore => "restore",
+            Self::Cut => "recycle_cut",
             Self::Origin => "open_from",
             Self::Purge => "purge",
         }
@@ -254,6 +268,12 @@ pub(crate) struct RecycleBin {
     /// A row took the left press that is going to the list next: it starts no rectangle.
     row_pressed: bool,
     ask: Option<Ask>,
+    /// Empty or Restore all asked for from outside the page (the sidebar's row menu, #679) before
+    /// the whole bin was listed: asked once it is, as the page's own buttons do.
+    queued_ask: Option<Job>,
+    /// The tab the page is in: what a drag out of the page names as its source, so drops of the
+    /// items are heard like any other file drag (#739).
+    runner: Option<WeakEntity<Explorer>>,
     /// The confirmation's keys: it takes the keyboard when it opens, on its OK button, keeps Tab
     /// inside and gives the keyboard back to the list once it closes (#795).
     ask_keys: AskKeys,
@@ -290,9 +310,15 @@ pub(crate) struct RecycleBin {
     revision: u64,
     /// Redraws the progress toast as the operation center polls the job, and follows a restore or
     /// permanent delete starting and ending (also one started by an earlier page); the search box.
-    _subscriptions: [Subscription; 3],
-    /// Redraws when the Modified and Size columns' widths, the dates or the size units change.
+    /// Also: lists the bin again when a paste took items out of it.
+    _subscriptions: [Subscription; 4],
+    /// Redraws when the Modified and Size columns' widths, the dates or the size units change,
+    /// and when a thumbnail has loaded.
     _redraw: Vec<Subscription>,
+    /// The shared cache the rows' thumbnails and icons come from, when there is one.
+    media: Option<Entity<crate::media::MediaStore>>,
+    /// The window's display scale, as the last frame saw it (what icons are asked at).
+    scale: f32,
 }
 
 /// A selection rectangle dragged over the list, like the file list's (`explorer/marquee.rs`): Ctrl
@@ -319,6 +345,44 @@ const EDGE_SCROLL: f32 = 0.5;
 struct Running(Option<(Job, Arc<OpProgress>)>);
 
 impl gpui::Global for Running {}
+
+/// The items cut on the page (#739), for as long as the clipboard is the one they were cut to
+/// (`seq`). The clipboard holds only their names, as text, so another program has nothing to
+/// paste wrongly (the `$R` files it could take have other names); a folder of Arke that pastes
+/// while the clipboard is still this one moves them out of the bin into it
+/// (`Explorer::paste_files`).
+#[derive(Clone)]
+pub(crate) struct BinCut {
+    /// The clipboard's sequence number after they were cut.
+    pub(crate) seq: u32,
+    pub(crate) items: Arc<Vec<RecycledItem>>,
+}
+
+impl gpui::Global for BinCut {}
+
+/// Something other than the page took items out of the bin (a paste into a folder): the page
+/// lists the bin again.
+struct BinChanged;
+
+impl gpui::Global for BinChanged {}
+
+/// Tells the page the bin changed without it ([`BinChanged`]).
+pub(crate) fn bin_changed(cx: &mut App) {
+    cx.set_global(BinChanged);
+}
+
+/// What kind of item an entry of the bin is, for its icon and drag card.
+pub(crate) fn kind_of(item: &RecycledItem) -> FileKind {
+    if item.is_dir {
+        return FileKind::Folder;
+    }
+    let ext = item
+        .name
+        .rsplit_once('.')
+        .map_or("", |(_, ext)| ext)
+        .to_lowercase();
+    kind_for_extension(&ext)
+}
 
 /// A listing of the bin running in the background.
 struct Listing {
@@ -427,6 +491,12 @@ impl RecycleBin {
             }
             cx.notify();
         });
+        let changed = cx.observe_global::<BinChanged>(|this: &mut Self, cx| this.refresh(cx));
+        let media = crate::media::MediaStore::existing(cx);
+        let mut redraw = crate::redraw::follow(crate::redraw::Stores::PREFS, cx);
+        if let Some(media) = &media {
+            redraw.push(cx.observe(media, |_, _, cx| cx.notify()));
+        }
         let page = cx.weak_entity();
         let search = cx.new(|cx| SearchBox::new(page, window, cx));
         let searched = cx.subscribe_in(&search, window, ItemFilter::on_box_event::<Self>);
@@ -449,6 +519,8 @@ impl RecycleBin {
             list_bounds: Rc::default(),
             row_pressed: false,
             ask: None,
+            queued_ask: None,
+            runner: None,
             ask_keys: AskKeys {
                 keys: ConfirmKeys::new(cx),
                 taken: false,
@@ -471,8 +543,10 @@ impl RecycleBin {
             filter: ItemFilter::default(),
             shown: None,
             revision: 0,
-            _subscriptions: [ops, running, searched],
-            _redraw: crate::redraw::follow(crate::redraw::Stores::PREFS, cx),
+            _subscriptions: [ops, running, searched, changed],
+            _redraw: redraw,
+            media,
+            scale: 1.,
         };
         this.reload(cx);
         this
@@ -591,8 +665,13 @@ impl RecycleBin {
                     self.relist(|all| *all = items, cx);
                 }
                 self.complete = true;
+                // Empty or Restore all asked for from the sidebar while the bin was listing.
+                if let Some(job) = self.queued_ask.take() {
+                    self.ask_all(job, cx);
+                }
             }
             Err(why) => {
+                self.queued_ask = None;
                 // No reply (the thread died) is an error without text.
                 let why: SharedString = if why.is_empty() {
                     t!("ops.crashed").into_owned().into()
@@ -803,6 +882,7 @@ impl RecycleBin {
                 t!("recycle.open_from").into_owned().into(),
             ));
         }
+        picks.push((MenuPick::Cut, t!("menu.cut").into_owned().into()));
         picks.push((MenuPick::Purge, t!("recycle.purge").into_owned().into()));
         picks
     }
@@ -857,6 +937,7 @@ impl RecycleBin {
     fn run_pick(&mut self, pick: MenuPick, cx: &mut Context<Self>) {
         match pick {
             MenuPick::Restore => self.restore_chosen(cx),
+            MenuPick::Cut => self.cut_chosen(cx),
             MenuPick::Origin => self.open_origin(cx),
             MenuPick::Purge => self.ask_purge_chosen(cx),
         }
@@ -1186,7 +1267,94 @@ impl RecycleBin {
     fn restore_chosen(&mut self, cx: &mut Context<Self>) {
         self.menu = None;
         let items = self.chosen();
-        self.run(Job::Restore, items, cx);
+        self.run(Job::Restore, items, None, cx);
+    }
+
+    /// Moves `items` out of the bin into the folder `dest`, as File Explorer does when they are
+    /// dragged to a folder or cut and pasted there (#739): each keeps its original name. Done as
+    /// a restore is: in the background, counted in the status line, errors in the message.
+    pub(crate) fn restore_to(
+        &mut self,
+        items: Vec<RecycledItem>,
+        dest: PathBuf,
+        cx: &mut Context<Self>,
+    ) {
+        self.menu = None;
+        self.run(Job::Restore, items, Some(dest), cx);
+    }
+
+    /// What a drag that starts on item `ix` carries: the selection if the item is in it, else the
+    /// item alone, as in the file list.
+    pub(crate) fn drag_items(&self, ix: usize) -> Vec<RecycledItem> {
+        if self.selected.contains(&ix) {
+            self.chosen()
+        } else {
+            self.items.get(ix).cloned().into_iter().collect()
+        }
+    }
+
+    /// Tells the page which tab it is in, whose list hears the drops of what is dragged out of it.
+    pub(crate) fn set_runner(&mut self, runner: WeakEntity<Explorer>) {
+        self.runner = Some(runner);
+    }
+
+    /// Ctrl+X, or Cut in the menu: the selection waits to be pasted into a folder, which restores
+    /// it there (#739). The clipboard gets the names as text, so only Arke's folders paste them.
+    fn cut_chosen(&mut self, cx: &mut Context<Self>) {
+        self.menu = None;
+        let items = self.chosen();
+        if items.is_empty() || Self::busy(cx).is_some() || self.ask.is_some() {
+            cx.notify();
+            return;
+        }
+        let names = items
+            .iter()
+            .map(|item| item.name.as_str())
+            .collect::<Vec<_>>()
+            .join("\r\n");
+        let items = Arc::new(items);
+        let shell = Arc::clone(&self.shell);
+        let (tx, rx) = flume::bounded(1);
+        spawn_thread("recycle-cut", move || {
+            let set = shell.set_clipboard_text(&names);
+            let _ = tx.send(set.map(|()| shell.clipboard_seq()));
+        });
+        cx.spawn(async move |this, cx| {
+            let Ok(set) = rx.recv_async().await else {
+                return;
+            };
+            let _ = this.update(cx, |this, cx| {
+                match set {
+                    Ok(seq) => cx.set_global(BinCut { seq, items }),
+                    Err(error) => {
+                        this.failure_keys.take = true;
+                        this.failure = Some(t!("clip.failed", error = error).into_owned().into());
+                    }
+                }
+                cx.notify();
+            });
+        })
+        .detach();
+        cx.notify();
+    }
+
+    /// Empty Recycle Bin or Restore all, asked for from outside the page (the sidebar's row
+    /// menu, #679): asks as the page's own buttons do, once the whole bin is listed (those
+    /// buttons wait for it too, since they act on all of it).
+    pub(crate) fn ask_whole(&mut self, job: Job, cx: &mut Context<Self>) {
+        if self.complete {
+            self.ask_all(job, cx);
+        } else {
+            self.queued_ask = Some(job);
+            cx.notify();
+        }
+    }
+
+    /// Asks about all of the bin's items, if the page offers that now (as its buttons do).
+    fn ask_all(&mut self, job: Job, cx: &mut Context<Self>) {
+        if self.whole_bin_offered(cx) {
+            self.ask(job, self.items.clone(), true, cx);
+        }
     }
 
     fn ask_purge_chosen(&mut self, cx: &mut Context<Self>) {
@@ -1218,7 +1386,7 @@ impl RecycleBin {
         match button {
             ConfirmButton::Ok => {
                 if let Some(ask) = self.ask.take() {
-                    self.run(ask.job, ask.items, cx);
+                    self.run(ask.job, ask.items, None, cx);
                 }
                 cx.notify();
             }
@@ -1232,7 +1400,7 @@ impl RecycleBin {
     /// deleted item, and its menu holds everything that can be done with one.
     fn confirm(&mut self, cx: &mut Context<Self>) {
         if let Some(ask) = self.ask.take() {
-            self.run(ask.job, ask.items, cx);
+            self.run(ask.job, ask.items, None, cx);
         } else if self.menu.is_none() {
             self.menu_from_keys(cx);
         }
@@ -1249,7 +1417,16 @@ impl RecycleBin {
     /// Restore or permanently delete in the background, then reload and report the count in the
     /// command bar. A permanent delete is Arke's own (no Windows dialogs): it is listed in the
     /// operation center and shows a progress toast with Cancel; failures stay in an error toast.
-    fn run(&mut self, job: Job, items: Vec<RecycledItem>, cx: &mut Context<Self>) {
+    ///
+    /// A restore with a folder (`to`) moves the items there instead of back where they were
+    /// deleted from ([`Self::restore_to`]).
+    fn run(
+        &mut self,
+        job: Job,
+        items: Vec<RecycledItem>,
+        to: Option<PathBuf>,
+        cx: &mut Context<Self>,
+    ) {
         if items.is_empty() || Self::busy(cx).is_some() {
             return;
         }
@@ -1271,9 +1448,10 @@ impl RecycleBin {
         cx.notify();
         let (tx, rx) = flume::bounded(1);
         spawn_thread("recycle-op", move || {
-            let result = match job {
-                Job::Restore => shell.recycle_restore(&items, owner),
-                Job::Purge => shell.recycle_purge(&items, &progress),
+            let result = match (job, &to) {
+                (Job::Restore, Some(dest)) => shell.recycle_restore_to(&items, dest, owner),
+                (Job::Restore, None) => shell.recycle_restore(&items, owner),
+                (Job::Purge, _) => shell.recycle_purge(&items, &progress),
             };
             let _ = tx.send(result);
         });
@@ -1368,6 +1546,12 @@ fn purge_tally(origins: &[PathBuf], failed: &[ItemFailure]) -> (usize, usize) {
 impl Render for RecycleBin {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         crate::redraw::drawing(cx.entity_id());
+        self.scale = window.scale_factor();
+        // What the rows ask of the media cache this frame replaces what they asked before.
+        if let Some(media) = &self.media {
+            let (window_id, view) = (window.window_handle().window_id(), cx.entity_id());
+            media.update(cx, |m, cx| m.drawing(window_id, view, cx));
+        }
         self.sync_menu_keys(window, cx);
         self.sync_ask_keys(window, cx);
         self.sync_failure_keys(window, cx);
@@ -1424,6 +1608,7 @@ impl Render for RecycleBin {
             .on_action(cx.listener(|this, _: &RecycleClose, _, cx| this.close(cx)))
             .on_action(cx.listener(|this, _: &RecycleSelectAll, _, cx| this.select_all(cx)))
             .on_action(cx.listener(|this, _: &RecyclePurge, _, cx| this.ask_purge_chosen(cx)))
+            .on_action(cx.listener(|this, _: &RecycleCut, _, cx| this.cut_chosen(cx)))
             .on_action(cx.listener(|this, _: &RecycleReload, _, cx| this.reload(cx)))
             .on_action(cx.listener(|this, _: &RecycleUp, _, cx| {
                 this.move_cursor(Step::Prev, cx);
@@ -1764,21 +1949,35 @@ impl RecycleBin {
         cx: &mut Context<Self>,
     ) -> Vec<AnyElement> {
         let full_dates = crate::prefs::full_dates();
+        let images = self.row_images(&range, cx);
+        // Cut items are drawn faded while the clipboard still holds them, like the file list's.
+        let cut_items = cx
+            .try_global::<BinCut>()
+            .filter(|cut| cut.seq == self.shell.clipboard_seq())
+            .map(|cut| Arc::clone(&cut.items));
+        let cut: std::collections::HashSet<&str> = cut_items
+            .as_deref()
+            .map(|items| items.iter().map(|item| item.now.as_str()).collect())
+            .unwrap_or_default();
+        let page = cx.weak_entity();
+        let first = range.start;
         range
             .filter_map(|row| {
                 let ix = self.item_at(row)?;
                 let item = self.items.get(ix)?;
                 let selected = self.selected.contains(&ix);
-                let kind = if item.is_dir {
-                    FileKind::Folder
-                } else {
-                    let ext = item
-                        .name
-                        .rsplit_once('.')
-                        .map_or("", |(_, ext)| ext)
-                        .to_lowercase();
-                    kind_for_extension(&ext)
-                };
+                let faded = cut.contains(item.now.as_str());
+                let image = images.get(row - first).cloned().flatten();
+                // Dragged to a folder, the item is moved out of the bin there (#739).
+                let drag = self.runner.clone().map(|source| {
+                    DraggedFiles::from_recycled(
+                        source,
+                        RecycledDrag {
+                            page: page.clone(),
+                            ix,
+                        },
+                    )
+                });
                 let deleted = item.deleted.map_or_else(String::new, |time| {
                     if full_dates {
                         self.shell.format_time(time)
@@ -1807,8 +2006,21 @@ impl RecycleBin {
                     .rounded(theme::r_8())
                     .when(selected, |d| d.bg(theme::selection()))
                     .when(!selected, |d| d.hover(|s| s.bg(theme::wash())))
+                    .when(faded, |d| d.opacity(0.5))
+                    .when_some(drag, |d, dragged| {
+                        d.on_drag(dragged, |dragged, grab, _, cx| {
+                            let preview = DragPreview::start(dragged, grab, cx);
+                            cx.new(|_| preview)
+                        })
+                    })
                     .children(self.cursor_probe(ix))
-                    .child(kind_icon(kind, theme::icon()))
+                    .child(entry_visual(
+                        &row_entry(item),
+                        image,
+                        theme::icon(),
+                        theme::icon(),
+                        self.scale,
+                    ))
                     .child(
                         div()
                             .flex_1()
@@ -1866,6 +2078,51 @@ impl RecycleBin {
                         .into_any_element(),
                 )
             })
+            .collect()
+    }
+
+    /// The thumbnails and icons of the rows in `range` (once loaded; `None` where a row has only
+    /// its kind icon), asked of the shared media cache like a file list's visible items: the
+    /// `$R` file is what is read, in the background, so nothing waits on it (#372).
+    fn row_images(
+        &self,
+        range: &Range<usize>,
+        cx: &mut Context<Self>,
+    ) -> Vec<Option<Arc<gpui::RenderImage>>> {
+        let Some(media) = self.media.clone() else {
+            return Vec::new();
+        };
+        let thumbnails = crate::settings::SettingsStore::global(cx)
+            .read(cx)
+            .settings
+            .show_thumbnails;
+        let icon = f32::from(theme::icon());
+        let icon_px = crate::media::icon_source_px(icon, self.scale);
+        let thumb_px =
+            thumbnails.then(|| arke_core::thumbs::source_size(icon, self.scale.max(1.)));
+        let keys: Vec<Option<MediaKey>> = range
+            .clone()
+            .map(|row| {
+                let item = self.items.get(self.item_at(row)?)?;
+                let path = PathBuf::from(&item.now);
+                // Only on a local disk: the first look at a drive is answered in the background,
+                // and the page is drawn again then.
+                let local = media.update(cx, |m, _| m.media_allowed(&path));
+                let entry = row_entry(item);
+                let key = if local {
+                    MediaKey::at(path, &entry, thumb_px)
+                } else {
+                    MediaKey::type_icon(&entry)
+                };
+                key.map(|key| key.with_icon_px(icon_px))
+            })
+            .collect();
+        let view = cx.entity_id();
+        let wanted: Vec<MediaKey> = keys.iter().flatten().cloned().collect();
+        media.update(cx, |m, cx| m.want(view, wanted, cx));
+        let media = media.read(cx);
+        keys.iter()
+            .map(|key| key.as_ref().and_then(|key| media.get_or_nearby(key)))
             .collect()
     }
 
@@ -2150,6 +2407,17 @@ impl FilterItems for RecycleBin {
 }
 
 /// Screen reader name of a row: name, original location, date deleted and size.
+/// The listing entry the media cache is asked about for a bin item: named as it was (its type
+/// decides the thumbnail), its time the deletion's, so a thumbnail never outlives the item.
+fn row_entry(item: &RecycledItem) -> Entry {
+    let kind = if item.is_dir {
+        EntryKind::Dir
+    } else {
+        EntryKind::File
+    };
+    Entry::new(item.name.as_str(), kind, item.size, item.deleted, 0)
+}
+
 fn item_a11y_label(item: &RecycledItem, deleted: &str, size: &str) -> String {
     let from = item.from.display().to_string();
     crate::a11y::item_label(&item.name, &[from.as_str(), deleted, size])

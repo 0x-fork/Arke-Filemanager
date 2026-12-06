@@ -147,6 +147,11 @@ pub(super) enum SidebarAction {
     WindowClose,
     OpenSettings,
     OpenRecycleInNewTab,
+    /// "Empty Recycle Bin" from the Recycle Bin row's menu (#679): opens the page, which asks
+    /// first as its own button does.
+    EmptyRecycleBin,
+    /// "Restore all" from the same menu, asked first the same way.
+    RestoreAllRecycled,
     SetRecyclePinned(bool),
     /// The collapsed sidebar opens over the content on hover (#122).
     SetSidebarPeek(bool),

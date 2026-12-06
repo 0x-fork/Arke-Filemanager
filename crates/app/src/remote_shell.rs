@@ -1172,6 +1172,28 @@ impl Shell for RemoteShell {
     ) -> Result<OpOutcome, ShellError> {
         self.inner.recycle_restore(items, owner)
     }
+    fn recycle_restore_to(
+        &self,
+        items: &[RecycledItem],
+        dest: &Path,
+        owner: Option<WindowRef>,
+    ) -> Result<OpOutcome, ShellError> {
+        self.inner.recycle_restore_to(items, dest, owner)
+    }
+    fn recycle_drag_ids(
+        &self,
+        items: &[RecycledItem],
+    ) -> Result<crate::shell::RecycleIds, ShellError> {
+        self.inner.recycle_drag_ids(items)
+    }
+    fn drag_out_recycled(
+        &self,
+        ids: &crate::shell::RecycleIds,
+        image: Option<&DragImage>,
+        after_lost_press: bool,
+    ) -> Result<DragOutEnd, ShellError> {
+        self.inner.drag_out_recycled(ids, image, after_lost_press)
+    }
     fn recycle_purge(
         &self,
         items: &[RecycledItem],

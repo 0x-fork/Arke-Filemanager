@@ -381,6 +381,10 @@ struct FakeShell {
     purge_gate: Mutex<Option<flume::Receiver<()>>>,
     /// Files handed to Windows drag and drop (dragged into other apps).
     dragged_out: Mutex<Vec<Vec<PathBuf>>>,
+    /// Recycle Bin items whose shell IDs were read for a drag out (their `now` places), and how
+    /// many items each drag handed to Windows.
+    recycle_ids_read: Mutex<Vec<Vec<String>>>,
+    dragged_recycled: Mutex<Vec<usize>>,
     /// Programs started with files dropped on them (program, files).
     programs_run: Mutex<Vec<(PathBuf, Vec<PathBuf>)>>,
     /// Drag-and-drop handlers of every folder and their menus (sessions from 200).
@@ -985,6 +989,57 @@ impl Shell for FakeShell {
         Ok(OpOutcome::Done)
     }
 
+    fn recycle_restore_to(
+        &self,
+        items: &[crate::shell::RecycledItem],
+        dest: &Path,
+        _owner: Option<WindowRef>,
+    ) -> Result<OpOutcome, ShellError> {
+        assert!(
+            !arke_core::fs::is_ui_thread(),
+            "recycle_restore_to called on the UI thread"
+        );
+        self.recycled.lock().retain(|kept| !items.contains(kept));
+        self.undone.lock().push(crate::shell::Undo::PutBack(
+            items
+                .iter()
+                .map(|item| crate::shell::PutBack {
+                    now: item.now.clone(),
+                    parent: dest.to_path_buf(),
+                    name: item.name.clone(),
+                })
+                .collect(),
+        ));
+        Ok(OpOutcome::Done)
+    }
+
+    fn recycle_drag_ids(
+        &self,
+        items: &[crate::shell::RecycledItem],
+    ) -> Result<crate::shell::RecycleIds, ShellError> {
+        assert!(
+            !arke_core::fs::is_ui_thread(),
+            "recycle_drag_ids called on the UI thread"
+        );
+        self.recycle_ids_read
+            .lock()
+            .push(items.iter().map(|item| item.now.clone()).collect());
+        Ok(crate::shell::RecycleIds {
+            folder: vec![0],
+            children: vec![vec![0]; items.len()],
+        })
+    }
+
+    fn drag_out_recycled(
+        &self,
+        ids: &crate::shell::RecycleIds,
+        _image: Option<&crate::shell::DragImage>,
+        _after_lost_press: bool,
+    ) -> Result<crate::shell::DragOutEnd, ShellError> {
+        self.dragged_recycled.lock().push(ids.children.len());
+        Ok(crate::shell::DragOutEnd::Finished)
+    }
+
     fn recycle_purge(
         &self,
         items: &[crate::shell::RecycledItem],
@@ -1389,6 +1444,8 @@ impl Shell for FakeShell {
             "clipboard opened on the UI thread"
         );
         *self.clipboard_text.lock() = Some(text.to_owned());
+        // Another clipboard now, as the real one's sequence number says.
+        self.seq.fetch_add(1, Ordering::SeqCst);
         Ok(())
     }
 

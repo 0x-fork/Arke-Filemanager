@@ -30,8 +30,8 @@ pub(crate) use crate::platform::types::Holder;
 pub(crate) use crate::platform::types::{
     Access, ClipboardData, ClipboardFiles, CloudScan, DragImage, DragImageRequest, DragOffers,
     FileDetails, FileOp, FolderVisit, Found, ItemFailure, Landing, NetConnect, OpOutcome,
-    OpProgress, OsError, PdfRender, PickRequest, Placed, PutBack, RecycledItem, Seen, SettledOp,
-    ShellMenu, ShellMenuEntry, Undo, VolumeInfo, WindowRef, tidy_separators,
+    OpProgress, OsError, PdfRender, PickRequest, Placed, PutBack, RecycleIds, RecycledItem, Seen,
+    SettledOp, ShellMenu, ShellMenuEntry, Undo, VolumeInfo, WindowRef, tidy_separators,
 };
 
 /// The system window GPUI draws `window` in, where the platform has one.
@@ -937,6 +937,42 @@ pub(crate) trait Shell: Send + Sync + 'static {
             })
             .collect();
         self.undo(&Undo::PutBack(back), owner)
+    }
+    /// Moves Recycle Bin items out of the bin into the folder `dest`, as File Explorer does when
+    /// they are dragged out or cut and pasted there: each keeps its original name. Windows asks if
+    /// a file with the same name already exists there. Background thread.
+    fn recycle_restore_to(
+        &self,
+        items: &[RecycledItem],
+        dest: &Path,
+        owner: Option<WindowRef>,
+    ) -> Result<OpOutcome, ShellError> {
+        let back = items
+            .iter()
+            .map(|item| PutBack {
+                now: item.now.clone(),
+                parent: dest.to_path_buf(),
+                name: item.name.clone(),
+            })
+            .collect();
+        self.undo(&Undo::PutBack(back), owner)
+    }
+    /// Reads the shell's IDs of Recycle Bin `items`, which a drag of them out of the window needs
+    /// ([`Self::drag_out_recycled`]). Slow for a big bin: background thread, when the drag starts.
+    fn recycle_drag_ids(&self, items: &[RecycledItem]) -> Result<RecycleIds, ShellError> {
+        let _ = items;
+        Ok(RecycleIds::default())
+    }
+    /// Drags Recycle Bin items into another program as the shell's own items, offering a move
+    /// only (the bin has no copy). Like [`Self::drag_out`]: UI thread, while the button is down.
+    fn drag_out_recycled(
+        &self,
+        ids: &RecycleIds,
+        image: Option<&DragImage>,
+        after_lost_press: bool,
+    ) -> Result<DragOutEnd, ShellError> {
+        let _ = (ids, image, after_lost_press);
+        Ok(DragOutEnd::Finished)
     }
     /// Permanently deletes Recycle Bin items (their data and their bin records). Shows no Windows dialogs: the caller
     /// confirms first, progress goes to `progress` and setting `progress.cancel` stops before the next item. Items that

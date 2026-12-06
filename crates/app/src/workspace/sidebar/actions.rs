@@ -97,6 +97,12 @@ impl Workspace {
             | SidebarAction::ShelfRemove(_)
             | SidebarAction::ShelfReveal(_) => self.run_shelf_action(&action, window, cx),
             SidebarAction::OpenRecycleInNewTab => self.open_recycle(true, window, cx),
+            SidebarAction::EmptyRecycleBin => {
+                self.ask_recycle_whole(crate::recycle_bin::Job::Purge, window, cx);
+            }
+            SidebarAction::RestoreAllRecycled => {
+                self.ask_recycle_whole(crate::recycle_bin::Job::Restore, window, cx);
+            }
             SidebarAction::SetRecyclePinned(pinned) => {
                 Self::set_recycle_pinned(pinned, cx);
                 if pinned {
