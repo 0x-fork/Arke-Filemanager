@@ -160,45 +160,6 @@ fn home_hides_recent_files_when_windows_does(cx: &mut TestAppContext) {
     assert_eq!(*shell.recent_limit.lock(), None, "the list wasn't read");
 }
 
-/// #710: with "Recent files on Home" off in Arke's settings, Home has no recent section and
-/// doesn't read the Recent folder.
-#[gpui::test]
-fn home_hides_recent_files_when_the_setting_is_off(cx: &mut TestAppContext) {
-    let fs = FakeFs::new();
-    fs.insert_dir(r"C:\t", vec![file("a.txt", 1)]);
-    let shell = Arc::new(FakeShell::default());
-    shell.recent.lock().push(crate::home::RecentFile {
-        path: PathBuf::from(r"C:\docs\x.txt"),
-        used: SystemTime::now(),
-    });
-    let (_ws, cx) = setup_workspace_with(cx, fs, Arc::clone(&shell), r"C:\t");
-    cx.update(|_, cx| {
-        SettingsStore::global(cx).update(cx, |s, cx| s.update(|st| st.home_recent = false, cx));
-    });
-    screen::connect(cx);
-    open_home(cx, false);
-    let deadline = Instant::now() + Duration::from_secs(20);
-    let screen = loop {
-        let screen = screen::Screen::read(cx);
-        if screen
-            .with_role("Heading")
-            .any(|n| n.label() == t!("home.drives").as_ref())
-        {
-            break screen;
-        }
-        assert!(Instant::now() < deadline, "Home never drawn");
-        std::thread::sleep(Duration::from_millis(10));
-    };
-    cx.run_until_parked();
-    assert!(
-        !screen
-            .with_role("Heading")
-            .any(|n| n.label() == t!("home.recent").as_ref()),
-        "no recent section"
-    );
-    assert_eq!(*shell.recent_limit.lock(), None, "the list wasn't read");
-}
-
 /// Ctrl+F opens the search box where the setting says (#513); the default is this folder, and
 /// Ctrl+F in the box goes back to this folder.
 #[gpui::test]

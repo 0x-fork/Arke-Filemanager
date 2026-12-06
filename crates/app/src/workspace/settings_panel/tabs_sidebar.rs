@@ -119,18 +119,6 @@ pub(super) fn sidebar_follow(p: &Page<'_>, _: &mut Context<SettingsPanel>) -> An
     )
 }
 
-/// Home's "Recent files" section (#710).
-pub(super) fn home_recent(p: &Page<'_>, _: &mut Context<SettingsPanel>) -> AnyElement {
-    card(
-        Icon::Folder,
-        t!("settings.home_recent"),
-        None,
-        switch("home-recent", p.s.home_recent, |st| {
-            st.home_recent = !st.home_recent;
-        }),
-    )
-}
-
 /// The Recycle Bin at the end of the favorites; its page's pin button and the sidebar's menus
 /// change it too (#308).
 pub(super) fn recycle_pinned(p: &Page<'_>, _: &mut Context<SettingsPanel>) -> AnyElement {

@@ -709,11 +709,6 @@ impl HomePage {
 
     /// Reload recent files (when the home page opens or Arke regains focus).
     pub(crate) fn reload(&mut self, cx: &mut Context<Self>) {
-        // Hidden in Arke's settings (#710): the Recent folder isn't read at all.
-        if !Self::recent_wanted(cx) {
-            self.recent = None;
-            return;
-        }
         let shell = Arc::clone(&self.shell);
         let (tx, rx) = flume::bounded::<(bool, Vec<RecentFile>)>(1);
         spawn_thread("home-recent", move || {
@@ -737,11 +732,6 @@ impl HomePage {
             }
         })
         .detach();
-    }
-
-    /// Whether the settings let Home list the recent files.
-    fn recent_wanted(cx: &App) -> bool {
-        SettingsStore::try_global(cx).is_none_or(|s| s.read(cx).settings.home_recent)
     }
 
     /// "Remove from recent files" (#696): the row goes at once, and its shortcut in the Recent
@@ -1962,7 +1952,7 @@ impl Render for HomePage {
                             .when(has_net, |d| {
                                 d.child(Self::section(t!("home.network"))).child(cards(net))
                             })
-                            .when(self.show_recent && Self::recent_wanted(cx), |d| {
+                            .when(self.show_recent, |d| {
                                 d.child(Self::section(t!("home.recent")))
                                     .child(self.render_recent(cx))
                             }),
