@@ -107,6 +107,9 @@ pub struct WindowsWindowState {
     /// Arke: the window's placement when it went fullscreen, put back when it leaves.
     fullscreen_placement: Cell<Option<WINDOWPLACEMENT>>,
     initial_placement: Cell<Option<WindowOpenStatus>>,
+    /// Arke: how a window opened to be shown is shown, once its accessibility adapter exists
+    /// (`show_pending`).
+    pending_show: Cell<Option<WINDOWPLACEMENT>>,
     hwnd: HWND,
     pub(crate) a11y: RefCell<Option<A11yState>>,
     pub mouse_position: Cell<Point<Pixels>>,
@@ -222,6 +225,7 @@ impl WindowsWindowState {
             fullscreen: Cell::new(fullscreen),
             fullscreen_placement: Cell::new(None),
             initial_placement: Cell::new(initial_placement),
+            pending_show: Cell::new(None),
             hwnd,
             invalidate_devices,
             draw_coordinator,
@@ -501,6 +505,14 @@ struct WindowCreateContext {
 }
 
 impl WindowsWindow {
+    /// Arke: shows the window as it was opened to be shown, if it waits for that (see
+    /// `pending_show`); once.
+    fn show_pending(&self) {
+        if let Some(placement) = self.state.pending_show.take() {
+            unsafe { SetWindowPlacement(self.0.hwnd, &placement) }.log_err();
+        }
+    }
+
     /// `popup_owner`: for a `WindowKind::AnchoredPopup`, the window of `PopupOptions::parent`.
     pub(crate) fn new(
         handle: AnyWindowHandle,
@@ -715,7 +727,12 @@ impl WindowsWindow {
             } else if !params.focus {
                 placement.showCmd = SW_SHOWNOACTIVATE.0 as u32;
             }
-            unsafe { SetWindowPlacement(hwnd, &placement)? };
+            // Arke: shown once the accessibility adapter exists (`show_pending`, from
+            // `a11y_init` or `show_deferred`). Shown before it, a screen reader that asked as the
+            // window appeared got the bare window, decided it wasn't a UI Automation window and
+            // ignored its focus from then on: NVDA read nothing as the keyboard moved, now and
+            // then (a race with NVDA's first look).
+            this.state.pending_show.set(Some(placement));
         } else {
             this.state.initial_placement.set(Some(WindowOpenStatus {
                 placement,
@@ -1344,10 +1361,36 @@ impl PlatformWindow for WindowsWindow {
         *self.state.a11y.borrow_mut() = Some(A11yState {
             adapter,
             activation_handler,
+            told_focused: is_focused,
         });
+        self.show_pending();
+    }
+
+    fn show_deferred(&self) {
+        self.show_pending();
     }
 
     fn a11y_tree_update(&self, tree_update: accesskit::TreeUpdate) {
+        // Arke: the adapter is told the window's focus by `WM_ACTIVATE`, which skips telling it
+        // while the adapter is borrowed (a screen reader asking for the tree as the window comes
+        // up). It then believed the window never had focus and raised no focus events: NVDA,
+        // running before the window opened, read nothing as the keyboard moved through the list
+        // (only its first focus). Each update first makes it agree with the window again.
+        let active = self.state.active.get();
+        let focus_events = {
+            let mut a11y = self.state.a11y.borrow_mut();
+            a11y.as_mut().and_then(|a11y| {
+                if a11y.told_focused == active {
+                    return None;
+                }
+                a11y.told_focused = active;
+                log::info!("a11y: window focus {active} told late");
+                a11y.adapter.update_window_focus_state(active)
+            })
+        };
+        if let Some(events) = focus_events {
+            events.raise();
+        }
         let events = {
             let mut a11y = self.state.a11y.borrow_mut();
             a11y.as_mut()
@@ -1371,6 +1414,8 @@ impl PlatformWindow for WindowsWindow {
 pub(crate) struct A11yState {
     pub(crate) adapter: accesskit_windows::Adapter,
     pub(crate) activation_handler: A11yActivationHandler,
+    /// Arke: whether the adapter was last told the window is focused (see `a11y_tree_update`).
+    pub(crate) told_focused: bool,
 }
 
 pub(crate) struct A11yActivationHandler {

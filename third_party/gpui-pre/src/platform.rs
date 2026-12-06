@@ -1539,6 +1539,11 @@ pub trait PlatformWindow: HasWindowHandle + HasDisplayHandle {
     /// Initialize the accessibility adapter with callbacks.
     fn a11y_init(&self, _callbacks: A11yCallbacks) {}
 
+    /// Arke: shows a window opened to be shown that the platform kept hidden until its
+    /// accessibility adapter existed ([`Self::a11y_init`]), or until now when there is none.
+    /// Called once, right after `a11y_init`; nothing for a platform that shows it on opening.
+    fn show_deferred(&self) {}
+
     /// Provide a TreeUpdate to the accessibility adapter.
     fn a11y_tree_update(&self, _tree_update: accesskit::TreeUpdate) {}
 

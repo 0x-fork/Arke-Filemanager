@@ -1153,12 +1153,18 @@ impl WindowsWindowInner {
         self.state.active.set(activated);
         self.update_top_border();
 
+        // Arke: noted as told only when it was; a borrowed adapter is told on the next tree
+        // update instead (`a11y_tree_update`).
         let events = self
             .state
             .a11y
             .try_borrow_mut()
             .ok()
-            .and_then(|mut a11y| a11y.as_mut()?.adapter.update_window_focus_state(activated));
+            .and_then(|mut a11y| {
+                let a11y = a11y.as_mut()?;
+                a11y.told_focused = activated;
+                a11y.adapter.update_window_focus_state(activated)
+            });
         if let Some(events) = events {
             events.raise();
         }

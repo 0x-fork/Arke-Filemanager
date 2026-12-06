@@ -307,6 +307,16 @@ Zed's Windows platform crate (Apache-2.0), unchanged except for:
   the system folder, so there is no screen reader support but also no crash (every other a11y
   path does nothing without an adapter). `create_destination_list` counts the description's
   UTF-16 units itself instead of calling ICU's `u_strlen`, so `icuuc.dll` isn't needed. (#462)
+- `src/window.rs` `WindowsWindow::new`, `show_pending`, `a11y_init`, `show_deferred`: a window
+  opened to be shown keeps its placement in `pending_show` and is shown (`SetWindowPlacement`) as
+  soon as its accessibility adapter exists, at the end of `a11y_init`, or by `show_deferred` when
+  there is none. Upstream showed it before the adapter existed: a screen reader that looked at it
+  as it appeared got the bare window, decided it wasn't a UI Automation window and ignored its
+  focus from then on, so NVDA running before Arke read nothing as the keyboard moved (about one
+  start in two on the ARM test machine; every start after the change). Popups show as before.
+  `src/window.rs` `a11y_tree_update` and `src/events.rs` `handle_activate_msg`: `told_focused`
+  remembers what the adapter was told; a `WM_ACTIVATE` that found the adapter borrowed is told on
+  the next tree update instead of being lost.
 - Windows 10 top border, ported from Zed PR #63821 (not merged upstream yet; every hunk is marked
   `zed#63821`): `src/util.rs` `is_windows_10`, `top_border_color` and `configure_dwm_dark_mode`;
   `src/events.rs` `top_border_height`, `needs_win10_top_border`, `update_top_border`,
@@ -562,6 +572,10 @@ Zed's GPUI (Apache-2.0), unchanged except for:
   beside `MicaBackdrop` and `MicaAltBackdrop`, applied by gpui-pre-windows (see there). Other
   platforms compare against `Blurred` only, so they treat it like any other non-blurred
   appearance.
+- `src/platform.rs` `PlatformWindow::show_deferred` (no-op by default) and `src/window.rs`
+  `Window::new`: right after `a11y_init` the platform window is asked to show a window it kept
+  hidden until then (gpui-pre-windows does, see there), and only after that are its activation,
+  visibility and maximized or fullscreen state read and applied, so they are the shown window's.
 
 The test platform, which only builds with the `test-support` feature:
 
