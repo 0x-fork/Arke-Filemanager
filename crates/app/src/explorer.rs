@@ -46,6 +46,7 @@ mod frame;
 pub(crate) mod groups;
 mod icons;
 mod layout;
+mod list_ime;
 mod localized_names;
 mod markdown_view;
 mod marquee;
@@ -861,6 +862,8 @@ pub(crate) struct Explorer {
     /// The "this PC" query against the index (`scope.rs` keeps it).
     pc_query: scope::PcQuery,
     typeahead: TypeAhead,
+    /// An input method composing in the list, for the type-ahead (`list_ime.rs` keeps it).
+    list_ime: list_ime::ListIme,
     pub(crate) view_mode: ViewMode,
     /// The Icons view's icon size and its zoom (`icons.rs` keeps them).
     pub(crate) icons: icons::IconZoom,
@@ -1156,6 +1159,12 @@ impl Explorer {
 
         let list_focus = cx.focus_handle();
         window.focus(&list_focus, cx);
+        // A composition in the list ends with its keyboard (a click elsewhere).
+        subscriptions.push(cx.on_blur(&list_focus, window, |this, _window, cx| {
+            if this.list_ime.clear() {
+                cx.notify();
+            }
+        }));
         let grid_bench = bench
             .as_ref()
             .is_some_and(|b| b.mode() == crate::bench::BenchMode::ScrollGrid);
@@ -1214,6 +1223,7 @@ impl Explorer {
             similar: similar::Similar::new(),
             pc_query: scope::PcQuery::new(),
             typeahead: TypeAhead::default(),
+            list_ime: list_ime::ListIme::default(),
             // The grid scroll benchmark starts in large icons.
             view_mode: if grid_bench {
                 ViewMode::Icons

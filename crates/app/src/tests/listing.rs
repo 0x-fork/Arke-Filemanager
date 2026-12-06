@@ -118,6 +118,130 @@ fn keyboard_navigation_typeahead_and_history(cx: &mut TestAppContext) {
     wait_until(cx, &view, "forward to root", loaded(r"C:\root"));
 }
 
+/// The list takes text input for input methods; a letter typed without one is still taken once,
+/// by the key, not again as the character Windows makes of it (with "bb" it would cycle on to
+/// bravo.txt).
+#[gpui::test]
+fn a_typed_letter_counts_once(cx: &mut TestAppContext) {
+    let fs = FakeFs::new();
+    fs.insert_dir(
+        r"C:\once",
+        vec![
+            file("alpha.txt", 1),
+            file("beta.txt", 1),
+            file("bravo.txt", 1),
+        ],
+    );
+    let (view, cx) = setup(cx, fs, Arc::default(), r"C:\once");
+    wait_until(cx, &view, "load", loaded(r"C:\once"));
+    cx.simulate_keystrokes("b");
+    assert_eq!(
+        view.update(cx, |v, _| selected_name(v)).as_deref(),
+        Some("beta.txt")
+    );
+}
+
+/// With an input method (Chinese, Japanese): nothing is selected while it composes, and what it
+/// composes shows in a box under the cursor item; the text it commits selects as typed letters do.
+#[gpui::test]
+fn an_input_method_selects_on_commit(cx: &mut TestAppContext) {
+    use gpui::EntityInputHandler as _;
+    let fs = FakeFs::new();
+    fs.insert_dir(
+        r"C:\ime",
+        vec![
+            file("alpha.txt", 1),
+            file("beta.txt", 1),
+            file("\u{6587}\u{6863}.txt", 1),
+            file("\u{7167}\u{7247}.jpg", 1),
+        ],
+    );
+    let (view, cx) = setup(cx, fs, Arc::default(), r"C:\ime");
+    wait_until(cx, &view, "load", loaded(r"C:\ime"));
+    cx.simulate_keystrokes("down");
+    assert_eq!(view.update(cx, |v, _| v.cursor), Some(0));
+    assert_eq!(
+        view.update(cx, |v, _| selected_name(v)).as_deref(),
+        Some("alpha.txt")
+    );
+    assert!(cx.debug_bounds("list-ime-composition").is_none());
+
+    // Composing "wendang": the cursor stays, the box shows under its row.
+    for typed in ["w", "wen", "wendang"] {
+        cx.update(|window, cx| {
+            view.update(cx, |v, cx| {
+                v.replace_and_mark_text_in_range(None, typed, None, window, cx);
+            });
+        });
+        cx.run_until_parked();
+    }
+    assert_eq!(
+        view.update(cx, |v, _| selected_name(v)).as_deref(),
+        Some("alpha.txt"),
+        "nothing jumps while composing"
+    );
+    let row = cx.debug_bounds("row-0").expect("the cursor row is drawn");
+    let shown = cx
+        .debug_bounds("list-ime-composition")
+        .expect("the composition is shown");
+    assert!(
+        shown.top() >= row.bottom() - gpui::px(1.) && shown.top() <= row.bottom() + gpui::px(1.),
+        "under the cursor row: {shown:?}, row {row:?}"
+    );
+    assert!(
+        shown.left() >= row.left() - gpui::px(1.) && shown.left() <= row.left() + gpui::px(1.)
+    );
+
+    // Committed: the type-ahead takes the text, and the box goes.
+    cx.update(|window, cx| {
+        view.update(cx, |v, cx| {
+            v.replace_text_in_range(None, "\u{6587}\u{6863}", window, cx);
+        });
+    });
+    cx.run_until_parked();
+    assert_eq!(
+        view.update(cx, |v, _| selected_name(v)).as_deref(),
+        Some("\u{6587}\u{6863}.txt")
+    );
+    assert!(cx.debug_bounds("list-ime-composition").is_none());
+
+    // Given up (Esc in the input method): nothing selected, nothing left shown.
+    cx.update(|window, cx| {
+        view.update(cx, |v, cx| {
+            v.replace_and_mark_text_in_range(None, "zhao", None, window, cx);
+            v.replace_and_mark_text_in_range(None, "", None, window, cx);
+        });
+    });
+    cx.run_until_parked();
+    assert!(cx.debug_bounds("list-ime-composition").is_none());
+    assert_eq!(
+        view.update(cx, |v, _| selected_name(v)).as_deref(),
+        Some("\u{6587}\u{6863}.txt")
+    );
+}
+
+/// A character the list's keys leave (a letter typed with AltGr, as on a Polish keyboard) comes
+/// to the list's text input, as Windows sends it, and selects by type-ahead.
+#[gpui::test]
+fn a_character_the_keys_leave_reaches_type_ahead(cx: &mut TestAppContext) {
+    let fs = FakeFs::new();
+    fs.insert_dir(
+        r"C:\altgr",
+        vec![
+            file("alpha.txt", 1),
+            file("\u{142}\u{f3}d\u{17a}.txt", 1),
+            file("zeta.txt", 1),
+        ],
+    );
+    let (view, cx) = setup(cx, fs, Arc::default(), r"C:\altgr");
+    wait_until(cx, &view, "load", loaded(r"C:\altgr"));
+    cx.simulate_keystrokes("ctrl-alt-l->\u{142}");
+    assert_eq!(
+        view.update(cx, |v, _| selected_name(v)).as_deref(),
+        Some("\u{142}\u{f3}d\u{17a}.txt")
+    );
+}
+
 #[gpui::test]
 fn sorting_happens_in_background_and_keeps_selection(cx: &mut TestAppContext) {
     let fs = FakeFs::new();
