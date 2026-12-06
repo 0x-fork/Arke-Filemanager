@@ -893,7 +893,8 @@ impl TextInput {
         // `line` is from the last frame. If the text changed since (Tab completing the path during
         // a drag), the offset may be past the end or inside a character of the new text.
         (
-            self.content.floor_char_boundary(self.content_offset(offset)),
+            self.content
+                .floor_char_boundary(self.content_offset(offset)),
             side,
         )
     }
@@ -2359,11 +2360,19 @@ mod rtl_caret_tests {
         assert_eq!(offset_for_x(&persian, px(500.)).0, PERSIAN.len());
 
         let word = line(WORD, &WORD_VISUAL);
-        assert_eq!(offset_for_x(&word, px(-20.)).0, WORD.len(), "left is its end");
+        assert_eq!(
+            offset_for_x(&word, px(-20.)).0,
+            WORD.len(),
+            "left is its end"
+        );
         assert_eq!(offset_for_x(&word, px(500.)).0, 0, "right is its start");
 
         let mixed = line(MIXED, &MIXED_VISUAL);
-        assert_eq!(offset_for_x(&mixed, px(-20.)).0, byte(MIXED, 9), "before 2024");
+        assert_eq!(
+            offset_for_x(&mixed, px(-20.)).0,
+            byte(MIXED, 9),
+            "before 2024"
+        );
         assert_eq!(offset_for_x(&mixed, px(500.)).0, MIXED.len());
     }
 
