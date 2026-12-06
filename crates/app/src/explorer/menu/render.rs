@@ -510,10 +510,13 @@ impl Explorer {
             .into_any_element()
     }
 
-    /// Pin on Windows menu rows: always visible (accent) when pinned, otherwise only on row hover.
-    /// `flash`: shown for a moment, once, to say where it is.
+    /// Pin on Windows menu rows: shown while the row is under the pointer or the keys, and at
+    /// rest only where [`pin_at_rest`] says (accent when pinned). `flash`: shown for a moment,
+    /// once, to say where it is.
     fn pin_button(
         key: usize,
+        level: usize,
+        highlighted: bool,
         pin: String,
         pinned: &[String],
         group: SharedString,
@@ -521,6 +524,8 @@ impl Explorer {
         cx: &mut Context<Self>,
     ) -> AnyElement {
         let on = pinned.contains(&pin);
+        let flashing = !on && flash.is_some();
+        let hidden = !pin_at_rest(on, level) && !highlighted && !flashing;
         let button = div()
             .id(("menu-pin", key))
             .a11y_button(if on {
@@ -536,11 +541,11 @@ impl Explorer {
             .justify_center()
             .rounded(theme::r_4())
             .cursor_pointer()
-            .when(!on && flash.is_none(), |d| {
+            .when(hidden, |d| {
                 d.invisible()
                     .group_hover(group.clone(), gpui::Styled::visible)
             })
-            .when(!on && flash.is_some(), |d| {
+            .when(flashing, |d| {
                 d.group_hover(group.clone(), |s| gpui::Styled::opacity(s, 1.))
             })
             .hover(|s| s.bg(theme::wash_strong()))
@@ -641,8 +646,18 @@ impl Explorer {
         // The first time the items are expanded, the pin of the first row flashes once.
         let flash = (level == 0 && menu.pin_flash && menu.flash_row(pinned) == Some(ix))
             .then_some(menu.serial);
-        let pin_button =
-            pin.map(|pin| Self::pin_button(key, pin, pinned, group.clone(), flash, cx));
+        let pin_button = pin.map(|pin| {
+            Self::pin_button(
+                key,
+                level,
+                highlighted,
+                pin,
+                pinned,
+                group.clone(),
+                flash,
+                cx,
+            )
+        });
         div()
             .id(("menu-item", key))
             .a11y_menu_item(label.clone(), enabled, checked, highlighted)
@@ -939,4 +954,29 @@ fn submenu_chevron(left: bool) -> impl IntoElement {
                 std::f32::consts::PI,
             )))
         })
+}
+
+/// Whether a row's pin is drawn while the row is neither under the pointer nor under the keys:
+/// only a pinned command's, in "More options" and the submenus below it, where the lit pin says
+/// which commands are pinned. In the main menu, where pinned commands sit as rows of their own,
+/// a pin shows only on the row the pointer or the keys are on: lit on every pinned row, they
+/// made a column of pins down the menu (#822).
+const fn pin_at_rest(on: bool, level: usize) -> bool {
+    on && level > 0
+}
+
+#[cfg(test)]
+mod tests {
+    use super::pin_at_rest;
+
+    #[test]
+    fn pins_of_the_main_menu_show_only_on_the_row_in_use() {
+        // The main menu: pinned or not, a pin waits for the pointer or the keys (#822).
+        assert!(!pin_at_rest(true, 0));
+        assert!(!pin_at_rest(false, 0));
+        // "More options": a pinned command keeps its lit pin, the others show theirs on hover.
+        assert!(pin_at_rest(true, 1));
+        assert!(pin_at_rest(true, 2));
+        assert!(!pin_at_rest(false, 1));
+    }
 }
