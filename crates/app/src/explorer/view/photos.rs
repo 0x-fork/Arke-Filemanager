@@ -12,13 +12,16 @@
 
 use std::ops::Range;
 use std::path::{Path, PathBuf};
+use std::rc::Rc;
 use std::sync::Arc;
+use std::time::Instant;
 
 use arke_core::Entry;
 use arke_core::filetype::{FileKind, file_kind, maybe_transport_stream};
 use gpui::{
     AnyElement, ClickEvent, Context, MouseButton, MouseDownEvent, ObjectFit, Pixels, RenderImage,
-    SharedString, Window, anchored, deferred, div, img, point, prelude::*, px, svg, uniform_list,
+    SharedString, Window, anchored, deferred, div, img, linear_color_stop, linear_gradient, point,
+    prelude::*, px, svg, uniform_list,
 };
 use rust_i18n::t;
 
@@ -43,9 +46,6 @@ fn band_h() -> Pixels {
 fn tile_icon(col_w: f32) -> Pixels {
     px((col_w * 0.36).clamp(f32::from(theme::s_32()), f32::from(theme::icon_hero())))
 }
-
-/// How many years the timeline bar shows around the current one.
-const YEARS_SHOWN: usize = 7;
 
 /// An item's rename box and what is wrong with the name typed, while it is renamed.
 type Rename = (
@@ -97,6 +97,14 @@ impl Explorer {
             .as_ref()
             .zip(run)
             .map(|(timeline, run)| self.photo_timeline_bar(timeline, run, cx));
+        // Through time, the years and the month at the top come up along the scrollbar.
+        let scrubber = laid.timeline.is_some().then(|| {
+            super::photo_scrubber::scrubber(
+                Rc::clone(&laid),
+                self.scroll.0.borrow().base_handle.clone(),
+                Rc::clone(&self.photos.scrubber),
+            )
+        });
         div()
             .debug_selector(|| "photo-wall".to_owned())
             .flex()
@@ -105,7 +113,17 @@ impl Explorer {
             .min_h_0()
             .min_w_0()
             .children(bar)
-            .child(self.with_scrollbar(wall, &self.scroll))
+            .child(
+                div()
+                    .relative()
+                    .flex()
+                    .flex_col()
+                    .flex_1()
+                    .min_h_0()
+                    .min_w_0()
+                    .child(self.with_scrollbar(wall, &self.scroll))
+                    .children(scrubber),
+            )
             .into_any_element()
     }
 
@@ -145,6 +163,9 @@ impl Explorer {
             .filter(|ix| shown.binary_search(ix).is_err())
             .collect();
         let tiles = self.photo_tiles(&laid, &shown, &ahead, top, focused, cx);
+        if self.photos.moves.borrow_mut().live(Instant::now()) {
+            window.request_animation_frame();
+        }
         let mut out = Vec::with_capacity(range.len().max(1));
         out.push(
             div()
@@ -184,6 +205,8 @@ impl Explorer {
             .map(|r| (Arc::clone(&r.name), (r.input.clone(), r.problem)));
         let single = self.selection.len() <= 1;
         let icon = tile_icon(laid.wall.col_w);
+        let now = Instant::now();
+        let moves = self.photos.moves.borrow();
         shown
             .iter()
             .enumerate()
@@ -203,16 +226,19 @@ impl Explorer {
                     .filter(|(name, _)| *name == entry.name)
                     .map(|(_, rename)| rename.clone());
                 let image = images.get(k).cloned().flatten();
+                // Sliding from where it was, or fading in, after a few pictures came or went.
+                let ((dx, dy), fade) = moves.at(&entry.name, now);
                 let tile = self
                     .photo_tile(ix, entry, image, state, icon, rename, cx)
-                    .left(px(cell.x))
-                    .top(px(cell.y - top))
+                    .left(px(cell.x + dx))
+                    .top(px(cell.y - top + dy))
                     .w(px(cell.w))
                     .h(px(cell.h))
+                    .when_some(fade, |d, t| d.opacity(crate::motion::ease_out(t)))
                     .children(flash_at(flash.as_ref(), k).map(|s| copy_flash(s, true)));
                 Some(tile.into_any_element())
             })
-            .collect()
+            .collect::<Vec<_>>()
     }
 
     /// One tile, not placed yet.
@@ -364,8 +390,8 @@ impl Explorer {
             .collect()
     }
 
-    /// The timeline bar: the period at the top of the screen (a button opening the jump list), and
-    /// the years around it to jump to.
+    /// The timeline bar: the period at the top of the screen, a button opening the jump list (the
+    /// years come up along the scrollbar, `photo_scrubber.rs`).
     fn photo_timeline_bar(
         &self,
         timeline: &Timeline,
@@ -375,18 +401,6 @@ impl Explorer {
         let period = timeline.runs.get(run).map_or(Period::Undated, |r| r.period);
         let label = period.label();
         let open = self.photos.jump_open;
-        let current_year = period.year();
-        let years = timeline.years();
-        let at = years
-            .iter()
-            .position(|(y, _)| Some(*y) == current_year)
-            .unwrap_or(0);
-        let from = at.saturating_sub(YEARS_SHOWN / 2);
-        let to = (from + YEARS_SHOWN).min(years.len());
-        let chips: Vec<AnyElement> = years[from..to]
-            .iter()
-            .map(|&(year, first)| year_chip(year, first, Some(year) == current_year, cx))
-            .collect();
         let button = div()
             .id("photo-period")
             .debug_selector(|| "photo-period".to_owned())
@@ -446,15 +460,6 @@ impl Explorer {
                 cx.listener(|this, _: &MouseDownEvent, _, _| this.press.row = true),
             )
             .child(period_slot)
-            .child(div().flex_1().min_w_0())
-            .child(
-                div()
-                    .flex()
-                    .flex_none()
-                    .items_center()
-                    .gap(theme::s_2())
-                    .children(chips),
-            )
             .into_any_element()
     }
 
@@ -612,27 +617,27 @@ fn icon_body(icon: AnyElement) -> AnyElement {
         .into_any_element()
 }
 
-/// A picture's name, in a small label over its bottom while hovered.
+/// A picture's name over its bottom while hovered, on a shade that fades in from clear above it,
+/// so it reads as part of the picture rather than a label laid on it (the video player's scrim).
 fn hover_name(name: SharedString, group: &SharedString) -> AnyElement {
     div()
         .absolute()
-        .left(theme::s_6())
-        .right(theme::s_6())
-        .bottom(theme::s_6())
-        .flex()
-        .child(
-            div()
-                .min_w_0()
-                .px(theme::s_6())
-                .py(theme::s_2())
-                .rounded(theme::r_4())
-                .bg(theme::overlay())
-                .shadow(theme::elev_tooltip())
-                .text_size(theme::fs_12())
-                .text_color(theme::text())
-                .truncate()
-                .child(name),
-        )
+        .left_0()
+        .right_0()
+        .bottom_0()
+        .pt(theme::s_24())
+        .px(theme::s_8())
+        .pb(theme::s_6())
+        // All four: the top is clear anyway.
+        .rounded(theme::r_photo())
+        .bg(linear_gradient(
+            180.,
+            linear_color_stop(theme::video_scrim_clear(), 0.),
+            linear_color_stop(theme::video_scrim(), 1.),
+        ))
+        .text_size(theme::fs_12())
+        .text_color(theme::video_ink())
+        .child(div().min_w_0().truncate().child(name))
         .invisible()
         .group_hover(group.clone(), gpui::Styled::visible)
         .into_any_element()
@@ -673,33 +678,6 @@ fn play_mark() -> AnyElement {
                 .size(theme::s_12())
                 .text_color(theme::text()),
         )
-        .into_any_element()
-}
-
-/// A year on the timeline bar: jumps to its first picture.
-fn year_chip(year: u16, first: usize, current: bool, cx: &mut Context<Explorer>) -> AnyElement {
-    div()
-        .id(("photo-year", usize::from(year)))
-        .debug_selector(move || format!("photo-year-{year}"))
-        .a11y_button(year.to_string())
-        .h(theme::h_ctl_xs())
-        .px(theme::s_8())
-        .flex()
-        .items_center()
-        .rounded(theme::R_FULL)
-        .cursor_pointer()
-        .text_size(theme::fs_12())
-        .when(current, |d| {
-            d.bg(theme::wash_strong())
-                .text_color(theme::text())
-                .font_weight(theme::FW_STRONG)
-        })
-        .when(!current, |d| {
-            d.text_color(theme::text_muted())
-                .hover(|s| s.bg(theme::wash()).text_color(theme::text()))
-        })
-        .on_click(cx.listener(move |this, _: &ClickEvent, _, cx| this.photo_jump(first, cx)))
-        .child(year.to_string())
         .into_any_element()
 }
 

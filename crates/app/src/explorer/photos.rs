@@ -20,12 +20,15 @@ pub(crate) mod layout;
 mod meta;
 
 use std::cell::{Cell, RefCell};
+use std::collections::HashMap;
 use std::rc::Rc;
 use std::sync::Arc;
+use std::time::Instant;
 
+use crate::motion::Slide;
 use arke_core::Entry;
 use arke_core::filetype::{FileKind, can_read_photo_header, file_kind, maybe_transport_stream};
-use gpui::{Bounds, Context, Pixels, ScrollStrategy, Window, point, px};
+use gpui::{Bounds, Context, Pixels, ScrollStrategy, SharedString, Window, point, px};
 
 use super::{Explorer, IconSize, Step, ViewMode, ViewPhotos};
 use crate::theme;
@@ -54,6 +57,47 @@ pub(crate) struct PhotoWall {
     pub(super) shown_run: Cell<Option<usize>>,
     /// The jump list (years and months) is open.
     pub(super) jump_open: bool,
+    /// Pictures sliding to their new places after a few came or went (a rename, a delete, a
+    /// copy), and the ones that just came fading in.
+    pub(super) moves: RefCell<Moves>,
+    /// The scrubber's state across frames (`view/photo_scrubber.rs`).
+    pub(super) scrubber: Rc<super::view::ScrubberState>,
+}
+
+/// At most this many pictures coming and going at once slide: more, and the wall is simply
+/// drawn anew (a folder refilled, a big paste).
+const MOVES_AT_MOST: usize = 24;
+
+/// Pictures moving after the list changed under the wall.
+#[derive(Default)]
+pub(crate) struct Moves {
+    slides: HashMap<Arc<str>, Slide<(f32, f32)>>,
+    appear: HashMap<Arc<str>, Instant>,
+}
+
+impl Moves {
+    /// How far from its place item `name` is drawn now, and how opaque (it may be fading in).
+    pub(crate) fn at(&self, name: &str, now: Instant) -> ((f32, f32), Option<f32>) {
+        let offset = self
+            .slides
+            .get(name)
+            .filter(|s| s.live(now))
+            .map_or((0., 0.), |s| s.left(now));
+        let fade = self
+            .appear
+            .get(name)
+            .map(|at| 1. - crate::motion::remaining(now.saturating_duration_since(*at)))
+            .filter(|t| *t < 1.);
+        (offset, fade)
+    }
+
+    /// Whether anything still moves at `now`; what is over is let go.
+    pub(crate) fn live(&mut self, now: Instant) -> bool {
+        self.slides.retain(|_, s| s.live(now));
+        self.appear
+            .retain(|_, at| crate::motion::remaining(now.saturating_duration_since(*at)) > 0.);
+        !self.slides.is_empty() || !self.appear.is_empty()
+    }
 }
 
 /// What [`Laid`] was laid out with: the width, column and gap (as bits), and the headers'
@@ -69,6 +113,10 @@ pub(crate) struct Laid {
     /// (drawn letterboxed in it).
     pub(crate) exact: Vec<bool>,
     pub(crate) timeline: Option<Timeline>,
+    /// Each run's label ("July 2024"), for the scrubber's bubble.
+    pub(crate) run_labels: Vec<SharedString>,
+    /// Each year and how far down the wall its first picture is, for the scrubber's marks.
+    pub(crate) year_marks: Vec<(SharedString, f32)>,
 }
 
 impl Laid {
@@ -117,6 +165,12 @@ impl Explorer {
         }
         let old = self.photos.laid.borrow_mut().take();
         let laid = Rc::new(self.lay_out_photos(list, &frame, key));
+        if let Some(old) = old.as_ref().filter(|old| {
+            !Arc::ptr_eq(&old.list, list)
+                && (old.key.0, old.key.1, old.key.2) == (key.0, key.1, key.2)
+        }) {
+            self.note_moves(old, &laid);
+        }
         let top = self.photo_scroll_top();
         if let Some(old) = old.filter(|old| Arc::ptr_eq(&old.list, list))
             && let Some(ix) = self.photo_anchor(&old, top)
@@ -170,12 +224,76 @@ impl Explorer {
                 aspect
             })
             .collect();
+        let wall = layout::masonry(&aspects, frame);
+        let timeline = self.photo_timeline(list);
+        let (run_labels, year_marks) = timeline.as_ref().map_or_else(Default::default, |t| {
+            let labels = t.runs.iter().map(|r| r.period.label().into()).collect();
+            let years = t
+                .years()
+                .into_iter()
+                .filter_map(|(year, first)| {
+                    let y = wall.cells.get(first)?.y;
+                    Some((SharedString::from(year.to_string()), y))
+                })
+                .collect();
+            (labels, years)
+        });
         Laid {
             list: Arc::clone(list),
             key,
-            wall: layout::masonry(&aspects, frame),
+            wall,
             exact,
-            timeline: self.photo_timeline(list),
+            timeline,
+            run_labels,
+            year_marks,
+        }
+    }
+
+    /// The list changed under the wall (same width and sizes): when only a few pictures came or
+    /// went, the others slide from where they were and the new ones fade in. A list sorted anew or
+    /// another folder is simply drawn.
+    fn note_moves(&self, old: &Laid, laid: &Laid) {
+        if !crate::motion::enabled() {
+            return;
+        }
+        let before: HashMap<&str, layout::Cell> = old
+            .list
+            .iter()
+            .zip(&old.wall.cells)
+            .map(|(e, c)| (&*e.name, *c))
+            .collect();
+        let added: Vec<&Arc<str>> = laid
+            .list
+            .iter()
+            .map(|e| &e.name)
+            .filter(|n| !before.contains_key(&***n))
+            .collect();
+        let kept = laid.list.len() - added.len();
+        let removed = old.list.len().saturating_sub(kept);
+        let changed = added.len() + removed;
+        if changed == 0 || changed > MOVES_AT_MOST || kept * 2 < old.list.len() {
+            return;
+        }
+        // Farther than a couple of screens, a slide is only a blur: the picture just shows there.
+        let reach = self.photo_view_height(old) * 2.;
+        let now = Instant::now();
+        let mut moves = self.photos.moves.borrow_mut();
+        for (entry, cell) in laid.list.iter().zip(&laid.wall.cells) {
+            if let Some(was) = before.get(&*entry.name) {
+                let (dx, dy) = (was.x - cell.x, was.y - cell.y);
+                if (dx.abs() > 0.5 || dy.abs() > 0.5) && dy.abs() < reach {
+                    moves.slides.insert(
+                        Arc::clone(&entry.name),
+                        Slide {
+                            from: (dx, dy),
+                            started: now,
+                        },
+                    );
+                }
+            }
+        }
+        for name in added {
+            moves.appear.insert(Arc::clone(name), now);
         }
     }
 
@@ -391,6 +509,13 @@ impl Explorer {
     pub(crate) fn photo_cells_for_test(&self) -> Option<(usize, Vec<layout::Cell>)> {
         let laid = self.photos.laid.borrow().clone()?;
         Some((laid.wall.cols(), laid.wall.cells.clone()))
+    }
+
+    /// Tests: how many pictures slide, and how many fade in, after the last change.
+    #[cfg(test)]
+    pub(crate) fn photo_moves_for_test(&self) -> (usize, usize) {
+        let moves = self.photos.moves.borrow();
+        (moves.slides.len(), moves.appear.len())
     }
 
     /// Tests: how many pictures' headers are known.

@@ -30,8 +30,11 @@ pub(super) mod buttons;
 pub(super) mod cells;
 mod context_bar;
 pub(super) mod list;
+mod photo_scrubber;
 mod photos;
 pub(super) mod toasts;
+
+pub(crate) use photo_scrubber::ScrubberState;
 
 /// Above this many selected items their totals aren't computed (total size, the preview's
 /// summary): only the count is shown

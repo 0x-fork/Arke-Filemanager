@@ -214,6 +214,53 @@ fn the_picked_picture_stays_put_when_the_columns_change(cx: &mut TestAppContext)
     assert!(after >= 0. && bottom > 0., "on screen: {after}..{bottom}");
 }
 
+/// Animations on for one test, off again after it (even if it fails).
+struct Motion;
+
+impl Motion {
+    fn on() -> Self {
+        crate::motion::force_for_test(true);
+        Self
+    }
+}
+
+impl Drop for Motion {
+    fn drop(&mut self) {
+        crate::motion::force_for_test(false);
+    }
+}
+
+/// A picture gone (deleted here or elsewhere): the ones after it slide up to their new places
+/// rather than jump; one coming back fades in. Sorted anew, the wall is simply drawn.
+#[gpui::test]
+fn the_pictures_slide_when_one_goes(cx: &mut TestAppContext) {
+    let _motion = Motion::on();
+    let fs = wall_fs();
+    let (view, cx) = setup(
+        cx,
+        Arc::clone(&fs),
+        Arc::new(FakeShell::default()),
+        r"C:\wall",
+    );
+    wait_until(cx, &view, "load", loaded(r"C:\wall"));
+    cx.simulate_keystrokes("ctrl-shift-9");
+    wait_until(cx, &view, "headers", |v| {
+        v.photo_headers_known_for_test() == SHAPES.len()
+    });
+    redraw(cx);
+    assert_eq!(view.update(cx, |v, _| v.photo_moves_for_test()), (0, 0));
+
+    fs.remove(std::path::Path::new(r"C:\wall"), "2026-12-02.png");
+    cx.simulate_keystrokes("f5");
+    wait_until(cx, &view, "one gone", |v| {
+        v.view().is_some_and(|l| l.len() == SHAPES.len())
+    });
+    redraw(cx);
+    let (slides, appear) = view.update(cx, |v, _| v.photo_moves_for_test());
+    assert!(slides > 0, "the ones after it slide");
+    assert_eq!(appear, 0, "nothing came");
+}
+
 /// Ctrl+wheel makes the pictures bigger and the wall stays the wall.
 #[gpui::test]
 fn ctrl_wheel_sizes_the_pictures(cx: &mut TestAppContext) {

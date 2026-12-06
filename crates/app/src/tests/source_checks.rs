@@ -338,9 +338,6 @@ const STAYS_LOCAL: &[&str] = &[
     // a number that resets the zoom when clicked.
     "explorer/preview/quick_look.rs doc_zoom_chip",
     "explorer/preview/quick_look.rs zoom_chip",
-    // The photo wall's timeline: the years are pills along the bar (R_FULL), the one on screen
-    // raised with the wash, like a scrubber's marks rather than buttons beside each other.
-    "explorer/view/photos.rs year_chip",
     // The search box's scope: a part of the text box, not a button beside it.
     "explorer/scope.rs render_scope_chip",
     "page_filter.rs scope_chip",
@@ -1534,6 +1531,7 @@ const TEST_HOOKS: &[(&str, &str)] = &[
         "app/explorer/photos.rs photo_headers_known_for_test",
         INSIDE,
     ),
+    ("app/explorer/photos.rs photo_moves_for_test", MOTION),
     ("app/explorer/preview.rs divider_drag_for_test", INSIDE),
     ("app/explorer/preview.rs preview_landed_for_test", OUTSIDE),
     ("app/explorer/preview/load.rs show_loading_for_test", INSIDE),
