@@ -84,13 +84,181 @@ pub(crate) fn tile_aspect(aspect: Option<f32>, fallback: f32) -> f32 {
     aspect.clamp(MIN_ASPECT, MAX_ASPECT)
 }
 
-/// Lays out items of these shapes (width over height, each already a [`tile_aspect`]).
-pub(crate) fn masonry(aspects: &[f32], frame: &Frame) -> Wall {
+/// How many columns `frame` takes, and how wide each is.
+fn columns_in(frame: &Frame) -> (usize, f32) {
     let usable = (frame.width - 2. * frame.side).max(1.);
     let column = frame.column.max(1.);
     // As many columns as fit at the width asked for; they then share what is left.
     let cols = (((usable + frame.gap) / (column + frame.gap)).floor() as usize).max(1);
     let col_w = ((usable - frame.gap * (cols - 1) as f32) / cols as f32).max(1.);
+    (cols, col_w)
+}
+
+/// Where an item of a new list goes when the wall is laid out again in place ([`rearrange`]).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum Place {
+    /// It was item `.0` of the last list: it keeps its column and its turn in it.
+    Was(usize),
+    /// It comes back where it was before it went (an undone delete): in column `column`, under
+    /// item `under` of the new list, or at the top.
+    Back { column: usize, under: Option<usize> },
+    /// It is new.
+    New,
+}
+
+/// The wall `old` laid out again for a list that changed a little (`places`, one per item of the
+/// new list): every picture that stays keeps its column, so only the columns that lost or gained
+/// one move. A new picture goes under the one before it in the list, in that one's column; past
+/// the end of what stays, into the shortest column, as [`masonry`] would put it. `None` when
+/// `frame` doesn't take the same columns.
+pub(crate) fn rearrange(
+    old: &Wall,
+    places: &[Place],
+    aspects: &[f32],
+    frame: &Frame,
+) -> Option<Wall> {
+    let (cols, col_w) = columns_in(frame);
+    if cols != old.columns.len() || places.len() != aspects.len() {
+        return None;
+    }
+    let mut old_to_new = vec![None; old.len()];
+    for (n, place) in places.iter().enumerate() {
+        if let Place::Was(o) = *place {
+            *old_to_new.get_mut(o)? = Some(n as u32);
+        }
+    }
+    let mut columns: Vec<Vec<u32>> = old
+        .columns
+        .iter()
+        .map(|c| c.iter().filter_map(|&o| old_to_new[o as usize]).collect())
+        .collect();
+    let mut column_of: Vec<Option<u32>> = vec![None; places.len()];
+    for (c, column) in columns.iter().enumerate() {
+        for &n in column {
+            column_of[n as usize] = Some(c as u32);
+        }
+    }
+    let last_kept = places.iter().rposition(|p| matches!(p, Place::Was(_)));
+    let insert = |columns: &mut Vec<Vec<u32>>,
+                  column_of: &mut Vec<Option<u32>>,
+                  n: usize,
+                  c: usize,
+                  at: usize| {
+        columns[c].insert(at, n as u32);
+        column_of[n] = Some(c as u32);
+    };
+    let mut appended = Vec::new();
+    for (n, place) in places.iter().enumerate() {
+        match *place {
+            Place::Was(_) => {}
+            Place::Back { column, under } => {
+                let at = match under {
+                    None => Some(0),
+                    Some(u) => columns
+                        .get(column)
+                        .and_then(|c| c.iter().position(|&i| i as usize == u))
+                        .map(|p| p + 1),
+                };
+                match at {
+                    Some(at) if column < cols => {
+                        insert(&mut columns, &mut column_of, n, column, at);
+                    }
+                    _ => place_new(&mut columns, &mut column_of, n, last_kept, &mut appended),
+                }
+            }
+            Place::New => place_new(&mut columns, &mut column_of, n, last_kept, &mut appended),
+        }
+    }
+    Some(stack(columns, &appended, aspects, frame, col_w))
+}
+
+/// A new item `n`: under the nearest item before it already placed, in that one's column; over
+/// the nearest after it when none is before; past `last_kept`, saved in `appended` for the
+/// shortest columns.
+fn place_new(
+    columns: &mut [Vec<u32>],
+    column_of: &mut [Option<u32>],
+    n: usize,
+    last_kept: Option<usize>,
+    appended: &mut Vec<usize>,
+) {
+    if last_kept.is_none_or(|k| n > k) {
+        appended.push(n);
+        return;
+    }
+    let before = (0..n).rev().find_map(|k| column_of[k].map(|c| (k, c, 1)));
+    let after = || (n + 1..column_of.len()).find_map(|k| column_of[k].map(|c| (k, c, 0)));
+    let Some((k, c, below)) = before.or_else(after) else {
+        appended.push(n);
+        return;
+    };
+    let column = &mut columns[c as usize];
+    let at = column
+        .iter()
+        .position(|&i| i as usize == k)
+        .map_or(column.len(), |p| p + below);
+    column.insert(at, n as u32);
+    column_of[n] = Some(c);
+}
+
+/// The wall for items in `columns` (top down), then `appended` each into the shortest column.
+fn stack(
+    mut columns: Vec<Vec<u32>>,
+    appended: &[usize],
+    aspects: &[f32],
+    frame: &Frame,
+    col_w: f32,
+) -> Wall {
+    let height_of = |n: usize| (col_w / aspects[n].max(MIN_ASPECT)).max(1.);
+    let mut heights: Vec<f32> = columns
+        .iter()
+        .map(|c| {
+            c.iter()
+                .fold(frame.top, |y, &n| y + height_of(n as usize) + frame.gap)
+        })
+        .collect();
+    for &n in appended {
+        let c = heights
+            .iter()
+            .enumerate()
+            .fold(0, |best, (c, h)| if *h < heights[best] { c } else { best });
+        columns[c].push(n as u32);
+        heights[c] += height_of(n) + frame.gap;
+    }
+    let mut cells = vec![Cell::default(); aspects.len()];
+    let mut column_of = vec![0; aspects.len()];
+    for (c, column) in columns.iter().enumerate() {
+        let mut y = frame.top;
+        for &n in column {
+            let h = height_of(n as usize);
+            cells[n as usize] = Cell {
+                x: frame.side + c as f32 * (col_w + frame.gap),
+                y,
+                w: col_w,
+                h,
+            };
+            column_of[n as usize] = c as u32;
+            y += h + frame.gap;
+        }
+    }
+    let tallest = heights.iter().copied().fold(frame.top, f32::max);
+    let height = if aspects.is_empty() {
+        frame.top + frame.bottom
+    } else {
+        tallest - frame.gap + frame.bottom
+    };
+    Wall {
+        col_w,
+        cells,
+        columns,
+        column_of,
+        height,
+    }
+}
+
+/// Lays out items of these shapes (width over height, each already a [`tile_aspect`]).
+pub(crate) fn masonry(aspects: &[f32], frame: &Frame) -> Wall {
+    let (cols, col_w) = columns_in(frame);
     let mut heights = vec![frame.top; cols];
     let mut cells = Vec::with_capacity(aspects.len());
     let mut columns = vec![Vec::new(); cols];
@@ -135,6 +303,14 @@ impl Wall {
 
     pub(crate) fn len(&self) -> usize {
         self.cells.len()
+    }
+
+    /// Item `ix`'s column, and the item over it there (`None` at the top).
+    pub(crate) fn slot(&self, ix: usize) -> Option<(usize, Option<usize>)> {
+        let c = *self.column_of.get(ix)? as usize;
+        let column = &self.columns[c];
+        let at = column.iter().position(|&i| i as usize == ix)?;
+        Some((c, at.checked_sub(1).map(|a| column[a] as usize)))
     }
 
     /// The items with any part between `top` and `bottom`, in list order.
@@ -297,6 +473,128 @@ mod tests {
         assert_eq!(wall.in_box((50., 50.), (205., 150.)), vec![0, 1, 3, 4]);
         assert_eq!(wall.first_at(150.), Some(3));
         assert_eq!(wall.first_at(102.), Some(3), "in the gap: the row below");
+    }
+
+    /// Shapes for the in-place tests: mixed, so the columns end at different heights.
+    const MIXED: [f32; 12] = [1., 0.75, 1.5, 1., 2., 0.75, 1., 1.5, 0.75, 1., 2., 1.];
+
+    /// The columns (as lists of items, top down) and every cell, for comparing walls.
+    fn cells_of(wall: &Wall) -> Vec<(usize, f32, f32)> {
+        wall.cells
+            .iter()
+            .enumerate()
+            .map(|(i, c)| (wall.column_of[i] as usize, c.x, c.y))
+            .collect()
+    }
+
+    /// A picture gone: the ones under it in its column move up, every other column stays put.
+    #[test]
+    fn a_picture_gone_moves_only_its_column() {
+        let f = frame(308., 100.);
+        let old = masonry(&MIXED, &f);
+        let gone = 4;
+        let (column, _) = old.slot(gone).expect("laid out");
+        let places: Vec<Place> = (0..MIXED.len())
+            .filter(|&o| o != gone)
+            .map(Place::Was)
+            .collect();
+        let aspects: Vec<f32> = (0..MIXED.len())
+            .filter(|&o| o != gone)
+            .map(|o| MIXED[o])
+            .collect();
+        let new = rearrange(&old, &places, &aspects, &f).expect("same columns");
+        for (n, place) in places.iter().enumerate() {
+            let Place::Was(o) = *place else {
+                unreachable!()
+            };
+            let (was, now) = (old.cells[o], new.cells[n]);
+            assert_eq!(new.column_of[n], old.column_of[o], "{o} keeps its column");
+            if old.column_of[o] as usize != column || was.y < old.cells[gone].y {
+                assert_eq!(was, now, "{o} doesn't move");
+            } else {
+                assert!(now.y < was.y, "{o} under it moves up");
+            }
+        }
+        // A full layout of the same list would have moved pictures in other columns.
+        let fresh = masonry(&aspects, &f);
+        assert_ne!(cells_of(&fresh), cells_of(&new));
+    }
+
+    /// New pictures past the end go into the shortest columns, as a fresh layout would put them;
+    /// one in the middle goes under the one before it, in that one's column. Nothing else moves.
+    #[test]
+    fn new_pictures_go_under_the_one_before_or_at_the_end() {
+        let f = frame(308., 100.);
+        let old = masonry(&MIXED, &f);
+        // Two more at the end.
+        let mut places: Vec<Place> = (0..MIXED.len()).map(Place::Was).collect();
+        places.extend([Place::New, Place::New]);
+        let mut aspects = MIXED.to_vec();
+        aspects.extend([1., 1.]);
+        let appended = rearrange(&old, &places, &aspects, &f).expect("same columns");
+        assert_eq!(cells_of(&appended), cells_of(&masonry(&aspects, &f)));
+
+        // One between 5 and 6.
+        let mut places: Vec<Place> = (0..MIXED.len()).map(Place::Was).collect();
+        places.insert(6, Place::New);
+        let mut aspects = MIXED.to_vec();
+        aspects.insert(6, 1.);
+        let new = rearrange(&old, &places, &aspects, &f).expect("same columns");
+        let (column, over) = new.slot(6).expect("placed");
+        assert_eq!(column, old.column_of[5] as usize, "in 5's column");
+        assert_eq!(over, Some(5), "right under 5");
+        for (n, place) in places.iter().enumerate() {
+            if let Place::Was(o) = *place
+                && old.column_of[o] as usize != column
+            {
+                assert_eq!(old.cells[o], new.cells[n], "{o} in another column stays");
+            }
+        }
+    }
+
+    /// A delete undone: the picture comes back to its own place, and the wall is as it was.
+    #[test]
+    fn a_picture_put_back_returns_to_its_place() {
+        let f = frame(308., 100.);
+        let old = masonry(&MIXED, &f);
+        let gone = 7;
+        let (column, over) = old.slot(gone).expect("laid out");
+        let without: Vec<Place> = (0..MIXED.len())
+            .filter(|&o| o != gone)
+            .map(Place::Was)
+            .collect();
+        let aspects: Vec<f32> = (0..MIXED.len())
+            .filter(|&o| o != gone)
+            .map(|o| MIXED[o])
+            .collect();
+        let mid = rearrange(&old, &without, &aspects, &f).expect("same columns");
+        // Back: the new list is the old one again; `over` keeps its index (it is before 7).
+        let places: Vec<Place> = (0..MIXED.len())
+            .map(|n| match n.cmp(&gone) {
+                std::cmp::Ordering::Less => Place::Was(n),
+                std::cmp::Ordering::Equal => Place::Back {
+                    column,
+                    under: over,
+                },
+                std::cmp::Ordering::Greater => Place::Was(n - 1),
+            })
+            .collect();
+        let back = rearrange(&mid, &places, &MIXED, &f).expect("same columns");
+        assert_eq!(cells_of(&back), cells_of(&old));
+    }
+
+    /// Another width takes other columns: no laying out in place.
+    #[test]
+    fn another_width_is_laid_out_anew() {
+        let old = masonry(&MIXED, &frame(308., 100.));
+        let places: Vec<Place> = (0..MIXED.len()).map(Place::Was).collect();
+        assert!(rearrange(&old, &places, &MIXED, &frame(412., 100.)).is_none());
+        // The same width and shapes that changed (a header read): columns kept, heights new.
+        let mut aspects = MIXED.to_vec();
+        aspects[0] = 0.5;
+        let new = rearrange(&old, &places, &aspects, &frame(308., 100.)).expect("same");
+        assert_eq!(new.column_of, old.column_of);
+        assert!(new.cells[0].h > old.cells[0].h);
     }
 
     /// Up and Down stay in the column; past its end they go to the nearest picture that way.

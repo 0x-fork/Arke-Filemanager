@@ -28,26 +28,60 @@ const SHAPES: [(u32, u32); 12] = [
 /// order.
 fn wall_fs() -> Arc<FakeFs> {
     let fs = FakeFs::new();
-    let day = |d: usize| {
-        let days = arke_core::time::days_from_civil(2026, 12, i64::try_from(d).unwrap());
-        let secs = u64::try_from(days * 86_400 + 12 * 3600).unwrap();
-        Some(SystemTime::UNIX_EPOCH + Duration::from_secs(secs))
-    };
     let mut entries = vec![dir("albums")];
-    for (i, &(w, h)) in SHAPES.iter().enumerate() {
+    for i in 0..SHAPES.len() {
         let name = format!("2026-12-{:02}.png", i + 1);
-        let bytes = png_bytes(w, h);
-        entries.push(Entry::new(
-            name.as_str(),
-            EntryKind::File,
-            bytes.len() as u64,
-            day(i + 1),
-            0,
-        ));
+        let (entry, bytes) = picture(i, i + 1, &name);
+        entries.push(entry);
         fs.set_content(format!(r"C:\wall\{name}"), bytes);
     }
     fs.insert_dir(r"C:\wall", entries);
     fs
+}
+
+/// A picture of shape `SHAPES[shape]` taken on `day` December 2026, named `name`, and its bytes.
+fn picture(shape: usize, day: usize, name: &str) -> (Entry, Vec<u8>) {
+    let (w, h) = SHAPES[shape % SHAPES.len()];
+    let days = arke_core::time::days_from_civil(2026, 12, i64::try_from(day).unwrap());
+    let secs = u64::try_from(days * 86_400 + 12 * 3600).unwrap();
+    let bytes = png_bytes(w, h);
+    let entry = Entry::new(
+        name,
+        EntryKind::File,
+        bytes.len() as u64,
+        Some(SystemTime::UNIX_EPOCH + Duration::from_secs(secs)),
+        0,
+    );
+    (entry, bytes)
+}
+
+/// Adds picture `name` (as [`picture`]) to `C:\wall`.
+fn add_picture(fs: &FakeFs, shape: usize, day: usize, name: &str) {
+    let (entry, bytes) = picture(shape, day, name);
+    fs.set_content(format!(r"C:\wall\{name}"), bytes);
+    fs.add_entry(std::path::Path::new(r"C:\wall"), entry);
+}
+
+/// Every item's cell, by name.
+fn cells_by_name(
+    view: &Entity<Explorer>,
+    cx: &mut VisualTestContext,
+) -> std::collections::HashMap<String, crate::explorer::photos::layout::Cell> {
+    let names: Vec<String> = view.update(cx, |v, _| {
+        v.view()
+            .map_or_default(|list| list.iter().map(|e| e.name.to_string()).collect())
+    });
+    names.into_iter().zip(cells(view, cx)).collect()
+}
+
+/// F5, then waits until the list has `len` items and `known` pictures' headers have been read
+/// (those of pictures that went are kept).
+fn refresh_to(view: &Entity<Explorer>, cx: &mut VisualTestContext, len: usize, known: usize) {
+    cx.simulate_keystrokes("f5");
+    wait_until(cx, view, "the change", |v| {
+        v.view().is_some_and(|l| l.len() == len) && v.photo_headers_known_for_test() >= known
+    });
+    redraw(cx);
 }
 
 /// The wall shown and every picture's header read, drawn once more with them.
@@ -212,6 +246,70 @@ fn the_picked_picture_stays_put_when_the_columns_change(cx: &mut TestAppContext)
         "the same place on screen: {before} then {after}"
     );
     assert!(after >= 0. && bottom > 0., "on screen: {after}..{bottom}");
+}
+
+/// A picture deleted, the delete undone, one renamed in place and one added at the end: each
+/// time only the column the change is in moves; the others stay where they were, and the one
+/// put back or renamed is where it was.
+#[gpui::test]
+fn only_the_column_that_changed_moves(cx: &mut TestAppContext) {
+    let fs = wall_fs();
+    let (view, cx) = setup(
+        cx,
+        Arc::clone(&fs),
+        Arc::new(FakeShell::default()),
+        r"C:\wall",
+    );
+    wait_until(cx, &view, "load", loaded(r"C:\wall"));
+    cx.simulate_keystrokes("ctrl-shift-9");
+    wait_until(cx, &view, "headers", |v| {
+        v.photo_headers_known_for_test() == SHAPES.len()
+    });
+    redraw(cx);
+    let dir = std::path::Path::new(r"C:\wall");
+    let start = cells_by_name(&view, cx);
+    let full = SHAPES.len() + 1;
+    // Others stay unless they are in `column` (by its x) under `y`.
+    let stays =
+        |before: &std::collections::HashMap<String, crate::explorer::photos::layout::Cell>,
+         after: &std::collections::HashMap<String, crate::explorer::photos::layout::Cell>,
+         x: f32,
+         y: f32,
+         what: &str| {
+            for (name, now) in after {
+                if let Some(was) = before.get(name)
+                    && ((was.x - x).abs() > 0.5 || was.y < y)
+                {
+                    assert_eq!(was, now, "{what}: {name} stays");
+                }
+            }
+        };
+
+    // Deleted.
+    let gone = start["2026-12-05.png"];
+    fs.remove(dir, "2026-12-05.png");
+    refresh_to(&view, cx, full - 1, SHAPES.len());
+    let deleted = cells_by_name(&view, cx);
+    stays(&start, &deleted, gone.x, gone.y, "a delete");
+
+    // Put back: everything as it was.
+    add_picture(&fs, 4, 5, "2026-12-05.png");
+    refresh_to(&view, cx, full, SHAPES.len());
+    assert_eq!(cells_by_name(&view, cx), start, "undone");
+
+    // Renamed, still between the same neighbors: it keeps its place, nothing else moves.
+    fs.remove(dir, "2026-12-07.png");
+    add_picture(&fs, 6, 7, "2026-12-07 edited.png");
+    refresh_to(&view, cx, full, SHAPES.len() + 1);
+    let renamed = cells_by_name(&view, cx);
+    assert_eq!(renamed["2026-12-07 edited.png"], start["2026-12-07.png"]);
+    stays(&start, &renamed, -1., f32::MAX, "a rename");
+
+    // One more at the end: the others don't move.
+    add_picture(&fs, 0, 31, "2026-12-31.png");
+    refresh_to(&view, cx, full + 1, SHAPES.len() + 2);
+    let added = cells_by_name(&view, cx);
+    stays(&renamed, &added, -1., f32::MAX, "one added at the end");
 }
 
 /// Animations on for one test, off again after it (even if it fails).

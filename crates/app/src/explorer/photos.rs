@@ -33,7 +33,7 @@ use gpui::{Bounds, Context, Pixels, ScrollStrategy, SharedString, Window, point,
 use super::{Explorer, IconSize, Step, ViewMode, ViewPhotos};
 use crate::theme;
 use dates::{Day, Mark, Timeline};
-use layout::{Frame, Vertical, Wall};
+use layout::{Frame, Place, Vertical, Wall};
 
 pub(crate) use meta::Found;
 
@@ -62,7 +62,16 @@ pub(crate) struct PhotoWall {
     pub(super) moves: RefCell<Moves>,
     /// The scrubber's state across frames (`view/photo_scrubber.rs`).
     pub(super) scrubber: Rc<super::view::ScrubberState>,
+    /// Where pictures that just went were (their column, the one over them), so one that comes
+    /// back (a delete undone) returns to its place.
+    gone: RefCell<HashMap<Arc<str>, GoneFrom>>,
 }
+
+/// Where a picture was: its column, and the one over it (`None`: at the top).
+type GoneFrom = (usize, Option<Arc<str>>);
+
+/// How many pictures that went the wall remembers the places of.
+const GONE_AT_MOST: usize = 512;
 
 /// At most this many pictures coming and going at once slide: more, and the wall is simply
 /// drawn anew (a folder refilled, a big paste).
@@ -164,7 +173,7 @@ impl Explorer {
             return Rc::clone(laid);
         }
         let old = self.photos.laid.borrow_mut().take();
-        let laid = Rc::new(self.lay_out_photos(list, &frame, key));
+        let laid = Rc::new(self.lay_out_photos(list, &frame, key, old.as_deref()));
         if let Some(old) = old.as_ref().filter(|old| {
             !Arc::ptr_eq(&old.list, list)
                 && (old.key.0, old.key.1, old.key.2) == (key.0, key.1, key.2)
@@ -214,7 +223,16 @@ impl Explorer {
         }
     }
 
-    fn lay_out_photos(&self, list: &Arc<Vec<Entry>>, frame: &Frame, key: LayoutKey) -> Laid {
+    /// The wall for `list`: laid out in place from `old` when only a little changed (a picture
+    /// came or went, renamed, a header read), so the columns that didn't change stay as they
+    /// were; else from scratch.
+    fn lay_out_photos(
+        &self,
+        list: &Arc<Vec<Entry>>,
+        frame: &Frame,
+        key: LayoutKey,
+        old: Option<&Laid>,
+    ) -> Laid {
         let mut exact = Vec::with_capacity(list.len());
         let aspects: Vec<f32> = list
             .iter()
@@ -224,7 +242,20 @@ impl Explorer {
                 aspect
             })
             .collect();
-        let wall = layout::masonry(&aspects, frame);
+        let wall = old
+            .filter(|old| (old.key.0, old.key.1, old.key.2) == (key.0, key.1, key.2))
+            .and_then(|old| {
+                let places = if Arc::ptr_eq(&old.list, list) {
+                    (0..list.len()).map(Place::Was).collect()
+                } else {
+                    self.photo_places(old, list)?
+                };
+                layout::rearrange(&old.wall, &places, &aspects, frame)
+            })
+            .unwrap_or_else(|| {
+                self.photos.gone.borrow_mut().clear();
+                layout::masonry(&aspects, frame)
+            });
         let timeline = self.photo_timeline(list);
         let (run_labels, year_marks) = timeline.as_ref().map_or_else(Default::default, |t| {
             let labels = t.runs.iter().map(|r| r.period.label().into()).collect();
@@ -247,6 +278,106 @@ impl Explorer {
             run_labels,
             year_marks,
         }
+    }
+
+    /// Where each item of `list` goes when the wall `old` is laid out again in place, or `None`
+    /// when the wall is to be laid out anew: another folder, the list sorted anew, or many
+    /// pictures coming into the middle at once (a big copy), which would pile up in one column.
+    ///
+    /// A picture that stays keeps its place. One renamed (gone, and a new one of the same size
+    /// and time between the same neighbors) keeps its place too; one that comes back after going
+    /// (a delete undone) returns to where it was.
+    fn photo_places(&self, old: &Laid, list: &[Entry]) -> Option<Vec<Place>> {
+        let index: HashMap<&str, usize> = old
+            .list
+            .iter()
+            .enumerate()
+            .map(|(i, e)| (&*e.name, i))
+            .collect();
+        let mut places: Vec<Place> = list
+            .iter()
+            .map(|e| index.get(&*e.name).map_or(Place::New, |&o| Place::Was(o)))
+            .collect();
+        let mut taken = vec![false; old.list.len()];
+        let mut previous = None;
+        for place in &places {
+            if let Place::Was(o) = *place {
+                // What stays keeps its order, or the list was sorted anew.
+                if previous.is_some_and(|p| o < p) {
+                    return None;
+                }
+                previous = Some(o);
+                taken[o] = true;
+            }
+        }
+        let kept = taken.iter().filter(|t| **t).count();
+        if kept * 2 < old.list.len() {
+            return None;
+        }
+        // Renames: the nearest pictures that stay on either side bound where the old one was.
+        for n in 0..places.len() {
+            if places[n] != Place::New {
+                continue;
+            }
+            let before = places[..n].iter().rev().find_map(|p| match p {
+                Place::Was(o) => Some(*o),
+                _ => None,
+            });
+            let after = places[n + 1..].iter().find_map(|p| match p {
+                Place::Was(o) => Some(*o),
+                _ => None,
+            });
+            let from = before.map_or(0, |b| b + 1);
+            let to = after.unwrap_or(old.list.len());
+            let entry = &list[n];
+            if let Some(r) = (from..to).find(|&r| {
+                !taken[r]
+                    && old.list[r].size == entry.size
+                    && old.list[r].modified == entry.modified
+            }) {
+                taken[r] = true;
+                places[n] = Place::Was(r);
+            }
+        }
+        // Where the pictures that went were; and those that come back.
+        let mut gone = self.photos.gone.borrow_mut();
+        if gone.len() > GONE_AT_MOST {
+            gone.clear();
+        }
+        for (r, _) in taken.iter().enumerate().filter(|(_, t)| !**t) {
+            if let Some((column, over)) = old.wall.slot(r) {
+                let over = over.map(|o| Arc::clone(&old.list[o].name));
+                gone.insert(Arc::clone(&old.list[r].name), (column, over));
+            }
+        }
+        let new_index: HashMap<&str, usize> = list
+            .iter()
+            .enumerate()
+            .map(|(i, e)| (&*e.name, i))
+            .collect();
+        for (n, entry) in list.iter().enumerate() {
+            if places[n] != Place::New {
+                continue;
+            }
+            if let Some((column, over)) = gone.remove(&*entry.name) {
+                let under = match over.as_deref() {
+                    // It was at the top of its column.
+                    None => Some(None),
+                    // Under the same one, if that one is still here; else it is simply new.
+                    Some(o) => new_index.get(o).map(|&u| Some(u)),
+                };
+                if let Some(under) = under {
+                    places[n] = Place::Back { column, under };
+                }
+            }
+        }
+        let last_kept = places.iter().rposition(|p| matches!(p, Place::Was(_)));
+        let into_middle = places
+            .iter()
+            .enumerate()
+            .filter(|(n, p)| !matches!(p, Place::Was(_)) && last_kept.is_some_and(|k| *n < k))
+            .count();
+        (into_middle <= MOVES_AT_MOST).then_some(places)
     }
 
     /// The list changed under the wall (same width and sizes): when only a few pictures came or
