@@ -27,7 +27,7 @@ const INLINE_SORT_MAX: usize = 1_000;
 /// pixel counts (by name) for a Dimensions sort.
 #[derive(Default)]
 struct SortExtras {
-    dir_sizes: Option<std::collections::HashMap<Arc<str>, u64>>,
+    dir_sizes: Option<Arc<std::collections::HashMap<Arc<str>, u64>>>,
     pixels: Option<std::collections::HashMap<Arc<str>, u64>>,
 }
 
@@ -37,7 +37,7 @@ fn sort_entries(entries: &[Entry], spec: SortSpec, extras: &SortExtras) -> Vec<E
     if extras.dir_sizes.is_none() && extras.pixels.is_none() {
         return resort(entries, spec);
     }
-    spec.sorted_with_extras(entries, extras.dir_sizes.as_ref(), extras.pixels.as_ref())
+    spec.sorted_with_extras(entries, extras.dir_sizes.as_deref(), extras.pixels.as_ref())
 }
 
 impl Explorer {

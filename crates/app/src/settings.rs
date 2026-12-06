@@ -3618,6 +3618,7 @@ mod tests {
             [
                 "attributes",
                 "created",
+                "dimensions",
                 "extension",
                 "link_target",
                 "location",

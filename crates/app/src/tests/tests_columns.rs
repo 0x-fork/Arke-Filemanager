@@ -523,7 +523,10 @@ fn dimensions_fs(dir: &str, shapes: &[(u32, u32)]) -> Arc<FakeFs> {
     let fs = FakeFs::new();
     let mut entries = vec![file("note.txt", 5)];
     for (i, &(w, h)) in shapes.iter().enumerate() {
-        let name = format!("{}.png", char::from(b'a' + u8::try_from(i).expect("few shapes")));
+        let name = format!(
+            "{}.png",
+            char::from(b'a' + u8::try_from(i).expect("few shapes"))
+        );
         let bytes = png_bytes(w, h);
         entries.push(file(&name, bytes.len() as u64));
         fs.set_content(format!(r"{dir}\{name}"), bytes);

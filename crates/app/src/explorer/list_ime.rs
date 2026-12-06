@@ -30,6 +30,9 @@ pub(super) struct ListIme {
     anchor: Rc<Cell<Option<Bounds<Pixels>>>>,
     /// The list's bounds on the last frame (window coordinates).
     area: Rc<Cell<Option<Bounds<Pixels>>>>,
+    /// A space that came as a character is being sent on as the Space key: with no binding for
+    /// that key, its character comes back here, and is dropped rather than sent on again.
+    forwarding_space: Rc<Cell<bool>>,
 }
 
 impl ListIme {
@@ -225,8 +228,13 @@ impl EntityInputHandler for Explorer {
         // typed as characters (VK_PACKET), so the Space key's binding (Quick Look) never saw it.
         // Outside a name being typed it is the key, bound as the user set it.
         if text == " " && !self.typeahead.is_typing(std::time::Instant::now()) {
+            if self.list_ime.forwarding_space.get() {
+                return;
+            }
+            let forwarding = Rc::clone(&self.list_ime.forwarding_space);
             // After this handler: the key's actions update this view again.
-            window.defer(cx, |window, cx| {
+            window.defer(cx, move |window, cx| {
+                forwarding.set(true);
                 window.dispatch_keystroke(
                     gpui::Keystroke {
                         modifiers: gpui::Modifiers::default(),
@@ -235,6 +243,7 @@ impl EntityInputHandler for Explorer {
                     },
                     cx,
                 );
+                forwarding.set(false);
             });
             return;
         }

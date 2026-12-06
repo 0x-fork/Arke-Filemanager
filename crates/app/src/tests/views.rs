@@ -115,12 +115,7 @@ fn icon_sizes_by_keys_and_ctrl_wheel(cx: &mut TestAppContext) {
     assert_eq!(icons_of(&view, cx), (ViewMode::Icons, between));
 }
 
-fn pinch(
-    cx: &mut VisualTestContext,
-    view: &Entity<Explorer>,
-    phase: gpui::TouchPhase,
-    delta: f32,
-) {
+fn pinch(cx: &mut VisualTestContext, view: &Entity<Explorer>, phase: gpui::TouchPhase, delta: f32) {
     let list = view.update(cx, |v, _| v.list_bounds_for_test());
     cx.simulate_event(gpui::PinchEvent {
         position: list.origin + point(px(80.), px(60.)),

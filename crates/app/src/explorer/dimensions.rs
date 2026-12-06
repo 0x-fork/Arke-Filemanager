@@ -296,9 +296,13 @@ fn read_all(
             if cancel.load(Ordering::Relaxed) {
                 return;
             }
-            let meta =
-                arke_core::photo_meta::load(cache, fs, &dir.join(&**name), *modified, *size);
-            found.push((Arc::clone(name), *modified, *size, (meta.width, meta.height)));
+            let meta = arke_core::photo_meta::load(cache, fs, &dir.join(&**name), *modified, *size);
+            found.push((
+                Arc::clone(name),
+                *modified,
+                *size,
+                (meta.width, meta.height),
+            ));
         }
         if !send(found) {
             return;
