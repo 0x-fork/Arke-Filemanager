@@ -80,7 +80,10 @@ impl PreviewPane {
         let told = meta.clone().filter(|_| moved);
         let card = div()
             .id("quick-look")
-            .a11y_lazy(gpui::Role::Dialog, || preview.entry.name.to_string())
+            // An application, not a dialog or a document: NVDA stays in focus mode on it, so the
+            // arrows still reach the list (a document or dialog makes it switch to browse mode
+            // and eat them).
+            .a11y_lazy(gpui::Role::Application, || preview.entry.name.to_string())
             .when_some(meta, gpui::StatefulInteractiveElement::aria_description)
             .a11y_announce(|| told)
             // The keys stay with the list (the arrows move its cursor and the card follows), but
