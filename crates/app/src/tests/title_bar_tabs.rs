@@ -653,7 +653,10 @@ fn pinned_tab_names(cx: &mut TestAppContext, strip: TabStripPlace) {
         cx.executor()
             .advance_clock(std::time::Duration::from_millis(800));
         settle(cx);
-        assert!(drawn(cx, "tooltip-card"), "{strip:?}: the pinned tab's tooltip");
+        assert!(
+            drawn(cx, "tooltip-card"),
+            "{strip:?}: the pinned tab's tooltip"
+        );
         let read = tabs_read(cx);
         assert_eq!(read[0].0, "reports", "{strip:?}: the full title");
         let pinned = t!("sidebar.tab_pinned").into_owned();

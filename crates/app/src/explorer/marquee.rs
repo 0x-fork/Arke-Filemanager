@@ -292,7 +292,12 @@ impl Explorer {
         let active = self.marquee.is_some();
         let this = cx.entity();
         let capture = canvas(
-            move |b, _, _| bounds.set(b),
+            // A new width draws again: the icon grid's columns come from it (#854).
+            move |b, window, _| {
+                if bounds.replace(b).size.width != b.size.width {
+                    window.refresh();
+                }
+            },
             move |_, (), window, _| {
                 if !active {
                     return;

@@ -777,20 +777,22 @@ impl Explorer {
                             .into_any_element()
                     })
                     .collect();
-                div()
-                    .flex()
-                    .pl(left)
-                    .children(tiles)
-                    .into_any_element()
+                div().flex().pl(left).children(tiles).into_any_element()
             })
             .collect()
     }
 
     fn grid_list(&mut self, len: usize, focused: bool, cx: &mut Context<Self>) -> AnyElement {
-        // The list's width (preview pane and paper margin already excluded). The columns get what
-        // is left after a scrollbar's width on each side, so the overlay scrollbar never covers a
+        // The list's width as it was laid out last (the preview pane and the paper's margin left
+        // out; the pane's width less the margin before the first layout). The columns get what is
+        // left after a scrollbar's width on each side, so the overlay scrollbar never covers a
         // tile; what they leave over is shared by both sides, centering the grid (#854).
-        let width = self.measured.pane_width - layout::paper_margin();
+        let laid_out = self.list_bounds.get().size.width;
+        let width = if laid_out > px(0.) {
+            laid_out
+        } else {
+            self.measured.pane_width - layout::paper_margin()
+        };
         let tile = self.tile();
         let side = scrollbar_gutter();
         let cols = (((width - side * 2.) / tile.w).floor() as usize).max(1);

@@ -454,7 +454,10 @@ impl Explorer {
         {
             return None;
         }
-        let wanted = SettingsStore::try_global(cx)?.read(cx).settings.search_default;
+        let wanted = SettingsStore::try_global(cx)?
+            .read(cx)
+            .settings
+            .search_default;
         (wanted != scope::Scope::Here).then_some(wanted)
     }
 

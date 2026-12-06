@@ -537,4 +537,3 @@ fn up_on_home_over_a_drive_root_does_not_reopen_home(cx: &mut TestAppContext) {
         cx.debug_bounds("home-path-row").is_none()
     });
 }
-

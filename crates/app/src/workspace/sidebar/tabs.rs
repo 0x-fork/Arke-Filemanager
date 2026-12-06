@@ -304,7 +304,10 @@ impl Sidebar {
             // A tab's title is only the folder's name (cut off in a narrow tab): the full path is
             // on hover, in the sidebar and on the strip alike. A pinned tab, drawn narrow, shows
             // its full title there too (#873) and tells a screen reader that it is pinned.
-            .when_some(tab.description(), |d, description| d.aria_description(description))
+            .when_some(
+                tab.description(),
+                gpui::StatefulInteractiveElement::aria_description,
+            )
             .when_some(tab.hover_text(), |d, tip| {
                 d.tooltip(crate::workspace::tooltip(tip))
             });
