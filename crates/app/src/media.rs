@@ -69,6 +69,11 @@ const SYNC_DECODE: Duration = Duration::from_millis(3);
 pub(crate) static THUMBNAIL_LOADS: std::sync::atomic::AtomicUsize =
     std::sync::atomic::AtomicUsize::new(0);
 
+/// Folders whose listing was read for the pictures on their icon, in order (tests).
+#[cfg(test)]
+pub(crate) static FOLDER_PICTURE_READS: parking_lot::Mutex<Vec<PathBuf>> =
+    parking_lot::Mutex::new(Vec::new());
+
 /// Compressed thumbnails in memory and on disk, for every window. Tests keep them in memory only.
 pub(crate) fn thumb_cache() -> &'static ThumbCache {
     static CACHE: OnceLock<ThumbCache> = OnceLock::new();
@@ -90,12 +95,19 @@ pub(crate) enum MediaKind {
     /// A folder's custom icon, named by its `desktop.ini` (#274), at `px` (up to the 256 px of
     /// an `.ico`'s largest frame, which then fills a large tile like a thumbnail).
     FolderIcon,
+    /// The first pictures of a folder, as two small prints on a transparent square that the
+    /// icons view draws between the folder icon's back and its front (#324). Made from one read of
+    /// the folder's listing and the pictures' own thumbnails.
+    FolderPictures,
 }
 
 impl MediaKind {
     /// A picture of the content (shown like a photo), not an icon.
     pub(crate) const fn is_picture(self) -> bool {
-        matches!(self, Self::Thumbnail | Self::Video | Self::Pdf)
+        matches!(
+            self,
+            Self::Thumbnail | Self::Video | Self::Pdf | Self::FolderPictures
+        )
     }
 }
 
@@ -356,6 +368,33 @@ impl MediaKey {
         )
     }
 
+    /// Whether the icons view shows the pictures a folder holds on its icon (#324): a plain
+    /// folder, not one with a custom icon of its own ([`Self::folder_icon`]), a link (it may lead
+    /// anywhere, a network share included) or an online-only cloud folder (listing it downloads).
+    pub(crate) fn shows_pictures(entry: &Entry) -> bool {
+        entry.kind == arke_core::EntryKind::Dir
+            && !entry.is_cloud_placeholder()
+            && !crate::localized::may_have_name(entry.attributes)
+    }
+
+    /// Key for the pictures on the icon of the folder `entry` in `dir`, at `px` (the tile's
+    /// thumbnail size). `None` for a folder that shows none ([`Self::shows_pictures`]) or that was
+    /// found to hold none. The folder's modified time is part of the key, so adding or removing
+    /// a file makes a new one.
+    pub(crate) fn folder_pictures(dir: &Path, entry: &Entry, px: u32) -> Option<Self> {
+        if !Self::shows_pictures(entry) {
+            return None;
+        }
+        let path = dir.join(&*entry.name);
+        (!has_no_preview(&path, entry)).then(|| Self {
+            path,
+            modified: entry.modified,
+            size: 0,
+            kind: MediaKind::FolderPictures,
+            px,
+        })
+    }
+
     /// Key for the custom icon of the folder at `path`, as a favorite shows it (`px`: the
     /// physical size it is drawn at). Not knowing the folder's attributes, the loader checks them.
     pub(crate) fn favorite_icon(path: PathBuf, px: u32) -> Self {
@@ -432,6 +471,7 @@ pub(crate) struct MediaStore {
     icons: Loader<MediaKey>,
     videos: Loader<MediaKey>,
     pdfs: Loader<MediaKey>,
+    folder_pictures: Loader<MediaKey>,
     /// Compressed thumbnails were decoded on the UI thread this frame (eviction is due after it).
     decoded_in_frame: bool,
     /// The loaders are told what is wanted at the end of the next frame even if it didn't change
@@ -502,6 +542,37 @@ fn folder_icon(
             px,
         )
     })
+}
+
+/// The pictures on the icon of the folder `dir`, at `px`: one read of its listing, then the
+/// thumbnails of its first pictures (those the grid made for the same size are taken from the
+/// cache, the others made and kept for it), laid out by [`arke_core::folder_pictures::compose`].
+/// `None` when it holds no picture. Reads the disk: background thread. Nothing is ever written
+/// but the thumbnail cache.
+fn folder_pictures(fs: &dyn arke_core::Fs, dir: &Path, px: u32) -> Option<Thumbnail> {
+    #[cfg(test)]
+    FOLDER_PICTURE_READS.lock().push(dir.to_path_buf());
+    let listing = fs.read_dir(dir).ok()?;
+    let mut photos = Vec::new();
+    for entry in arke_core::folder_pictures::pick(listing) {
+        if photos.len() == arke_core::folder_pictures::MAX_PICTURES {
+            break;
+        }
+        let path = dir.join(&*entry.name);
+        let key = ThumbKey {
+            path: path.clone(),
+            modified: entry.modified,
+            size: entry.size,
+            px,
+        };
+        let photo = thumb_cache().load(&key, || {
+            fs.read(&path, MAX_THUMBNAIL_SOURCE)
+                .ok()
+                .and_then(|bytes| decode_thumbnail(&bytes, px.max(1)).ok())
+        });
+        photos.extend(photo);
+    }
+    arke_core::folder_pictures::compose(&photos, px)
 }
 
 /// Side to ask Windows for a system icon of a key with `px` (0: the fixed size).
@@ -835,6 +906,23 @@ impl MediaStore {
                 let _ = tx.send(MediaEvent::Loaded(key.clone(), thumb));
             })
         };
+        let folder_pictures = {
+            let fs = Arc::clone(&services.fs);
+            let tx = tx.clone();
+            // Two at a time, and only the folders on screen and a page around them: the queue
+            // forgets the rest when a view scrolls on, so a folder of thousands of subfolders is
+            // never read all at once. One that holds no picture is remembered (until it changes)
+            // and keeps the plain folder icon, which is what it shows until then.
+            Loader::new("folder-pictures", 2, move |key: &MediaKey| {
+                let thumb = thumb_cache().load(&key.thumb_key(), || {
+                    folder_pictures(fs.as_ref(), &key.path, key.px)
+                });
+                if thumb.is_none() {
+                    remember_no_preview(key);
+                }
+                let _ = tx.send(MediaEvent::Loaded(key.clone(), thumb));
+            })
+        };
         thumb_cache().count_in_background();
         let task = cx.spawn(async move |this, cx| {
             while let Ok(event) = rx.recv_async().await {
@@ -861,6 +949,7 @@ impl MediaStore {
             icons,
             videos,
             pdfs,
+            folder_pictures,
             decoded_in_frame: false,
             resend: false,
             local_disk: HashMap::new(),
@@ -881,6 +970,7 @@ impl MediaStore {
                     MediaKind::SystemIcon | MediaKind::FolderIcon => self.icons.acknowledge(&key),
                     MediaKind::Video => self.videos.acknowledge(&key),
                     MediaKind::Pdf => self.pdfs.acknowledge(&key),
+                    MediaKind::FolderPictures => self.folder_pictures.acknowledge(&key),
                 }
                 self.insert(key, thumb);
                 self.evict(cx);
@@ -1118,8 +1208,13 @@ impl MediaStore {
 
     fn apply_wanted(&mut self) {
         let keys = self.pins.wanted();
-        let (mut thumbs, mut icons, mut videos, mut pdfs) =
-            (Vec::new(), Vec::new(), Vec::new(), Vec::new());
+        let (mut thumbs, mut icons, mut videos, mut pdfs, mut folders) = (
+            Vec::new(),
+            Vec::new(),
+            Vec::new(),
+            Vec::new(),
+            Vec::new(),
+        );
         for key in &keys {
             if self.decoded.contains(key) {
                 continue;
@@ -1129,12 +1224,14 @@ impl MediaStore {
                 MediaKind::SystemIcon | MediaKind::FolderIcon => icons.push(key.clone()),
                 MediaKind::Video => videos.push(key.clone()),
                 MediaKind::Pdf => pdfs.push(key.clone()),
+                MediaKind::FolderPictures => folders.push(key.clone()),
             }
         }
         self.thumbs.set_wanted(thumbs);
         self.icons.set_wanted(icons);
         self.videos.set_wanted(videos);
         self.pdfs.set_wanted(pdfs);
+        self.folder_pictures.set_wanted(folders);
         // Wanted ones become the most recently used, the first (on screen) last: once no view
         // holds them, they are the last to go.
         for key in keys.iter().rev() {
@@ -1351,5 +1448,53 @@ mod icon_fit_tests {
             key(MediaKind::SystemIcon).with_icon_px(20),
             "each size is its own picture"
         );
+    }
+}
+
+#[cfg(test)]
+mod folder_picture_tests {
+    use super::{MediaKey, MediaKind, remember_no_preview};
+    use arke_core::{Entry, EntryKind};
+    use std::path::{Path, PathBuf};
+    use std::time::{Duration, SystemTime};
+
+    fn folder(kind: EntryKind, attributes: u32, secs: u64) -> Entry {
+        let modified = SystemTime::UNIX_EPOCH + Duration::from_secs(secs);
+        Entry::new("Trip", kind, 0, Some(modified), attributes)
+    }
+
+    #[test]
+    fn only_plain_local_folders_get_their_pictures() {
+        let dir = Path::new(r"C:\album");
+        let key = |entry: &Entry| MediaKey::folder_pictures(dir, entry, 192);
+        let plain = key(&folder(EntryKind::Dir, 0x10, 1)).expect("a plain folder");
+        assert_eq!(plain.kind, MediaKind::FolderPictures);
+        assert_eq!(plain.path, PathBuf::from(r"C:\album\Trip"));
+        assert_eq!(plain.px, 192);
+        // A custom icon of its own (read-only or system: Windows reads its desktop.ini).
+        assert!(key(&folder(EntryKind::Dir, 0x11, 1)).is_none());
+        assert!(key(&folder(EntryKind::Dir, 0x14, 1)).is_none());
+        // Online-only cloud folder: listing it downloads.
+        assert!(key(&folder(EntryKind::Dir, 0x40_0010, 1)).is_none());
+        // A link may lead to a network share.
+        assert!(key(&folder(EntryKind::Link { is_dir: true }, 0x400, 1)).is_none());
+        assert!(key(&folder(EntryKind::File, 0, 1)).is_none());
+    }
+
+    #[test]
+    fn a_changed_folder_is_asked_again_and_an_empty_one_is_remembered_until_then() {
+        let dir = Path::new(r"C:\album-key");
+        let at = |secs, px| MediaKey::folder_pictures(dir, &folder(EntryKind::Dir, 0x10, secs), px);
+        let before = at(1, 96).expect("a key");
+        assert_ne!(
+            before,
+            at(2, 96).expect("a key"),
+            "a new modified time is another picture"
+        );
+        assert_ne!(before, at(1, 192).expect("a key"), "and so is another size");
+
+        remember_no_preview(&before);
+        assert!(at(1, 96).is_none(), "found to hold none: not read again");
+        assert!(at(2, 96).is_some(), "until it changes");
     }
 }

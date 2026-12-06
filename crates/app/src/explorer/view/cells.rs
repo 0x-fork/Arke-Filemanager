@@ -361,6 +361,41 @@ fn plain_visual(
     kind_icon(file_kind(entry), icon_size)
 }
 
+/// A folder holding pictures in the icons view (#324): the large folder icon with its pictures,
+/// two small prints on a transparent square (`pictures`, made by the media cache), between the
+/// folder's back and its front flap, so they look tucked into it. They replace the sheet of paper
+/// the plain large folder shows.
+pub(crate) fn folder_with_pictures(pictures: Arc<RenderImage>, size: Pixels) -> AnyElement {
+    let layer = |icon: Icon, color: gpui::Rgba| {
+        svg()
+            .absolute()
+            .top_0()
+            .left_0()
+            .size(size)
+            .path(icon.path())
+            .text_color(color)
+    };
+    let (deep, _, lip) = theme::folder_depth_colors();
+    let (_, front) = theme::folder_colors();
+    div()
+        .debug_selector(|| "folder-pictures".to_owned())
+        .relative()
+        .size(size)
+        .flex_none()
+        .child(layer(Icon::FolderLgBack, deep))
+        .child(
+            img(pictures)
+                .absolute()
+                .top_0()
+                .left_0()
+                .size(size)
+                .object_fit(ObjectFit::Contain),
+        )
+        .child(layer(Icon::FolderLgFront, front))
+        .child(layer(Icon::FolderLgLip, lip))
+        .into_any_element()
+}
+
 /// Layered kind icon: folders are two amber layers, files are white paper, outline and a colored
 /// glyph.
 pub(crate) fn kind_icon(kind: FileKind, size: Pixels) -> AnyElement {
