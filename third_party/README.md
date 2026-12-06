@@ -130,6 +130,11 @@ Zed's Windows platform crate (Apache-2.0), unchanged except for:
   contact now wakes the window, and the window keeps drawing while the gesture runs or glides
   on (`RUNNING`, `INERTIA`). Before, a two-finger scroll over a window that hadn't been clicked
   read one update and stopped until a click woke the window. (#258)
+- `src/events.rs` `handle_mouse_wheel_msg`: the wheel event's Ctrl is also set when the message's
+  key state has `MK_CONTROL`. Upstream reads only the thread's key state, and a touchpad pinch
+  that arrives as a wheel message (Ctrl in the message, no Ctrl key down) scrolled instead of
+  zooming. Pinches Direct Manipulation takes come as `PinchEvent`s, which Arke's icon zoom
+  handles. (#825)
 - `src/window.rs` `PlatformWindow::start_window_move` (upstream's Windows window leaves the
   default, which does nothing): posts `WM_SYSCOMMAND` with `SC_MOVE | HTCAPTION` at the cursor
   after `ReleaseCapture`, so the system's move loop takes over as if the title bar had been
