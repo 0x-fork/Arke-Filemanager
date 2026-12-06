@@ -105,6 +105,18 @@ pub(super) enum SidebarAction {
     /// The Workspaces panel, from the "All tabs" list when the title row had no room for its
     /// button.
     OpenWorkspaces,
+    /// "Save tabs as workspace…" in a tab's menu and the Tabs heading's: the Workspaces panel,
+    /// its name box offering a name made from the tabs.
+    SaveWorkspace,
+    /// A saved workspace listed in a tab's menu, opened in one step; `tabs`: how many it has,
+    /// shown beside its name.
+    OpenWorkspace {
+        name: String,
+        tabs: usize,
+    },
+    /// "More workspaces…" after the saved workspaces a tab's menu lists, when there are more:
+    /// the Workspaces panel.
+    MoreWorkspaces,
     /// The command palette (Ctrl+Shift+P), from a tab's menu with the tabs in the title bar.
     OpenCommandPalette,
     /// The tabs go to the sidebar, from a tab's menu with the tabs in the title bar (the strip's

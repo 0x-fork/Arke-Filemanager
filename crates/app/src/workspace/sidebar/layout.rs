@@ -397,7 +397,7 @@ impl Sidebar {
             .on_mouse_down(
                 MouseButton::Right,
                 self.on_window(|this, e: &MouseDownEvent, _, cx| {
-                    let items = super::sections::item_menu(Item::Tabs, cx);
+                    let items = Workspace::tabs_heading_menu(cx);
                     this.open_sidebar_menu(e.position, items, cx);
                 }),
             )
@@ -440,7 +440,7 @@ impl Sidebar {
                 // Ctrl+Tab.
                 open: Rc::new(|_, _, _| {}),
                 expand: None,
-                menu: Some(Rc::new(|_, cx| super::sections::item_menu(Item::Tabs, cx))),
+                menu: Some(Rc::new(|_, cx| Workspace::tabs_heading_menu(cx))),
                 pin: None,
                 section: Some(Item::Tabs),
             },

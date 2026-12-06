@@ -511,6 +511,7 @@ impl Explorer {
 
     pub(super) fn after_content_change(&mut self, cx: &mut Context<Self>) {
         self.tree_prune();
+        self.tree_apply_restore(cx);
         self.ensure_sorted(cx);
         self.ensure_filtered(cx);
         self.try_reselect_after_delete();

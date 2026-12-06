@@ -353,7 +353,7 @@ fn synced_tabs(ws: &Workspace, cx: &App) -> Vec<bool> {
 }
 
 /// Whether the Workspaces panel is open, as a screen reader finds it.
-fn workspaces_panel_shown(cx: &mut VisualTestContext) -> bool {
+pub(super) fn workspaces_panel_shown(cx: &mut VisualTestContext) -> bool {
     screen::connect(cx);
     let title = t!("workspaces.title");
     screen::Screen::read(cx)
@@ -372,16 +372,17 @@ fn workspaces_error(cx: &mut VisualTestContext) -> Option<String> {
 
 /// Types `name` over what the focused name box of the Workspaces panel holds (the suggested
 /// name, or a row's name being renamed) and presses Enter.
-fn save_workspace_as(cx: &mut VisualTestContext, name: &str) {
+pub(super) fn save_workspace_as(cx: &mut VisualTestContext, name: &str) {
     cx.simulate_keystrokes("ctrl-a");
     cx.simulate_input(name);
     cx.simulate_keystrokes("enter");
     cx.run_until_parked();
 }
 
-/// Clicks a saved workspace's Rename or Delete button (`ws-rename-0`, `ws-delete-1`), which shows
-/// only while the pointer is over its row: the pointer goes there first.
-fn click_row_button(cx: &mut VisualTestContext, selector: &'static str) {
+/// Clicks a saved workspace's Update, Rename or Delete button (`ws-update-0`, `ws-rename-0`,
+/// `ws-delete-1`), which shows only while the pointer is over its row: the pointer goes there
+/// first.
+pub(super) fn click_row_button(cx: &mut VisualTestContext, selector: &'static str) {
     use gpui::Modifiers;
     cx.run_until_parked();
     let row: &'static str = format!("ws-row-{}", selector.rsplit('-').next().unwrap()).leak();
@@ -613,6 +614,7 @@ fn the_workspace_name_comes_back_with_the_session(cx: &mut TestAppContext) {
         synced: false,
         home: false,
         page: None,
+        expanded: Vec::new(),
         other: serde_json::Map::new(),
     };
     cx.update(|cx| {
@@ -3564,6 +3566,7 @@ fn saved_workspaces_match_pinned_tabs_in_any_spelling(cx: &mut TestAppContext) {
         synced: false,
         home: false,
         page: None,
+        expanded: Vec::new(),
         other: serde_json::Map::new(),
     };
     let tabs = vec![tab(r"c:\work\", true), tab(r"C:\x", false)];
@@ -3681,6 +3684,7 @@ fn restored_pinned_tabs_are_locked(cx: &mut TestAppContext) {
         synced: false,
         home: false,
         page: None,
+        expanded: Vec::new(),
         other: serde_json::Map::new(),
     };
     let session = Session {
@@ -3960,6 +3964,7 @@ fn session_restore_brings_back_several_home_tabs(cx: &mut TestAppContext) {
         synced: false,
         home,
         page: None,
+        expanded: Vec::new(),
         other: serde_json::Map::new(),
     };
     let session = Session {
@@ -4017,6 +4022,7 @@ fn session_restore_brings_back_settings_and_recycle_bin_tabs(cx: &mut TestAppCon
         synced: false,
         home: false,
         page,
+        expanded: Vec::new(),
         other: serde_json::Map::new(),
     };
     let session = Session {

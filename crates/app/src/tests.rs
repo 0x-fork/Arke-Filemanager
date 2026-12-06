@@ -121,6 +121,7 @@ mod views;
 mod virtual_drop;
 mod whats_new;
 mod windows;
+mod workspaces_more;
 
 // The tests that were in this file, by topic; the helpers above them stay here.
 mod context_menu;
@@ -2590,6 +2591,7 @@ fn saved_tab(path: &str, home: bool) -> crate::settings::SessionTab {
         synced: false,
         home,
         page: None,
+        expanded: Vec::new(),
         other: serde_json::Map::new(),
     }
 }
