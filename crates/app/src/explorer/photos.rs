@@ -119,8 +119,7 @@ impl Explorer {
         let laid = Rc::new(self.lay_out_photos(list, &frame, key));
         let top = self.photo_scroll_top();
         if let Some(old) = old.filter(|old| Arc::ptr_eq(&old.list, list))
-            && top > 0.
-            && let Some(ix) = old.wall.first_at(top)
+            && let Some(ix) = self.photo_anchor(&old, top)
             && let (Some(before), Some(after)) = (old.wall.cells.get(ix), laid.wall.cells.get(ix))
         {
             self.set_photo_scroll_top(after.y + (top - before.y));
@@ -130,6 +129,21 @@ impl Explorer {
             self.photo_scroll_in(&laid, ix, strategy);
         }
         laid
+    }
+
+    /// The item to keep in place when the wall is laid out again: the keyboard's (the picture
+    /// last clicked) while it is on screen, else the first one at the top. The columns change
+    /// with the width, so the first at the top may be far from what was being looked at.
+    fn photo_anchor(&self, old: &Laid, top: f32) -> Option<usize> {
+        let bottom = top + self.photo_view_height(old);
+        self.cursor
+            .filter(|&ix| {
+                old.wall
+                    .cells
+                    .get(ix)
+                    .is_some_and(|c| c.bottom() > top && c.y < bottom)
+            })
+            .or_else(|| old.wall.first_at(top))
     }
 
     /// What the wall is laid out in, at the current icon size and density.

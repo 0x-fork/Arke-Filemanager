@@ -1,7 +1,7 @@
 //! GPUI tests for the photo wall (#289, `explorer/photos.rs`): a folder is laid out at its
 //! pictures' own shapes, and the keyboard, clicks, Ctrl+wheel and the timeline work on it.
 
-use gpui::{Modifiers, ScrollDelta, ScrollEvent, point, px};
+use gpui::{Modifiers, MouseButton, ScrollDelta, ScrollEvent, point, px};
 use std::sync::Arc;
 use std::time::{Duration, SystemTime};
 
@@ -152,6 +152,66 @@ fn the_keyboard_and_clicks_select_on_the_wall(cx: &mut TestAppContext) {
     cx.simulate_click(bounds.center(), Modifiers::none());
     assert_eq!(cursor(cx), Some(1));
     assert_eq!(view.update(cx, |v, _| v.selection.len()), 1);
+}
+
+/// A picture dragged onto the folder's tile moves into it, as in the other views.
+#[gpui::test]
+fn a_picture_dragged_onto_the_folder_moves_in(cx: &mut TestAppContext) {
+    let shell = Arc::new(FakeShell::default());
+    let (view, cx) = setup(cx, wall_fs(), Arc::clone(&shell), r"C:\wall");
+    wait_until(cx, &view, "load", loaded(r"C:\wall"));
+    cx.simulate_keystrokes("ctrl-shift-9");
+    wait_until(cx, &view, "headers", |v| {
+        v.photo_headers_known_for_test() == SHAPES.len()
+    });
+    redraw(cx);
+    let from = cx.debug_bounds("photo-1").expect("a picture").center();
+    let to = cx.debug_bounds("photo-0").expect("the folder").center();
+    cx.simulate_mouse_down(from, MouseButton::Left, Modifiers::none());
+    cx.simulate_mouse_move(
+        from + point(px(30.), px(4.)),
+        MouseButton::Left,
+        Modifiers::none(),
+    );
+    cx.simulate_mouse_move(to, MouseButton::Left, Modifiers::none());
+    cx.run_until_parked();
+    assert!(cx.update(|_, cx| cx.has_active_drag()), "the drag started");
+    cx.simulate_mouse_up(to, MouseButton::Left, Modifiers::none());
+    cx.run_until_parked();
+    wait_shell("move", || !shell.ops().is_empty());
+    assert_eq!(
+        shell.ops()[0],
+        FileOp::Move {
+            sources: vec![std::path::PathBuf::from(r"C:\wall\2026-12-01.png")],
+            dest: std::path::PathBuf::from(r"C:\wall\albums"),
+        }
+    );
+}
+
+/// The picture last picked stays on screen, where it was, when the wall gets narrower (a pane
+/// opened beside it, the window made smaller) and its columns change.
+#[gpui::test]
+fn the_picked_picture_stays_put_when_the_columns_change(cx: &mut TestAppContext) {
+    let (view, cx) = open_wall(cx);
+    cx.simulate_resize(gpui::size(px(1400.), px(420.)));
+    redraw(cx);
+    cx.simulate_keystrokes("end");
+    redraw(cx);
+    let last = SHAPES.len();
+    let place = |cx: &mut VisualTestContext| {
+        let top = view.update(cx, |v, _| v.photo_scroll_top());
+        let cell = cells(&view, cx)[last];
+        (cell.y - top, cell.bottom() - top)
+    };
+    let (before, _) = place(cx);
+    cx.simulate_resize(gpui::size(px(700.), px(420.)));
+    redraw(cx);
+    let (after, bottom) = place(cx);
+    assert!(
+        (after - before).abs() < 1.,
+        "the same place on screen: {before} then {after}"
+    );
+    assert!(after >= 0. && bottom > 0., "on screen: {after}..{bottom}");
 }
 
 /// Ctrl+wheel makes the pictures bigger and the wall stays the wall.
