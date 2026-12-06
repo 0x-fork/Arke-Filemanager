@@ -933,7 +933,9 @@ fn text_offset(text: &str, x: Pixels, size: Pixels, window: &Window) -> usize {
         &[run],
         None,
     );
-    text.floor_char_boundary(line.closest_index_for_x(x.max(px(0.))))
+    // Right-to-left text is drawn out of text order (#868).
+    let (offset, _) = crate::text_input::offset_for_x(&line, x.max(px(0.)));
+    text.floor_char_boundary(offset)
 }
 
 /// Width of `text` in the UI font.
