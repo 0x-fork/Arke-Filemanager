@@ -1132,6 +1132,9 @@ struct Press {
     /// The last press landed on this item's name (set by the name, read by the item's handler,
     /// which runs after it).
     name: Option<usize>,
+    /// A marquee drawn from a row's blank space (#917) just ended: the release over that row is
+    /// no click on its item. Cleared by the next press on an item.
+    after_marquee: bool,
     /// Press inside a multi-selection: keep the selection (it may be dragged) and narrow to this
     /// item on release if no drag happened.
     narrow_to: Option<usize>,

@@ -276,7 +276,8 @@ impl Explorer {
                 DropPlace::folder(dir, Role::ListRow, Self::drop_tab(cx)).look(look)
             }),
         };
-        Self::item_events(ix, place, cx)
+        // While a marquee drawn from this row's blank space is under way, the row drags nothing.
+        Self::item_events_dragging(ix, place, self.row_drags(ix), cx)
             .debug_selector(move || format!("row-{ix}"))
             .group(group)
             .relative()
@@ -336,19 +337,35 @@ impl Explorer {
         place: Option<DropPlace>,
         cx: &mut Context<Self>,
     ) -> gpui::Stateful<gpui::Div> {
+        Self::item_events_dragging(ix, place, true, cx)
+    }
+
+    /// [`Self::item_events`], dragging the item on a press and move only if `drags`.
+    fn item_events_dragging(
+        ix: usize,
+        place: Option<DropPlace>,
+        drags: bool,
+        cx: &mut Context<Self>,
+    ) -> gpui::Stateful<gpui::Div> {
         let source = cx.entity().downgrade();
         div()
             .id(ix)
             // Drag: the selected items (or just this one)
-            .on_drag(
-                DraggedFiles::from_list(source, ix),
-                |dragged, grab, _, cx| {
-                    let preview = DragPreview::start(dragged, grab, cx);
-                    cx.new(|_| preview)
-                },
-            )
+            .when(drags, |d| {
+                d.on_drag(
+                    DraggedFiles::from_list(source, ix),
+                    |dragged, grab, _, cx| {
+                        let preview = DragPreview::start(dragged, grab, cx);
+                        cx.new(|_| preview)
+                    },
+                )
+            })
             // Click without drag: in a multi-selection, select only this item.
             .on_click(cx.listener(move |this, event: &ClickEvent, window, cx| {
+                // The release that ended a marquee drawn from this row (#917).
+                if std::mem::take(&mut this.press.after_marquee) {
+                    return;
+                }
                 if this.on_row_click(ix, event, cx) {
                     return;
                 }
