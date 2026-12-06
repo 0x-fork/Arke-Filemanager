@@ -52,6 +52,8 @@ pub(crate) struct PhotoWall {
     /// A scroll to an item asked for before the wall was laid out (a new view, a folder that just
     /// opened with an item to select).
     pending_scroll: Cell<Option<(usize, ScrollStrategy)>>,
+    /// That scroll only keeps the item in sight ([`Explorer::photo_keep_in_sight`]).
+    pending_lenient: Cell<bool>,
     /// The timeline's run the bar showed in the last render, so scrolling to another one draws
     /// the bar again.
     pub(super) shown_run: Cell<Option<usize>>,
@@ -65,6 +67,9 @@ pub(crate) struct PhotoWall {
     /// Where pictures that just went were (their column, the one over them), so one that comes
     /// back (a delete undone) returns to its place.
     gone: RefCell<HashMap<Arc<str>, GoneFrom>>,
+    /// Pictures renamed in place, by their new name: what they were, so the old thumbnail shows
+    /// until the new name's is loaded, and they don't fade in as if new.
+    pub(super) renamed: RefCell<HashMap<Arc<str>, Entry>>,
 }
 
 /// Where a picture was: its column, and the one over it (`None`: at the top).
@@ -107,6 +112,19 @@ impl Moves {
             .retain(|_, at| crate::motion::remaining(now.saturating_duration_since(*at)) > 0.);
         !self.slides.is_empty() || !self.appear.is_empty()
     }
+}
+
+/// Where the wall's end is for new items (they go into the shortest columns from there): after
+/// the last picture or video that stays. Documents or folders after it (a `notes.txt` sorted
+/// last) don't make new pictures before them count as coming into the middle.
+fn wall_end(list: &[Entry], places: &[Place]) -> usize {
+    let kept = |n: &usize| matches!(places[*n], Place::Was(_));
+    let media = |n: &usize| matches!(file_kind(&list[*n]), FileKind::Image | FileKind::Video);
+    (0..places.len())
+        .rev()
+        .find(|n| kept(n) && media(n))
+        .or_else(|| (0..places.len()).rev().find(kept))
+        .map_or(0, |k| k + 1)
 }
 
 /// What [`Laid`] was laid out with: the width, column and gap (as bits), and the headers'
@@ -189,7 +207,11 @@ impl Explorer {
         }
         *self.photos.laid.borrow_mut() = Some(Rc::clone(&laid));
         if let Some((ix, strategy)) = self.photos.pending_scroll.take() {
-            self.photo_scroll_in(&laid, ix, strategy);
+            if self.photos.pending_lenient.take() {
+                self.photo_in_sight(&laid, ix);
+            } else {
+                self.photo_scroll_in(&laid, ix, strategy);
+            }
         }
         laid
     }
@@ -233,6 +255,17 @@ impl Explorer {
         key: LayoutKey,
         old: Option<&Laid>,
     ) -> Laid {
+        // Where each goes first: it notes the renames, whose shapes come from their old names.
+        let in_place = old
+            .filter(|old| (old.key.0, old.key.1, old.key.2) == (key.0, key.1, key.2))
+            .and_then(|old| {
+                let places = if Arc::ptr_eq(&old.list, list) {
+                    (0..list.len()).map(Place::Was).collect()
+                } else {
+                    self.photo_places(old, list)?
+                };
+                Some((old, places))
+            });
         let mut exact = Vec::with_capacity(list.len());
         let aspects: Vec<f32> = list
             .iter()
@@ -242,18 +275,14 @@ impl Explorer {
                 aspect
             })
             .collect();
-        let wall = old
-            .filter(|old| (old.key.0, old.key.1, old.key.2) == (key.0, key.1, key.2))
-            .and_then(|old| {
-                let places = if Arc::ptr_eq(&old.list, list) {
-                    (0..list.len()).map(Place::Was).collect()
-                } else {
-                    self.photo_places(old, list)?
-                };
-                layout::rearrange(&old.wall, &places, &aspects, frame)
+        let wall = in_place
+            .and_then(|(old, places)| {
+                let end = wall_end(list, &places);
+                layout::rearrange(&old.wall, &places, &aspects, frame, end)
             })
             .unwrap_or_else(|| {
                 self.photos.gone.borrow_mut().clear();
+                self.photos.renamed.borrow_mut().clear();
                 layout::masonry(&aspects, frame)
             });
         let timeline = self.photo_timeline(list);
@@ -314,31 +343,7 @@ impl Explorer {
         if kept * 2 < old.list.len() {
             return None;
         }
-        // Renames: the nearest pictures that stay on either side bound where the old one was.
-        for n in 0..places.len() {
-            if places[n] != Place::New {
-                continue;
-            }
-            let before = places[..n].iter().rev().find_map(|p| match p {
-                Place::Was(o) => Some(*o),
-                _ => None,
-            });
-            let after = places[n + 1..].iter().find_map(|p| match p {
-                Place::Was(o) => Some(*o),
-                _ => None,
-            });
-            let from = before.map_or(0, |b| b + 1);
-            let to = after.unwrap_or(old.list.len());
-            let entry = &list[n];
-            if let Some(r) = (from..to).find(|&r| {
-                !taken[r]
-                    && old.list[r].size == entry.size
-                    && old.list[r].modified == entry.modified
-            }) {
-                taken[r] = true;
-                places[n] = Place::Was(r);
-            }
-        }
+        self.note_renames(old, list, &mut places, &mut taken);
         // Where the pictures that went were; and those that come back.
         let mut gone = self.photos.gone.borrow_mut();
         if gone.len() > GONE_AT_MOST {
@@ -371,13 +376,71 @@ impl Explorer {
                 }
             }
         }
-        let last_kept = places.iter().rposition(|p| matches!(p, Place::Was(_)));
+        let end = wall_end(list, &places);
         let into_middle = places
             .iter()
-            .enumerate()
-            .filter(|(n, p)| !matches!(p, Place::Was(_)) && last_kept.is_some_and(|k| *n < k))
+            .take(end)
+            .filter(|p| !matches!(p, Place::Was(_)))
             .count();
         (into_middle <= MOVES_AT_MOST).then_some(places)
+    }
+
+    /// Renames among the new items of `places` (a picture gone, and a new one of the same size
+    /// and time): one still between the same neighbors keeps its place (`places` and `taken`
+    /// say so); one that went elsewhere goes there as new. Either shows its old thumbnail and
+    /// shape until its own are read ([`PhotoWall::renamed`]).
+    fn note_renames(&self, old: &Laid, list: &[Entry], places: &mut [Place], taken: &mut [bool]) {
+        let mut renamed = self.photos.renamed.borrow_mut();
+        if renamed.len() > GONE_AT_MOST {
+            renamed.clear();
+        }
+        // In place: the nearest pictures that stay on either side bound where the old one was.
+        for n in 0..places.len() {
+            if places[n] != Place::New {
+                continue;
+            }
+            let before = places[..n].iter().rev().find_map(|p| match p {
+                Place::Was(o) => Some(*o),
+                _ => None,
+            });
+            let after = places[n + 1..].iter().find_map(|p| match p {
+                Place::Was(o) => Some(*o),
+                _ => None,
+            });
+            let from = before.map_or(0, |b| b + 1);
+            let to = after.unwrap_or(old.list.len());
+            let entry = &list[n];
+            if let Some(r) = (from..to).find(|&r| {
+                !taken[r]
+                    && old.list[r].size == entry.size
+                    && old.list[r].modified == entry.modified
+            }) {
+                taken[r] = true;
+                places[n] = Place::Was(r);
+                renamed.insert(Arc::clone(&entry.name), old.list[r].clone());
+            }
+        }
+        // Elsewhere: by size and time among the pictures gone.
+        let mut by_stamp: HashMap<(u64, Option<std::time::SystemTime>), Vec<usize>> =
+            HashMap::new();
+        for (r, _) in taken.iter().enumerate().filter(|(_, t)| !**t) {
+            by_stamp
+                .entry((old.list[r].size, old.list[r].modified))
+                .or_default()
+                .push(r);
+        }
+        if by_stamp.is_empty() {
+            return;
+        }
+        for (n, entry) in list.iter().enumerate() {
+            if places[n] == Place::New
+                && let Some(r) = by_stamp
+                    .get_mut(&(entry.size, entry.modified))
+                    .and_then(Vec::pop)
+            {
+                renamed.insert(Arc::clone(&entry.name), old.list[r].clone());
+            }
+        }
     }
 
     /// The list changed under the wall (same width and sizes): when only a few pictures came or
@@ -423,7 +486,9 @@ impl Explorer {
                 }
             }
         }
-        for name in added {
+        // Renamed in place: the same picture, nothing new to fade in.
+        let renamed = self.photos.renamed.borrow();
+        for name in added.into_iter().filter(|n| !renamed.contains_key(&***n)) {
             moves.appear.insert(Arc::clone(name), now);
         }
     }
@@ -431,7 +496,7 @@ impl Explorer {
     /// The shape `entry`'s tile has, and whether it is its picture's own: a read header gives a
     /// picture's; one not read yet holds 4:3, a video 16:9, anything else a square.
     fn photo_shape(&self, entry: &Entry) -> (f32, bool) {
-        if let Some(aspect) = self.photos.headers.get(entry).and_then(|m| m.aspect()) {
+        if let Some(aspect) = self.photo_meta(entry).and_then(|m| m.aspect()) {
             let shape = layout::tile_aspect(Some(aspect), UNKNOWN_PICTURE);
             return (shape, (shape - aspect).abs() < 1e-3);
         }
@@ -443,6 +508,17 @@ impl Explorer {
             1.
         };
         (shape, false)
+    }
+
+    /// What is known of `entry`'s picture; for one just renamed in place, what its old name's
+    /// header said until the new name's is read, so it keeps its shape and day meanwhile.
+    fn photo_meta(&self, entry: &Entry) -> Option<arke_core::photo_meta::PhotoMeta> {
+        self.photos.headers.get(entry).or_else(|| {
+            let renamed = self.photos.renamed.borrow();
+            renamed
+                .get(&entry.name)
+                .and_then(|old| self.photos.headers.get(old))
+        })
     }
 
     /// The timeline of `list`: pictures and videos by the day they were taken (EXIF), else last
@@ -457,16 +533,11 @@ impl Explorer {
                 {
                     return Mark::Skip;
                 }
-                let taken = self
-                    .photos
-                    .headers
-                    .get(entry)
-                    .and_then(|m| m.taken)
-                    .map(|t| Day {
-                        year: t.year,
-                        month: t.month,
-                        day: t.day,
-                    });
+                let taken = self.photo_meta(entry).and_then(|m| m.taken).map(|t| Day {
+                    year: t.year,
+                    month: t.month,
+                    day: t.day,
+                });
                 taken
                     .or_else(|| entry.modified.and_then(|t| Day::of(t, offset)))
                     .map_or(Mark::Undated, Mark::On)
@@ -501,9 +572,37 @@ impl Explorer {
     /// Scrolls item `ix` into view as `strategy` says, now if the wall for the current list is
     /// laid out, else once it is.
     pub(crate) fn photo_scroll_to_index(&self, ix: usize, strategy: ScrollStrategy) {
-        match self.photo_laid() {
-            Some(laid) => self.photo_scroll_in(&laid, ix, strategy),
-            None => self.photos.pending_scroll.set(Some((ix, strategy))),
+        if let Some(laid) = self.photo_laid() {
+            self.photo_scroll_in(&laid, ix, strategy);
+        } else {
+            self.photos.pending_scroll.set(Some((ix, strategy)));
+            self.photos.pending_lenient.set(false);
+        }
+    }
+
+    /// Keeps item `ix` in sight after the list changed under it (the one after a deleted
+    /// picture is picked): no scroll while a third of it shows, so the wall doesn't move under
+    /// the pointer because the next picture is tall; else as [`ScrollStrategy::Nearest`].
+    pub(crate) fn photo_keep_in_sight(&self, ix: usize) {
+        if let Some(laid) = self.photo_laid() {
+            self.photo_in_sight(&laid, ix);
+        } else {
+            self.photos
+                .pending_scroll
+                .set(Some((ix, ScrollStrategy::Nearest)));
+            self.photos.pending_lenient.set(true);
+        }
+    }
+
+    fn photo_in_sight(&self, laid: &Laid, ix: usize) {
+        let Some(cell) = laid.wall.cells.get(ix) else {
+            return;
+        };
+        let view = self.photo_view_height(laid);
+        let top = self.photo_scroll_top();
+        let shown = (cell.bottom().min(top + view) - cell.y.max(top)).max(0.);
+        if shown * 3. < cell.h.min(view) {
+            self.photo_scroll_in(laid, ix, ScrollStrategy::Nearest);
         }
     }
 

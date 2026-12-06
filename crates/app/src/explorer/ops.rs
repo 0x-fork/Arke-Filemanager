@@ -1784,7 +1784,13 @@ impl Explorer {
             let ix = ix.min(view.len() - 1);
             self.selection.select_only(&view, ix);
             self.cursor = Some(ix);
-            self.scroll_to_index(ix, ScrollStrategy::Nearest);
+            if self.photos_active() {
+                // On the wall the next picture may be in another column and tall: the wall
+                // stays put while it shows.
+                self.photo_keep_in_sight(ix);
+            } else {
+                self.scroll_to_index(ix, ScrollStrategy::Nearest);
+            }
         }
     }
 

@@ -312,6 +312,37 @@ fn only_the_column_that_changed_moves(cx: &mut TestAppContext) {
     stays(&renamed, &added, -1., f32::MAX, "one added at the end");
 }
 
+/// Many pictures at once at the end (an import), with a document sorted after them: they go
+/// into the shortest columns and nothing on the wall moves.
+#[gpui::test]
+fn many_pictures_at_the_end_leave_the_wall_alone(cx: &mut TestAppContext) {
+    let fs = wall_fs();
+    fs.add_entry(std::path::Path::new(r"C:\wall"), file("zz notes.txt", 1));
+    let (view, cx) = setup(
+        cx,
+        Arc::clone(&fs),
+        Arc::new(FakeShell::default()),
+        r"C:\wall",
+    );
+    wait_until(cx, &view, "load", loaded(r"C:\wall"));
+    cx.simulate_keystrokes("ctrl-shift-9");
+    wait_until(cx, &view, "headers", |v| {
+        v.photo_headers_known_for_test() == SHAPES.len()
+    });
+    redraw(cx);
+    let start = cells_by_name(&view, cx);
+    let more = 30;
+    for i in 0..more {
+        add_picture(&fs, i, 20, &format!("2026-12-20 {i:02}.png"));
+    }
+    let len = SHAPES.len() + 2 + more;
+    refresh_to(&view, cx, len, SHAPES.len() + more);
+    let after = cells_by_name(&view, cx);
+    for (name, was) in &start {
+        assert_eq!(was, &after[name], "{name} stays");
+    }
+}
+
 /// Animations on for one test, off again after it (even if it fails).
 struct Motion;
 

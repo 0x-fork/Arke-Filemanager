@@ -207,7 +207,7 @@ impl Explorer {
         let icon = tile_icon(laid.wall.col_w);
         let now = Instant::now();
         let moves = self.photos.moves.borrow();
-        shown
+        let mut tiles = shown
             .iter()
             .enumerate()
             .filter_map(|(k, &ix)| {
@@ -236,9 +236,14 @@ impl Explorer {
                     .h(px(cell.h))
                     .when_some(fade, |d, t| d.opacity(crate::motion::ease_out(t)))
                     .children(flash_at(flash.as_ref(), k).map(|s| copy_flash(s, true)));
-                Some(tile.into_any_element())
+                let sliding = dx != 0. || dy != 0.;
+                Some((sliding, tile.into_any_element()))
             })
-            .collect::<Vec<_>>()
+            .collect::<Vec<_>>();
+        // Those sliding are painted first, under the others: one making room slides out from
+        // under the picture that came, rather than over it.
+        tiles.sort_by_key(|(sliding, _)| !sliding);
+        tiles.into_iter().map(|(_, tile)| tile).collect()
     }
 
     /// One tile, not placed yet.
@@ -364,8 +369,7 @@ impl Explorer {
         let thumbnails = self.display.show_thumbnails;
         let scale = self.measured.ui_scale;
         let icon_px = crate::media::icon_source_px(f32::from(tile_icon(laid.wall.col_w)), scale);
-        let key = |ix: usize| -> Option<MediaKey> {
-            let entry = entries.get(ix)?;
+        let key_of = |entry: &Entry, ix: usize| -> Option<MediaKey> {
             let cell = laid.wall.cells.get(ix)?;
             let px = thumbnails.then(|| arke_core::thumbs::source_size(cell.w.max(cell.h), scale));
             let key = if allowed {
@@ -375,7 +379,19 @@ impl Explorer {
             };
             key.map(|k| k.with_icon_px(icon_px))
         };
+        let key = |ix: usize| key_of(entries.get(ix)?, ix);
         let keys: Vec<Option<MediaKey>> = shown.iter().map(|&ix| key(ix)).collect();
+        // A picture renamed in place shows its old name's thumbnail until its own is loaded.
+        let was: Vec<Option<MediaKey>> = {
+            let renamed = self.photos.renamed.borrow();
+            shown
+                .iter()
+                .map(|&ix| {
+                    let old = renamed.get(&*entries.get(ix)?.name)?;
+                    key_of(old, ix)
+                })
+                .collect()
+        };
         let wanted: Vec<MediaKey> = keys
             .iter()
             .flatten()
@@ -386,7 +402,12 @@ impl Explorer {
         self.media.update(cx, |m, cx| m.want(view, wanted, cx));
         let media = self.media.read(cx);
         keys.iter()
-            .map(|k| k.as_ref().and_then(|k| media.get_or_nearby(k)))
+            .zip(&was)
+            .map(|(k, was)| {
+                k.as_ref()
+                    .and_then(|k| media.get_or_nearby(k))
+                    .or_else(|| was.as_ref().and_then(|w| media.get_or_nearby(w)))
+            })
             .collect()
     }
 

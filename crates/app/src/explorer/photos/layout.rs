@@ -108,14 +108,16 @@ pub(crate) enum Place {
 
 /// The wall `old` laid out again for a list that changed a little (`places`, one per item of the
 /// new list): every picture that stays keeps its column, so only the columns that lost or gained
-/// one move. A new picture goes under the one before it in the list, in that one's column; past
-/// the end of what stays, into the shortest column, as [`masonry`] would put it. `None` when
-/// `frame` doesn't take the same columns.
+/// one move. A new picture goes under the one before it in the list, in that one's column; from
+/// `end` on (past the last picture that stays; what stays after it isn't a picture), into the
+/// shortest column, as [`masonry`] would put it. `None` when `frame` doesn't take the same
+/// columns.
 pub(crate) fn rearrange(
     old: &Wall,
     places: &[Place],
     aspects: &[f32],
     frame: &Frame,
+    end: usize,
 ) -> Option<Wall> {
     let (cols, col_w) = columns_in(frame);
     if cols != old.columns.len() || places.len() != aspects.len() {
@@ -138,7 +140,6 @@ pub(crate) fn rearrange(
             column_of[n as usize] = Some(c as u32);
         }
     }
-    let last_kept = places.iter().rposition(|p| matches!(p, Place::Was(_)));
     let insert = |columns: &mut Vec<Vec<u32>>,
                   column_of: &mut Vec<Option<u32>>,
                   n: usize,
@@ -163,26 +164,26 @@ pub(crate) fn rearrange(
                     Some(at) if column < cols => {
                         insert(&mut columns, &mut column_of, n, column, at);
                     }
-                    _ => place_new(&mut columns, &mut column_of, n, last_kept, &mut appended),
+                    _ => place_new(&mut columns, &mut column_of, n, end, &mut appended),
                 }
             }
-            Place::New => place_new(&mut columns, &mut column_of, n, last_kept, &mut appended),
+            Place::New => place_new(&mut columns, &mut column_of, n, end, &mut appended),
         }
     }
     Some(stack(columns, &appended, aspects, frame, col_w))
 }
 
 /// A new item `n`: under the nearest item before it already placed, in that one's column; over
-/// the nearest after it when none is before; past `last_kept`, saved in `appended` for the
+/// the nearest after it when none is before; from `end` on, saved in `appended` for the
 /// shortest columns.
 fn place_new(
     columns: &mut [Vec<u32>],
     column_of: &mut [Option<u32>],
     n: usize,
-    last_kept: Option<usize>,
+    end: usize,
     appended: &mut Vec<usize>,
 ) {
-    if last_kept.is_none_or(|k| n > k) {
+    if n >= end {
         appended.push(n);
         return;
     }
@@ -408,6 +409,15 @@ impl Wall {
 mod tests {
     use super::*;
 
+    /// [`rearrange`] with the end after the last item that stays.
+    fn rearranged(old: &Wall, places: &[Place], aspects: &[f32], frame: &Frame) -> Option<Wall> {
+        let end = places
+            .iter()
+            .rposition(|p| matches!(p, Place::Was(_)))
+            .map_or(0, |k| k + 1);
+        rearrange(old, places, aspects, frame, end)
+    }
+
     fn frame(width: f32, column: f32) -> Frame {
         Frame {
             width,
@@ -502,7 +512,7 @@ mod tests {
             .filter(|&o| o != gone)
             .map(|o| MIXED[o])
             .collect();
-        let new = rearrange(&old, &places, &aspects, &f).expect("same columns");
+        let new = rearranged(&old, &places, &aspects, &f).expect("same columns");
         for (n, place) in places.iter().enumerate() {
             let Place::Was(o) = *place else {
                 unreachable!()
@@ -531,7 +541,7 @@ mod tests {
         places.extend([Place::New, Place::New]);
         let mut aspects = MIXED.to_vec();
         aspects.extend([1., 1.]);
-        let appended = rearrange(&old, &places, &aspects, &f).expect("same columns");
+        let appended = rearranged(&old, &places, &aspects, &f).expect("same columns");
         assert_eq!(cells_of(&appended), cells_of(&masonry(&aspects, &f)));
 
         // One between 5 and 6.
@@ -539,7 +549,7 @@ mod tests {
         places.insert(6, Place::New);
         let mut aspects = MIXED.to_vec();
         aspects.insert(6, 1.);
-        let new = rearrange(&old, &places, &aspects, &f).expect("same columns");
+        let new = rearranged(&old, &places, &aspects, &f).expect("same columns");
         let (column, over) = new.slot(6).expect("placed");
         assert_eq!(column, old.column_of[5] as usize, "in 5's column");
         assert_eq!(over, Some(5), "right under 5");
@@ -567,7 +577,7 @@ mod tests {
             .filter(|&o| o != gone)
             .map(|o| MIXED[o])
             .collect();
-        let mid = rearrange(&old, &without, &aspects, &f).expect("same columns");
+        let mid = rearranged(&old, &without, &aspects, &f).expect("same columns");
         // Back: the new list is the old one again; `over` keeps its index (it is before 7).
         let places: Vec<Place> = (0..MIXED.len())
             .map(|n| match n.cmp(&gone) {
@@ -579,7 +589,7 @@ mod tests {
                 std::cmp::Ordering::Greater => Place::Was(n - 1),
             })
             .collect();
-        let back = rearrange(&mid, &places, &MIXED, &f).expect("same columns");
+        let back = rearranged(&mid, &places, &MIXED, &f).expect("same columns");
         assert_eq!(cells_of(&back), cells_of(&old));
     }
 
@@ -588,11 +598,11 @@ mod tests {
     fn another_width_is_laid_out_anew() {
         let old = masonry(&MIXED, &frame(308., 100.));
         let places: Vec<Place> = (0..MIXED.len()).map(Place::Was).collect();
-        assert!(rearrange(&old, &places, &MIXED, &frame(412., 100.)).is_none());
+        assert!(rearranged(&old, &places, &MIXED, &frame(412., 100.)).is_none());
         // The same width and shapes that changed (a header read): columns kept, heights new.
         let mut aspects = MIXED.to_vec();
         aspects[0] = 0.5;
-        let new = rearrange(&old, &places, &aspects, &frame(308., 100.)).expect("same");
+        let new = rearranged(&old, &places, &aspects, &frame(308., 100.)).expect("same");
         assert_eq!(new.column_of, old.column_of);
         assert!(new.cells[0].h > old.cells[0].h);
     }
