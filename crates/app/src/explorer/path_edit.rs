@@ -164,7 +164,13 @@ impl Explorer {
         // Not a path (cmd, powershell, wt, `code .`, ...): run it in the current folder, like
         // Explorer.
         if let Some(command) = self.command_in_path_bar(&text) {
-            self.run_in_current_folder(command, cx);
+            // `Control Panel\Network and Internet`: the first word has no path character, but
+            // the text may be a place of the shell's own, which only the shell can tell (#504).
+            if command.contains('\\') && !self.path_bar.on_home() {
+                self.run_or_open_namespace(command, cx);
+            } else {
+                self.run_in_current_folder(command, cx);
+            }
             return;
         }
         let expanded = self.services.shell.expand_env(&text);
@@ -266,6 +272,30 @@ impl Explorer {
                 .any(|e| e.is_dir_like() && e.name.eq_ignore_ascii_case(text))
         });
         (!folder_named).then(|| text.to_string())
+    }
+
+    /// Asks the shell, off the UI thread, whether `typed` is one of its own places: File Explorer
+    /// opens it then, else it runs as a command in this folder.
+    fn run_or_open_namespace(&mut self, typed: String, cx: &mut Context<Self>) {
+        let Some(dir) = self.current_path().map(Path::to_path_buf) else {
+            return;
+        };
+        let shell = Arc::clone(&self.services.shell);
+        let tx = self.events_tx.clone();
+        spawn_thread("open-namespace", move || {
+            if shell.is_namespace_path(&typed) {
+                hand_to_explorer(shell.as_ref(), &typed, &tx);
+            } else if let Err(e) = shell.run_in(&typed, &dir) {
+                let program = typed.split_whitespace().next().unwrap_or_default().to_string();
+                let _ = tx.send(AppEvent::Notice(Err(t!(
+                    "error.command_failed",
+                    name = program,
+                    error = e
+                )
+                .into_owned())));
+            }
+        });
+        cx.notify();
     }
 
     fn run_in_current_folder(&mut self, command: String, cx: &mut Context<Self>) {
