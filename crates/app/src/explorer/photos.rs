@@ -75,6 +75,10 @@ pub(crate) struct PhotoWall {
 /// Where a picture was: its column, and the one over it (`None`: at the top).
 type GoneFrom = (usize, Option<Arc<str>>);
 
+/// At most this many new pictures go into the middle of the wall in place (each looks through
+/// the columns for its place); more, and the wall is laid out anew.
+const INTO_MIDDLE_AT_MOST: usize = 256;
+
 /// How many pictures that went the wall remembers the places of.
 const GONE_AT_MOST: usize = 512;
 
@@ -87,6 +91,8 @@ const MOVES_AT_MOST: usize = 24;
 pub(crate) struct Moves {
     slides: HashMap<Arc<str>, Slide<(f32, f32)>>,
     appear: HashMap<Arc<str>, Instant>,
+    /// Pictures that went, fading out where they were (drawn under the others).
+    leaving: Vec<(Entry, layout::Cell, Instant)>,
 }
 
 impl Moves {
@@ -110,7 +116,29 @@ impl Moves {
         self.slides.retain(|_, s| s.live(now));
         self.appear
             .retain(|_, at| crate::motion::remaining(now.saturating_duration_since(*at)) > 0.);
-        !self.slides.is_empty() || !self.appear.is_empty()
+        self.leaving
+            .retain(|(.., at)| now.saturating_duration_since(*at) < crate::motion::EXIT);
+        !self.slides.is_empty() || !self.appear.is_empty() || !self.leaving.is_empty()
+    }
+
+    /// The pictures fading out with any part between `top` and `bottom`, and how far each has
+    /// faded (0 to 1).
+    pub(crate) fn leaving_in(
+        &self,
+        top: f32,
+        bottom: f32,
+        now: Instant,
+    ) -> Vec<(Entry, layout::Cell, f32)> {
+        self.leaving
+            .iter()
+            .filter(|(_, cell, _)| cell.bottom() >= top && cell.y <= bottom)
+            .map(|(entry, cell, at)| {
+                let t = now.saturating_duration_since(*at).as_secs_f32()
+                    / crate::motion::EXIT.as_secs_f32();
+                (entry.clone(), *cell, t.min(1.))
+            })
+            .filter(|(.., t)| *t < 1.)
+            .collect()
     }
 }
 
@@ -144,12 +172,17 @@ pub(crate) struct Laid {
     pub(crate) run_labels: Vec<SharedString>,
     /// Each year and how far down the wall its first picture is, for the scrubber's marks.
     pub(crate) year_marks: Vec<(SharedString, f32)>,
+    /// Pictures that don't run through time (sorted by name, say): the bar offers to sort them
+    /// by date instead, so it stays, and the wall doesn't move up when the order stops
+    /// following time.
+    pub(crate) sort_hint: bool,
 }
 
 impl Laid {
-    /// The timeline bar's height, or nothing without a timeline.
+    /// The bar over the wall: the timeline, or the offer to sort by date; nothing for a list
+    /// with hardly any pictures.
     pub(crate) fn bar_height(&self) -> Pixels {
-        if self.timeline.is_some() {
+        if self.timeline.is_some() || self.sort_hint {
             theme::h_photo_timeline()
         } else {
             px(0.)
@@ -298,6 +331,12 @@ impl Explorer {
                 .collect();
             (labels, years)
         });
+        let sort_hint = timeline.is_none()
+            && list
+                .iter()
+                .filter(|e| matches!(file_kind(e), FileKind::Image | FileKind::Video))
+                .nth(1)
+                .is_some();
         Laid {
             list: Arc::clone(list),
             key,
@@ -306,12 +345,13 @@ impl Explorer {
             timeline,
             run_labels,
             year_marks,
+            sort_hint,
         }
     }
 
     /// Where each item of `list` goes when the wall `old` is laid out again in place, or `None`
-    /// when the wall is to be laid out anew: another folder, the list sorted anew, or many
-    /// pictures coming into the middle at once (a big copy), which would pile up in one column.
+    /// when the wall is to be laid out anew: another folder, the list sorted anew, or more new
+    /// pictures in the middle at once than [`INTO_MIDDLE_AT_MOST`].
     ///
     /// A picture that stays keeps its place. One renamed (gone, and a new one of the same size
     /// and time between the same neighbors) keeps its place too; one that comes back after going
@@ -382,7 +422,7 @@ impl Explorer {
             .take(end)
             .filter(|p| !matches!(p, Place::Was(_)))
             .count();
-        (into_middle <= MOVES_AT_MOST).then_some(places)
+        (into_middle <= INTO_MIDDLE_AT_MOST).then_some(places)
     }
 
     /// Renames among the new items of `places` (a picture gone, and a new one of the same size
@@ -490,6 +530,14 @@ impl Explorer {
         let renamed = self.photos.renamed.borrow();
         for name in added.into_iter().filter(|n| !renamed.contains_key(&***n)) {
             moves.appear.insert(Arc::clone(name), now);
+        }
+        // Gone (not renamed): it fades out where it was while the others close up.
+        let staying: std::collections::HashSet<&str> = laid.list.iter().map(|e| &*e.name).collect();
+        let sources: std::collections::HashSet<&str> = renamed.values().map(|e| &*e.name).collect();
+        for (entry, cell) in old.list.iter().zip(&old.wall.cells) {
+            if !staying.contains(&*entry.name) && !sources.contains(&*entry.name) {
+                moves.leaving.push((entry.clone(), *cell, now));
+            }
         }
     }
 

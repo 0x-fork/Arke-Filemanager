@@ -343,6 +343,40 @@ fn many_pictures_at_the_end_leave_the_wall_alone(cx: &mut TestAppContext) {
     }
 }
 
+/// Pictures whose names don't follow their days: in the timeline's place the bar offers to sort
+/// by date, and doing so brings the timeline.
+#[gpui::test]
+fn pictures_out_of_time_order_offer_to_sort_by_date(cx: &mut TestAppContext) {
+    let fs = FakeFs::new();
+    let mut entries = Vec::new();
+    for i in 0..12 {
+        let name = format!("{}.png", char::from(b'a' + u8::try_from(i).unwrap()));
+        // Days 1, 2, 3, 1, 2, 3...: the names go back and forth in time.
+        let (entry, bytes) = picture(i, i % 3 + 1, &name);
+        fs.set_content(format!(r"C:\mixed\{name}"), bytes);
+        entries.push(entry);
+    }
+    fs.insert_dir(r"C:\mixed", entries);
+    let (view, cx) = setup(cx, fs, Arc::new(FakeShell::default()), r"C:\mixed");
+    wait_until(cx, &view, "load", loaded(r"C:\mixed"));
+    cx.simulate_keystrokes("ctrl-shift-9");
+    wait_until(cx, &view, "headers", |v| {
+        v.photo_headers_known_for_test() == 12
+    });
+    redraw(cx);
+    assert!(cx.debug_bounds("photo-period").is_none(), "no timeline");
+    let offer = cx
+        .debug_bounds("photo-sort-by-date")
+        .expect("the offer to sort by date");
+    cx.simulate_click(offer.center(), Modifiers::none());
+    wait_until(cx, &view, "sorted by date", |v| {
+        v.sort.column == arke_core::SortColumn::Modified
+    });
+    redraw(cx);
+    redraw(cx);
+    assert!(cx.debug_bounds("photo-period").is_some(), "the timeline");
+}
+
 /// Animations on for one test, off again after it (even if it fails).
 struct Motion;
 

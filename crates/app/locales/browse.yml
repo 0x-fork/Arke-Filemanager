@@ -1047,6 +1047,17 @@ photos.timeline:
   ru: "Хронология"
   fr: "Chronologie"
   ko: "타임라인"
+photos.sort_by_date:
+  en: "Sort by date for the timeline"
+  zh-TW: "依日期排列以顯示時間軸"
+  zh-CN: "按日期排列以显示时间轴"
+  de: "Nach Datum sortieren für die Zeitleiste"
+  es: "Ordenar por fecha para ver la cronología"
+  pt-BR: "Ordenar por data para ver a linha do tempo"
+  ja: "日付順に並べてタイムラインを表示"
+  ru: "Сортировать по дате, чтобы показать хронологию"
+  fr: "Trier par date pour afficher la chronologie"
+  ko: "타임라인을 보려면 날짜순으로 정렬"
 view.density:
   en: Density
   zh-TW: 清單密度

@@ -92,11 +92,11 @@ impl Explorer {
         // A sideways swipe is back or forward (#70), not a scroll down the list.
         .map(sideways_is_not_down)
         .flex_1();
-        let bar = laid
-            .timeline
-            .as_ref()
-            .zip(run)
-            .map(|(timeline, run)| self.photo_timeline_bar(timeline, run, cx));
+        let bar = match (laid.timeline.as_ref().zip(run), laid.sort_hint) {
+            (Some((timeline, run)), _) => Some(self.photo_timeline_bar(timeline, run, cx)),
+            (None, true) => Some(photo_sort_hint_bar(cx)),
+            (None, false) => None,
+        };
         // Through time, the years and the month at the top come up along the scrollbar.
         let scrubber = laid.timeline.is_some().then(|| {
             super::photo_scrubber::scrubber(
@@ -162,6 +162,7 @@ impl Explorer {
             .chain(laid.wall.visible((top - view_h).max(0.), top))
             .filter(|ix| shown.binary_search(ix).is_err())
             .collect();
+        let ghosts = self.photo_ghosts(&laid, top, bottom, cx);
         let tiles = self.photo_tiles(&laid, &shown, &ahead, top, focused, cx);
         if self.photos.moves.borrow_mut().live(Instant::now()) {
             window.request_animation_frame();
@@ -172,6 +173,7 @@ impl Explorer {
                 .relative()
                 .w_full()
                 .h(band_h())
+                .children(ghosts)
                 .children(tiles)
                 .into_any_element(),
         );
@@ -244,6 +246,60 @@ impl Explorer {
         // under the picture that came, rather than over it.
         tiles.sort_by_key(|(sliding, _)| !sliding);
         tiles.into_iter().map(|(_, tile)| tile).collect()
+    }
+
+    /// Pictures that just went, fading out where they were, placed relative to the band at `top`;
+    /// drawn before the tiles, so those closing up slide over them.
+    fn photo_ghosts(
+        &mut self,
+        laid: &Laid,
+        top: f32,
+        bottom: f32,
+        cx: &mut Context<Self>,
+    ) -> Vec<AnyElement> {
+        let leaving = self
+            .photos
+            .moves
+            .borrow()
+            .leaving_in(top, bottom, Instant::now());
+        if leaving.is_empty() {
+            return Vec::new();
+        }
+        let Some(dir) = self.current_path().map(Path::to_path_buf) else {
+            return Vec::new();
+        };
+        let allowed = self.media_ok(&dir, cx);
+        let thumbnails = self.display.show_thumbnails;
+        let scale = self.measured.ui_scale;
+        let icon_px = crate::media::icon_source_px(f32::from(tile_icon(laid.wall.col_w)), scale);
+        let media = self.media.read(cx);
+        leaving
+            .into_iter()
+            .map(|(entry, cell, t)| {
+                let px_size =
+                    thumbnails.then(|| arke_core::thumbs::source_size(cell.w.max(cell.h), scale));
+                let image = allowed
+                    .then(|| MediaKey::sized(&dir, &entry, px_size))
+                    .flatten()
+                    .and_then(|k| media.get_or_nearby(&k.with_icon_px(icon_px)));
+                div()
+                    .absolute()
+                    .left(px(cell.x))
+                    .top(px(cell.y - top))
+                    .w(px(cell.w))
+                    .h(px(cell.h))
+                    .rounded(theme::r_photo())
+                    .bg(theme::wash())
+                    .opacity(1. - t)
+                    .children(image.map(|image| {
+                        img(image)
+                            .size_full()
+                            .rounded(theme::r_photo())
+                            .object_fit(ObjectFit::Cover)
+                    }))
+                    .into_any_element()
+            })
+            .collect()
     }
 
     /// One tile, not placed yet.
@@ -699,6 +755,53 @@ fn play_mark() -> AnyElement {
                 .size(theme::s_12())
                 .text_color(theme::text()),
         )
+        .into_any_element()
+}
+
+/// The bar over a wall whose pictures don't run through time: where the timeline would be, the
+/// offer to sort them by date (newest first, as dates start), which brings it.
+fn photo_sort_hint_bar(cx: &mut Context<Explorer>) -> AnyElement {
+    let button = div()
+        .id("photo-sort-by-date")
+        .debug_selector(|| "photo-sort-by-date".to_owned())
+        .a11y_button(t!("photos.sort_by_date"))
+        .h(theme::h_ctl_sm())
+        .flex()
+        .flex_none()
+        .items_center()
+        .gap(theme::s_6())
+        .px(theme::s_8())
+        .rounded(theme::r_8())
+        .cursor_pointer()
+        .text_size(theme::fs_12())
+        .text_color(theme::text_muted())
+        .hover(|s| s.bg(theme::wash()).text_color(theme::text()))
+        .child(
+            svg()
+                .path(Icon::Sort.path())
+                .size(theme::icon_sm())
+                .text_color(theme::text_subtle()),
+        )
+        .child(t!("photos.sort_by_date").into_owned())
+        .on_click(cx.listener(|this, _: &ClickEvent, _, cx| {
+            let column = arke_core::SortColumn::Modified;
+            let sort = arke_core::SortSpec {
+                column,
+                ascending: column.starts_ascending(),
+                ..this.sort
+            };
+            this.set_sort(sort, cx);
+        }));
+    div()
+        .id("photo-timeline")
+        .debug_selector(|| "photo-timeline".to_owned())
+        .h(theme::h_photo_timeline())
+        .flex_none()
+        .flex()
+        .items_center()
+        .pl(theme::list_inset() - theme::s_8())
+        .pr(theme::list_inset())
+        .child(button)
         .into_any_element()
 }
 

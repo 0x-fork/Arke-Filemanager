@@ -108,10 +108,9 @@ pub(crate) enum Place {
 
 /// The wall `old` laid out again for a list that changed a little (`places`, one per item of the
 /// new list): every picture that stays keeps its column, so only the columns that lost or gained
-/// one move. A new picture goes under the one before it in the list, in that one's column; from
-/// `end` on (past the last picture that stays; what stays after it isn't a picture), into the
-/// shortest column, as [`masonry`] would put it. `None` when `frame` doesn't take the same
-/// columns.
+/// one move. A new picture goes where [`masonry`] would put it among the ones before it, in one
+/// column ([`place_new`]); from `end` on (past the last picture that stays; what stays after it
+/// isn't a picture), into the shortest column. `None` when `frame` doesn't take the same columns.
 pub(crate) fn rearrange(
     old: &Wall,
     places: &[Place],
@@ -148,6 +147,8 @@ pub(crate) fn rearrange(
         columns[c].insert(at, n as u32);
         column_of[n] = Some(c as u32);
     };
+    let height_of = |n: usize| (col_w / aspects[n].max(MIN_ASPECT)).max(1.);
+    let rule = (end, frame, &height_of as &dyn Fn(usize) -> f32);
     let mut appended = Vec::new();
     for (n, place) in places.iter().enumerate() {
         match *place {
@@ -164,42 +165,50 @@ pub(crate) fn rearrange(
                     Some(at) if column < cols => {
                         insert(&mut columns, &mut column_of, n, column, at);
                     }
-                    _ => place_new(&mut columns, &mut column_of, n, end, &mut appended),
+                    _ => place_new(&mut columns, &mut column_of, n, rule, &mut appended),
                 }
             }
-            Place::New => place_new(&mut columns, &mut column_of, n, end, &mut appended),
+            Place::New => place_new(&mut columns, &mut column_of, n, rule, &mut appended),
         }
     }
     Some(stack(columns, &appended, aspects, frame, col_w))
 }
 
-/// A new item `n`: under the nearest item before it already placed, in that one's column; over
-/// the nearest after it when none is before; from `end` on, saved in `appended` for the
-/// shortest columns.
+/// A new item `n`, by [`masonry`]'s own rule where it is: in each column, the place after the
+/// last item there that comes before `n` in the list; it goes into the column where that place
+/// is highest, under that item, and only that column moves down. Many new ones in a row spread
+/// over the columns as a fresh layout would spread them. From `end` on, they are saved in
+/// `appended` for the shortest columns.
 fn place_new(
     columns: &mut [Vec<u32>],
     column_of: &mut [Option<u32>],
     n: usize,
-    end: usize,
+    (end, frame, height_of): (usize, &Frame, &dyn Fn(usize) -> f32),
     appended: &mut Vec<usize>,
 ) {
     if n >= end {
         appended.push(n);
         return;
     }
-    let before = (0..n).rev().find_map(|k| column_of[k].map(|c| (k, c, 1)));
-    let after = || (n + 1..column_of.len()).find_map(|k| column_of[k].map(|c| (k, c, 0)));
-    let Some((k, c, below)) = before.or_else(after) else {
+    let mut best: Option<(f32, usize, usize)> = None;
+    for (c, column) in columns.iter().enumerate() {
+        let (mut y, mut at, mut acc) = (frame.top, 0, frame.top);
+        for (i, &k) in column.iter().enumerate() {
+            acc += height_of(k as usize) + frame.gap;
+            if (k as usize) < n {
+                (y, at) = (acc, i + 1);
+            }
+        }
+        if best.is_none_or(|(b, ..)| y < b) {
+            best = Some((y, c, at));
+        }
+    }
+    let Some((_, c, at)) = best else {
         appended.push(n);
         return;
     };
-    let column = &mut columns[c as usize];
-    let at = column
-        .iter()
-        .position(|&i| i as usize == k)
-        .map_or(column.len(), |p| p + below);
-    column.insert(at, n as u32);
-    column_of[n] = Some(c);
+    columns[c].insert(at, n as u32);
+    column_of[n] = Some(c as u32);
 }
 
 /// The wall for items in `columns` (top down), then `appended` each into the shortest column.
@@ -550,15 +559,40 @@ mod tests {
         let mut aspects = MIXED.to_vec();
         aspects.insert(6, 1.);
         let new = rearranged(&old, &places, &aspects, &f).expect("same columns");
-        let (column, over) = new.slot(6).expect("placed");
-        assert_eq!(column, old.column_of[5] as usize, "in 5's column");
-        assert_eq!(over, Some(5), "right under 5");
+        // Masonry's rule among 0 to 5: where 6 went; 6 is now right under it.
+        let (column, _) = new.slot(6).expect("placed");
+        assert_eq!(
+            (new.cells[6].x, new.cells[6].y),
+            (old.cells[6].x, old.cells[6].y)
+        );
+        assert_eq!(new.slot(7), Some((column, Some(6))), "the old 6 under it");
         for (n, place) in places.iter().enumerate() {
             if let Place::Was(o) = *place
                 && old.column_of[o] as usize != column
             {
                 assert_eq!(old.cells[o], new.cells[n], "{o} in another column stays");
             }
+        }
+    }
+
+    /// Many new pictures in the middle at once (a big copy) spread over the columns, as a fresh
+    /// layout of what is before them would place them, instead of piling up in one column.
+    #[test]
+    fn many_new_pictures_in_the_middle_spread_over_the_columns() {
+        let f = frame(308., 100.);
+        let old = masonry(&MIXED, &f);
+        let mut places: Vec<Place> = (0..MIXED.len()).map(Place::Was).collect();
+        let mut aspects = MIXED.to_vec();
+        for _ in 0..9 {
+            places.insert(3, Place::New);
+            aspects.insert(3, 1.);
+        }
+        let new = rearranged(&old, &places, &aspects, &f).expect("same columns");
+        let columns: std::collections::HashSet<u32> = (3..12).map(|n| new.column_of[n]).collect();
+        assert_eq!(columns.len(), 3, "in every column");
+        // The first three stay where they were.
+        for n in 0..3 {
+            assert_eq!(old.cells[n], new.cells[n]);
         }
     }
 
