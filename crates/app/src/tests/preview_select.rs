@@ -24,10 +24,12 @@ fn previewed<'a>(
     let (view, cx) = setup(cx, fs, shell, dir);
     wait_until(cx, &view, "load", loaded(dir));
     cx.simulate_resize(gpui::size(px(1500.), px(900.)));
-    view.update(cx, |v, cx| {
-        v.display.preview_pane = true;
-        cx.notify();
+    // Through the settings, as the Preview button does: folding the details saves a setting, and
+    // the pane follows every settings change (a pane switched on only in its own state would go).
+    cx.update(|_, cx| {
+        SettingsStore::global(cx).update(cx, |s, cx| s.update(|st| st.preview_pane = true, cx));
     });
+    cx.run_until_parked();
     cx.simulate_keystrokes("down");
     wait_until_app(cx, &view, "the preview", move |v, cx| {
         v.preview.read(cx).shown().is_some_and(|p| ready(&p.body))
@@ -208,11 +210,13 @@ fn markdown_in_quick_look_can_be_selected_and_copied(cx: &mut TestAppContext) {
     cx.simulate_keystrokes("space");
     assert!(view.update(cx, |v, _| v.quick_look.open));
     cx.run_until_parked();
+    // Well inside the stage: the card's edges (which the stage runs to on the left and right)
+    // are the grips that size it.
     let page = drawn(cx, "ql-text");
     drag(
         cx,
-        page.origin + point(px(4.), px(4.)),
-        point(page.right() - px(4.), page.bottom() - px(4.)),
+        page.origin + point(px(40.), px(8.)),
+        point(page.right() - px(40.), page.bottom() - px(8.)),
     );
     assert!(view.update(cx, |v, _| v.quick_look.open), "still open");
     cx.simulate_keystrokes("ctrl-c");
