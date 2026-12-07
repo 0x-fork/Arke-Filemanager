@@ -659,7 +659,7 @@ fn try_button(media: &str) -> Option<AnyElement> {
 }
 
 /// Card `i`'s picture: the whole card's background, or its top with the text under it.
-fn card_picture(i: usize, media: &Entity<CardMedia>, look: Look, cx: &App) -> Div {
+fn highlight_picture(i: usize, media: &Entity<CardMedia>, look: Look, cx: &App) -> Div {
     // Inside the card's border.
     let round = theme::r_12() - gpui::px(1.);
     let el = div().debug_selector(move || format!("whats-new-media-{i}"));
@@ -697,7 +697,7 @@ fn highlight_view(
         .and(highlight.media.as_deref())
         .and_then(try_button)
         .map(|button| div().flex().pt(theme::s_8()).child(button));
-    let picture = media.map(|media| card_picture(i, media, look, cx));
+    let picture = media.map(|media| highlight_picture(i, media, look, cx));
     let words = div()
         .flex()
         .flex_col()

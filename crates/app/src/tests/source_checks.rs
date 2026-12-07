@@ -305,7 +305,7 @@ const STAYS_LOCAL: &[&str] = &[
     "explorer/view/context_bar.rs selection_button",
     "explorer/bar_layout.rs edit_layout_button",
     // Named like a control, but only lays out a version's highlight cards in What's new (one
-    // large, two side by side); `highlight_view` draws each card.
+    // large, the others under it); `highlight_view` draws each card.
     "workspace/whats_new_page.rs cards",
     // Shorthands for `view::buttons::ghost_button_inked`, which draws an IconButton.
     "explorer/view/buttons.rs ghost_button",
