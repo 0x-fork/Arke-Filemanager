@@ -50,8 +50,8 @@ Choose how the top of the window looks: Arke's own, like File Explorer, or compa
 窗口顶部可以选三种排法：Arke 默认、像文件资源管理器、精简 (#388)
 ```
 
-The picture is two files in `.changeset/media/`: `top-layout.webp`, an animated WebP (at most
-640 px wide, 4 seconds and 12 frames a second, played three times) and `top-layout.png`, its
+The picture is two files in `.changeset/media/`: `top-layout.webp`, an animated WebP (640 x 418,
+the card's shape, 4 seconds and 12 frames a second, played three times) and `top-layout.png`, its
 first frame (shown while animations are off in Windows), each at most 500 KB. `media` is
 optional. `cargo xtask change minor "..." --highlight 1 --media top-layout` writes the front
 matter; `cargo xtask status` checks the titles, the pictures and that there are at most four,

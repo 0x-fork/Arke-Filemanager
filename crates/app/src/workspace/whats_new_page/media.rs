@@ -345,7 +345,8 @@ impl Render for CardMedia {
             .a11y(gpui::Role::Image, self.alt.clone())
             .relative()
             .w_full()
-            .aspect_ratio(16. / 9.)
+            // The shape of the recordings (640 × 418), so none of the window is cut off.
+            .aspect_ratio(640. / 418.)
             .bg(theme::wash())
             .child(picture)
             .children(control)

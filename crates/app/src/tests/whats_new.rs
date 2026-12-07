@@ -503,7 +503,7 @@ fn picture(format: image::ImageFormat) -> Vec<u8> {
     out.into_inner()
 }
 
-/// A card's picture is 16:9 and read as its sentence. With animations off (as in tests) it waits
+/// A card's picture has the recordings' shape (640 × 418) and is read as its sentence. With animations off (as in tests) it waits
 /// on its first frame for its button; pressed, it plays three times, then offers to play again.
 #[gpui::test]
 fn a_cards_picture_plays_when_asked_with_animations_off(cx: &mut TestAppContext) {
@@ -524,7 +524,7 @@ fn a_cards_picture_plays_when_asked_with_animations_off(cx: &mut TestAppContext)
         .debug_bounds("whats-new-media-0")
         .expect("the first card's picture");
     let ratio = media.size.width / media.size.height;
-    assert!((ratio - 16. / 9.).abs() < 0.05, "{media:?}");
+    assert!((ratio - 640. / 418.).abs() < 0.05, "{media:?}");
     assert!(
         cx.debug_bounds("whats-new-media-1").is_none(),
         "the others have none"
