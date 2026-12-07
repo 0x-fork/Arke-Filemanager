@@ -1775,6 +1775,16 @@ impl Workspace {
         let Some(store) = SettingsStore::try_global(cx) else {
             return;
         };
+        // What's new, whose card offers the editor, has no pane bar to arrange: over a folder's
+        // tab instead, when there is one.
+        if self.whats_new_open()
+            && let Some(folder) = self.tabs.iter().position(|tab| {
+                self.page_title(tab.panes[tab.active_pane].view.entity_id())
+                    .is_none()
+            })
+        {
+            self.activate(folder, window, cx);
+        }
         let (before, tip, first) = {
             let s = &store.read(cx).settings;
             (

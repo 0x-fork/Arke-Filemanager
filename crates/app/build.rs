@@ -68,7 +68,7 @@ fn pending_changesets(manifest: &std::path::Path, channel: &str) {
 /// highlights' in `assets/whats_new` (`cargo xtask version` puts them there), and for an RC or
 /// nightly build
 /// also its pending highlights' in `.changeset/media`. `OUT_DIR/whats_new_media.rs` lists them as
-/// `(name, animated WebP, first frame PNG)` for `whats_new.rs`.
+/// `(name, light WebP, dark WebP)` for `whats_new.rs` (`name.webp` and `name-dark.webp`).
 fn whats_new_media(manifest: &Path, channel: &str) {
     let released = manifest.join("assets/whats_new");
     // A folder that doesn't exist would rerun the script on every build: then watch its parent.
@@ -90,15 +90,15 @@ fn whats_new_media(manifest: &Path, channel: &str) {
             continue;
         };
         for path in entries.flatten().map(|e| e.path()) {
-            let slot = match path.extension().and_then(|e| e.to_str()) {
-                Some("webp") => 0,
-                Some("png") => 1,
-                _ => continue,
-            };
-            let Some(name) = path.file_stem().and_then(|n| n.to_str()).map(str::to_owned) else {
+            let Some(stem) = path
+                .file_name()
+                .and_then(|n| n.to_str())
+                .and_then(|n| n.strip_suffix(".webp"))
+            else {
                 continue;
             };
-            media.entry(name).or_default()[slot] = Some(path);
+            let (name, slot) = stem.strip_suffix("-dark").map_or((stem, 0), |n| (n, 1));
+            media.entry(name.to_owned()).or_default()[slot] = Some(path.clone());
         }
     }
     let bytes = |path: Option<&PathBuf>| {
@@ -113,12 +113,12 @@ fn whats_new_media(manifest: &Path, channel: &str) {
         )
     };
     let mut code = String::from("&[\n");
-    for (name, [webp, png]) in &media {
+    for (name, [light, dark]) in &media {
         let _ = writeln!(
             code,
             "    ({name:?}, {}, {}),",
-            bytes(webp.as_ref()),
-            bytes(png.as_ref())
+            bytes(light.as_ref()),
+            bytes(dark.as_ref())
         );
     }
     code.push_str("]\n");

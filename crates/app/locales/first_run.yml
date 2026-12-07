@@ -676,39 +676,6 @@ whats_new.group_count:
   ru: "%{heading} %{count}"
   fr: "%{heading} %{count}"
   ko: "%{heading} %{count}개"
-whats_new.play:
-  en: "Play"
-  zh-TW: "播放"
-  zh-CN: "播放"
-  de: Abspielen
-  es: Reproducir
-  pt-BR: Reproduzir
-  ja: 再生
-  ru: "Воспроизвести"
-  fr: "Lire"
-  ko: "재생"
-whats_new.pause:
-  en: "Pause"
-  zh-TW: "暫停"
-  zh-CN: "暂停"
-  de: Anhalten
-  es: Pausar
-  pt-BR: Pausar
-  ja: 一時停止
-  ru: "Пауза"
-  fr: "Pause"
-  ko: "일시 중지"
-whats_new.replay:
-  en: "Play again"
-  zh-TW: "重播"
-  zh-CN: "重播"
-  de: Erneut abspielen
-  es: Volver a reproducir
-  pt-BR: Reproduzir de novo
-  ja: もう一度再生
-  ru: "Воспроизвести снова"
-  fr: "Relire"
-  ko: "다시 재생"
 whats_new.notice_title:
   en: "Updated to %{version}"
   zh-TW: "已更新到 %{version}"

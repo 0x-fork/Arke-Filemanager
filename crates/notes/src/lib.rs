@@ -19,9 +19,9 @@
 //! ```
 //!
 //! A change can be one of its version's highlights, a card at the top of What's new: the front
-//! matter gives its place (`highlight: 1` to `3`) and, optionally, its picture (`media: name`, the
-//! files `.changeset/media/<name>.webp` and `.png`), and each language block starts with the card's
-//! title as a `# Title` line. The title is the card's only; the changelog keeps the text alone,
+//! matter gives its place (`highlight: 1` to `4`) and, optionally, its picture (`media: name`, the
+//! files `.changeset/media/<name>.webp` and `<name>-dark.webp`), and each language block starts
+//! with the card's title as a `# Title` line. The title is the card's only; the changelog keeps the text alone,
 //! plus a `### Highlights` section at the top of the version ([`section`]).
 
 use std::fmt::Write as _;
@@ -89,7 +89,7 @@ pub struct ChangeText {
     pub bump: Bump,
     /// Its place among the version's highlights (1 first), or `None` for an ordinary change.
     pub highlight: Option<u8>,
-    /// The name of its picture (`.changeset/media/<name>.webp` and `.png`), if it has one.
+    /// The name of its picture (`.changeset/media/<name>.webp`, `<name>-dark.webp`), if any.
     pub media: Option<String>,
     /// `(language, text)`, English first.
     texts: Vec<(String, String)>,

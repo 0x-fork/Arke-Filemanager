@@ -13,9 +13,9 @@
 //! first install, not for nightly builds (they come daily) or dev builds, and not when Settings ›
 //! About turns it off. The page is in `workspace/whats_new_page.rs`.
 //!
-//! A version's highlights are cards at the top of the page, each with a picture: an animated WebP
-//! and its first frame as a PNG, built into the exe for the last version that has highlights
-//! (`build.rs`, [`media`]).
+//! A version's highlights are cards at the top of the page, each with a picture: a WebP for
+//! the light theme and one for the dark, built into the exe for the last version that has
+//! highlights (`build.rs`, [`media`]).
 
 use std::borrow::Cow;
 
@@ -34,19 +34,28 @@ const CHANGELOGS: [(&str, &str); 3] = [
 /// Changesets of an RC or nightly build, separated by U+001E lines; empty otherwise.
 const PENDING: &str = include_str!(concat!(env!("OUT_DIR"), "/pending_changesets.txt"));
 
-/// A highlight's picture built into the exe: `(name, animated WebP, first frame PNG)`.
+/// A highlight's picture built into the exe: `(name, light WebP, dark WebP)`.
 type BuiltMedia = (&'static str, Option<&'static [u8]>, Option<&'static [u8]>);
 
 /// The highlights' pictures built into the exe.
 const MEDIA: &[BuiltMedia] = include!(concat!(env!("OUT_DIR"), "/whats_new_media.rs"));
 
-/// A highlight's picture: the animation and its first frame, either of which may be missing.
+/// A highlight's picture, a WebP for each theme.
 #[derive(Clone)]
 pub(crate) struct Media {
-    /// The animated WebP.
-    pub(crate) animated: Option<Cow<'static, [u8]>>,
-    /// Its first frame, a PNG: shown before it plays, and while animations are off.
-    pub(crate) still: Option<Cow<'static, [u8]>>,
+    light: Cow<'static, [u8]>,
+    dark: Cow<'static, [u8]>,
+}
+
+impl Media {
+    /// The dark theme's picture, or the light theme's.
+    pub(crate) fn of(&self, dark: bool) -> Cow<'static, [u8]> {
+        if dark {
+            self.dark.clone()
+        } else {
+            self.light.clone()
+        }
+    }
 }
 
 /// The picture named `name`, if this build has it.
@@ -62,14 +71,12 @@ pub(crate) fn media(name: &str) -> Option<Media> {
             return set;
         }
     }
-    MEDIA
-        .iter()
-        .find(|(n, ..)| *n == name)
-        .map(|(_, animated, still)| Media {
-            animated: animated.map(Cow::Borrowed),
-            still: still.map(Cow::Borrowed),
-        })
-        .filter(|m| m.animated.is_some() || m.still.is_some())
+    let (_, light, dark) = MEDIA.iter().find(|(n, ..)| *n == name)?;
+    // `cargo xtask version` refuses a picture without both.
+    Some(Media {
+        light: Cow::Borrowed((*light)?),
+        dark: Cow::Borrowed((*dark)?),
+    })
 }
 
 #[cfg(test)]
@@ -77,12 +84,12 @@ static TEST_MEDIA: parking_lot::Mutex<Vec<(String, Media)>> = parking_lot::Mutex
 
 /// Tests: a picture named `name` (a build has only those of its own version).
 #[cfg(test)]
-pub(crate) fn set_media_for_test(name: &str, animated: Option<Vec<u8>>, still: Option<Vec<u8>>) {
+pub(crate) fn set_media_for_test(name: &str, light: Vec<u8>, dark: Vec<u8>) {
     TEST_MEDIA.lock().push((
         name.to_owned(),
         Media {
-            animated: animated.map(Cow::Owned),
-            still: still.map(Cow::Owned),
+            light: Cow::Owned(light),
+            dark: Cow::Owned(dark),
         },
     ));
 }
@@ -304,6 +311,20 @@ pub(crate) fn others(rest: &[Block], highlights: &[Highlight]) -> Vec<Block> {
     notes::without_highlighted(rest, highlights)
 }
 
+/// A highlight's text as its card says it: without the issue numbers at its end ("(#1, #2) (#3)"),
+/// which the changelog keeps.
+pub(crate) fn card_text(text: &str) -> String {
+    let text = notes::plain(text);
+    let mut kept = text.trim_end();
+    while let Some(inside) = kept.strip_suffix(')')
+        && let Some((before, numbers)) = inside.rsplit_once('(')
+        && numbers.starts_with('#')
+    {
+        kept = before.trim_end();
+    }
+    kept.to_owned()
+}
+
 /// How many items are under each heading of `blocks`, in order, for the folded list's header
 /// ("Features 6 · Fixes 24"); items before any heading aren't counted.
 pub(crate) fn counts(blocks: &[Block]) -> Vec<(String, usize)> {
@@ -522,10 +543,18 @@ mod tests {
     #[test]
     fn pictures_are_found_by_name() {
         assert!(media("no-such-picture").is_none());
-        set_media_for_test("cards", None, Some(vec![1, 2, 3]));
+        set_media_for_test("cards", vec![1], vec![2, 3]);
         let found = media("cards").unwrap();
-        assert!(found.animated.is_none());
-        assert_eq!(found.still.as_deref(), Some(&[1u8, 2, 3][..]));
+        assert_eq!(*found.of(false), [1]);
+        assert_eq!(*found.of(true), [2, 3]);
+    }
+
+    #[test]
+    fn a_card_leaves_out_the_issue_numbers() {
+        assert_eq!(card_text("Pick one (#388)"), "Pick one");
+        assert_eq!(card_text("Pick one. (#1, #2) (#3)"), "Pick one.");
+        assert_eq!(card_text("As in #5 (or so)"), "As in #5 (or so)");
+        assert_eq!(card_text("(#1)"), "");
     }
 
     #[test]

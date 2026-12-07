@@ -495,88 +495,97 @@ fn turned_off_shows_neither_the_page_nor_the_notice(cx: &mut TestAppContext) {
     assert_eq!(settings(cx).whats_new_seen.as_deref(), Some("0.4.0"));
 }
 
-/// A small picture for a card: `format` (PNG or WebP), all one color.
-fn picture(format: image::ImageFormat) -> Vec<u8> {
+/// A small WebP for a card, all one color.
+fn picture() -> Vec<u8> {
     let image = image::RgbaImage::from_pixel(32, 18, image::Rgba([40, 80, 120, 255]));
     let mut out = std::io::Cursor::new(Vec::new());
-    image.write_to(&mut out, format).unwrap();
+    image.write_to(&mut out, image::ImageFormat::WebP).unwrap();
     out.into_inner()
 }
 
-/// A card's picture has the recordings' shape (640 × 418) and is read as its sentence. With animations off (as in tests) it waits
-/// on its first frame for its button; pressed, it plays three times, then offers to play again.
+/// Four cards with pictures on a wide page: the first across it, the second tall beside the third
+/// and fourth, each picture the whole card. Narrower, the first stays so and the others are a row
+/// with their text under the picture; narrow, the first's text goes under its picture too. The
+/// layout editor's card opens it.
 #[gpui::test]
-fn a_cards_picture_plays_when_asked_with_animations_off(cx: &mut TestAppContext) {
-    use_highlights();
-    crate::whats_new::set_media_for_test(
-        "cards",
-        Some(picture(image::ImageFormat::WebP)),
-        Some(picture(image::ImageFormat::Png)),
-    );
+fn cards_with_pictures_follow_the_width(cx: &mut TestAppContext) {
+    crate::whats_new::set_changelog_for_test(Some(
+        "# Changelog\n\n## 0.5.0 (2026-12-10)\n\n### Highlights\n\n- **One**: First (#1) <!-- media: layout-editor -->\n- **Two**: Second <!-- media: two -->\n- **Three**: Third <!-- media: three -->\n- **Four**: Fourth <!-- media: four -->\n\n### Features\n\n- First (#1)\n- Second\n- Third\n- Fourth\n",
+    ));
+    for name in ["layout-editor", "two", "three", "four"] {
+        crate::whats_new::set_media_for_test(name, picture(), picture());
+    }
     let fs = FakeFs::new();
     fs.insert_dir(r"C:\o", vec![file("a.txt", 1)]);
     let (ws, cx) = setup_workspace(cx, fs, r"C:\o");
     cx.simulate_resize(gpui::size(gpui::px(1400.), gpui::px(3000.)));
-    change(cx, |s| s.whats_new_seen = Some("0.3.1".into()));
-    restart_as(&ws, cx, "0.4.0", Some(Channel::Stable), false);
-    assert_eq!(shown_page(cx), Some(t!("whats_new.title").into_owned()));
-    let media = cx
-        .debug_bounds("whats-new-media-0")
-        .expect("the first card's picture");
-    let ratio = media.size.width / media.size.height;
-    assert!((ratio - 640. / 418.).abs() < 0.05, "{media:?}");
-    assert!(
-        cx.debug_bounds("whats-new-media-1").is_none(),
-        "the others have none"
-    );
-
-    screen::connect(cx);
-    let button = |cx: &mut VisualTestContext| {
-        screen::Screen::read(cx)
-            .with_role("Button")
-            .map(|n| n.label().to_owned())
-            .find(|l| {
-                [
-                    t!("whats_new.play"),
-                    t!("whats_new.pause"),
-                    t!("whats_new.replay"),
-                ]
-                .iter()
-                .any(|t| t == l)
-            })
+    ws.update_in(cx, |ws, window, cx| {
+        ws.open_whats_new(crate::workspace::whats_new_page::Mode::Browse, window, cx);
+    });
+    cx.run_until_parked();
+    let drawn = |cx: &mut VisualTestContext, ids: [&'static str; 4]| {
+        ids.map(|id| {
+            cx.debug_bounds(id)
+                .unwrap_or_else(|| panic!("{id} is drawn"))
+        })
     };
-    let image = screen::Screen::read(cx)
-        .with_role("Image")
-        .map(|n| n.label().to_owned())
-        .collect::<Vec<_>>();
-    assert_eq!(image, ["What's new leads with cards"]);
-    assert_eq!(button(cx), Some(t!("whats_new.play").into_owned()), "waits");
-    cx.executor()
-        .advance_clock(std::time::Duration::from_secs(2));
-    assert_eq!(
-        button(cx),
-        Some(t!("whats_new.play").into_owned()),
-        "still waits"
+    let cards = [
+        "whats-new-highlight-0",
+        "whats-new-highlight-1",
+        "whats-new-highlight-2",
+        "whats-new-highlight-3",
+    ];
+    let pictures = [
+        "whats-new-media-0",
+        "whats-new-media-1",
+        "whats-new-media-2",
+        "whats-new-media-3",
+    ];
+    let near = |a: gpui::Pixels, b: gpui::Pixels| (a - b).abs() <= gpui::px(3.);
+    let [one, two, three, four] = drawn(cx, cards);
+    assert!(two.top() > one.bottom() && near(two.top(), three.top()));
+    assert!(three.left() > two.right() && near(four.left(), three.left()));
+    assert!(four.top() > three.bottom() && near(four.bottom(), two.bottom()));
+    for (card, picture) in [one, two, three, four].into_iter().zip(drawn(cx, pictures)) {
+        assert!(
+            near(card.size.height, picture.size.height),
+            "{card:?} {picture:?}"
+        );
+    }
+    screen::connect(cx);
+    let group = screen::Screen::read(cx)
+        .with_role("Group")
+        .find(|n| n.label() == "One")
+        .map(|n| n.description().to_owned());
+    assert_eq!(group.as_deref(), Some("First"), "no issue numbers");
+
+    cx.simulate_resize(gpui::size(gpui::px(1080.), gpui::px(3000.)));
+    cx.run_until_parked();
+    let [one, two, three, four] = drawn(cx, cards);
+    assert!(near(two.top(), three.top()) && near(three.top(), four.top()));
+    let [first, second, ..] = drawn(cx, pictures);
+    assert!(near(one.size.height, first.size.height), "{one:?}");
+    assert!(two.size.height > second.size.height + gpui::px(20.));
+
+    cx.simulate_resize(gpui::size(gpui::px(720.), gpui::px(3000.)));
+    cx.run_until_parked();
+    let [one, two, _, four] = drawn(cx, cards);
+    let [first, ..] = drawn(cx, pictures);
+    assert!(one.size.height > first.size.height + gpui::px(20.));
+    assert!(
+        four.top() > two.bottom() && near(four.size.width, two.size.width),
+        "{four:?}"
     );
 
-    click(cx, "whats-new-media-play-0");
-    let mut seen = Vec::new();
-    for _ in 0..20 {
-        let label = button(cx);
-        if seen.last() != Some(&label) {
-            seen.push(label.clone());
-        }
-        if label == Some(t!("whats_new.replay").into_owned()) {
-            break;
-        }
-        cx.executor()
-            .advance_clock(std::time::Duration::from_millis(200));
-    }
-    assert_eq!(
-        seen.last(),
-        Some(&Some(t!("whats_new.replay").into_owned())),
-        "played and stopped: {seen:?}"
+    press_as(cx, "Button", &t!("layout.edit"));
+    cx.run_until_parked();
+    assert!(
+        cx.debug_bounds("layout-editor").is_some(),
+        "the layout editor is open"
     );
+    assert_eq!(shown_page(cx), None, "over the folder, with its pane bar");
+    assert_eq!(tab_names(cx).len(), 2, "What's new stays open");
+    crate::whats_new::set_changelog_for_test(None);
 }
 
 /// Not on a first install, not for nightly builds, and not when turned off; the version is

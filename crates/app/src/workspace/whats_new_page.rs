@@ -4,7 +4,7 @@
 //! update that isn't installed yet (from its notice, the Updates card or the tray).
 //!
 //! The first version on the page leads with its highlights as cards, one large and up to three
-//! side by side, each with its picture (`media.rs`) when this build has it; the rest of its notes
+//! under it, each with its picture (`media.rs`) when this build has it; the rest of its notes
 //! ("other new features and fixes") are folded under them, their counts in the header. Without
 //! highlights its list starts folded too, the counts beside its version. After an update past a
 //! feature release to a fix release, that feature release's cards lead instead, above every
@@ -13,9 +13,9 @@
 use std::collections::BTreeSet;
 
 use gpui::{
-    AnimationExt as _, AnyElement, App, ClickEvent, Context, Div, Entity, EventEmitter,
-    FocusHandle, Focusable, Global, ScrollHandle, Stateful, StyledText, Subscription, Window, div,
-    prelude::*, svg,
+    AnimationExt as _, AnyElement, App, ClickEvent, Context, Corners, Div, Entity, EventEmitter,
+    FocusHandle, Focusable, Global, Pixels, ScrollHandle, Stateful, StyledText, Subscription,
+    Window, canvas, div, prelude::*, svg,
 };
 use rust_i18n::t;
 
@@ -104,7 +104,10 @@ pub(crate) struct WhatsNewPage {
     version: String,
     sections: Vec<Section>,
     /// The first version's highlights' pictures, by card (`None`: none in this build).
-    players: Vec<Option<Entity<CardMedia>>>,
+    pictures: Vec<Option<Entity<CardMedia>>>,
+    /// How wide the page's column was last drawn, which decides how the cards are laid out; zero
+    /// before the first frame.
+    width: Pixels,
     /// Sections shown open: the first one, or under its cards, its other changes once clicked.
     expanded: BTreeSet<usize>,
     /// The welcome page's entry is on the page (once, after the first update that has it, for
@@ -176,10 +179,10 @@ impl WhatsNewPage {
             .collect();
         // The pictures built in are those of the last version with highlights: never an update's
         // not installed yet.
-        let players = if matches!(mode, Mode::Available(_)) {
+        let pictures = if matches!(mode, Mode::Available(_)) {
             Vec::new()
         } else {
-            Self::players(sections.iter().find(|s| !s.highlights.is_empty()), cx)
+            Self::pictures(sections.iter().find(|s| !s.highlights.is_empty()), cx)
         };
         // An update not installed yet: its notes, open (asked for from its notice). Otherwise
         // every list starts folded, the newest with how many changes of each kind it has.
@@ -199,7 +202,8 @@ impl WhatsNewPage {
             mode,
             version,
             sections,
-            players,
+            pictures,
+            width: Pixels::ZERO,
             expanded,
             guide,
             focus: cx.focus_handle(),
@@ -250,7 +254,7 @@ impl WhatsNewPage {
     /// The pictures of `featured`'s highlights that the build has (the last version with
     /// highlights up to this one: `cargo xtask version` keeps them until the next). Nothing is
     /// decoded until a card is on screen.
-    fn players(
+    fn pictures(
         featured: Option<&Section>,
         cx: &mut Context<Self>,
     ) -> Vec<Option<Entity<CardMedia>>> {
@@ -260,11 +264,12 @@ impl WhatsNewPage {
         featured
             .highlights
             .iter()
-            .enumerate()
-            .map(|(ix, h)| {
+            .map(|h| {
                 let media = whats_new::media(h.media.as_deref()?)?;
-                let alt = whats_new::plain(&h.text);
-                Some(cx.new(|cx| CardMedia::new(ix, media, alt, cx)))
+                let media = cx.new(|cx| CardMedia::new(media, cx));
+                // Decoded: the page draws it.
+                cx.observe(&media, |_, _, cx| cx.notify()).detach();
+                Some(media)
             })
             .collect()
     }
@@ -438,17 +443,72 @@ impl WhatsNewPage {
         )
     }
 
-    /// `section`'s highlights as cards: the first large, the others side by side under it, as many
-    /// to a row as fit at a readable width (three on a wide page, wrapping when it is narrow).
-    fn cards(&self, section: &Section) -> AnyElement {
+    /// The widest the page's column gets: wider with the cards' pictures than for text alone.
+    fn max_width(&self) -> Pixels {
+        if self.pictures.iter().any(Option::is_some) {
+            theme::scaled_px(952.)
+        } else {
+            gpui::px(760.)
+        }
+    }
+
+    /// `section`'s highlights as cards. Four with pictures on a wide page: the first across it,
+    /// its text on the picture; under it the second, tall, beside the third and fourth. Otherwise
+    /// the first large, the others side by side under it with their text under the picture, as
+    /// many to a row as fit at a readable width (three, wrapping when the page is narrow).
+    fn cards(&self, section: &Section, cx: &App) -> AnyElement {
         /// The narrowest a small card is drawn before the row wraps.
         const SMALL_CARD_MIN: f32 = 200.;
-        let mut cards = section
+        let gap = theme::s_12();
+        let highlights: Vec<&Highlight> = section
             .highlights
             .iter()
             .take(usize::from(arke_notes::MAX_HIGHLIGHTS))
-            .enumerate()
-            .map(|(i, h)| highlight_view(i, h, self.players.get(i).cloned().flatten(), i == 0));
+            .collect();
+        let picture = |i: usize| self.pictures.get(i).and_then(Option::as_ref);
+        let card = |i: usize, look| highlight_view(i, highlights[i], picture(i), look, cx);
+        let first = if picture(0).is_some() && self.width >= theme::scaled_px(600.) {
+            Look::Beside {
+                share: 0.34,
+                height: self.width * (420. / 951.),
+            }
+        } else {
+            Look::Under
+        };
+        if highlights.len() == 4
+            && (0..4).all(|i| picture(i).is_some())
+            && self.width >= theme::scaled_px(860.)
+        {
+            let half = (self.width - gap) / 2.;
+            let beside = || Look::Beside {
+                share: 0.41,
+                height: half * (215. / 467.),
+            };
+            return div()
+                .flex()
+                .flex_col()
+                .gap(gap)
+                .child(card(0, first))
+                .child(
+                    div()
+                        .flex()
+                        .gap(gap)
+                        .child(div().flex_1().min_w_0().flex().child(card(1, Look::Plate)))
+                        .child(
+                            div()
+                                .flex_1()
+                                .min_w_0()
+                                .flex()
+                                .flex_col()
+                                .gap(gap)
+                                .child(card(2, beside()))
+                                .child(card(3, beside())),
+                        ),
+                )
+                .into_any_element();
+        }
+        let mut cards =
+            (0..highlights.len()).map(|i| card(i, if i == 0 { first } else { Look::Under }));
         let large = cards.next();
         let mut small: Vec<AnyElement> = cards
             .map(|card| {
@@ -462,6 +522,11 @@ impl WhatsNewPage {
         if small.len() == 1 {
             // A second card alone keeps the size it has beside a third.
             small.push(div().flex_1().into_any_element());
+        }
+        let min = gpui::px(SMALL_CARD_MIN);
+        if small.len() == 3 && self.width < min * 3. + gap * 2. {
+            // Two to a row: the last keeps the size of the two above it.
+            small.push(div().flex_1().min_w(min).into_any_element());
         }
         div()
             .flex()
@@ -522,7 +587,7 @@ impl WhatsNewPage {
             .flex()
             .flex_col()
             .gap(theme::s_12())
-            .child(self.cards(section))
+            .child(self.cards(section, cx))
             .children(others)
             .into_any_element()
     }
@@ -567,59 +632,147 @@ fn fold_frame(header: Stateful<Div>, notes: Option<AnyElement>) -> AnyElement {
         .into_any_element()
 }
 
+/// Where a card's text goes.
+#[derive(Clone, Copy)]
+enum Look {
+    /// On the left of the picture, in `share` of the card's width, the card at least `height`.
+    Beside { share: f32, height: Pixels },
+    /// On a plate along the bottom of the picture.
+    Plate,
+    /// Under the picture.
+    Under,
+}
+
+/// The button of the card whose picture is `media`: what to try right away.
+fn try_button(media: &str) -> Option<AnyElement> {
+    use crate::components::{Button, ButtonSize, ButtonVariant};
+    (media == "layout-editor").then(|| {
+        Button::new("whats-new-try", t!("layout.edit").into_owned())
+            .variant(ButtonVariant::Primary)
+            .size(ButtonSize::Regular)
+            .key_stop()
+            .on_click(|_, window, cx| {
+                window.dispatch_action(Box::new(crate::layout::EditLayout), cx);
+            })
+            .into_any_element()
+    })
+}
+
+/// Card `i`'s picture: the whole card's background, or its top with the text under it.
+fn card_picture(i: usize, media: &Entity<CardMedia>, look: Look, cx: &App) -> Div {
+    // Inside the card's border.
+    let round = theme::r_12() - gpui::px(1.);
+    let el = div().debug_selector(move || format!("whats-new-media-{i}"));
+    let (el, corners) = match look {
+        Look::Under => (
+            el.relative().w_full().aspect_ratio(1.5),
+            Corners {
+                top_left: round,
+                top_right: round,
+                ..Corners::default()
+            },
+        ),
+        Look::Beside { .. } | Look::Plate => (el.absolute().inset_0(), Corners::all(round)),
+    };
+    el.child(media::picture(media, corners, cx))
+}
+
 /// A highlight's card: its picture when this build has it, its title (a heading under the page's
 /// title) and its sentence. For a screen reader a group named by the title and described by the
-/// sentence, which Tab stops at; the picture is read as the sentence too.
+/// sentence, which Tab stops at; the picture says nothing more.
 fn highlight_view(
     i: usize,
     highlight: &Highlight,
-    player: Option<Entity<CardMedia>>,
-    large: bool,
+    media: Option<&Entity<CardMedia>>,
+    look: Look,
+    cx: &App,
 ) -> AnyElement {
+    let large = i == 0;
     let title = whats_new::plain(&highlight.title);
-    let text = whats_new::plain(&highlight.text);
+    let text = whats_new::card_text(&highlight.text);
     let described = text.clone();
     let spoken_title = title.clone();
     let spoken_text = text.clone();
+    let button = media
+        .and(highlight.media.as_deref())
+        .and_then(try_button)
+        .map(|button| div().flex().pt(theme::s_8()).child(button));
+    let picture = media.map(|media| card_picture(i, media, look, cx));
+    let words = div()
+        .flex()
+        .flex_col()
+        .gap(theme::s_4())
+        .when(!title.is_empty(), |d| {
+            d.child(
+                div()
+                    .id(("whats-new-highlight-title", i))
+                    .a11y(gpui::Role::Heading, spoken_title)
+                    .aria_level(2)
+                    .map(theme::type_page_section)
+                    .when(large, |d| d.text_size(theme::scaled_px(20.)))
+                    .child(title),
+            )
+        })
+        .child(
+            div()
+                .id(("whats-new-highlight-text", i))
+                .a11y_text(|| spoken_text)
+                // On a picture's colors the muted text would be too faint.
+                .text_color(if matches!(look, Look::Beside { .. }) {
+                    theme::text()
+                } else {
+                    theme::text_muted()
+                })
+                .child(text),
+        );
+    let pad = if large { theme::s_24() } else { theme::s_16() };
     div()
         .id(("whats-new-highlight", i))
         .debug_selector(move || format!("whats-new-highlight-{i}"))
-        .a11y(gpui::Role::Group, title.clone())
+        .a11y(gpui::Role::Group, whats_new::plain(&highlight.title))
         .a11y_node(move |node| node.set_description(described))
         .key_stop()
+        .relative()
+        .w_full()
         .flex()
-        .flex_col()
-        .rounded(theme::r_8())
+        .rounded(theme::r_12())
         .border_1()
         .border_color(theme::line())
         .bg(theme::card())
         .overflow_hidden()
-        .children(player)
-        .child(
-            div()
-                .flex()
-                .flex_col()
-                .gap(theme::s_4())
-                .p(if large { theme::s_16() } else { theme::s_12() })
-                .when(!title.is_empty(), |d| {
-                    d.child(
-                        div()
-                            .id(("whats-new-highlight-title", i))
-                            .a11y(gpui::Role::Heading, spoken_title)
-                            .aria_level(2)
-                            .when(large, theme::type_page_section)
-                            .when(!large, theme::type_nav_group)
-                            .child(title),
-                    )
-                })
-                .child(
-                    div()
-                        .id(("whats-new-highlight-text", i))
-                        .a11y_text(|| spoken_text)
-                        .text_color(theme::text_muted())
-                        .child(text),
-                ),
-        )
+        .children(picture)
+        .map(|card| match look {
+            Look::Beside { share, height } => card.min_h(height).child(
+                div()
+                    .relative()
+                    .w(gpui::relative(share))
+                    .pl(pad)
+                    .py(pad)
+                    .flex()
+                    .flex_col()
+                    .justify_between()
+                    .child(words)
+                    .children(button),
+            ),
+            Look::Plate => card.flex_col().justify_end().p(theme::s_12()).child(
+                words
+                    .relative()
+                    .px(theme::s_16())
+                    .py(theme::s_12())
+                    .rounded(theme::r_8())
+                    .bg(gpui::Rgba {
+                        a: 0.92,
+                        ..theme::overlay()
+                    })
+                    .shadow(theme::elev_1())
+                    .children(button),
+            ),
+            Look::Under => card.flex_col().child(
+                words
+                    .p(if large { theme::s_16() } else { theme::s_12() })
+                    .children(button),
+            ),
+        })
         .into_any_element()
 }
 
@@ -689,7 +842,7 @@ impl WhatsNewPage {
             .iter()
             .skip(1)
             .find(|s| !s.highlights.is_empty())
-            .map(|s| self.cards(s));
+            .map(|s| self.cards(s, cx));
         guide
             .into_iter()
             .chain(above)
@@ -740,8 +893,30 @@ impl Render for WhatsNewPage {
         clippy::too_many_lines,
         reason = "the page's layout, read top to bottom"
     )]
-    fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+    fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         crate::redraw::drawing(cx.entity_id());
+        if self.width == Pixels::ZERO {
+            // Not measured yet: about what it will be, so the cards don't change places.
+            let room = window.viewport_size().width - theme::sidebar_width() - theme::s_32() * 2.;
+            self.width = room.min(self.max_width());
+        }
+        let drawn = self.width;
+        let page = cx.entity().downgrade();
+        let measure = canvas(
+            move |bounds, _, cx| {
+                if bounds.size.width != drawn {
+                    cx.defer(move |cx| {
+                        let _ = page.update(cx, |page, cx| {
+                            page.width = bounds.size.width;
+                            cx.notify();
+                        });
+                    });
+                }
+            },
+            |_, (), _, _| {},
+        )
+        .absolute()
+        .size_full();
         let (title, subtitle) = self.heading();
         let sections = self.sections_shown(cx);
         let changelog = format!(
@@ -784,16 +959,19 @@ impl Render for WhatsNewPage {
                     .justify_center()
                     .child(
                         div()
+                            .relative()
                             .w_full()
-                            .max_w(gpui::px(760.))
+                            .max_w(self.max_width())
                             .flex()
                             .flex_col()
                             .gap(theme::s_12())
+                            .child(measure)
                             .child(
                                 div()
                                     .flex()
-                                    .items_start()
+                                    .items_center()
                                     .gap(theme::s_12())
+                                    .child(crate::brand::about_mark())
                                     .child(
                                         div()
                                             .flex_1()

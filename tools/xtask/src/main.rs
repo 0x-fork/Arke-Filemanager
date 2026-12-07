@@ -6,7 +6,8 @@
 //!                                                 record a change (.changeset/*.md, knope format,
 //!                                                 with the translations; see crates/notes); a
 //!                                                 highlight is a card on What's new, its picture
-//!                                                 .changeset/media/<name>.webp and .png
+//!                                                 .changeset/media/<name>.webp and
+//!                                                 <name>-dark.webp
 //! cargo xtask status                              next version, pending changes, and what the
 //!                                                 highlights still lack
 //! cargo xtask version                             bump version from changesets, write the three
@@ -132,12 +133,13 @@ fn untranslated(changes: &[Change]) -> Vec<String> {
         .collect()
 }
 
-/// Where a highlight's pictures wait for the release: `.changeset/media/<name>.webp` and `.png`.
+/// Where a highlight's pictures wait for the release: `.changeset/media/<name>.webp` and
+/// `<name>-dark.webp`.
 const CHANGESET_MEDIA: &str = ".changeset/media";
 /// Where the released version's pictures are built into Arke from (`crates/app/build.rs`).
 const APP_MEDIA: &str = "crates/app/assets/whats_new";
-/// A highlight's picture files: the animation and its first frame.
-const MEDIA_EXTENSIONS: [&str; 2] = ["webp", "png"];
+/// A highlight's picture files after its name: the light theme's and the dark theme's.
+const MEDIA_FILES: [&str; 2] = [".webp", "-dark.webp"];
 /// The largest a picture file may be: they are built into the exe.
 const MAX_MEDIA_BYTES: u64 = 500 * 1024;
 
@@ -150,9 +152,10 @@ fn file_name(change: &Change) -> String {
 }
 
 /// Whether `name` can name a picture: lowercase letters, digits and `-`, as file names and the
-/// changelog's `<!-- media: name -->` take it.
+/// changelog's `<!-- media: name -->` take it, and not ending as a dark picture's file does.
 fn valid_media_name(name: &str) -> bool {
     !name.is_empty()
+        && !name.ends_with("-dark")
         && name
             .chars()
             .all(|c| c.is_ascii_lowercase() || c.is_ascii_digit() || c == '-')
@@ -227,12 +230,12 @@ fn highlight_report(root: &Path, changes: &[Change], bump: Bump) -> (Vec<String>
         }
         if !valid_media_name(media) {
             problems.push(format!(
-                "{name}: media: {media}; use lowercase letters, digits and -"
+                "{name}: media: {media}; use lowercase letters, digits and -, not ending in -dark"
             ));
             continue;
         }
-        for ext in MEDIA_EXTENSIONS {
-            let file = root.join(CHANGESET_MEDIA).join(format!("{media}.{ext}"));
+        for end in MEDIA_FILES {
+            let file = root.join(CHANGESET_MEDIA).join(format!("{media}{end}"));
             match std::fs::metadata(&file) {
                 Ok(meta) if meta.len() > MAX_MEDIA_BYTES => problems.push(format!(
                     "{name}: {} is {} KB; at most {} KB",
@@ -261,10 +264,7 @@ fn move_media(root: &Path, changes: &[Change]) -> Result<()> {
     let entries =
         std::fs::read_dir(&dest).with_context(|| format!("reading {}", dest.display()))?;
     for path in entries.flatten().map(|e| e.path()) {
-        let picture = path
-            .extension()
-            .is_some_and(|e| MEDIA_EXTENSIONS.iter().any(|m| e == *m));
-        if picture {
+        if path.extension().is_some_and(|e| e == "webp") {
             std::fs::remove_file(&path).with_context(|| format!("removing {}", path.display()))?;
         }
     }
@@ -274,8 +274,8 @@ fn move_media(root: &Path, changes: &[Change]) -> Result<()> {
         .filter(|c| c.text.highlight.is_some())
         .filter_map(|c| c.text.media.as_deref())
     {
-        for ext in MEDIA_EXTENSIONS {
-            let file = format!("{media}.{ext}");
+        for end in MEDIA_FILES {
+            let file = format!("{media}{end}");
             let from = source.join(&file);
             let to = dest.join(&file);
             std::fs::copy(&from, &to)
@@ -559,8 +559,8 @@ fn cmd_change(args: &[String]) -> Result<()> {
     }
     if let Some(media) = &media {
         println!(
-            "its picture: {CHANGESET_MEDIA}/{media}.webp (animated, at most 640 px wide, 4 s, \
-             12 fps) and {media}.png (its first frame), each at most 500 KB"
+            "its picture: {CHANGESET_MEDIA}/{media}.webp and {media}-dark.webp (the light and the \
+             dark theme's), each at most 500 KB; .changeset/README.md has the sizes"
         );
     }
     let missing: Vec<&str> = LANGS[1..]
@@ -1444,7 +1444,7 @@ mod tests {
         let app = root.join(APP_MEDIA);
         std::fs::create_dir_all(&app).unwrap();
         std::fs::write(app.join("old.webp"), b"old").unwrap();
-        std::fs::write(app.join("old.png"), b"old").unwrap();
+        std::fs::write(app.join("old-dark.webp"), b"old").unwrap();
         let pending = root.join(CHANGESET_MEDIA);
         std::fs::create_dir_all(&pending).unwrap();
         for (name, text) in changesets {
@@ -1464,7 +1464,7 @@ mod tests {
     fn ready_highlights_pass_the_checks() {
         let dir = checkout(
             &[("a.md", CARDS), ("b.md", FIX)],
-            &[("cards.webp", 1000), ("cards.png", 100)],
+            &[("cards.webp", 1000), ("cards-dark.webp", 100)],
         );
         let changes = changesets_in(dir.path());
         assert_eq!(changes.len(), 2);
@@ -1490,11 +1490,11 @@ mod tests {
                 ("d.md", again.as_str()),
                 ("e.md", four.as_str()),
             ],
-            // cards.png is missing, big.webp is over 500 KB.
+            // cards-dark.webp is missing, big.webp is over 500 KB.
             &[
                 ("cards.webp", 10),
                 ("big.webp", 600 * 1024),
-                ("big.png", 10),
+                ("big-dark.webp", 10),
             ],
         );
         let changes = changesets_in(dir.path());
@@ -1508,7 +1508,7 @@ mod tests {
             all.contains("b.md: no card title") && all.contains("zh-TW, zh-CN"),
             "{all}"
         );
-        assert!(all.contains("cards.png not found"), "{all}");
+        assert!(all.contains("cards-dark.webp not found"), "{all}");
         assert!(all.contains("big.webp is 600 KB; at most 500 KB"), "{all}");
         assert!(
             all.contains("d.md: another highlight is at place 3 too"),
@@ -1540,7 +1540,7 @@ mod tests {
     fn a_version_writes_its_highlights_and_moves_their_pictures() {
         let dir = checkout(
             &[("a.md", CARDS), ("b.md", FIX)],
-            &[("cards.webp", 1000), ("cards.png", 100)],
+            &[("cards.webp", 1000), ("cards-dark.webp", 100)],
         );
         let root = dir.path();
         let changes = changesets_in(root);
@@ -1563,7 +1563,7 @@ mod tests {
             .map(|e| e.unwrap().file_name().to_string_lossy().into_owned())
             .collect();
         names.sort();
-        assert_eq!(names, ["cards.png", "cards.webp"]);
+        assert_eq!(names, ["cards-dark.webp", "cards.webp"]);
         assert_eq!(std::fs::read(app.join("cards.webp")).unwrap().len(), 1000);
         assert!(!root.join(CHANGESET_MEDIA).exists());
         assert!(changesets_in(root).is_empty());
@@ -1584,7 +1584,7 @@ mod tests {
             .map(|e| e.unwrap().file_name().to_string_lossy().into_owned())
             .collect();
         names.sort();
-        assert_eq!(names, ["old.png", "old.webp"]);
+        assert_eq!(names, ["old-dark.webp", "old.webp"]);
         assert!(changesets_in(root).is_empty());
     }
 
@@ -1594,7 +1594,7 @@ mod tests {
     fn pictures_stay_until_the_next_version_with_highlights() {
         let dir = checkout(
             &[("a.md", CARDS)],
-            &[("cards.webp", 1000), ("cards.png", 100)],
+            &[("cards.webp", 1000), ("cards-dark.webp", 100)],
         );
         let root = dir.path();
         write_version(root, &changesets_in(root), "0.11.2", "0.12.0", "20261210").unwrap();
@@ -1606,7 +1606,7 @@ mod tests {
             .map(|e| e.unwrap().file_name().to_string_lossy().into_owned())
             .collect();
         names.sort();
-        assert_eq!(names, ["cards.png", "cards.webp"], "0.12.0's");
+        assert_eq!(names, ["cards-dark.webp", "cards.webp"], "0.12.0's");
         let en = std::fs::read_to_string(root.join("CHANGELOG.md")).unwrap();
         assert!(
             en.contains("## 0.12.1 (2026-12-12)\n\n### Fixes\n\n- A fix\n\n## 0.12.0 (2026-12-10)\n\n### Highlights"),
