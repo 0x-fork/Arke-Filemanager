@@ -156,6 +156,10 @@ fn a_recent_file_is_removed_from_the_recent_files(cx: &mut TestAppContext) {
     key(cx, "end");
     key(cx, "enter");
     settle(cx, "the row goes", |cx| recent_rows(cx) == [RECENT_A]);
+    // The shell is told on a thread of its own, after the row went.
+    settle(cx, "the shell is told", |_| {
+        !shell.recent_removed.lock().is_empty() && shell.recent.lock().len() == 1
+    });
     assert_eq!(
         *shell.recent_removed.lock(),
         [PathBuf::from(r"C:\work\b.txt")]
