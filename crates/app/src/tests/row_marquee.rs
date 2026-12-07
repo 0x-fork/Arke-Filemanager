@@ -172,6 +172,42 @@ fn a_selected_row_drags_from_its_blank_space(cx: &mut TestAppContext) {
     assert_marquee(&view, cx, first, "the blank of another row");
 }
 
+/// Ctrl pressed before dragging selected files copies all of them, as in File Explorer: the press
+/// unselects none, and a Ctrl+click without a drag takes the item out on release.
+#[gpui::test]
+fn a_ctrl_drag_takes_the_whole_selection(cx: &mut TestAppContext) {
+    let (view, cx) = open_rows(cx);
+    let names = |cx: &mut VisualTestContext| view.update(cx, |v, _| selected_names(v));
+    let ctrl = Modifiers::control();
+    let first = drawn(cx, "name:a.txt").center();
+    let second = drawn(cx, "name:b.txt").center();
+    let third = drawn(cx, "name:c.txt").center();
+    cx.simulate_click(first, Modifiers::none());
+    cx.simulate_click(second, ctrl);
+    cx.simulate_click(third, ctrl);
+    assert_eq!(names(cx), ["a.txt", "b.txt", "c.txt"]);
+
+    // From the name, and from the row's blank space.
+    for from in [second, point(second.x + px(80.), second.y)] {
+        let to = from + point(px(30.), px(4.));
+        cx.simulate_mouse_down(from, MouseButton::Left, ctrl);
+        cx.simulate_mouse_move(from + point(px(8.), px(2.)), Some(MouseButton::Left), ctrl);
+        cx.simulate_mouse_move(to, Some(MouseButton::Left), ctrl);
+        cx.run_until_parked();
+        assert!(cx.update(|_, cx| cx.has_active_drag()), "the files drag");
+        assert_eq!(view.update(cx, |v, _| v.dragged(1, false).paths.len()), 3);
+        cx.simulate_keystrokes("escape");
+        cx.simulate_mouse_up(to, MouseButton::Left, ctrl);
+        cx.run_until_parked();
+        assert_eq!(names(cx), ["a.txt", "b.txt", "c.txt"], "still selected");
+    }
+
+    cx.simulate_mouse_down(second, MouseButton::Left, ctrl);
+    assert_eq!(names(cx).len(), 3, "not before the release");
+    cx.simulate_mouse_up(second, MouseButton::Left, ctrl);
+    assert_eq!(names(cx), ["a.txt", "c.txt"]);
+}
+
 #[gpui::test]
 fn a_drag_from_the_date_text_drags_the_item(cx: &mut TestAppContext) {
     let (view, cx) = open_rows(cx);

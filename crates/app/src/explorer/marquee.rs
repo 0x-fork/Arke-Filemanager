@@ -279,7 +279,7 @@ impl Explorer {
             // Drawn from a row: letting go over that row selects only the box's rows, opens
             // nothing and renames nothing (this runs before the row's click).
             self.press.after_marquee = true;
-            self.press.narrow_to = None;
+            self.press.on_release = None;
             self.press.rename = None;
         }
         cx.notify();

@@ -357,7 +357,8 @@ impl Explorer {
                     },
                 )
             })
-            // Click without drag: in a multi-selection, select only this item.
+            // Click without drag: in a multi-selection, select only this item (with Ctrl, take it
+            // out).
             .on_click(cx.listener(move |this, event: &ClickEvent, window, cx| {
                 // The release that ended a marquee drawn from this row (#917).
                 if std::mem::take(&mut this.press.after_marquee) {
@@ -367,9 +368,7 @@ impl Explorer {
                     return;
                 }
                 this.on_row_released(ix, event, window, cx);
-                if this.press.narrow_to == Some(ix) && event.click_count() == 1 {
-                    this.press.narrow_to = None;
-                    this.narrow_selection_to(ix);
+                if this.release_selection(ix, event.click_count()) {
                     cx.notify();
                 }
             }))
