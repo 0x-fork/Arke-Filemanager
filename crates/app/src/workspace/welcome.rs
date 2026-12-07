@@ -1051,6 +1051,11 @@ fn summary_cell(
                 .text_size(theme::fs_12())
                 .text_color(theme::text_muted())
                 .line_clamp(2)
+                // Room for both lines: the text changes once Quick access is read, and the
+                // buttons under the cells would move just as they are clicked.
+                .when(section == Section::Pins, |d| {
+                    d.min_h(theme::fs_12() * (2. * std::f32::consts::GOLDEN_RATIO))
+                })
                 .child(sub),
         )
         .on_click(cx.listener(move |this, _: &ClickEvent, _, cx| {
