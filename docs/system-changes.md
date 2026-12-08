@@ -76,4 +76,5 @@ the administrator prompt) or `--dry-run` (only lists what it would remove). Inst
 `arke --uninstall` leaves the exe to it; remove it with `scoop uninstall arke`.
 
 Removing Arke by hand instead? Turn "Open folders in Arke" off (or run `arke --restore-explorer`)
-**before** deleting the exe, so folders keep opening in File Explorer.
+**before** deleting the exe, so folders keep opening in File Explorer. Already deleted it and folders
+don't open? Run `arke --restore-explorer` with any copy of Arke, a portable one too.
