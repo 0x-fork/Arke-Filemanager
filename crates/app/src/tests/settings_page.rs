@@ -417,6 +417,9 @@ fn the_report_card_copies_the_support_address(cx: &mut TestAppContext) {
     cx.dispatch_action(crate::workspace::OpenSettings);
     cx.run_until_parked();
     settings_category(cx, &t!("settings.about"));
+    // The report is there already: written in the background, it would move the button when it
+    // comes in.
+    cx.update(|_, cx| Workspace::set_report_text_for_test("report".to_owned(), cx));
     expand_card(cx, &t!("report.title"));
     let copy = cx
         .debug_bounds("report-email-copy")
