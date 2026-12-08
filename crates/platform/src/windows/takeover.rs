@@ -68,6 +68,7 @@ use windows::Wdk::System::Threading::{
 use windows::Win32::Foundation::{
     FILETIME, HANDLE, HWND, INVALID_HANDLE_VALUE, LPARAM, NTSTATUS, UNICODE_STRING, WPARAM,
 };
+use windows::Win32::Graphics::Dwm::{DWMWA_CLOAKED, DwmGetWindowAttribute};
 use windows::Win32::Security::{GetTokenInformation, TOKEN_QUERY};
 use windows::Win32::Storage::FileSystem::GetDriveTypeW;
 use windows::Win32::System::Com::{
@@ -94,10 +95,11 @@ use windows::Win32::UI::Shell::{
     SID_STopLevelBrowser, SIGDN_DESKTOPABSOLUTEPARSING, SIGDN_FILESYSPATH, ShellWindows,
 };
 use windows::Win32::UI::WindowsAndMessaging::{
-    DispatchMessageW, EVENT_OBJECT_CREATE, GetClassNameW, GetMessageW, GetShellWindow,
-    GetWindowThreadProcessId, IsWindow, KillTimer, MSG, OBJID_WINDOW, PostThreadMessageW, SW_HIDE,
-    SW_SHOWNA, SetTimer, ShowWindowAsync, TranslateMessage, WINEVENT_OUTOFCONTEXT,
-    WINEVENT_SKIPOWNPROCESS, WM_APP, WM_NULL, WM_QUIT, WM_TIMER,
+    DispatchMessageW, EVENT_OBJECT_CREATE, GW_HWNDNEXT, GetClassNameW, GetForegroundWindow,
+    GetMessageW, GetShellWindow, GetWindow, GetWindowThreadProcessId, IsWindow, IsWindowVisible,
+    KillTimer, MSG, OBJID_WINDOW, PostThreadMessageW, SW_HIDE, SW_SHOWNA, SetTimer,
+    ShowWindowAsync, TranslateMessage, WINEVENT_OUTOFCONTEXT, WINEVENT_SKIPOWNPROCESS, WM_APP,
+    WM_NULL, WM_QUIT, WM_TIMER,
 };
 use windows::core::{GUID, Interface, Owned, PCWSTR, PWSTR, implement};
 
@@ -477,6 +479,43 @@ fn above_us(hwnd: HWND) -> bool {
     // SAFETY: the pseudo handle of this process needs no closing.
     let ours = integrity_level(unsafe { windows::Win32::System::Threading::GetCurrentProcess() });
     leaves_to_explorer(theirs, ours)
+}
+
+/// The window in use before `opened` came up: the foreground window while `opened` isn't it yet,
+/// otherwise the next one the user can see below it.
+fn used_before(opened: HWND) -> Option<HWND> {
+    // SAFETY: plain Win32 call without pointers.
+    let front = unsafe { GetForegroundWindow() };
+    if front != opened && !front.is_invalid() {
+        return Some(front);
+    }
+    let mut window = opened;
+    // Bounded: the order can change while it is walked.
+    for _ in 0..512 {
+        // SAFETY: GetWindow fails on a window that is gone; no pointers.
+        window = unsafe { GetWindow(window, GW_HWNDNEXT) }.ok()?;
+        // SAFETY: plain Win32 call without pointers.
+        if unsafe { IsWindowVisible(window) }.as_bool() && !cloaked(window) {
+            return Some(window);
+        }
+    }
+    None
+}
+
+/// Whether Windows keeps the window off the screen though it counts as visible (a suspended Store
+/// app, another virtual desktop).
+fn cloaked(hwnd: HWND) -> bool {
+    let mut value = 0u32;
+    // SAFETY: value is a valid u32 out buffer of the size passed.
+    let read = unsafe {
+        DwmGetWindowAttribute(
+            hwnd,
+            DWMWA_CLOAKED,
+            (&raw mut value).cast(),
+            size_of::<u32>() as u32,
+        )
+    };
+    read.is_ok() && value != 0
 }
 
 /// Unknown levels count as above.
@@ -865,7 +904,7 @@ impl Watch {
             // Where Windows sends Win+E straight to File Explorer, this is what a Win+E looks like
             // when Windows removed the Win+E hook: the hook (if one runs) installs itself again,
             // so the next Win+E opens Arke (#34).
-            super::e_hook::refresh();
+            super::e_hook::refresh(|| used_before(hwnd).is_some_and(above_us));
             return None;
         }
         if !takeover::allowed_by_test_root(&target, self.test_root.as_deref()) {

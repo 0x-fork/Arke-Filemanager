@@ -8,10 +8,12 @@
 //!
 //! Only on those PCs, and only while Arke keeps running in the background, a low-level keyboard
 //! hook takes Win+E before Explorer sees it and opens an Arke window instead. Nothing flashes:
-//! Explorer never gets the key. The hook looks at nothing but the E key while a Windows key is
-//! held; every other key goes straight on, and nothing is recorded. When Arke isn't running, or
-//! the foreground window belongs to an elevated program (Windows doesn't pass its keys to the
-//! hook), Win+E does what Windows does by itself.
+//! Explorer never gets the key. The hook acts on nothing but the E key while a Windows key is
+//! held; every other key goes straight on, and what is typed is never recorded. It remembers only
+//! when a key last reached it, when a Windows key was pressed and when a Win+E with Shift, Ctrl or
+//! Alt went on to Windows, for one log line when File Explorer opens anyway (`Seen`). When Arke
+//! isn't running, or the foreground window belongs to an elevated program (Windows doesn't pass its
+//! keys to the hook), Win+E does what Windows does by itself.
 //!
 //! The hook runs on its own thread with a message loop (Windows calls it from there) and does
 //! nothing slow: it posts the request to the UI and returns. Windows silently removes a low-level
@@ -209,14 +211,99 @@ fn wake() -> &'static Mutex<Option<Arc<Event>>> {
     WAKE.get_or_init(Mutex::default)
 }
 
+/// When the hook last saw what could be a Win+E, for the one log line [`refresh`] writes: tick
+/// counts of `GetTickCount`, 0 for never. Kept in memory only, each overwritten by the next.
+struct Seen {
+    /// Any key event: when, never which key.
+    key: AtomicU32,
+    /// A Windows key pressed.
+    win: AtomicU32,
+    /// A Win+E left to Windows because of a key held with it.
+    passed: AtomicU32,
+    /// The keys held with that one: 1 Shift, 2 Ctrl, 4 Alt.
+    passed_with: AtomicU32,
+}
+
+static SEEN: Seen = Seen {
+    key: AtomicU32::new(0),
+    win: AtomicU32::new(0),
+    passed: AtomicU32::new(0),
+    passed_with: AtomicU32::new(0),
+};
+
+impl Seen {
+    fn clear(&self) {
+        for at in [&self.key, &self.win, &self.passed, &self.passed_with] {
+            at.store(0, Ordering::Relaxed);
+        }
+    }
+
+    /// Notes one key event the hook got at `now`.
+    fn note(&self, vk: u16, down: bool, verdict: Verdict, held: impl Fn(u16) -> bool, now: u32) {
+        let now = now.max(1);
+        self.key.store(now, Ordering::Relaxed);
+        if !down {
+            return;
+        }
+        if vk == VK_LWIN || vk == VK_RWIN {
+            self.win.store(now, Ordering::Relaxed);
+        } else if vk == VK_E && verdict == Verdict::Pass && (held(VK_LWIN) || held(VK_RWIN)) {
+            let with = [(VK_SHIFT, 1), (VK_CONTROL, 2), (VK_MENU, 4)]
+                .into_iter()
+                .filter(|&(key, _)| held(key))
+                .fold(0, |all, (_, bit)| all | bit);
+            self.passed_with.store(with, Ordering::Relaxed);
+            self.passed.store(now, Ordering::Relaxed);
+        }
+    }
+
+    /// What was seen, for the log: `last key 80 ms ago, Windows key 200 ms ago, no Win+E left to
+    /// Windows`.
+    fn describe(&self, now: u32) -> String {
+        let ago = |at: &AtomicU32| match at.load(Ordering::Relaxed) {
+            0 => "never".to_owned(),
+            at => format!("{} ms ago", now.wrapping_sub(at)),
+        };
+        let passed = if self.passed.load(Ordering::Relaxed) == 0 {
+            "no Win+E left to Windows".to_owned()
+        } else {
+            let with = self.passed_with.load(Ordering::Relaxed);
+            let keys: Vec<&str> = [(1, "Shift"), (2, "Ctrl"), (4, "Alt")]
+                .into_iter()
+                .filter(|(bit, _)| with & bit != 0)
+                .map(|(_, name)| name)
+                .collect();
+            format!(
+                "Win+E left to Windows {} ({} held)",
+                ago(&self.passed),
+                keys.join("+")
+            )
+        };
+        format!(
+            "last key {}, Windows key {}, {passed}",
+            ago(&self.key),
+            ago(&self.win)
+        )
+    }
+}
+
 /// Asks the running hook, if there is one, to install itself again. Called when File Explorer
 /// opened at Home or This PC while the hook runs: either the user opened it on purpose (the
 /// taskbar icon, Start), or Win+E went past a hook Windows removed. Reinstalling is harmless in the
 /// first case and repairs the second, so the next Win+E opens Arke. Cheap; from any thread.
-pub fn refresh() {
+///
+/// Also logs what the hook had seen by then, and whether the program in use before (`elevated`)
+/// runs above Arke's level, so a report says why Win+E was missed (#34).
+pub fn refresh(elevated: impl FnOnce() -> bool) {
     // A share of the event, so it stays open even if the hook stops meanwhile.
     let event = wake().lock().clone();
     if let Some(event) = event {
+        // SAFETY: plain Win32 call; reads the tick count.
+        let seen = SEEN.describe(unsafe { GetTickCount() });
+        log::info!(
+            "Win+E hook: {seen}; program in use before {} Arke's level",
+            if elevated() { "above" } else { "not above" }
+        );
         REFRESH_ASKED.store(true, Ordering::SeqCst);
         // SAFETY: the event stays open while `event` holds a share of it.
         if let Err(err) = unsafe { SetEvent(*event.0) } {
@@ -342,6 +429,7 @@ fn run(stop: &Event, refresh: &Event, stopped: &AtomicBool) {
     keep_responsive();
     LATE_BY.store(0, Ordering::SeqCst);
     REFRESH_ASKED.store(false, Ordering::SeqCst);
+    SEEN.clear();
     let mut hook = match install() {
         Ok(hook) => hook,
         Err(err) => {
@@ -441,6 +529,7 @@ unsafe extern "system" fn on_key(code: i32, wparam: WPARAM, lparam: LPARAM) -> L
         let mut taken = E_TAKEN.load(Ordering::SeqCst);
         let verdict = decide(vk, down, key_held, &mut taken);
         E_TAKEN.store(taken, Ordering::SeqCst);
+        SEEN.note(vk, down, verdict, key_held, now);
         match verdict {
             Verdict::Pass => {}
             Verdict::Swallow => return LRESULT(1),
@@ -588,6 +677,44 @@ mod tests {
             Verdict::Pass,
             "next E is typing"
         );
+    }
+
+    fn seen() -> Seen {
+        Seen {
+            key: AtomicU32::new(0),
+            win: AtomicU32::new(0),
+            passed: AtomicU32::new(0),
+            passed_with: AtomicU32::new(0),
+        }
+    }
+
+    /// #34: the log line says why a Win+E was missed, without saying what was typed.
+    #[test]
+    fn what_the_hook_saw_names_times_and_held_keys_only() {
+        let seen = seen();
+        assert_eq!(
+            seen.describe(5_000),
+            "last key never, Windows key never, no Win+E left to Windows"
+        );
+        // Typing, an E among it, leaves only the time.
+        seen.note(VK_E, true, Verdict::Pass, |_| false, 5_000);
+        assert_eq!(
+            seen.describe(5_040),
+            "last key 40 ms ago, Windows key never, no Win+E left to Windows"
+        );
+        let held = |k| [VK_LWIN, VK_SHIFT, VK_MENU].contains(&k);
+        seen.note(VK_LWIN, true, Verdict::Pass, |_| false, 6_000);
+        seen.note(VK_E, true, Verdict::Pass, held, 6_100);
+        seen.note(VK_E, false, Verdict::Pass, held, 6_150);
+        assert_eq!(
+            seen.describe(6_200),
+            "last key 50 ms ago, Windows key 200 ms ago, \
+             Win+E left to Windows 100 ms ago (Shift+Alt held)"
+        );
+        seen.clear();
+        // One Arke took is not one it left.
+        seen.note(VK_E, true, Verdict::Open, |k| k == VK_LWIN, 7_000);
+        assert!(seen.describe(7_000).ends_with("no Win+E left to Windows"));
     }
 
     #[test]
