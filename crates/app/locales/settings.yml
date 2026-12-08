@@ -2512,6 +2512,17 @@ settings.fast_copy:
   ru: "Быстрое копирование"
   fr: "Copie rapide"
   ko: "빠른 복사"
+settings.fast_copy_desc:
+  en: "Copies several files at once on local SSDs; Windows handles the rest"
+  zh-TW: "在本機 SSD 上同時複製多個檔案，其他情況交給 Windows"
+  zh-CN: "在本机 SSD 上同时复制多个文件，其他情况交给 Windows"
+  de: "Kopiert auf lokalen SSDs mehrere Dateien gleichzeitig; den Rest übernimmt Windows"
+  es: "Copia varios archivos a la vez en SSD locales; Windows se encarga del resto"
+  pt-BR: "Copia vários arquivos ao mesmo tempo em SSDs locais; o Windows cuida do resto"
+  ja: "ローカル SSD では複数のファイルを同時にコピーし、それ以外は Windows に任せます"
+  ru: "Копирует несколько файлов одновременно на локальных SSD; остальное делает Windows"
+  fr: "Copie plusieurs fichiers à la fois sur les SSD locaux ; Windows s'occupe du reste"
+  ko: "로컬 SSD에서는 여러 파일을 동시에 복사하고 나머지는 Windows가 처리합니다"
 settings.language_zh:
   en: "繁體中文"
   zh-TW: "繁體中文"
