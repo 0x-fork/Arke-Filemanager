@@ -192,7 +192,7 @@ fn goes_on(first: &Result<OpOutcome, PlatformError>) -> bool {
 /// asking (`FOF_NOCONFIRMATION`), everything else to get a new name rather than a question if its
 /// name is taken after all (see [`settled_flags`](super::engine::settled_flags)): when both kinds
 /// are there, they run one after the other.
-fn engine_settled(
+pub(super) fn engine_settled(
     op: &SettledOp,
     owner: Option<WindowRef>,
     progress: &std::sync::Arc<crate::types::OpProgress>,
