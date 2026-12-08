@@ -75,6 +75,11 @@ pub(crate) fn start_resident_service(
             ));
         }
         let received = Instant::now();
+        // Full speed from now, not once the window is half made: the UI thread wakes and makes
+        // it at the efficiency clocks otherwise (#933).
+        if !matches!(request, Request::Quit) {
+            crate::resident::leave();
+        }
         let (ack_tx, ack_rx) = flume::bounded(1);
         if tx.send((request, received, ack_tx)).is_err() {
             return instance::Reply::Status(false);
@@ -95,8 +100,10 @@ pub(crate) fn start_resident_service(
                     "request given up after {} ms",
                     received.elapsed().as_millis()
                 );
+                cx.update(crate::resident::enter_without_window);
                 continue;
             }
+            let quitting = matches!(request, Request::Quit);
             let handled = cx.update(|cx| match request {
                 Request::Quit => {
                     update_quiet::quit(update_quiet::QuitReason::Other, cx);
@@ -109,6 +116,10 @@ pub(crate) fn start_resident_service(
                 Request::Api(_) => false,
             });
             let _ = ack.send(handled);
+            // No window came of it: back to sleep.
+            if !quitting {
+                cx.update(crate::resident::enter_without_window);
+            }
         }
     })
     .detach();
