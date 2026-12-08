@@ -318,15 +318,16 @@ pub(crate) fn copy_with(
 /// Windows reported creating. A copy only creates, so Windows' undo of it is a list to remove.
 pub(crate) fn merged_undo(fast: &Copied, dest: &Path, engine: Option<Undo>) -> Option<Undo> {
     let folder = arke_core::path::key;
-    let dest = folder(dest);
+    let dest = folder(&long(dest));
     let engine = match engine {
         Some(Undo::Remove(paths)) => paths,
         Some(other @ Undo::PutBack(_)) if fast.made.is_empty() => return Some(other),
         _ => Vec::new(),
     };
-    let (top, inside): (Vec<PathBuf>, Vec<PathBuf>) = engine
-        .into_iter()
-        .partition(|p| p.parent().is_some_and(|parent| folder(parent) == dest));
+    let (top, inside): (Vec<PathBuf>, Vec<PathBuf>) = engine.into_iter().partition(|p| {
+        p.parent()
+            .is_some_and(|parent| folder(&long(parent)) == dest)
+    });
     let mut order: Vec<(usize, Option<&PathBuf>)> = fast
         .made
         .iter()
@@ -367,21 +368,31 @@ impl Copied {
     /// copy goes with it. Anything else it made is returned.
     pub(crate) fn adopt(&mut self, created: Vec<PathBuf>) -> Vec<PathBuf> {
         let key = arke_core::path::key;
-        let keys: HashSet<String> = created.iter().map(|path| key(path)).collect();
+        let keys: HashSet<String> = created.iter().map(|path| key(&long(path))).collect();
         for item in &self.denied {
             if let (Some(index), Some(name)) = (item.index, item.source.file_name()) {
                 let copy = item.folder.join(name);
-                if keys.contains(&key(&copy)) {
+                if keys.contains(&key(&long(&copy))) {
                     self.made.push((index, copy));
                 }
             }
         }
         self.made.sort_by_key(|(index, _)| *index);
-        let made: HashSet<String> = self.made.iter().map(|(_, copy)| key(copy)).collect();
+        let made: HashSet<String> = self.made.iter().map(|(_, copy)| key(&long(copy))).collect();
         created
             .into_iter()
-            .filter(|path| !path.ancestors().any(|up| made.contains(&key(up))))
+            .filter(|path| !long(path).ancestors().any(|up| made.contains(&key(up))))
             .collect()
+    }
+}
+
+/// `path` with 8.3 names (`RUNNER~1`) written out: Windows' engine reports what it made that way,
+/// whatever the destination was given as. Only a path that may hold one is looked up.
+fn long(path: &Path) -> std::borrow::Cow<'_, Path> {
+    if path.to_string_lossy().contains('~') {
+        crate::windows::fileops::long_form(path).into()
+    } else {
+        path.into()
     }
 }
 

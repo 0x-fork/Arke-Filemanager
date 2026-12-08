@@ -222,7 +222,7 @@ pub(super) fn recycled_key(folder: &Path, name: &std::ffi::OsStr) -> (String, St
 }
 
 /// `path` with every 8.3 component expanded, or as given when that fails.
-pub(super) fn long_form(path: &Path) -> PathBuf {
+pub(crate) fn long_form(path: &Path) -> PathBuf {
     use windows::Win32::Storage::FileSystem::GetLongPathNameW;
     let wide = windows::core::HSTRING::from(arke_core::path::verbatim(path).as_os_str());
     let mut buf = vec![0u16; 32_768];

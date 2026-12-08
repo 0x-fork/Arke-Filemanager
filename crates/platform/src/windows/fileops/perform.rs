@@ -578,8 +578,14 @@ mod tests {
 
     type Ran = (Result<OpOutcome, PlatformError>, Option<Undo>);
 
-    /// `src` and `dst` in a temp folder of their own, deleted with it.
-    struct Place(tempfile::TempDir);
+    /// `src` and `dst` in a temp folder of their own, deleted with it, and that folder's path: by
+    /// its 8.3 name where it has one (as %TEMP% itself can be), while the engine reports what it
+    /// made by long names.
+    struct Place(
+        #[expect(dead_code, reason = "held for its Drop, which deletes the folder")]
+        tempfile::TempDir,
+        PathBuf,
+    );
 
     impl Place {
         fn new() -> Self {
@@ -589,15 +595,17 @@ mod tests {
                 .unwrap();
             fs::create_dir(dir.path().join("src")).unwrap();
             fs::create_dir(dir.path().join("dst")).unwrap();
-            Self(dir)
+            let path = crate::windows::long_path::short_form(dir.path())
+                .unwrap_or_else(|| dir.path().to_path_buf());
+            Self(dir, path)
         }
 
         fn src(&self, rel: &str) -> PathBuf {
-            self.0.path().join("src").join(rel)
+            self.1.join("src").join(rel)
         }
 
         fn dst(&self, rel: &str) -> PathBuf {
-            self.0.path().join("dst").join(rel)
+            self.1.join("dst").join(rel)
         }
 
         fn file(&self, rel: &str) -> PathBuf {
@@ -609,7 +617,7 @@ mod tests {
 
         /// Copies `sources` to `dst` as [`copy_tracked`] does, on whatever disk %TEMP% is on.
         fn copy(&self, sources: Vec<PathBuf>, engine: &mut Engine<'_>) -> Ran {
-            let dest = self.0.path().join("dst");
+            let dest = self.1.join("dst");
             let progress = OpProgress::default();
             let fast = fast_copy::copy_with(&sources, &dest, &progress, false, true);
             let op = SettledOp::unchecked(FileOp::Copy {
