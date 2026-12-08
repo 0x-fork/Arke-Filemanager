@@ -3080,6 +3080,17 @@ conflict.go:
   ru: "Продолжить"
   fr: "Continuer"
   ko: "계속"
+conflict.said_all:
+  en: "Set to %{choice}: %{count}. Press %{go} to start"
+  zh-TW: "%{count} 項已設為「%{choice}」，按「%{go}」開始"
+  zh-CN: "%{count} 项已设为“%{choice}”，按“%{go}”开始"
+  de: "Auf „%{choice}“ gesetzt: %{count}. Zum Starten „%{go}“ drücken"
+  es: "Elegido «%{choice}»: %{count}. Pulse «%{go}» para empezar"
+  pt-BR: "Definido como “%{choice}”: %{count}. Pressione “%{go}” para começar"
+  ja: "%{count} 項目を「%{choice}」に設定しました。「%{go}」を押すと始まります"
+  ru: "Выбрано «%{choice}»: %{count}. Нажмите «%{go}», чтобы начать"
+  fr: "Réglé sur « %{choice} » : %{count}. Appuyez sur « %{go} » pour commencer"
+  ko: "%{count}개 항목을 '%{choice}'(으)로 설정했습니다. '%{go}'을(를) 누르면 시작합니다"
 conflict.list:
   en: "Items whose names are taken"
   zh-TW: "名稱已被使用的項目"
