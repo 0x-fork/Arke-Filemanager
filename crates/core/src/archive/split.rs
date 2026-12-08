@@ -268,8 +268,7 @@ impl Source {
     ) -> Result<Self, ArchiveError> {
         let name = archive
             .file_name()
-            .map(|n| n.to_string_lossy().into_owned())
-            .unwrap_or_default();
+            .map_or_default(|n| n.to_string_lossy().into_owned());
         if let Some(split) = super::byte_split(&name) {
             return open_byte_split(archive, &name, &split, kind);
         }
@@ -444,8 +443,7 @@ fn read_end_record<R: Read + Seek>(reader: &mut R) -> io::Result<Option<EndRecor
 fn disk_paths(archive: &Path, disks: u32) -> Vec<PathBuf> {
     let name = archive
         .file_name()
-        .map(|n| n.to_string_lossy().into_owned())
-        .unwrap_or_default();
+        .map_or_default(|n| n.to_string_lossy().into_owned());
     let stem = name
         .len()
         .checked_sub(".zip".len())
@@ -760,7 +758,7 @@ mod tests {
 
     #[test]
     fn offsets_become_absolute_and_use_zip64_only_when_they_must() {
-        let starts = [0, 1000, WIDE + 500];
+        let starts = [0, 1000, WIDE + 500, WIDE + 9000];
         // Fits 32 bits: the offset field alone, the disk number gone.
         let cd = entry("a", 1, 40, &[]);
         let (out, count) = rewrite_central_directory(&cd, &starts, 0).unwrap();
@@ -884,7 +882,7 @@ mod tests {
         let good = entry("a", 0, 0, &[]);
         // Cut short, a wrong signature, a disk that isn't there, a zip64 field that is too short.
         assert!(rewrite_central_directory(&good[..30], &starts, 0).is_err());
-        let mut wrong = good.clone();
+        let mut wrong = good;
         wrong[0] = 0;
         assert!(rewrite_central_directory(&wrong, &starts, 0).is_err());
         assert!(rewrite_central_directory(&entry("a", 5, 0, &[]), &starts, 0).is_err());

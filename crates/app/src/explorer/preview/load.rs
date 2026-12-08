@@ -533,24 +533,11 @@ pub(super) fn load(
     }
     if let Some(archive) = archive_kind(&entry.name) {
         let decode = |bytes: &[u8]| shell.decode_ansi(bytes);
-        if archive.needs_path() && arke_core::remote::is_remote(path) {
-            // libarchive opens the file itself, so it can't read from a server.
-            return PreviewData::Nothing;
-        }
-        if archive.needs_path() {
-            // RAR and compressed tars are read by Windows' libarchive, which opens the file (and
-            // any further volumes) itself rather than through `Fs`.
-            return archive_preview(arke_core::archive::list_path(
-                archive,
-                path,
-                ARCHIVE_ITEMS,
-                &decode,
-            ));
-        }
-        // A split set (`x.7z.001`, or `x.zip` with `x.z01` beside it) is made of several files,
-        // which only the file on disk can find; `.zip.001` and `.7z.001` are told by name.
         let remote = arke_core::remote::is_remote(path);
-        if entry.name.ends_with(".001") {
+        if archive.needs_path() || entry.name.ends_with(".001") {
+            // RAR and compressed tars are read by Windows' libarchive, which opens the file (and
+            // any further volumes) itself rather than through `Fs`, and a split set (`x.7z.001`)
+            // is several files, so neither can be read from a server.
             if remote {
                 return PreviewData::Nothing;
             }

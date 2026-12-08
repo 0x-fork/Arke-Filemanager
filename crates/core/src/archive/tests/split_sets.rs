@@ -307,6 +307,36 @@ fn a_zip_on_many_disks_extracts_on_several_threads() {
     }
 }
 
+/// Sets other programs made (7-Zip, WinRAR): every archive in the folder `ARKE_SPLIT_DIR`,
+/// extracted on one and on four threads, holds what is in its `src`. By hand.
+#[test]
+#[ignore = "needs split archives made by other programs in ARKE_SPLIT_DIR"]
+fn real_sets_extract() {
+    let dir = PathBuf::from(std::env::var_os("ARKE_SPLIT_DIR").expect("ARKE_SPLIT_DIR"));
+    let sb = Sandbox::new("split-real");
+    let mut sets = 0;
+    for entry in fs::read_dir(&dir).unwrap().flatten() {
+        let path = entry.path();
+        if !path.is_file() || archive_kind(&entry.file_name().to_string_lossy()).is_none() {
+            continue;
+        }
+        sets += 1;
+        for workers in [1, 4] {
+            let out = sb.0.join(format!("{sets}-{workers}"));
+            extract_set(&path, &out, workers).unwrap();
+            for name in ["f1.bin", "f2.bin", "f3.bin", "f4.bin", "f5.bin", "f6.bin"] {
+                let want = fs::read(dir.join("src").join(name)).unwrap();
+                assert!(
+                    fs::read(out.join(name)).unwrap() == want,
+                    "{name} of {path:?}"
+                );
+            }
+            assert_eq!(fs::read(out.join(r"sub\測試.txt")).unwrap(), b"hello");
+        }
+    }
+    assert!(sets > 0);
+}
+
 #[test]
 fn an_ordinary_zip_never_looks_for_parts() {
     let sb = Sandbox::new("split-none");
