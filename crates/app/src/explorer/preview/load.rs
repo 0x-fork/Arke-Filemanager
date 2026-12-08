@@ -547,15 +547,31 @@ pub(super) fn load(
                 &decode,
             ));
         }
+        // A split set (`x.7z.001`, or `x.zip` with `x.z01` beside it) is made of several files,
+        // which only the file on disk can find; `.zip.001` and `.7z.001` are told by name.
+        let remote = arke_core::remote::is_remote(path);
+        if entry.name.ends_with(".001") {
+            if remote {
+                return PreviewData::Nothing;
+            }
+            return archive_preview(arke_core::archive::list_path(
+                archive,
+                path,
+                ARCHIVE_ITEMS,
+                &decode,
+            ));
+        }
         let Ok(reader) = fs.open(path) else {
             return PreviewData::Nothing;
         };
-        return archive_preview(arke_core::archive::list(
-            archive,
-            reader,
-            ARCHIVE_ITEMS,
-            &decode,
-        ));
+        let listing = arke_core::archive::list(archive, reader, ARCHIVE_ITEMS, &decode);
+        // A zip that spans disks isn't readable from this one file: read it from the disk.
+        return archive_preview(match listing {
+            Err(arke_core::archive::ArchiveError::NotZip { .. }) if !remote => {
+                arke_core::archive::list_path(archive, path, ARCHIVE_ITEMS, &decode)
+            }
+            listing => listing,
+        });
     }
     // A plain gzip file: `.tar.gz` was listed above as an archive.
     if entry.extension() == "gz" {
