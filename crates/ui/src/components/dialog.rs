@@ -274,9 +274,8 @@ impl RenderOnce for Dialog {
                         .when_some(on_dismiss, |d, dismiss| {
                             d.on_mouse_down(MouseButton::Left, move |event, window, cx| {
                                 // The strip that moves the window, below.
-                                if viewport.is_none() || event.position.y >= theme::h_bar() {
-                                    dismiss(event, window, cx);
-                                }
+                                let strip = viewport.is_some() && event.position.y < theme::h_bar();
+                                (!strip).then(|| dismiss(event, window, cx));
                             })
                         })
                         // Over the whole window, its top still moves the window, so a dialog
