@@ -1678,6 +1678,47 @@ mod tests {
         assert_eq!(send_to(&after), Some((0, true)));
     }
 
+    /// Prints this machine's Windows menu for a folder's empty space, a folder and a file, with
+    /// each row's verb, a submenu's own included. Runs nothing. By hand:
+    /// `cargo nextest run --workspace --run-ignored only --no-capture prints_the_menu_with_verbs`.
+    #[test]
+    #[ignore = "loads this machine's shell extensions; run by hand"]
+    #[expect(clippy::print_stdout, reason = "a report printed for a run by hand")]
+    fn prints_the_menu_with_verbs() {
+        fn print(entries: &[ShellMenuEntry], depth: usize) {
+            for e in entries {
+                let pad = "  ".repeat(depth);
+                match e {
+                    ShellMenuEntry::Item { label, verb, .. } => println!("{pad}{label} {verb:?}"),
+                    ShellMenuEntry::Submenu {
+                        label,
+                        children,
+                        lazy,
+                        ..
+                    } => {
+                        println!("{pad}{label} › lazy {lazy:?}");
+                        print(children, depth + 1);
+                    }
+                    ShellMenuEntry::Separator => println!("{pad}---"),
+                }
+            }
+        }
+        let tmp_dir = crate::windows::long_tempdir("arke-verbs-");
+        let dir = tmp_dir.path().to_path_buf();
+        let file = dir.join("verbs.txt");
+        std::fs::write(&file, "x").unwrap();
+        for (name, path, background) in [
+            ("empty space", &dir, true),
+            ("folder", &dir, false),
+            ("file", &file, false),
+        ] {
+            println!("== {name}");
+            let menu = query(std::slice::from_ref(path), background, false).unwrap();
+            print(&menu.entries, 0);
+            release(menu.session);
+        }
+    }
+
     /// A folder background's command registered only for backgrounds (`Directory\Background\shell`,
     /// like Everything's "Search Everything...") runs (#184). Needs such a command:
     /// `ARKE_BG_VERB=<part of its label> cargo nextest run -p arke-app --run-ignored only background_only`.
