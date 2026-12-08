@@ -273,7 +273,10 @@ impl RenderOnce for Dialog {
                         .on_scroll(|_, _, cx| cx.stop_propagation())
                         .when_some(on_dismiss, |d, dismiss| {
                             d.on_mouse_down(MouseButton::Left, move |event, window, cx| {
-                                dismiss(event, window, cx);
+                                // The strip that moves the window, below.
+                                if viewport.is_none() || event.position.y >= theme::h_bar() {
+                                    dismiss(event, window, cx);
+                                }
                             })
                         })
                         // Over the whole window, its top still moves the window, so a dialog
@@ -299,8 +302,8 @@ impl RenderOnce for Dialog {
     }
 }
 
-/// The title bar's height across the top of a veil over the whole window, moving the window. A
-/// press there isn't one on the veil.
+/// The title bar's height across the top of a veil over the whole window, moving the window. Its
+/// presses must go unhandled, or the system doesn't start the move: the veil leaves them alone.
 fn window_drag_strip() -> gpui::Div {
     div()
         .absolute()
@@ -309,7 +312,6 @@ fn window_drag_strip() -> gpui::Div {
         .right_0()
         .h(theme::h_bar())
         .window_control_area(gpui::WindowControlArea::Drag)
-        .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
 }
 
 /// A line saying what went wrong (a wrong password, a connection that failed): 12 px in the
