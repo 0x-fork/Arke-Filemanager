@@ -1050,12 +1050,14 @@ pub fn list_path(
         path: path.to_path_buf(),
         source,
     })?;
-    if matches!(kind, ArchiveKind::Zip | ArchiveKind::SevenZip) {
-        // Split sets are read as one file.
-        let source = Source::open(file, path, kind)?;
-        return list(kind, BufReader::new(source), max, decode_legacy);
-    }
-    list(kind, BufReader::new(file), max, decode_legacy)
+    // Split sets are read as one file. The other kinds go through `Source` too, so the zip and 7z
+    // readers aren't compiled a second time for a plain file.
+    let source = if matches!(kind, ArchiveKind::Zip | ArchiveKind::SevenZip) {
+        Source::open(file, path, kind)?
+    } else {
+        Source::Plain(file)
+    };
+    list(kind, BufReader::new(source), max, decode_legacy)
 }
 
 /// Lists archive contents without extracting. zip and 7z read only their directory; tar
