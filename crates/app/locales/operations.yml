@@ -1096,6 +1096,17 @@ error.open_failed:
   ru: "Не удалось открыть %{name}: %{error}"
   fr: "Impossible d'ouvrir %{name} : %{error}"
   ko: "%{name}을(를) 열 수 없습니다: %{error}"
+error.links_not_copied:
+  en: "Links to folders aren't copied, so the original was kept"
+  zh-TW: 資料夾連結不會一起複製，所以保留了原本的項目
+  zh-CN: 文件夹链接不会一起复制，所以保留了原来的项目
+  de: Verknüpfungen zu Ordnern werden nicht kopiert, daher wurde das Original beibehalten
+  es: Los vínculos a carpetas no se copian, por lo que se conservó el original
+  pt-BR: Links para pastas não são copiados, por isso o original foi mantido
+  ja: フォルダーへのリンクはコピーされないため、元の項目を残しました
+  ru: "Ссылки на папки не копируются, поэтому оригинал сохранен"
+  fr: "Les liens vers des dossiers ne sont pas copiés ; l'original a donc été conservé"
+  ko: "폴더 링크는 복사되지 않으므로 원본을 남겨 두었습니다"
 error.share_list:
   en: "A server's shares can't be changed here"
   zh-TW: 無法在這裡變更伺服器的共用資料夾
