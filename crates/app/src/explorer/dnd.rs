@@ -452,6 +452,10 @@ impl DragPreview {
             ..Self::new(dragged, cx)
         };
         let paths = dragged.paths(cx);
+        // An Esc from before this drag doesn't count (`render_drag_out`).
+        if let Some(source) = dragged.source.upgrade() {
+            source.read(cx).services.shell.escape_pressed();
+        }
         let id = DRAG_ID.fetch_add(1, Ordering::Relaxed) + 1;
         let count = paths.len();
         let first = paths.first().cloned();

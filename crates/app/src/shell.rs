@@ -892,6 +892,12 @@ pub(crate) trait Shell: Send + Sync + 'static {
         let _ = owner;
         false
     }
+    /// Whether Esc is down or was pressed since this was last asked, whoever got the key: Windows
+    /// takes Ctrl+Esc for Start, so the window never sees the Esc that cancels a Ctrl drag.
+    /// UI thread, no file system access.
+    fn escape_pressed(&self) -> bool {
+        false
+    }
     /// The top-level window under the cursor and where the cursor is in its client area
     /// (physical pixels), for a tab dropped outside its window. `None` when unknown: the caller
     /// then works it out from window bounds. UI thread, no file system access.

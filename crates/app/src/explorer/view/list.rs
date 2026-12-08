@@ -1515,9 +1515,14 @@ impl Explorer {
                 }),
             )
             .on_mouse_down(MouseButton::Right, cx.listener(Self::on_list_right_down))
-            .when_some(self.current_path().map(Path::to_path_buf), |d, here| {
-                accept_drops_into(d, here, cx)
-            })
+            // Not among search results, as in File Explorer: they come from many folders, and a
+            // drop on one went to the folder that was searched.
+            .when_some(
+                self.current_path()
+                    .filter(|_| !self.search.mode)
+                    .map(Path::to_path_buf),
+                |d, here| accept_drops_into(d, here, cx),
+            )
             .on_action(cx.listener(Self::open_context_menu_action))
             .on_action(cx.listener(Self::open_extended_context_menu_action))
             .on_key_down(cx.listener(Self::on_list_key_down))
@@ -1529,6 +1534,8 @@ impl Explorer {
             .on_action(cx.listener(Self::select_last))
             .on_action(cx.listener(Self::extend_prev))
             .on_action(cx.listener(Self::extend_next))
+            .on_action(cx.listener(Self::extend_left))
+            .on_action(cx.listener(Self::extend_right))
             .on_action(cx.listener(Self::extend_page_up))
             .on_action(cx.listener(Self::extend_page_down))
             .on_action(cx.listener(Self::extend_first))

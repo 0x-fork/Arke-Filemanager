@@ -93,9 +93,9 @@ fn count(rows: &[String], label: &str) -> usize {
 }
 
 /// #702, #735: under "More options", Windows' Open in Terminal goes from a folder's menu (Arke
-/// has its own). Windows' "New" stays (Arke's can't make every type Windows' can: a program's
-/// handler, a packaged app's type). Windows' "Open with" goes from a file's menu, which has
-/// Arke's "Open with" submenu (#821), and stays elsewhere.
+/// has its own), also when it comes as a packaged command read on its own (#809), and so does
+/// Windows' "New". Windows' "Open with" goes from a file's menu, which has Arke's "Open with"
+/// submenu (#821), and stays elsewhere.
 #[gpui::test]
 fn windows_rows_arke_has_leave_more_options(cx: &mut TestAppContext) {
     let fs = FakeFs::new();
@@ -110,17 +110,42 @@ fn windows_rows_arke_has_leave_more_options(cx: &mut TestAppContext) {
                 shell_item(33, "Choose another app", Some("openas")),
             ],
         ),
-        shell_submenu("Windows New", vec![shell_item(50, "Folder", None)]),
+        shell_submenu(
+            "Windows New",
+            vec![shell_item(50, "Folder", Some("NewFolder"))],
+        ),
     ];
+    let background = r"Directory\Background".to_owned();
+    *shell.packaged_types.lock() = vec![
+        (TERMINAL.into(), vec![background.clone()]),
+        (SCANNER.into(), vec![background]),
+    ];
+    shell.extensions.lock().extend([
+        (
+            MenuHandler::command(TERMINAL),
+            vec![shell_item(1, "Open in Terminal", Some(TERMINAL))],
+        ),
+        (
+            MenuHandler::command(SCANNER),
+            vec![shell_item(1, "Scan with the scanner", Some(SCANNER))],
+        ),
+    ]);
     let (view, cx) = setup(cx, fs, Arc::clone(&shell), r"C:\m");
     wait_until(cx, &view, "load", loaded(r"C:\m"));
 
-    // A folder's empty space: Arke has Open in Terminal; Windows' New stays beside Arke's.
+    // A folder's empty space: Arke has Open in Terminal and New.
     right_click(&view, cx, None);
     wait_whole(&view, cx);
+    wait_until(cx, &view, "both packaged commands", |v| {
+        v.context_menu
+            .open
+            .as_ref()
+            .is_some_and(|m| m.parts_read() == 2)
+    });
     let rows = more_options(&view, cx);
+    assert_eq!(count(&rows, "Scan with the scanner"), 1, "{rows:?}");
     assert_eq!(count(&rows, "Open in Terminal"), 0, "{rows:?}");
-    assert_eq!(count(&rows, "Windows New ›"), 1, "{rows:?}");
+    assert_eq!(count(&rows, "Windows New ›"), 0, "{rows:?}");
     assert_eq!(count(&rows, "Open with ›"), 1, "{rows:?}");
     cx.simulate_keystrokes("escape");
 

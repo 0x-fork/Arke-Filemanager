@@ -155,6 +155,12 @@ Zed's Windows platform crate (Apache-2.0), unchanged except for:
   been destroyed by Windows when GPUI drops it, so hiding it, revoking its drop target and
   destroying it again each failed and logged an "invalid window handle" error (four per closed
   Properties window). They are skipped when `IsWindow` says the window is gone.
+- `src/events.rs` `handle_destroy_msg`: the drop target is revoked in `WM_DESTROY`. It holds the
+  window's state, renderer included, and OLE only lets go of it while the window exists; revoked
+  when GPUI dropped the window, as upstream does, it stayed for good after a close from the title
+  bar or Alt+F4: about 30 MB and 90 MB of GPU memory per window, for as long as Arke ran in the
+  tray. Measured on the ARM64 test PC after 15 windows: 569 MB and 1.45 GB of GPU memory before,
+  118 MB and none after. Worth offering upstream. (#986, #658)
 - `src/window.rs` `WindowsDragDropHandler::Drop`: the dropped files are asked for again when the
   drop happens, not only when the drag enters. 7-Zip and NanaZip list placeholder paths during the
   drag and only extract to a temp folder when asked after the button is released (and delete it
