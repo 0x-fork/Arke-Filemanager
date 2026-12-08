@@ -127,7 +127,9 @@ pub fn scan(src: &impl ClassesSource) -> NewTypes {
             continue;
         }
         let ext = key.to_lowercase();
-        if LEFT_OUT.contains(&ext.as_str()) {
+        // An extension without a class isn't listed by File Explorer either, whatever it
+        // registers (Windows' leftover `.contact`).
+        if LEFT_OUT.contains(&ext.as_str()) || ext != ".lnk" && text(src, &key, "").is_none() {
             continue;
         }
         let Some(at) = shell_new_key(src, &key) else {
@@ -468,7 +470,8 @@ mod tests {
             RegData::Bytes(vec![0x50, 0x4b, 0x05, 0x06, 0, 0]),
         );
         // A text-typed `Data`.
-        f.text(r".rtf\ShellNew", "Data", "{\\rtf1}");
+        f.text(".rtf", "", "rtffile")
+            .text(r".rtf\ShellNew", "Data", "{\\rtf1}");
         // The shortcut: its wizard, and no renaming.
         f.text(r".lnk\ShellNew", "NullFile", "")
             .text(
@@ -479,16 +482,25 @@ mod tests {
             .text(r".lnk\ShellNew", "MenuText", "@shell32.dll,-30318")
             .text(r".lnk\ShellNew", "ItemName", "@shell32.dll,-30397")
             .text(r".lnk\ShellNew\Config", "DontRename", "");
-        // Left out: a handler alone, a missing template, a folder type, no name, a wizard type.
-        f.text(
-            r".contact\ShellNew",
+        // Left out: a handler alone, no class, a missing template, a folder type, no name, a
+        // wizard type.
+        f.text(".only", "", "onlyfile").text(
+            r".only\ShellNew",
             "Handler",
             "{11111111-2222-3333-4444-555555555555}",
         );
-        f.text(r".gone\ShellNew", "FileName", "missing.gone");
-        f.text(r".bfc\ShellNew", "NullFile", "")
+        f.text(
+            r".contact\ShellNew",
+            "command",
+            r#""%programFiles%\Windows Mail\Wab.exe" /CreateContact "%1""#,
+        );
+        f.text(".gone", "", "gonefile")
+            .text(r".gone\ShellNew", "FileName", "missing.gone");
+        f.text(".bfc", "", "bfcfile")
+            .text(r".bfc\ShellNew", "NullFile", "")
             .text(r".bfc\ShellNew\Config", "IsFolder", "");
-        f.text(r".noname\ShellNew", "NullFile", "");
+        f.text(".noname", "", "nonamefile")
+            .text(r".noname\ShellNew", "NullFile", "");
         f.text(r".url\ShellNew", "NullFile", "");
         // Not an extension at all.
         f.text(r"Folder\ShellNew", "NullFile", "");
@@ -497,6 +509,7 @@ mod tests {
             ("docx", "Microsoft Word Document"),
             ("zip", "Compressed (zipped) Folder"),
             ("rtf", "Rich Text Format"),
+            ("only", "Handler only"),
             ("contact", "Contact File"),
             ("gone", "Gone"),
             ("bfc", "Briefcase"),
