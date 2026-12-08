@@ -1665,6 +1665,8 @@ const TEST_HOOKS: &[(&str, &str)] = &[
         "app/workspace/whats_new_page.rs whats_new_for_test",
         REACHES,
     ),
+    // Stands in for security software that refuses Arke's own copy of a file.
+    ("platform/windows/fast_copy.rs refuse_for_test", SETS_UP),
     ("ui/motion.rs force_for_test", SETS_UP),
     ("ui/motion.rs set_playing_for_test", MOTION),
     ("ui/splitter.rs hover_color_for_test", DRAWN),
