@@ -298,7 +298,7 @@ fn open(name: &str) {
         let _ = crate::platform::windows::openinfolder::start(folder, |folder, items| {
             let count = items.len();
             let outcome =
-                instance::send(&Request::Select { folder, items }, instance::CLIENT_TIMEOUT);
+                instance::send(&Request::Select { folder, items }, instance::OPEN_TIMEOUT);
             log::info!("shell window: {count} selected items forwarded: {outcome:?}");
         });
     }
@@ -313,7 +313,7 @@ fn open(name: &str) {
     let deadline = Instant::now() + PIPE_WAIT;
     loop {
         touch();
-        match instance::send(&request, instance::CLIENT_TIMEOUT) {
+        match instance::send(&request, instance::OPEN_TIMEOUT) {
             SendOutcome::NoServer if Instant::now() < deadline => {
                 std::thread::sleep(Duration::from_millis(100));
             }

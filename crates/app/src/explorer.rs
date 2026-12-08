@@ -148,6 +148,10 @@ actions!(
         SelectLast,
         ExtendPrev,
         ExtendNext,
+        /// Shift+Left and Shift+Right: one item back or on in the views with several to a row
+        /// (#990).
+        ExtendLeft,
+        ExtendRight,
         ExtendPageUp,
         ExtendPageDown,
         ExtendFirst,
@@ -235,6 +239,8 @@ pub(crate) fn bind_keys(cx: &mut App) {
         KeyBinding::new("end", SelectLast, list),
         KeyBinding::new("shift-up", ExtendPrev, list),
         KeyBinding::new("shift-down", ExtendNext, list),
+        KeyBinding::new("shift-left", ExtendLeft, list),
+        KeyBinding::new("shift-right", ExtendRight, list),
         KeyBinding::new("shift-pageup", ExtendPageUp, list),
         KeyBinding::new("shift-pagedown", ExtendPageDown, list),
         KeyBinding::new("shift-home", ExtendFirst, list),

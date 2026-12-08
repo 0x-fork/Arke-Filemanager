@@ -413,6 +413,8 @@ struct FakeShell {
     drag_returns: std::sync::atomic::AtomicBool,
     /// Another program's window is on top of Arke at the cursor.
     covered: std::sync::atomic::AtomicBool,
+    /// Esc was pressed since it was last asked about (`Shell::escape_pressed`).
+    escape: std::sync::atomic::AtomicBool,
     /// For each drag out, whether it was handed over after a lost press (`Shell::drag_out`).
     dragged_out_after_lost_press: Mutex<Vec<bool>>,
     /// Extra places (e.g. Downloads pointing at a temp folder).
@@ -921,6 +923,10 @@ impl Shell for FakeShell {
         } else {
             crate::shell::DragOutEnd::Finished
         })
+    }
+
+    fn escape_pressed(&self) -> bool {
+        self.escape.swap(false, Ordering::Relaxed)
     }
 
     fn covered_at_cursor(&self, _owner: Option<WindowRef>) -> bool {

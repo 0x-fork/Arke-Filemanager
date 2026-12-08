@@ -509,8 +509,8 @@ type JobOutcome = (
 
 /// The names the top-level items of a settled copy or move land under in its destination: their
 /// own, a Keep both name, or for a folder that merged, the folder's. A copy beside itself is
-/// named by the system, so it isn't known.
-fn landed(settled: &SettledOp) -> Vec<Arc<str>> {
+/// named by the system: known once it is among `created`, what the copy reported making.
+fn landed(settled: &SettledOp, created: &[PathBuf]) -> Vec<Arc<str>> {
     use arke_core::path::key as path_key;
     let (FileOp::Copy { sources, dest } | FileOp::Move { sources, dest }) = &settled.op else {
         return Vec::new();
@@ -522,14 +522,25 @@ fn landed(settled: &SettledOp) -> Vec<Arc<str>> {
         .filter(|item| path_key(&item.folder) == home)
         .map(|item| (path_key(&item.source), &item.landing))
         .collect();
+    let name_of = |path: &Path| {
+        path.file_name()
+            .map(|n| Arc::<str>::from(n.to_string_lossy().as_ref()))
+    };
+    let beside: std::collections::HashMap<String, Arc<str>> =
+        if tops.values().any(|l| **l == Landing::Duplicate) {
+            settled_copies(settled, created)
+                .into_iter()
+                .filter_map(|(source, copy)| Some((path_key(&source), name_of(&copy?)?)))
+                .collect()
+        } else {
+            std::collections::HashMap::new()
+        };
     sources
         .iter()
         .filter_map(|source| match tops.get(&path_key(source)) {
             Some(Landing::Renamed(name)) => Some(Arc::from(name.as_str())),
-            Some(Landing::Duplicate) => None,
-            _ => source
-                .file_name()
-                .map(|n| Arc::from(n.to_string_lossy().as_ref())),
+            Some(Landing::Duplicate) => beside.get(&path_key(source)).cloned(),
+            _ => name_of(source),
         })
         .collect()
 }
@@ -652,7 +663,12 @@ impl JobEnv {
             Err(ShellError::Items { failed }) => lossy_rerun(&settled, failed).map(Box::new),
             _ => None,
         };
-        (result, undo, false, Some(landed(&settled)), lossy)
+        let created = match &undo {
+            Some(Undo::Remove(created)) => created.as_slice(),
+            _ => &[],
+        };
+        let names = landed(&settled, created);
+        (result, undo, false, Some(names), lossy)
     }
 
     /// `result` of a settled copy, with the copies read back and compared with their sources
@@ -722,7 +738,7 @@ impl JobEnv {
                 SettledOp::plain(op.clone())
             };
             let result = self.shell.file_op_elevated(&settled, self.owner, progress);
-            (result, Some(landed(&settled)))
+            (result, Some(landed(&settled, &[])))
         }))
         .unwrap_or_else(|_| (Err(job_crashed()), None))
     }
@@ -2022,7 +2038,15 @@ impl Explorer {
         let mut typed = renaming.input.read(cx).text().to_owned();
         // An empty box cancels, whatever extension is hidden; otherwise the hidden extension goes
         // back on, so every check below sees the final full name.
+        // Spaces typed at the end of the visible part would end up inside the name (#998); a name
+        // that had some and wasn't edited keeps them.
         if !typed.trim().is_empty() {
+            let old = arke_core::tree::leaf(&renaming.name);
+            if !renaming.hidden_ext.is_empty()
+                && old.strip_suffix(&*renaming.hidden_ext) != Some(typed.as_str())
+            {
+                typed.truncate(typed.trim_end().len());
+            }
             typed.push_str(&renaming.hidden_ext);
         }
         let new_name = typed.trim().to_owned();
@@ -3378,6 +3402,31 @@ mod tests {
             folder: PathBuf::from(folder),
             landing,
         }
+    }
+
+    /// What a copy selects once it is done: for an item copied beside itself the copy the system
+    /// named, when the copy reported it; the others' own names.
+    #[test]
+    fn a_copy_beside_itself_lands_under_its_new_name() {
+        let op = SettledOp {
+            items: vec![
+                placed(r"C:\s\a.txt", r"C:\s", Landing::Duplicate),
+                placed(r"D:\b.txt", r"C:\s", Landing::Free),
+            ],
+            ..SettledOp::plain(FileOp::Copy {
+                sources: [r"C:\s\a.txt", r"D:\b.txt"].map(PathBuf::from).to_vec(),
+                dest: PathBuf::from(r"C:\s"),
+            })
+        };
+        let created = [r"C:\s\a - Copy.txt", r"C:\s\b.txt"].map(PathBuf::from);
+        let names = |created: &[PathBuf]| -> Vec<String> {
+            landed(&op, created)
+                .iter()
+                .map(ToString::to_string)
+                .collect()
+        };
+        assert_eq!(names(&created), ["a - Copy.txt", "b.txt"]);
+        assert_eq!(names(&[]), ["b.txt"]);
     }
 
     /// Items that failed only for properties the destination can't keep (#613) run again where

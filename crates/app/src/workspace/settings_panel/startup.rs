@@ -139,14 +139,20 @@ pub(super) fn win_e(p: &Page<'_>, _: &mut Context<SettingsPanel>) -> AnyElement 
     unless_portable(sub_row_with(
         t!("settings.win_e"),
         Some(t!("settings.win_e_desc")),
-        switch("win-e", p.s.win_e_opens_arke, |st| {
-            st.win_e_opens_arke = !st.win_e_opens_arke;
-            // Only means something while Arke opens folders.
-            if st.win_e_opens_arke {
-                st.open_folders_in_arke = true;
-                st.keep_running = true;
-            }
-        }),
+        // Off while Arke doesn't open folders, whatever was chosen before: it does nothing then
+        // (#34). The choice is kept for when folders open in Arke again.
+        switch(
+            "win-e",
+            p.s.win_e_opens_arke && p.s.open_folders_in_arke,
+            |st| {
+                st.win_e_opens_arke = !(st.win_e_opens_arke && st.open_folders_in_arke);
+                // Only means something while Arke opens folders.
+                if st.win_e_opens_arke {
+                    st.open_folders_in_arke = true;
+                    st.keep_running = true;
+                }
+            },
+        ),
     ))
 }
 

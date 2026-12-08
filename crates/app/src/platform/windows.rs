@@ -1123,6 +1123,10 @@ impl Shell for WinShell {
             .map_err(ShellError::from)
     }
 
+    fn escape_pressed(&self) -> bool {
+        fileops::escape_pressed()
+    }
+
     fn covered_at_cursor(&self, owner: Option<WindowRef>) -> bool {
         owner.is_some_and(|h| {
             fileops::other_window_at_cursor(windows::Win32::Foundation::HWND(h.raw() as *mut _))

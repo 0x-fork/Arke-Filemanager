@@ -1135,6 +1135,9 @@ impl Shell for RemoteShell {
     ) -> Result<DragOutEnd, ShellError> {
         self.inner.drag_out_remote(items, image, after_lost_press)
     }
+    fn escape_pressed(&self) -> bool {
+        self.inner.escape_pressed()
+    }
     fn covered_at_cursor(&self, owner: Option<WindowRef>) -> bool {
         self.inner.covered_at_cursor(owner)
     }
