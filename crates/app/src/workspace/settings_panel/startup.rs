@@ -44,7 +44,12 @@ pub(super) fn keep_running(p: &Page<'_>, _: &mut Context<SettingsPanel>) -> AnyE
     card(
         Icon::Power,
         t!("settings.keep_running"),
-        Some(t!("settings.keep_running_desc")),
+        // Said before it happens, while it would (#34).
+        Some(if p.s.open_folders_in_arke {
+            t!("settings.keep_running_takeover")
+        } else {
+            t!("settings.keep_running_desc")
+        }),
         switch("keep-running", p.s.keep_running, |st| {
             st.keep_running = !st.keep_running;
             // Taking over Explorer only works while Arke stays in the background.

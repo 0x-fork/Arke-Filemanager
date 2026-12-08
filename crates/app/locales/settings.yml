@@ -2303,6 +2303,17 @@ settings.keep_running:
   ru: "Продолжать работу после закрытия окон"
   fr: "Continuer à s'exécuter après la fermeture des fenêtres"
   ko: "창을 닫아도 계속 실행"
+settings.keep_running_takeover:
+  en: "Turning this off also stops opening folders in Arke"
+  zh-TW: "關閉後，也會停止用 Arke 開啟資料夾"
+  zh-CN: "关闭后，也会停止用 Arke 打开文件夹"
+  de: "Ohne diese Option werden Ordner auch nicht mehr in Arke geöffnet"
+  es: "Si lo desactiva, las carpetas también dejarán de abrirse en Arke"
+  pt-BR: "Ao desativar, as pastas também deixam de abrir no Arke"
+  ja: "オフにすると、フォルダーを Arke で開く機能もオフになります"
+  ru: "Если выключить, папки также перестанут открываться в Arke"
+  fr: "Si vous désactivez cette option, les dossiers ne s'ouvriront plus dans Arke"
+  ko: "끄면 폴더를 Arke에서 여는 기능도 꺼집니다"
 settings.keep_running_desc:
   en: "Opens faster next time"
   zh-TW: "下次開啟更快"
